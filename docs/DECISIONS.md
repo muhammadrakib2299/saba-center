@@ -1861,3 +1861,79 @@ branches — the date while Telegram is holding it, *"on its next pass"* once it
 **Reconsider if:** the page needs *which check is in the way* across the whole inventory rather
 than the page in view, which would mean a server-side parameter and an index behind it — the
 filter is applied in the browser today, like *Worth*.
+
+
+### D73 — A run files what it could not sell, in the buyer's own words
+
+*2026-09-10. Asked for by the operator, and the two questions in it answered by them:
+"after finish workflows move all unsold numbers based their conditions with buyer note that
+will need to show the account row note column".*
+
+**The problem.** A run ended and left almost nothing behind. Of the ten things a buyer can say
+about a number, **one** was filed — a spam refusal arriving after the hand-over (**D62**) — and
+the other nine put the account straight back to `sellable` with no fate and no note. So the next
+run offered a deleted number to the next buyer; the only record of *"❄️ - The account is frozen
+by the company"* was a transcript behind an offer id; and three of the buyers' commonest
+refusals were not read at all:
+
+| Reply | On the record | Was read as |
+|---|---|---|
+| `🔴 Deleted +… No Add` (TG-Lion) | 46× | nothing |
+| `🔴 Spam +… No Add` (TG-Lion) | 41× | nothing |
+| `Sorry, you must cancel two-step verification…` (TG GET, BOT - STAR) | 38× | nothing |
+
+**The choice.** Three things.
+
+**One table, keyed on the buyer's own event.** `services/outcomes.py` says where each reply puts
+the number, and it is keyed on `EventKind` rather than on the verdict because the verdict cannot
+tell these apart: a freeze, a deletion and a spam limit are all `rejected`, and they are three
+different buckets. Markers decide what a run *does* — they are the operator's, editable, and
+they gate the one-way door; the buyer's own message format decides where the number belongs
+afterwards, and that is not a thing to make editable. `parse_event` gained `DELETED` and
+`TWO_STEP_REFUSED` and the two TG-Lion patterns; re-parsing all 5,826 incoming messages on the
+operator's record classified **125 that had been read as nothing and changed the reading of
+none**.
+
+**Only the number's own faults leave the pool.** Frozen, deleted, spam-limited and
+cloud-password-refused are properties of the account: it will be refused the same way tomorrow,
+so it is set aside with a fate and the tab it belongs to fills. *This country is full*, *you
+have an active session you haven't logged out from* and *the bot is under maintenance* are not
+— the first is the buyer's business, the second is ours, the third is nobody's — and none of
+them will still be true in an hour. Those get the note and keep the number sellable. The
+alternative, filing everything unsold, empties the Sellable tab after every run and asks the
+operator to release stock by hand for reasons that have already passed.
+
+**A duplicate waits for the last buyer.** *"Number already exists"* is one bot's answer, not the
+number's fate, and on this installation **205 of 242 priced countries have a second buyer** — so
+quarantining on the first refusal throws that money away. The number keeps its note and its
+place while any buyer that publishes a live price for its country has not been offered it; only
+when the last one has does it become **Duplicate**, which is then a statement rather than a
+guess. *Nobody prices this country right now* is deliberately **not** read as *everybody has
+refused it*: a price list is re-read every hour and a country reopens on its own. Conflating
+those two was caught by an existing test, which is exactly what it was there for.
+
+**The note is the record, and it is appended.** One dated line per reply — who said it, what it
+means, and then the buyer's sentence quoted verbatim and flattened to one line. Quoted rather
+than paraphrased because it is the evidence a marker would be written against, and because
+paraphrasing a bot's own wording is the thing this app exists not to do. Appended rather than
+written, so an operator's own note survives a run; the same rule `refuse_after_handover` has
+followed since **D62**.
+
+**Nothing here signs anything out**, and nothing here touches a `sold` account: settlement is
+the one door (**B7**, **I3**), and a number that reached this module did not sell. A dry run
+files nothing at all — it never submits the number, so there is no answer to file it on, and a
+rehearsal with consequences is not a rehearsal.
+
+**One consequence had to be fixed with it.** The Inventory table's *Note* cell is an `<input>`,
+and an `<input>` has no newlines — the browser strips them, so a two-line note rendered there
+differs from the note on the server, and the cell saves on blur whenever the draft differs.
+Clicking through a cell and clicking away would have saved the flattened version over the real
+one. Multi-line notes were rare enough for that never to bite; now most rows have one. A note
+with more than one line is read-only in the table — newest line, a `+N` for the rest, the whole
+thing on hover — and edited in the drawer, whose editor is a `<textarea>`.
+
+**Cost:** one module, two event kinds, three patterns, one branch at the end of an offer, and a
+read-only Note cell for multi-line notes.
+**Reconsider if:** the operator starts releasing filed numbers in bulk — that would mean a
+bucket is catching something that is not a fault of the number, and the table is where to fix
+it rather than the release button.

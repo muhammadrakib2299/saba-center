@@ -17787,3 +17787,89 @@ them, correctly not drawn. 45 countries carry a top-price tie, 30 a second-price
 **Left open.** Rows with a second line are taller than rows without, so a page of mixed countries
 is not perfectly even. The alternative — reserving the line everywhere — is the 83px table §182
 removed, and evenness is not worth it.
+
+---
+
+## §201 · A run files what it could not sell, and the tab bar reads as a ledger · 2026-09-10
+
+**Asked.** Two things, in three messages. (1) When a run sells automatically, read what the
+buyer replies and — after the workflow finishes — move each unsold number into the bucket its
+reply names, with the buyer's note on the account row's **Note** column; 2FA numbers to the 2FA
+page, *"already sent"* numbers to the Duplicate page. First, *"explore each buyer chating data
+you gots huge things like frozen, deleted, temp, banned etc"*. (2) On the tab bar: rename
+**Sellable**, put it first, then Sold, then Dead, and keep **All** last.
+
+**Explored first, as asked.** 11,596 `buyer_messages`, 5,826 of them incoming. Clustering them
+by template produced the table below, and it is the reason the work is shaped the way it is:
+nine of the ten things a buyer can say ended the same way — back in the sellable pool, unmarked
+— and three of the commonest were not parsed at all.
+
+| Reply | Seen | Was read as | Where the number went |
+|---|---|---|---|
+| `👎 Number already exists` / `already registered` | 173 | `duplicate` | back to sellable, no note |
+| `🔴 Deleted +… No Add` | 46 | **nothing** | back to sellable, no note |
+| `🔴 Spam +… No Add` | 41 | **nothing** | back to sellable, no note |
+| `you must cancel two-step verification…` | 38 | **nothing** | back to sellable, no note |
+| `❄️ … is frozen by the company` | 26 | `frozen` | back to sellable, no note |
+| `❄️ Freeze +… No Add` | 7 | `rejected` | back to sellable, no note |
+| `-Send Password [two-step]` | 23 | `secret_required` | `locked_2fa` ✓ |
+| `rejected due to spam!` *after* hand-over | — | `rejected` | quarantined `frozen` **+ note** ✓ |
+
+**Two decisions were the operator's and were put to them before anything was built.** A
+duplicate is *per-buyer*, and 205 of 242 priced countries here have a second buyer — so filing
+on the first refusal throws money away. They chose **try the next buyer first**. And *"all
+unsold numbers"* would include a full country and our own live session, neither of which is the
+number's fault — they chose **only the number's own faults leave the pool**. Both are written
+into **D73** with the reasoning.
+
+**Done.**
+
+* **`domain/buyer_messages.py`** — `EventKind.DELETED` and `EventKind.TWO_STEP_REFUSED`, and
+  three patterns: TG-Lion's `Deleted`/`Spam` (the same sentence as its `Freeze`, which has been
+  read since the beginning) and the two-step refusal both other buyers send. Re-parsing the
+  whole corpus: **125 messages newly classified, 0 existing classifications changed.**
+* **`services/outcomes.py`** — the one table that says where a reply puts a number, the
+  duplicate's own *who is left* question, and `file_outcome`, which appends the dated line and
+  moves the account when the reply is about the account. Keyed on the event, not the verdict: a
+  freeze, a deletion and a spam limit are all `rejected`.
+* **`services/selling.py`** — one branch at the end of an offer, in the arm a number reaches
+  when it did not sell and is not on its way to settlement. Skipped when **D62**'s refusal path
+  already set the account aside, so one refusal leaves one line.
+* **`InventoryPage.tsx`** — the Note cell is read-only for a multi-line note. This is a
+  data-loss fix, not a preference: an `<input>` has no newlines, so a two-line note rendered
+  there differs from the server's, and `commit` fires on blur whenever the draft differs.
+  Clicking through a cell and away would have saved the flattened version over the real one.
+* **The tab bar** — `In stock · Sold · Dead · … · All`. *In stock* rather than the operator's
+  suggested *Live*: the **Health** column two cells right prints `ALIVE`/`DEAD` for a different
+  axis — whether the credential signs in — and **Dead** is a tab three along in the same bar, so
+  a *Live* tab beside a *Dead* tab reads as that pair and is not. The word is set in
+  `AVAILABILITY_LABEL`, so the Status stamp says it too; the stored state, the URL
+  (`?availability=sellable`) and the API are untouched. *All* moved to the end: it is the way
+  back rather than a state, and it had the position the eye lands on first.
+
+**Verified.** `tests/test_a_number_that_did_not_sell_lands_where_the_buyer_put_it.py` — **30
+tests**: the three unread replies parse; TG-Lion's spam line and TG GET's file to the same
+bucket; asking for a password and refusing one are two events and one bucket; each fault of the
+number leaves the pool and each of the three that are not keeps it sellable; a duplicate waits
+while a buyer is left and is filed by the last one; a country nobody prices is not read as
+everybody having refused; the operator's own note survives; a reply is flattened to one line; a
+sold account is never moved; filing twice moves once; Release puts a filed number back and the
+record is not undone with it. Four of them drive a **whole live run** and read the row after —
+deleted, duplicate, full country, and a dry run that files nothing.
+
+**One regression caught a real bug** and is worth recording: `test_a_number_the_buyer_already_
+has_moves_on.py` failed because `buyers_left_for` returned `[]` for an account whose country
+nobody prices, and `duplicate_outcome` read that as *everybody has refused it*. Opposite facts,
+same empty list. Split into `priced_buyers_for` and `buyers_left_for`.
+
+Regression: **162 passed** across `test_domain`, `test_p2_selling`, `test_selling_a_selection`,
+the refusal/refused-sale/fate suites, the two real-reply corpora, `test_the_whole_flow` and
+`test_p3_settlement`; plus the docs, inventory-table and readiness suites. Gates: `tsc --noEmit`
+clean · `vite build` clean · `ruff check` and `ruff format --check` clean.
+
+**Left open.** The 2FA bucket now fills from two different sentences, and the way out of it is
+the drawer's seven-day cloud-password reset one account at a time — there is no bulk *clear the
+password* to match the bulk actions §199 added. `reconciliation` reads the same events six
+-hourly and does **not** file outcomes; a refusal that only ever arrives outside a run still
+lands nowhere except the record. Both are worth a look once the buckets have a week of stock in
+them.

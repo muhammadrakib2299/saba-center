@@ -12,7 +12,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | # | Flow | Trigger | Reversible? |
 |---|------|---------|-------------|
 | A | Import and verify | Operator gives a local path | Yes |
-| B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
+| B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not**. Every number it could *not* sell is filed where the buyer's reply says it belongs, with that reply on the row (**D73**) — and every one of those fates is reversible by Release |
 | B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |
 | B3 | **Prepare an account, or a selection of them** — a new exit, the other devices, *clear all data* | Operator, from the drawer's Actions tab, the row's `…` menu, or the selection bar's `⋯` | The exit and the devices, yes. **The clear is not** — it deletes at Telegram |
 | C | Country full → retarget | A buyer says a country is full | Yes |
@@ -531,6 +531,42 @@ is free.*
 | Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
 | Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |
+
+---
+
+## 5b. Where a number goes when it did not sell
+
+*Goal: a run that ends leaves no number in the pool that the buyer has just told us about
+(**D73**).*
+
+Read once more from the buyer's own reply at the end of every offer — not from the verdict,
+which cannot tell these apart: a freeze, a deletion and a spam limit are all `rejected`, and
+they are three different buckets. Markers decide what the run *does*; the message format decides
+where the number belongs afterwards.
+
+| The buyer said | Event | The number goes | Note on the row |
+|---|---|---|---|
+| `❄️ … is frozen by the company` · `❄️ Freeze … No Add` | `frozen` · `rejected` | **Frozen or banned** | ✓ |
+| `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
+| `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
+| `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
+| `Number already exists` | `duplicate` | **stays in stock** until the last buyer has said it; then **Duplicate** | ✓ |
+| `This country is full` | `country_full` | **stays in stock** | ✓ |
+| `you have an active session you haven't logged out from` | `blocked` | **stays in stock** | ✓ |
+| `The bot is under maintenance` | `unavailable` | **stays in stock** | ✓ |
+| anything unread | — | **stays in stock** | — |
+
+**Only the number's own faults leave the pool.** The last three are the buyer's business, ours
+and nobody's respectively, and none of them will still be true in an hour — a number set aside
+for one is stock removed from sale for a reason that has already passed.
+
+**One refusal is one line.** The note is *appended*, so an operator's own note survives a run and
+two buyers leave two lines; the buyer's sentence is quoted verbatim and flattened to one line,
+because it is the evidence a marker would be written against.
+
+**Nothing here signs anything out, and a dry run files nothing** — it never submits the number,
+so there is no answer to file it on. **D62**'s refusal path runs first and this is skipped when
+it has already set the account aside.
 
 ---
 

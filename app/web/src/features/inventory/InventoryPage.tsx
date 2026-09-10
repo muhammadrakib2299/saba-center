@@ -1384,8 +1384,25 @@ export function InventoryPage() {
                       ? "multi"
                       : "",
             onChange: (value: string) => setStateFilter(value),
+            /* Left to right, the life of a number: what we have, what went, what died —
+               and *All* last, because it is the escape hatch rather than the question
+               (2026-09-10, at the operator's request). It led the bar for as long as the bar
+               has existed, which put the one tab that answers nothing in the position the eye
+               lands on first, and pushed the stock an operator actually opens this page for
+               into second place behind a total. */
             options: [
-              { value: "", label: "All", count: stats.data?.total },
+              // **In stock**, not *Sellable*, and not *Live*.
+              //
+              // The operator asked for *Live or Active or something else*. *Live* is the one
+              // word this column cannot have: the **Health** column two cells right prints
+              // `ALIVE` and `DEAD` for a different axis entirely — whether the credential
+              // still signs in — and **Dead** is a tab three along in this same bar. A
+              // *Live* tab beside a *Dead* tab reads as that pair, and it is not: a number
+              // whose session is `alive` can be sold, held, refused or set aside, and the
+              // Dead tab is a *fate* rather than a liveness. *In stock* is the word this
+              // page's own documents already use for the same set, and it puts the tab bar
+              // in the vocabulary of a ledger — what we have, what went, what died.
+              //
               // One tab, not two. `Ready` and `Sellable` are different questions — a
               // sellable account with a dead exit is sellable and not ready, which is
               // exactly what this machine showed at 2 sellable / 0 ready earlier on
@@ -1394,7 +1411,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
+              { value: "sellable", label: "In stock", count: mix.sellable ?? 0 },
               // Not a standing category. Imports are meant to produce accounts that sign
               // in, so in the ordinary case this is empty and the tab is not there.
               //
@@ -1438,6 +1455,11 @@ export function InventoryPage() {
                 ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
                 : []),
               ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
+              // Last, and on purpose. It is the way back rather than a state — every other
+              // tab here answers *where is this number in its life*, and this one answers
+              // nothing. At the head of the bar it took the position the eye lands on first
+              // and gave it to a total.
+              { value: "", label: "All", count: stats.data?.total },
             ],
   };
 
@@ -2549,18 +2571,33 @@ function HealthCell({ row }: { row: AccountSummary }) {
 }
 
 /**
- * One account's note, edited where it is read.
+ * One account's note, edited where it is read — and *not* edited where it cannot be.
  *
  * Saved on blur and on Enter, put back on Escape, and only sent when the text actually
  * changed — a table where every click through a cell writes to the server is a table that
  * fights its own refetch. The row is patched in place on success rather than refetching the
  * page, so a note typed on row forty does not scroll row forty away.
+ *
+ * **A note with more than one line is read-only here, and that is a data-loss fix rather than
+ * a preference.** This cell is an `<input>`, and an `<input>` has no newlines: the browser
+ * strips them out of `value`, so a two-line note rendered as one string differs from the note
+ * on the server — and `commit` fires on blur whenever the draft differs. Clicking through the
+ * cell and clicking away would have saved the flattened version over the real one. Nothing
+ * wrote multi-line notes often enough for that to bite until a run began filing what the buyer
+ * said about each number (**D73**); now most of them have one.
+ *
+ * So: one line stays editable in place, which is what this cell was built for and what an
+ * operator does forty rows at a time. More than one and the cell shows the **newest** line —
+ * the last thing that happened to the number — with the whole note on its hover and the row's
+ * own drawer, whose editor is a `<textarea>`, one click away.
  */
 function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [draft, setDraft] = useState(note ?? "");
   const [editing, setEditing] = useState(false);
+  const lines = (note ?? "").split("\n").filter((line) => line.trim());
+  const many = lines.length > 1;
 
   // A note changed elsewhere — the drawer, another tab — wins while this cell is idle.
   useEffect(() => {
@@ -2584,6 +2621,21 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
     if ((draft.trim() || "") === (note ?? "")) return;
     save.mutate(draft.trim());
   };
+
+  if (many) {
+    return (
+      <span
+        aria-label={`Note for ${phone}`}
+        title={note ?? undefined}
+        className="block truncate px-1 py-0.5 text-[12px] text-muted"
+      >
+        {lines[lines.length - 1]}
+        {/* How much is behind it. A cell that silently shows the last of six lines is a cell
+            that looks like the whole note; the count is what says to open the row. */}
+        <span className="ml-1 text-[10px] text-faint">+{lines.length - 1}</span>
+      </span>
+    );
+  }
 
   return (
     <input

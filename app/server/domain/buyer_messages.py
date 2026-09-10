@@ -87,6 +87,30 @@ class EventKind(StrEnum):
     It names no phone, so it is read before every per-account pattern in this file: no other
     reading of this sentence is a better one."""
 
+    DELETED = "deleted"
+    """The Telegram account itself is gone, and the buyer is the one who found out:
+    TG-Lion answers ``🔴 Deleted +584248712668 No Add``.
+
+    It arrives in the same burst as that buyer's ``🎉 Congrats`` lines — TG-Lion signs into
+    everything it was handed and reports one verdict per number — so the buyer **had** the
+    account and there is nothing to hand over again. A refusal, and unlike a freeze it is
+    permanent: the number is not coming back. 46 of them on the operator's record read as
+    nothing at all until this existed, and every one went back into the sellable pool to be
+    offered again."""
+
+    TWO_STEP_REFUSED = "two_step_refused"
+    """The account has a cloud password and this buyer will not take it at all:
+    ``❕- Sorry, you must cancel two-step verification before adding the account due to
+    tight restrictions.`` — BOT - STAR and TG GET, 38 times on the operator's record.
+
+    **Not** :attr:`SECRET_REQUIRED`, and the difference decides what happens next. TG-Lion
+    *asks for the password* and will proceed if it is given one; these two refuse the number
+    outright and want the 2FA removed before it is sent again. Both end with the account in
+    the 2FA bucket, but only one of them can be answered.
+
+    It arrives instead of the receipt, names no phone — it is the answer to the number just
+    sent — and nothing was handed over, so nothing may be signed out."""
+
     BALANCE = "balance"
     """A status/mirror message rather than an event about one account."""
 
@@ -152,6 +176,32 @@ _TGLION_CODE_REQUEST = re.compile(r"send\s*code\s*\+?(?P<phone>\d{6,15})", re.I)
 
 #: ❄️ Freeze +34643850914 No Add
 _TGLION_FREEZE = re.compile(r"freeze\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
+
+#: 🔴 Deleted +584248712668 No Add
+#: 🔴 Spam   +584245222484 No Add
+#:
+#: TG-Lion's other two per-number verdicts, and its own shape: one word, the number, and
+#: ``No Add`` — the same sentence as ``Freeze``, which has been read since the beginning while
+#: these two were read as nothing. They arrive in the same burst as the ``🎉 Congrats … Add
+#: 0.90$`` lines (23:35:20, 23:35:22, 23:35:28 on 2026-09-08), so the buyer has signed into
+#: every one of them and is reporting what it found. 46 *Deleted* and 38 *Spam* on the
+#: operator's record, every one of which put the number back in the pool to be offered again.
+#:
+#: They are separate patterns rather than one alternation because they are separate fates:
+#: a deleted account is gone for good, a spam-limited one is the same news TG GET's ``rejected
+#: due to spam`` carries and belongs in the same bucket as that.
+_TGLION_DELETED = re.compile(r"deleted\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
+_TGLION_SPAM = re.compile(r"\bspam\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
+
+#: ❕- Sorry, you must cancel two-step verification before adding the account due to tight
+#: restrictions.                                        (BOT - STAR and TG GET, 38× on record)
+#:
+#: A refusal, not a request. TG-Lion's ``-Send Password [two-step]`` asks for the password and
+#: goes on if it gets one; this says *take it off and come back*, arrives instead of the
+#: receipt, and names no number — it is the answer to the one just sent. Deliberately keyed on
+#: "cancel two-step verification", which is the clause both buyers share and which no other
+#: message on the record contains.
+_TWO_STEP_REFUSED = re.compile(r"cancel\s+(?:the\s+)?two[\s-]*step\s+verification", re.I)
 
 #: This country is full  — the answer to a number for a country TG-Lion has stopped buying.
 #: It carries no phone, because it arrives before the bot has acknowledged one.
@@ -374,6 +424,29 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
             raw=raw,
         )
 
+    # Beside the freeze, because they are the same sentence from the same buyer in the same
+    # burst — and each is a different fate, which is why they are three branches and not one.
+    if (m := _TGLION_DELETED.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.DELETED,
+            normalise_phone(m.group("phone")),
+            price_cents=0,
+            detail="the buyer signed in and found the account deleted",
+            raw=raw,
+        )
+
+    # `detail` opens with the words `refusals.is_spam` reads, so a spam-limited number found
+    # by this buyer is filed exactly where TG GET's `rejected due to spam` files one. One
+    # fact, one bucket, whichever buyer said it.
+    if (m := _TGLION_SPAM.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.REJECTED,
+            normalise_phone(m.group("phone")),
+            price_cents=0,
+            detail="refused as spam; the buyer signed in and Telegram had limited it",
+            raw=raw,
+        )
+
     # Both of these arrive before the buyer holds anything, so neither names a phone and
     # neither is a rejection: nothing was handed over. They are read here rather than in the
     # classifier because they are facts about what the bot said, not verdicts about an
@@ -382,6 +455,16 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
         return BuyerEvent(
             EventKind.SECRET_REQUIRED,
             detail="the buyer is asking for the account's cloud password",
+            raw=raw,
+        )
+
+    # Read *after* the one above and before everything else, because the two sentences are
+    # about the same cloud password and only one of them can be answered. This one cannot:
+    # the buyer wants it removed, not sent.
+    if _TWO_STEP_REFUSED.search(raw) is not None:
+        return BuyerEvent(
+            EventKind.TWO_STEP_REFUSED,
+            detail="the buyer will not take an account with a cloud password on it",
             raw=raw,
         )
 

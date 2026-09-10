@@ -2248,18 +2248,24 @@ async def _offer_one(
         else:
             offer.state = OfferState.SETTLED
             offer.settled_at = utcnow()
+            # Back to the pool by default, and `outcomes` below moves it from here if the
+            # buyer's reply says it belongs somewhere else. The `needs_2fa` case used to be
+            # spelled out here and is now one row of that table — a marker naming the verdict
+            # and the buyer's own two-step sentence land in the same bucket, which they did
+            # not when only the verdict was read.
             account.availability = (
                 Availability.LOCKED_2FA
                 if result.verdict is Verdict.NEEDS_2FA
                 else Availability.SELLABLE
             )
 
+        set_aside_by_refusal = False
         if refused_after_ack and not dry_run:
             from . import refusals
 
             refusal = parse_event(reply)
             if refusal is not None and refusal.kind is EventKind.REJECTED:
-                refusals.apply(
+                outcome_of_refusal = refusals.apply(
                     session,
                     buyer_name=buyer_display,
                     offer=offer,
@@ -2268,6 +2274,46 @@ async def _offer_one(
                     actor=actor,
                     when=utcnow(),
                     handed_over=True,
+                )
+                set_aside_by_refusal = outcome_of_refusal.account_set_aside
+
+        # Where the number goes now, and what its row says about it.
+        #
+        # This is the branch a number reaches when it did **not** sell and is not on its way
+        # to settlement, and until now almost everything in it ended the same way: back to
+        # `sellable`, with nothing on the account to say a buyer had just refused it. The next
+        # run then offered a deleted number to the next buyer, and the only record of *"❄️ -
+        # The account is frozen by the company"* was a transcript behind an offer id.
+        #
+        # `outcomes` is the one table that says where each reply belongs, and it is keyed on
+        # the buyer's own **event** rather than on the verdict — a freeze, a deletion and a
+        # spam limit are all `rejected`, and they are three different buckets. Only the faults
+        # that belong to the *number* take it out of the pool; a full country, our own live
+        # session and a bot under maintenance leave it sellable with a note, because none of
+        # them will still be true tomorrow.
+        #
+        # Skipped when the refusal above already set the account aside — that path writes its
+        # own note, and one refusal should leave one line rather than two.
+        if not dry_run and not set_aside_by_refusal:
+            from . import outcomes
+
+            said = parse_event(reply)
+            if said is not None and said.kind is EventKind.DUPLICATE:
+                # Per-buyer, so it waits for the last buyer. *Number already exists* means
+                # this bot has seen it; while another buyer publishes a price for the country
+                # and has not been offered it, the number keeps its place in the pool.
+                landing = outcomes.duplicate_outcome(session, account, buyer_id=buyer_id)
+            else:
+                landing = outcomes.outcome_for(said)
+            if landing is not None:
+                outcomes.file_outcome(
+                    session,
+                    account,
+                    buyer_name=buyer_display,
+                    outcome=landing,
+                    event=said,
+                    actor=actor,
+                    offer_id=offer_id,
                 )
 
         if result.verdict is Verdict.COUNTRY_FULL and account.country_iso:

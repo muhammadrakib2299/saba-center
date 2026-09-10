@@ -145,21 +145,48 @@ before this line arrives, because the buyer will not credit an account it cannot
 (**D29**). One in eight on 2026-08-24. That is the cost of being paid for the other seven. Without a marker for it, every frozen account would classify as `unknown` and pile
 up in the review queue.
 
-### Two replies that stop a sale before it starts
+### Three replies that stop a sale before it starts
 
-Both arrive *before* the bot has taken anything, and neither names a phone number — so
-neither can be a rejection, and neither reaches reconciliation:
+All three arrive *before* the bot has taken anything, and none of them names a phone number —
+so none can be a rejection, and none reaches reconciliation:
 
 ```
-This country is full                     ← the number was refused at the door
-[⚠️]-Send Password [two-step]            ← the account has a cloud password
+This country is full                                          ← refused at the door
+[⚠️]-Send Password [two-step]                                 ← it wants the cloud password
+Sorry, you must cancel two-step verification before adding…   ← it will not take one at all
 ```
 
 The two-step case was watched going wrong: on `+491717460714` the bot asked for the password,
-a login code was sent back instead, and the sale simply never completed. `parse_event` now
-returns `SECRET_REQUIRED` and a `needs_2fa` marker stops the run there (**R2** — the run never
+a login code was sent back instead, and the sale simply never completed. `parse_event` returns
+`SECRET_REQUIRED` and a `needs_2fa` marker stops the run there (**R2** — the run never
 improvises a secret). `This country is full` becomes `country_full`, which leaves the account
 sellable elsewhere.
+
+**The third is TG GET's and BOT - STAR's, and it is the opposite answer to the same fact**
+(2026-09-10, **D73**). TG-Lion *asks for* the password and will go on if it is given one; these
+two refuse the number outright and want the 2FA taken off before it is sent again. 38 of them
+on the operator's record read as nothing at all, so the run waited out its timeout and the
+number went back in the pool to be offered to the same bot next time. It is `TWO_STEP_REFUSED`
+now, and both it and `SECRET_REQUIRED` land the account in the **2FA** bucket — where the
+drawer's seven-day cloud-password reset (**D59**) is the way out of it.
+
+### TG-Lion's three per-number verdicts
+
+It signs into everything it was handed and reports one line each, in a burst — 23:35:20,
+23:35:22, 23:35:28 on 2026-09-08 — in one shape:
+
+```
+🎉 Congrats +584245532952 Add 0.90$      ← sold
+❄️ Freeze   +34643850914 No Add          ← frozen
+🔴 Deleted  +584248712668 No Add         ← the account is gone
+🔴 Spam     +584245222484 No Add         ← Telegram has limited it
+```
+
+`Freeze` has been read since the beginning. The other two were not, for 46 and 41 messages
+respectively, and both went back into the sellable pool for the next run to offer again.
+`DELETED` is its own event because it is its own fate; `Spam` opens its detail with the words
+`refusals.is_spam` reads, so TG-Lion's spam line and TG GET's `rejected due to spam` file the
+same number in the same bucket (**D73**).
 
 ### `/list` → *Sell* — the payout list
 

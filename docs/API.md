@@ -805,7 +805,8 @@ GET    /sellers/{phone}/history  what is on record for this account (D39), and
 GET    /sellers/{phone}/history/messages  ?buyer=&q=&kind=&page=&page_size=  the buyer-bot
                                  messages on record, newest first. `kind` filters on what a
                                  message was read as: sold · received · rejected · frozen ·
-                                 blocked · full · secret_required · code_requested · balance
+                                 deleted · blocked · full · secret_required · two_step_refused ·
+                                 duplicate · code_requested · unavailable · balance
 GET    /sellers/{phone}/history/posts     ?buyer=&q=&page=&page_size=  the price-channel posts
                                  on record, newest first, each with the prices it carried
 POST   /sellers/{phone}/history-sync      {days?} → 202 task: read the window now — ninety days

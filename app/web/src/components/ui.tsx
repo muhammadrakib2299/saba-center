@@ -903,8 +903,15 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
  * Every state is listed, including the ones whose word happens to match the key, so the
  * next screen that needs a name has one place to ask.
  */
+/** The word on screen for each stored state. Two of them differ from the state's own name,
+ *  and both differ on purpose: `quarantined` is a database word for what an operator did by
+ *  hand, and `sellable` reads as a claim about *today* — which it is not, since a sellable
+ *  account with a dead exit cannot go out. **In stock** is what the Inventory tab bar calls
+ *  the same set, and one word in one place is what keeps the tab and the Status stamp from
+ *  naming the same rows differently. The stored state, the URL (`?availability=sellable`) and
+ *  the API are untouched. */
 export const AVAILABILITY_LABEL: Record<string, string> = {
-  sellable: "sellable",
+  sellable: "in stock",
   unverified: "unverified",
   held: "held",
   locked_2fa: "2FA",

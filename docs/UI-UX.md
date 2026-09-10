@@ -502,12 +502,30 @@ delivery whose unreachable accounts spanned three pages needed a click a page an
 the button described one of them (§138). A number already waiting for a re-proxy is not queued
 twice.
 
-State quick-tabs sit above the table with live counts:
-**All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·
-[Frozen] · [Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside]**.
+State quick-tabs sit above the table with live counts, and they read **left to right as the
+life of a number** (2026-09-10, §201, at the operator's request):
+**In stock · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] · [Frozen] · [Dead] ·
+[Deleted] · [Waiting] · [Duplicate] · [Set aside] · All**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
+
+**Two changes came with that order.** *All* moved from the head of the bar to the end: every
+other tab answers *where is this number in its life* and that one answers nothing, so it had the
+position the eye lands on first and was giving it to a total. It is the way back, and the way
+back belongs at the end.
+
+And *Sellable* became **In stock**. The operator asked for *Live or Active or something else*;
+*Live* is the one word this tab cannot have. The **Health** column two cells to the right prints
+`ALIVE` and `DEAD` for a different axis entirely — whether the credential still signs in — and
+**Dead** is a tab three along in the same bar, so a *Live* tab beside a *Dead* tab reads as that
+pair and is not: a number whose session is `alive` can be in stock, held, offered, sold or set
+aside, and the Dead tab is a *fate*. *In stock* is the word this page's own documents already
+use for the same set, and it puts the bar in the vocabulary of a ledger — what we have, what
+went, what died. The word is set once in `AVAILABILITY_LABEL`, so the **Status** stamp says it
+too and the tab and the column cannot name the same rows differently; the stored state, the URL
+(`?availability=sellable`) and the API are untouched, exactly as `quarantined` → *set aside*
+already worked.
 
 The quick tabs are the **one** control for the availability axis (2026-09-01). The Status
 column used to carry a `multi` filter dropdown of the same states — the same axis under two
@@ -641,6 +659,21 @@ offer records. The **Needs reading** review surface that moved off-screen with t
 found its home in the run console: **Mark as read** sits on any unread reply the classifier
 could not place, beside the timeline it came from. What is still not on the *account* is that
 reply — it belongs to an offer, and the drawer does not draw offers.
+
+**The Note column is where a run leaves its record** (2026-09-10, **D73**). After every offer
+the number is filed where the buyer's reply says it belongs, and a dated line is appended to the
+account's note in the buyer's own words — *"2026-09-10 14:03Z — TG_Lion: the account is deleted
+— 🔴 Deleted +584248712668 No Add"*. So what happened to a number is on the row rather than two
+clicks inside a drawer.
+
+A note with **more than one line is read-only in the table**, and that is a data-loss fix rather
+than a preference: the cell is an `<input>`, an `<input>` has no newlines, and it saves on blur
+whenever the draft differs from the note — so clicking through a two-line note and clicking away
+would have saved the flattened version over the real one. Nothing wrote multi-line notes often
+enough for that to bite until a run began filing every reply. One line stays editable in place,
+which is what the cell was built for; more than one shows the **newest** line with a `+N` for
+the rest, the whole note on its hover, and the drawer — whose editor is a `<textarea>` — one
+click away.
 
 It does show **your notes**: a note, a held reason and **[Q1]**'s cost to produce.
 `PATCH /accounts/{phone}` has taken all three since P0 and no screen called it, so none of

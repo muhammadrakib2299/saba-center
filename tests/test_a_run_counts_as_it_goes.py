@@ -97,8 +97,8 @@ async def test_the_counters_are_written_while_the_run_is_still_going(
 
     original = settlement.settle
 
-    async def spy(offer_id: int, *, actor: str = "worker"):
-        result = await original(offer_id, actor=actor)
+    async def spy(offer_id: int, *, actor: str = "worker", lease_owner: str | None = None):
+        result = await original(offer_id, actor=actor, lease_owner=lease_owner)
         row = _run_row()
         seen.append((row.offered, str(row.state)))
         return result
@@ -140,8 +140,8 @@ async def test_progress_never_marks_a_running_run_as_finished(selling_world, mon
 
     original = settlement.settle
 
-    async def spy(offer_id: int, *, actor: str = "worker"):
-        result = await original(offer_id, actor=actor)
+    async def spy(offer_id: int, *, actor: str = "worker", lease_owner: str | None = None):
+        result = await original(offer_id, actor=actor, lease_owner=lease_owner)
         row = _run_row()
         states.append(str(row.state))
         assert row.ended_at is None, "a run that is still going has not ended"

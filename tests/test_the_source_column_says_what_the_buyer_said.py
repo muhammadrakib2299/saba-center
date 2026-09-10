@@ -38,6 +38,24 @@ CONFIRMATIONS = {
     "guide.": "confirmed",
 }
 
+#: TG-Lion's own receipt, verbatim — the message the operator was reading on 10 September.
+TGLION_RECEIPT = (
+    "Account Received completed-[ 🇻🇪 ]\n"
+    "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯\n"
+    "• Number: +584244951134\n"
+    "• Sell price: 0.90 USD ✓\n"
+    "• Country wait time: 18 hrs ✓"
+)
+
+#: The receipt — the buyer holding the account with its own clock running. It is what a sale
+#: says between the hand-over and the credit, which on a TG-Lion country is eighteen hours, and
+#: it had no word of its own: the fallback sliced the sentence at 22 characters, so the
+#: operator's own screen read *"Account Received compl"*.
+RECEIPTS = {
+    TGLION_RECEIPT: "account received",
+    "📥 - Account received - Number • +447932325217 [ 🇬🇧 ] - Price ( 0.40 ) !": "account received",
+}
+
 REFUSALS = {
     "📵 | Number +447932325217 🇬🇧 rejected due to spam!  🔓 : TGX0gQ": "spam",
     "❄️ - The account +5978219717 is frozen by the company.": "frozen",
@@ -92,6 +110,13 @@ def test_every_refusal_has_a_word(text: str, word: str) -> None:
     assert _said_word(text) == word
 
 
+@pytest.mark.parametrize("text,word", sorted(RECEIPTS.items()))
+def test_every_receipt_has_a_word(text: str, word: str) -> None:
+    """Both buyers' receipts, in their own words. Neither matched anything until 2026-09-10,
+    so both fell to the fallback — and for TG-Lion that cut inside a word."""
+    assert _said_word(text) == word
+
+
 def test_a_refusal_is_read_before_the_receipt_it_was_edited_over() -> None:
     """TG GET refuses by **editing its own receipt**, so the refused bubble still carries the
     words that acknowledged the number. Testing the confirmations first would read a refusal as
@@ -108,13 +133,20 @@ def test_nothing_recognised_is_not_forced_into_a_word() -> None:
 
 
 def test_the_table_is_ordered_refusals_before_confirmations() -> None:
-    """A guard on the property rather than on the list: the three words a *sale* reads by must
-    all sit below every refusal, so no edit can quietly promote one."""
+    """A guard on the property rather than on the list: the words a sale reads by must all sit
+    below every refusal, so no edit can quietly promote one.
+
+    *account received* joins that tail and is deliberately the last of it. TG GET refuses by
+    editing its refusal **over** its own receipt, so one message can carry both; and a receipt
+    that outranked a credit would leave a paid sale still reading as one being waited on."""
     words = [word for _pattern, word in _table()]
-    good = {"verified", "confirmed", "congrats"}
-    first_good = min(words.index(w) for w in good if w in words)
-    assert set(words[first_good:]) <= good, (
+    not_a_refusal = {"verified", "confirmed", "congrats", "account received"}
+    first_good = min(words.index(w) for w in not_a_refusal if w in words)
+    assert set(words[first_good:]) <= not_a_refusal, (
         "a refusal was moved below a confirmation: a refused sale would read as a sold one"
+    )
+    assert words[-1] == "account received", (
+        "the receipt must read below the credit, or a paid sale still says it is waiting"
     )
 
 

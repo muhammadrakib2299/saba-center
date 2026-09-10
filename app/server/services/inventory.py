@@ -469,6 +469,11 @@ def record_manual_sale_state(
     account.availability = Availability.SOLD
     account.held_reason = None
     account.disposition = None
+    # Which hand-over ended this account. Settlement and reconciliation have both written it
+    # for years and this door did not, so an account sold by hand pointed at nothing — which
+    # is what `notifications` reads to tell a stale offer from the one that actually sold it,
+    # and what the drawer follows to draw the sale.
+    account.sold_offer_id = offer_id
     account.updated_at = utcnow()
     audit.account_event(
         session,

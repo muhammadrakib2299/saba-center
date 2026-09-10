@@ -768,6 +768,27 @@ def list_sellers(session: Session) -> list[SellerAccount]:
     )
 
 
+def connected_account(session: Session) -> SellerAccount | None:
+    """The account this app speaks through when nothing names one — the default first.
+
+    A hand sale goes out through the operator's own Telegram, and until now nothing wrote down
+    *which*. `manual_sales.record` left ``offer.seller_account_id`` NULL, and the Sales page
+    follows the connected account (`earned_here`/`earned_by`), which deliberately excludes
+    exactly that — so a number sold by hand was on no option the page offers, *All Accounts*
+    included, and the operator went looking for a sale they had just made and could not find it.
+
+    Same rule and same order as `price_sync.sellers_for` and `list_sellers`, so the account the
+    books name is the account `hand_sale_watch` reads the buyer's reply on. ``None`` when the
+    app holds no Telegram at all, which stays honest: the sale is still recorded, and NULL goes
+    on meaning *"not traceable to an account this app still holds"*.
+    """
+    return session.scalar(
+        select(SellerAccount)
+        .where(SellerAccount.authorized.is_(True), SellerAccount.active.is_(True))
+        .order_by(SellerAccount.is_default.desc(), SellerAccount.created_at)
+    )
+
+
 def set_default(session: Session, phone: str, *, actor: str = "operator") -> SellerAccount:
     """Make this the account the app speaks through when nothing else is named.
 

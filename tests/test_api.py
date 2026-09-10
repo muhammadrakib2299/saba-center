@@ -17,7 +17,7 @@ from app.server.api import schemas
 from app.server.api.schemas import FORBIDDEN_FIELDS
 from app.server.services import auth
 from app.server.worker import run_once
-from tests.conftest import TEST_PASSPHRASE, make_pair, make_session_file
+from tests.conftest import TEST_PASSPHRASE, make_pair, make_session_file, make_sidecar
 
 CSRF = {"X-Requested-With": "tg-sell"}
 
@@ -155,7 +155,11 @@ class TestImportFlow:
     ) -> None:
         source = tmp_path / "delivery"
         make_pair(source, "2385912118")
-        make_session_file(source / "34643850914.session")  # an orphan, on purpose
+        # An orphan, on purpose — and a lone *sidecar* since §209, because a lone session in a
+        # delivery that has readable sidecars beside it is rebuilt and imported now. What this
+        # test is about is the report reaching the operator through the API with a quarantine
+        # in it, so it keeps a quarantine in it.
+        make_sidecar(source / "34643850914.json", "34643850914")
 
         _unlock(client)
         accepted = client.post(

@@ -18162,3 +18162,436 @@ failures and was stopped by the OS. Nothing about that is a test problem: a long
 holds every module it imported and every engine a fixture built, and argon2 wants 64 MiB per
 hash on the way past. `scripts/run_suite_chunked.py` runs the same tests in the same order in
 groups of thirty files, one process each. CI has the memory and still runs `pytest` plainly.
+
+---
+
+## §207 — The buyer answered, and the books never heard
+
+**How it was found.** Not by a test — by the operator reading the Sales page, mid-session:
+*"in this page table have a number 08 Sept 2026 … +584146320674 … Md. Rakib · TG-LioN | API ·
+$0.90 · $0.90 · pending · overdue 27h 53m · nothing recorded. run still pending, but i saw the
+buyer bots coversation the buyer already replied about this number why its not update find the
+out and fix"*.
+
+They were right. TG-Lion had answered at **2026-09-09 03:49:05Z**, seven minutes after that
+sale's eighteen-hour window closed:
+
+    🔴 Deleted +584146320674 No Add
+
+The message was on the record — stored, readable, sitting in `buyer_messages` id 14508 — and
+the books had never looked at it.
+
+**Two faults, and either one alone was enough to keep the sale pending.**
+
+**One: a stored `event_kind` is a snapshot of the parser.** `buyer_history._annotate` stamps the
+kind once, at the moment a message is stored, and `reconcile_from_record` selects on it. A
+sentence the parser learns *afterwards* therefore never reaches a message already on record —
+the row keeps its `NULL` and is invisible to the books for ever. `_TGLION_DELETED` shipped in
+the work pulled onto this machine **today**; the message was stored on the 9th. Nothing was
+ever going to look at it again.
+
+This is not a new discovery. It has been corrected by hand three times — migrations
+`a2c5e81b4d90`, `e9c4d7f21a58` and `d6a2f04b8e15`, the last of whose docstring says plainly
+*"nothing has ever re-derived it"* — and each correction was good until the next pattern
+landed. `docs/TODO.md` has carried the item since §102 with two suggested designs. What settled
+it was that the fourth occurrence cost a real sale, found by a person reading a screen and
+wondering where the money was.
+
+**So the sweep runs on every pass instead of once per migration.**
+`reconciliation.reread_unparsed` re-annotates the rows the parser could not read before —
+`outgoing = 0`, `event_kind IS NULL`, `reconciled_at IS NULL` — and `reconcile_from_record`
+calls it before it selects, so a sentence learned since is applied on *this* pass rather than
+never. The rule is the one migration `d6a2f04b8e15` settled and it is kept for its reason:
+**only ever fill a blank.** A pattern later narrowed must never erase a kind a message already
+has, because that would hide a real sale from reconciliation, which is the failure this whole
+area exists to prevent. A stored kind that is *wrong* is a different problem and wants a
+person.
+
+Not free, and the docstring says so rather than implying otherwise: the blanks that will never
+parse — price lists, mostly — are re-read every time. Measured on the operator's own record,
+**692 blanks, 188 ms for TG-Lion's 435, about 320 ms for all four buyers**, against a job that
+runs six-hourly and after each history sync. The figure will not stay still: the blank set only
+shrinks when a pattern is added and the record grows by ninety days per connected account. If
+it stops being cheap, a parser fingerprint on the row is the next move — more moving parts, and
+not worth them at 320 ms.
+
+**Two: `deleted` was a verdict nothing acted on.** Independent of the first, and it would have
+kept the sale pending on its own. `EventKind.DELETED` was in the parser — with a docstring
+counting 46 of them on the operator's record — and in `services/outcomes`, which already knows
+a deletion puts the number in the `deleted` bucket. It was in neither
+`reconciliation._RECORD_KINDS` nor `_apply`. So a deletion was parsed, stored, and moved
+nothing: the sale stayed pending, the offer kept `unknown`, and the money went on being counted
+as still expected. It joins `rejected` and `frozen` now — the sale is void, the offer closed on
+the buyer's word — because TG-Lion signs into everything it was handed and reports one verdict
+per number, so a deletion arrives *after* the hand-over. The buyer had the account, and nothing
+is coming.
+
+`refusals.apply` is deliberately **not** changed. It files the *account* only for a spam
+refusal, which is what **D62** was written about; widening that to freezes and deletions is a
+decision about stock rather than a bug fix, and it is filed in `docs/TODO.md` instead of taken
+quietly. All four numbers this pass touched are already out of the pool on this machine.
+
+**Verified.** Five new tests in
+`tests/test_a_sentence_the_parser_learns_late_still_reaches_the_books.py`, three of them
+watched fail first — one per fault, plus the credit-shaped version of the first, because the
+same bug in the other direction is a sale that was paid for and never booked (which is exactly
+what BOT - STAR's 1,673 unread messages were in §102). Two more assert what must *not* happen:
+a kind already stored is never overwritten, and a price list stays blank and moves nothing.
+The neighbouring record and reconciliation files re-run green (109).
+
+**Rehearsed on the real database**, on a snapshot taken with SQLite's backup API rather than a
+file copy — the app is running on that file and a WAL copy would have been a torn read. On the
+operator's own 945 sales and 2,772 messages: **19 rows gain a late-learned kind** (12
+`two_step_refused`, 3 `unavailable` — the maintenance sentence D70 taught it — 3 `deleted`, 1
+`rejected`), and **exactly one sale changes**: 933 gains
+`rejected_at = 2026-09-09 03:49:05Z`, the buyer's own moment rather than the moment we noticed.
+No sale is un-verified. No money moves. The other three deletions name numbers with no sale row
+and no account row left, so they change nothing but the record's own honesty.
+
+**It has not run against the live database.** It will on the next reconcile pass after a
+restart, or at once from *Sales → Reconcile*.
+
+**One thing worth writing down that is not a bug.** TG-Lion's balance reads **$0.00** against 79
+sold, which looks alarming beside TG GET's $9.25. The record explains it, in a message that had
+also never been parsed: a **$14.20 withdrawal** on 09 Sept (BEP-20, $0.20 fee, nine-hour VIP1
+access time) and a further request submitted at 13:00 local today. The money was taken out, not
+lost.
+
+---
+
+## §208 — The UI, at the operator's request
+
+Asked for as *"Fix UI and update TODO"*. Three of the four open areas were chosen — the two
+tables that do not fit, the small frontend defects, and the copy pass — and the Dashboard was
+left. One question was put back to the operator first, because `docs/TODO.md` had recorded for
+three sessions that *"which columns give way is the operator's call"*.
+
+**The two wide tables: scroll, and lose nothing.** That was the answer, and it turned the item
+around. The tables have scrolled sideways since `DataTable` learned to sum its columns into a
+`minWidth`; what lost columns was `hideBelow`, which drops them through a CSS media query. At
+the 1369px the operator actually works at, Sales had no *Buyer said* column and Inventory no
+*Worth* — not narrowed, not put away, simply absent, with nothing on screen to say so. The
+difference that decided it: the *View* control does the same job and **says what it hid**.
+`hideBelow` is off on Sales (2 columns) and Inventory (2), and stays for the six other tables
+that use it deliberately.
+
+Verified in the running app rather than reasoned about, at an 892px-wide table: Sales keeps all
+**11** columns, the Sold tab all **13** — *Buyer said*, *Sold* and *Note*, the three this item
+was originally written about — and Inventory all **8**. The page itself never scrolls sideways.
+The pinned Actions column keeps its right-edge shadow while there is more to reach, and at the
+far end the last column ends exactly where Actions begins, with no overlap.
+
+**The Hold/Release confirm dialog: removed, not wired up.** `confirm` was only ever set to
+`null`, so the dialog could not open and the selection bar had always acted immediately. It was
+also never finished — its confirm button read *"Release them"* for the quarantine case and its
+body had no branch for one — so making it appear would have meant inventing the behaviour
+rather than restoring it. Every action it stood in front of is reversible in one click; the two
+that are not, *Clear all data* and *Sign out*, have their own dialogs and their own typed
+phrases. The comment beside the selection bar claiming Hold and Release confirmed with a count
+went with it. A guard that does not run is worse than no guard: it tells the next reader there
+is one.
+
+**Reconcile-by-paste stops inventing a fourth source word.** Both callers sent
+`source: "paste"`, which reached `sales.source` — a word the sale vocabulary does not know, so
+such a sale would print a raw `paste` and fall into an unnamed bucket in the by-source counts.
+They send no `source` at all now and the server's own `buyer_history` stands: a paste is a
+*transport*, not a provenance. No sale on the operator's record carried it, so there is nothing
+to repair.
+
+**A rehearsal stops claiming the buyer answered.** The BUYER dimension fell through to
+`offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal that
+transmitted nothing (`dry_run` skips `submit_account`, where both remaining buyer dialogues
+open) reported that the buyer had replied. It reads *"Not contacted"* now, which is what the
+VERIFICATION dimension had been saying correctly off the same field two branches below.
+
+**The Buyers cards can be read to the end.** Four lines, then **Read the rest**. The toggle
+appears only when something is actually behind the clamp — measured, not guessed from a
+character count, and measured only while clamped, because an open paragraph is its own full
+height and would report nothing to show, taking the way back out with it. These notes run
+402–675 characters and what got cut was the end, which is where the settlement conditions are:
+*"pays only once our session is gone: 'To confirm the account, please l…"*.
+
+**The copy pass is closed, and most of it was already done.** The item named five areas still
+in the app's older voice. Four of them had been rewritten by the sessions since §182 and nobody
+came back to tick it. Measured rather than assumed: the longest operator-facing strings in the
+import wizard (124 chars), the settings rows (118) and the Buyers cards (179) are all `title=`
+tooltips, which are *supposed* to carry the long form, and the readiness sentences are already
+the short-pill / long-sentence pair the item asked for. **Three genuine holdovers, all in the
+run console**: `otp_requested` read *"OTP requested"* while every other part of the app —
+including the dimension derived from that very stage — says **login code**; `classifying` read
+*"Classifying"*, which names our own machinery rather than what the operator is waiting for
+(*"Reading the buyer's reply"*); and the code panel said *"submitted through the authorized
+flow"*, now *"The login code arrived and went to the buyer. It is never shown here and never
+written down."* A stale to-do naming four false targets is worse than no to-do: it sends the
+next session rewriting text that is already right, so `docs/TODO.md` now records what was
+measured.
+
+**Verified.** `tsc -b --noEmit --force` clean (with `noUnusedLocals`), `vite build` clean, and
+every claim above checked in the running app. There is no frontend test framework in this
+project, so those two plus the browser are the gate, exactly as CI runs them.
+
+**Found while reading, filed rather than fixed** — both in `docs/TODO.md`: the first real
+*Clear all data* ran today and files itself as *incomplete* because
+`UpdateUsernameRequest(username="")` on an account with no username raises
+`UsernameNotModifiedError`; and `SESSION.md`'s numbering collided on 2026-09-10, so *§201* now
+names two different sessions three hours apart.
+
+---
+
+## §209 — A `.session` with no `.json` is rebuilt and asked, not shelved
+
+**What the operator asked for**, 2026-09-10, from the Imports page. Import #11 admitted twelve
+and shelved one — `+584149155064`, *broken · sidecar missing*: *"when improt aCCOUNTS if found
+if have sidecar misising issues, then our systam fix the issues and verfiy again then import the
+accounts if there have no others issue"*.
+
+**It was never one number.** `+584149155064.session` is 28 KB of perfectly good Telethon
+session — the auth key, the datacentre, the lot. What it lacks is the registrator's little JSON,
+and `build_credential` refuses an account with no `api_id`/`api_hash`, so the importer shelved
+it as `ORPHAN_SESSION` to wait for a second half that, for a registrator that simply failed to
+write one, is never coming. **297 numbers were in that queue** on the operator's machine — at
+the $0.63 the historical average sale fetched, something like $180 of stock the app was
+refusing to look at.
+
+**Where the credentials come from, and why it is a reading rather than a guess.** A registrator
+writes one application id across a delivery. Measured across all ten folders on this machine:
+
+| | api_id 6 | api_id 4 | other |
+|---|---|---|---|
+| every folder | ~90% | ~9% | 1 or 2 |
+
+`6` is Telegram Desktop's published id and `4` is Android's. So a lone session borrows the
+commonest `(api_id, api_hash)` from its own delivery's readable sidecars —
+`delivery_credentials`, read **once per run**, before the first pair is copied.
+
+**`None` is a real answer.** A delivery with nothing readable to learn from keeps exactly
+today's behaviour: the number waits in quarantine for the half that is missing. An invented
+credential would produce a row that reads as inventory and can never be dialled, which is a
+worse outcome than the honest wait it replaces — and it would break **B2**, whose waiting room
+still resolves when the real sidecar turns up in a later import.
+
+**The rebuilt file, and what is deliberately not in it.** The **number** is the filename, which
+this importer already treats as evidence — `is_plausible` has been checked against it two
+branches above. The **country** comes from the number (**B4**: E.164 is the only trustworthy
+source; `reg_country` is the sidecar's own guess even when there is one). Not written: a proxy,
+so the account is given an exit here rather than dialling over the operator's own IP (**R5**);
+a device fingerprint, because inventing one is a lie told to Telegram; and `twoFA`.
+
+It is written to a real file under `data/inbox/rebuilt/<import_id>/` and copied into the vault by
+`store_pair` like any other, rather than threaded through as an object. Two reasons: the account
+page reads the stored `.json` back, so a rebuilt account would otherwise be the one row with an
+empty sidecar tab; and every step between there and the vault — parsing, the required-field
+check, the credential read — then runs on exactly what a real delivery produces, instead of on a
+second path that has to be kept in step with the first. It carries `rebuilt_by_tgsell: true`,
+a timestamp and a sentence saying what it is, because a file the app wrote must never be
+mistaken for one the registrator wrote — otherwise somebody debugs a device fingerprint that was
+never real. The **row** says so too, in a note, appended and never assigned (§198's rule).
+
+**The cloud password is the one real loss, and it is stated rather than discovered.** A rebuilt
+sidecar has no `twoFA`, so an account that has one reads as though it has none — until
+verification asks Telegram and corrects `twofa_present` from the answer (`verification.py:397`,
+which already did this). The *flag* self-heals; the password does not, so such a number parks as
+`locked_2fa` and the drawer's seven-day reset (**D59**) is the way out. The note on the row says
+so in advance.
+
+**This admits nothing.** That is the property worth stating plainly: a rebuilt sidecar only gets
+the number as far as *being asked*. The account is created `unverified` like every other, the
+session is read, and Telegram decides whether it is stock (**D41**, **D69**) — a refusal sets it
+aside with Telegram's own verdict, exactly as for a pair that came complete. `test_telegram_still_decides`
+is the test that says so.
+
+**The pre-scan had to change with it.** It said *"sidecar file is missing — would wait in
+quarantine for it"*, which is now the one thing that will not happen, and a gate describing the
+old behaviour is worse than no gate. It reads *"no sidecar — one will be rebuilt from the number
+and this delivery's own API credentials (api_id 6), then Telegram decides"*, and a lone session
+in a delivery with nothing to learn from still says it will wait, and now adds why.
+
+**Two existing tests described the world this replaces** — the same shape as §206's nine, and
+found the same way:
+
+* `test_orphans_are_quarantined_and_visible` asserted `(2, 0, 2)` over one lone session and one
+  lone sidecar. **The two halves stopped being symmetrical**: there is no account in a JSON
+  file and nothing can make one, while a session *is* an account with one field missing. It
+  asserts `(2, 1, 1)` now, and still asserts what it was always about — that neither artefact
+  silently disappears.
+* `test_every_artefact_appears_in_the_report` used a lone session as its quarantined artefact.
+  It uses a lone **sidecar**, because the mix it was testing no longer exists.
+
+`test_an_orphan_resolves_when_its_other_half_arrives` needed no change and is the reason to
+check: its delivery holds only the lone session, so there is nothing to borrow from, so **B2**'s
+waiting room is untouched.
+
+**Two more of them turned up in the suite, and neither was an import test.** The first full run
+failed `test_api.py::TestImportFlow::test_import_runs_as_a_task_and_produces_a_report`, whose
+delivery carried a lone session marked *"an orphan, on purpose"* — and reading around it found
+`test_p6_manual_sales_and_scan.py::test_preview_finds_duplicates_orphans_and_unreadables_without_copying`,
+which does the same thing, before its group ran. That is the lesson worth keeping: *"every
+import test file is green"* was measured over files whose names contain **import**, and a
+change to the importer is not confined to them. Both keep their orphan and both take the same
+fix as the other two — a lone **sidecar**, because that is what an orphan is now.
+
+**New tests:** `test_a_session_with_no_sidecar_is_rebuilt_and_asked.py` (9), eight of them
+watched fail before the code existed. Every import test file re-run: 92 green; `test_api.py`
+and `test_p6_manual_sales_and_scan.py`: 47.
+
+**Rehearsed on the operator's own delivery**, read-only, nothing copied:
+`TG-08-New-Fable-10-09-26` previews **13 new** where it previewed 12 new and 1 orphan, and the
+lone session's row names the api_id it will borrow.
+
+### Two faults a review found before any of it was committed
+
+Both sit on the path §209 itself creates: a lone session that turns out to be **unreadable**.
+That is not a corner — it is the shape of the population this change opens the door to. 297
+numbers nobody could read before are about to be read for the first time, and some of them are
+rubbish. Both faults were watched fail first.
+
+**It put its own file on the Quarantine page.** When `read_credential` refuses a session, the
+importer quarantines *both* halves of the pair so neither artefact silently disappears. For a
+rebuilt pair the second half is a file this app wrote ninety milliseconds earlier. The operator
+would have opened Quarantine to find a `584149155064.json` they never supplied, its
+`source_path` a staging directory that no longer exists, for a number whose registrator wrote no
+`.json` at all — the app inventing evidence and then filing it as the operator's. Only the
+session is theirs, so only the session is held; the rebuilt one is discarded. The same guard is
+on the two paths that judge the sidecar itself, where it cannot fire today and costs nothing,
+so the rule stays true if `rebuilt_sidecar` ever changes.
+
+**The staging file leaked on four of five exits.** A cleanup written as a `finally` around the
+copy into the vault covers the path where everything works. It does not cover bad session, bad
+sidecar, no credentials, or duplicate — and *duplicate* is what a second run of the same folder
+does to every number in it. A delivery of the 297 that mostly failed to read would have left
+almost 297 synthesised sidecars sitting under `data/`. The fix is not a fifth `unlink` at a
+fifth exit — a cleanup repeated at every exit is one that will be forgotten at the sixth. It is
+**one `finally` on the run**, sweeping a directory the run owns: `inbox/rebuilt/<import_id>/`,
+per run so two imports at once cannot sweep each other's in-flight file, and swept whatever
+happened, including the exception path that already calls `_mark_failed`.
+
+`test_a_broken_lone_session_does_not_put_our_own_file_in_quarantine` and
+`test_a_broken_lone_session_leaves_no_rebuilt_file_behind`. Import, orphan and quarantine
+files after both: 77 green.
+
+**And then rehearsed for real rather than previewed.** The earlier rehearsal was a read-only
+`preview`, which never writes a rebuilt sidecar, never stores a pair and never reaches any of
+the exits the two faults live on. So a *copy* of `TG-08-New-Fable-10-09-26` was imported end to
+end into a throwaway data directory — the operator's database untouched, no network
+(`verify_after=False`, `check_proxies=False`). **13 found, 13 imported, 0 quarantined**, counts
+reconciling. `+584149155064` comes out `unverified` with api_id `6`, country `ve` off its own
+number, the note on the row, and a real `sidecar.json` in the vault carrying
+`rebuilt_by_tgsell`, the `api_hash` its twelve neighbours use, and the sentence saying what it
+is. The same folder run a second time reports 13 duplicates and leaves the staging directory
+**empty** — that is the leak, demonstrated on the exit that would have hit every number in
+every re-import. The delivery copy came out unchanged (**B20**).
+
+## §211 — The run that opened a second client on a number somebody else was already on
+
+**Found by the operator**, 2026-09-10, on `/inventory?availability=sellable`. They started an
+automatic selling run and the console showed one row and one sentence:
+
+> **1 · 58424…984 · Done · Failed** — VE 58424…984 · Account **Not sent** · Buyer **Not
+> contacted** · Verification — · Revenue — · *"could not connect through its exit: database is
+> locked"* · Timeline 00:00 system *"could not connect through its exit: database is locked"*
+
+Nothing was sent, nothing was spent, and **the exit had nothing to do with it**. `run.logs` has
+the whole sequence, one minute of it:
+
+| when | what |
+|---|---|
+| 11:40:56 → 11:43:01 | `read_login_code` on 58424…984 — waited 125 s, `source: none` |
+| 11:43:02 → 11:45:09 | a second `read_login_code` on the same number — 127 s |
+| 11:44:00.808 | `offer.failed` — 58424…984, *"could not connect through its exit: database is locked"* |
+| 11:44:01.286 | `run.finished` — run 24, tglion, `{'failed': 1}` |
+
+The operator had a hand sale open on that number and asked it for a login code. No code came.
+They closed the sale — which puts the account back to `sellable` — and started a run. The code
+read was **already leased by the worker**, and `manual_sales._abandon_code_reads` says in as
+many words that one already leased is left to finish: there is no way to interrupt a task
+mid-dial. So the run picked the freed number up and opened the account's own Telethon client on
+a `.session` file that already had one. SQLite answers the second connection *"database is
+locked"*.
+
+That the message is `sqlite3`'s and not SQLAlchemy's is how you know which file it is about: a
+SQLAlchemy error carries `(sqlite3.OperationalError)` and the SQL with it. This one is bare, so
+it is Telethon's own session store, not the app's database.
+
+### Two guards should each have caught it, and neither could
+
+**The account lease.** `Account.lease_owner` is what every dialler in the app takes before it
+connects — `verify_account`, `read_login_code`, `scrub_account`, `end_other_sessions`,
+`conversation_scan`, `reset_cloud_password`. A run did not, and neither did the settlement that
+signs an account out. `verification.verify_lease_seconds` was written around this exact rule and
+states the stake plainly: *"a lease that expires mid-dial lets a second worker claim the same
+account, and two Telethon clients on one `.session` corrupt it (B23, I6) — an account destroyed
+to save a few seconds of lock."* A lock is the lucky outcome.
+
+**`worker.claim_one`.** Its docstring says it claims *"the oldest due task whose account is not
+already leased (B23)"*. It read **task** leases, so it could only see work that *names* one
+account. A `sell_run` names none, because a run is a batch over many numbers — the guard written
+for precisely this was structurally blind to the one kind of work that holds several accounts at
+once.
+
+Availability was doing the job by accident until now: a hand sale sets `offered`, a run only
+takes `sellable`, so the two could not meet. **D74** did not create the hole — it widened the
+window by letting the interactive lane and the sell lane run side by side — and *closing the
+hand sale* is what opened it, by putting the number back in reach while a dial on it was still
+in flight.
+
+### What was built
+
+- [x] **`selling.hold_for_the_offer`** — pre-flight's last question and its only write. It takes
+      the account for the length of its turn under an owner named after the run (`run 24`), for
+      `RUN_ACCOUNT_SECONDS + OPERATION_SECONDS`, the same span the safety door already opens.
+      A number somebody else is on becomes an ordinary pre-flight stop: an **aborted** row that
+      reads *"in use by read_login_code right now — nothing was sent, and the number is still
+      sellable; offer it again once that has finished"*. The console shows **Skipped**, not
+      Failed, and **B6** has not spent the number on that buyer. Live offers only — a rehearsal
+      opens no client, and holding a number through one would block the code read the operator
+      is standing over for a conversation that never happens.
+- [x] **The run gives it back** beside `safety.relock(phone)`, where that account's turn already
+      ends, and again in the run's outer `finally` over every eligible number — belt and braces,
+      both owner-checked no-ops for a turn that ended cleanly.
+- [x] **`settlement.settle` holds it too**, and takes it *before* the sale is written, so a busy
+      number is a clean refusal (`settlement.account_in_use`) rather than a sale on the books and
+      a sign-out that did not happen. A run settling its own offer passes its own `lease_owner`,
+      which **renews** the hold instead of being refused by it; a `settle_offer` task arriving
+      alone mints one named after the offer, so a retry re-takes the same hold rather than
+      queueing behind itself. This is the most destructive path there is — one `log_out` call
+      site — and it was dialling with no hold at all.
+- [x] **`claim_one` reads the account lease as well as the task lease**, which makes its
+      docstring true. A task for a number a run is dialling is **not claimed yet** — still due,
+      no attempt burned — instead of claimed, refused with `ConflictError`, and dead on the third
+      attempt with a notice. A quiet wait, which is what it was before the lanes. Tasks with no
+      `account_id` are untouched, so `watch_hand_sale` still polls through a code read exactly as
+      **D74** intended.
+- [x] **Startup gives every held number back.** The hold is released in a `finally`, so only a
+      process that *dies* leaves one — and on this machine that means a power cut.
+      `worker.recover_stale_leases` already gave back expired **task** leases; it now clears
+      **account** leases whatever their expiry says, because nothing can be dialling before the
+      app has started. Without it the operator would come back up to a number the queue would
+      not touch and a run would refuse to offer, for up to twenty-two minutes, with no way to see
+      why.
+- [x] **`_why_the_dial_failed`** — the sentence stops blaming the exit. *"could not connect
+      through its exit: database is locked"* sends an operator to the proxy page for a fault that
+      is not there. A lock on the session file now says what it is; a real exit failure reads
+      exactly as it did before.
+- [x] **`verification.release_lease_held_by(phone, owner)`** — a give-back in a session of its
+      own, for a `finally` that has no open session left. **Owner-checked, not a blind clear**: a
+      hold that lapsed mid-work can already have been taken by somebody else, and clearing it
+      *then* is how two clients end up on one session file — the very thing the hold exists to
+      prevent.
+
+Recorded as **D76** in `docs/DECISIONS.md`.
+
+### Tested
+
+`tests/test_a_run_holds_the_number_it_is_dialling.py` — **16 tests**: the hold taken, refused by
+name, re-taken by its own owner, and lapsing; the give-back, and the refusal to give away
+somebody else's; a live run holding the number at the moment `account_session` is called and
+letting go at the end; a rehearsal holding nothing; **the operator's own case end to end** — a
+leased code read on the number, and the run comes back `skipped_already_tried` with the offer
+aborted, the account still `sellable` and not one message sent; the queue leaving that number
+alone and claiming it the moment the run lets go; the power-cut recovery; the message no longer
+blaming the exit, and still blaming it when it should; and settlement refused with nothing
+written.
+
+Three existing test doubles of `settlement.settle` were updated for the new keyword — the spy in
+`test_a_run_looks_after_itself.py` and two in `test_a_run_counts_as_it_goes.py` mirror the real
+signature and pass it through.

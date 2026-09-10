@@ -348,6 +348,45 @@ def preflight(
     return PreflightResult(True)
 
 
+def hold_for_the_offer(session: Session, account: Account, owner: str) -> PreflightResult:
+    """Take this account's lease for the length of its turn, or name who already has it.
+
+    Pre-flight's last question, and the only one that *writes* — everything above only reads.
+
+    A live offer opens the account's **own** Telethon client to read the login code, and one
+    ``.session`` file will not carry two clients: SQLite answers the second one *"database is
+    locked"*, and the same race can leave the file corrupt, which loses the account outright
+    (**B23**, **I6** — `verification.verify_lease_seconds` was written around this very rule).
+    Every other dialler in the app takes this lease before it connects. A run never did.
+
+    Nothing else was covering it either. The worker's guard (`worker.claim_one`) skips a task
+    whose account is leased, but it can only see tasks that *name* an account — and a
+    ``sell_run`` names none, because a run is a batch. So on 2026-09-10 a run picked up a
+    number the operator had just released from a hand sale while that sale's
+    ``read_login_code`` was still listening on it, and the offer died before its first
+    message with *"could not connect through its exit"* — blaming the exit for a lock it had
+    nothing to do with.
+
+    A stop here is an aborted row like any other pre-flight stop: nothing was sent, **B6**
+    does not count it, and the number is sellable again the moment the other job lets go.
+    """
+    from . import safety
+    from .verification import _acquire_lease
+
+    # The same span the safety door opens for one account's turn, plus the sign-out it
+    # renews for — an offer and the settlement that follows it are one hold, not two. Expiry
+    # is only the backstop for a process that dies mid-offer.
+    seconds = int(safety.RUN_ACCOUNT_SECONDS + safety.OPERATION_SECONDS)
+    if _acquire_lease(session, account, owner, seconds=seconds):
+        return PreflightResult(True)
+    return PreflightResult(
+        False,
+        Verdict.SKIPPED_ALREADY_TRIED,
+        f"in use by {account.lease_owner} right now — nothing was sent, and the number is "
+        "still sellable; offer it again once that has finished",
+    )
+
+
 def _shared_until(account: Account, buyer: Buyer):
     """The date a shared account has to wait for before it can go to this buyer (D57)."""
     from . import possession
@@ -1223,6 +1262,11 @@ async def run_offers(
         )
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
+    #: Who holds an account while this run is dialling it. Named after the run so that the
+    #: stop it causes elsewhere reads *"in use by run 24"* instead of a bare "already
+    #: leased" — the operator standing over a login-code read is told which job to wait for.
+    #: Taken per account in `hold_for_the_offer`, given back below. Live runs only.
+    lease_owner = f"run {run_id}"
     run_started = utcnow()
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
@@ -1258,6 +1302,7 @@ async def run_offers(
                     seller_account_id=seller_account_id,
                     retry_tried=retry_tried,
                     chat_already_open=chat_opened,
+                    lease_owner=None if dry_run else lease_owner,
                 )
                 # One conversation, several accounts. Only what the buyer's own dialogue
                 # marks `once_per_run` is skipped from here on; everything else still runs
@@ -1276,7 +1321,13 @@ async def run_offers(
                     from .settlement import SettlementRefused, settle
 
                     try:
-                        settled = await settle(result.offer_id, actor=actor)
+                        # Under this run's own hold on the account, not a second one: the
+                        # sign-out dials the same session file the offer just used, and
+                        # `settle` would otherwise be refused by the lease its own caller
+                        # is holding.
+                        settled = await settle(
+                            result.offer_id, actor=actor, lease_owner=lease_owner
+                        )
                         result.detail = f"settled: sale #{settled.sale_id}"
                         # Some buyers only look once they are told to. BOT - STAR holds the
                         # number, says "log out then use the button below", and pays
@@ -1296,6 +1347,9 @@ async def run_offers(
             finally:
                 if not dry_run:
                     safety.relock(phone)
+                    # The account's turn is over — offer and settlement both. Anything else
+                    # that wants to dial it (a login-code read, a verify, a scan) may.
+                    verification.release_lease_held_by(phone, lease_owner)
 
             outcome.offers.append(result)
             # After the door, ask the buyer's chat whether it has handed anything back. TG
@@ -1386,9 +1440,12 @@ async def run_offers(
             with contextlib.suppress(Exception):
                 await seller_client.close()
         if not dry_run:
-            # Belt and braces: every window this run opened is shut, crash or no crash.
+            # Belt and braces: every window this run opened is shut, and every account it
+            # held is given back, crash or no crash. Both are owner-checked no-ops for the
+            # accounts whose turn ended cleanly above.
             for phone in eligible_phones:
                 safety.relock(phone)
+                verification.release_lease_held_by(phone, lease_owner)
 
     with session_scope() as session:
         run = session.get(SellRun, run_id)
@@ -1897,6 +1954,25 @@ def _stage_writer(offer_id: int):
     return write
 
 
+def _why_the_dial_failed(exc: Exception) -> str:
+    """What to write on the offer when opening the account's own client did not work.
+
+    Nearly always the exit, and that is what it says. But not always — and *"could not
+    connect through its exit: database is locked"*, which is what run 24 actually put in
+    front of the operator, sends them to the proxy page for a fault that is not there. That
+    lock is SQLite refusing a **second client on the account's own session file**; the
+    network never came into it. `hold_for_the_offer` is what stops it arising at all. This
+    is what it reads like if one ever gets past that anyway.
+    """
+    text = str(exc)[:300] or exc.__class__.__name__
+    if "database is locked" in text.lower():
+        return (
+            "something else was signed in as this account at that moment, so its session "
+            "file was locked — nothing was sent, and the number is untouched; offer it again"
+        )
+    return f"could not connect through its exit: {text}"
+
+
 async def _offer_one(
     gateway,
     seller_client,
@@ -1911,6 +1987,7 @@ async def _offer_one(
     seller_account_id: int | None = None,
     retry_tried: bool = False,
     chat_already_open: bool = False,
+    lease_owner: str | None = None,
 ) -> OfferOutcome:
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
@@ -1923,6 +2000,11 @@ async def _offer_one(
         signs_out_on_duplicate = bool(buyer.signout_on_duplicate)
         account = get_account(session, phone)
         check = preflight(session, account, buyer, dry_run=dry_run, retry_tried=retry_tried)
+        if check.ok and lease_owner is not None:
+            # Live offers only. A rehearsal opens no client (below), so it has nothing to
+            # protect — and holding the account through one would block the login-code read
+            # the operator may be standing over, for a conversation that never happens.
+            check = hold_for_the_offer(session, account, lease_owner)
 
         # Which attempt this is. Declared in P1 and never incremented, so a deliberate
         # re-offer (**B6**, now reachable through `retry_tried`) looked exactly like a first
@@ -2003,7 +2085,7 @@ async def _offer_one(
             return _offer_failed_before_contact(
                 offer_id,
                 phone,
-                f"could not connect through its exit: {str(exc)[:300] or exc.__class__.__name__}",
+                _why_the_dial_failed(exc),
                 actor=actor,
                 run_id=run_id,
             )

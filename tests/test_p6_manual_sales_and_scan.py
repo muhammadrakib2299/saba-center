@@ -93,7 +93,10 @@ def test_preview_finds_duplicates_orphans_and_unreadables_without_copying(
     delivery = tmp_path / "delivery"
     make_pair(delivery, PHONE_A)  # already held → duplicate
     make_pair(delivery, PHONE_B)  # new
-    make_session_file(delivery / f"{PHONE_C}.session")  # orphan
+    # An orphan since §209 means a lone *sidecar*: there is no account in a JSON file and
+    # nothing can make one, while a lone session in a delivery like this one — two readable
+    # sidecars to borrow api credentials from — is rebuilt and imported.
+    make_sidecar(delivery / f"{PHONE_C}.json", PHONE_C)  # orphan
     (delivery / "notaphone.json").write_text("{}", encoding="utf-8")  # unreadable
     before = sorted(p.name for p in delivery.iterdir())
 

@@ -231,6 +231,44 @@ class TestTheDoor:
             assert account.liveness is Liveness.DEAD
             assert sale.price_cents == 100
 
+    async def test_the_sale_carries_the_sentence_the_buyer_sent(self, live_world) -> None:
+        """*Buyer said* reads `Sale.raw_price_line`, and this path wrote ``None`` into it.
+
+        Reconciliation has filled that field since P2, from the credit it reads out of a chat.
+        Every automated sale comes through here instead, and here it was left empty — so a run
+        sale showed **nothing recorded** on both screens while the buyer's own receipt sat in
+        that offer's transcript, one table away. Three of the operator's four sold numbers said
+        it on 10 September, and the fourth spoke only because it was sold by hand with a note.
+        """
+        from app.server.infra.models import Transcript
+
+        _fake, offer_id, _token = live_world
+        receipt = (
+            "Account Received completed-[ 🇻🇪 ]\n"
+            f"• Number: +{PHONE}\n"
+            "• Sell price: 1.00 USD ✓\n"
+            "• Country wait time: 18 hrs ✓"
+        )
+        with session_scope() as session:
+            session.add(Transcript(offer_id=offer_id, messages=[], raw_reply=receipt))
+
+        await settlement.settle(offer_id)
+
+        with session_scope() as session:
+            sale = session.scalar(select(Sale).where(Sale.offer_id == offer_id))
+            assert sale.raw_price_line == receipt
+
+    async def test_a_sale_with_no_reply_on_file_still_says_nothing(self, live_world) -> None:
+        """A silence stays a silence. Nothing is invented to fill the column."""
+        _fake, offer_id, _token = live_world
+
+        await settlement.settle(offer_id)
+
+        with session_scope() as session:
+            assert (
+                session.scalar(select(Sale).where(Sale.offer_id == offer_id)).raw_price_line is None
+            )
+
     async def test_the_archive_is_written_and_hash_verified_before_logout(self, live_world) -> None:
         _fake, offer_id, _token = live_world
         await settlement.settle(offer_id)

@@ -907,6 +907,25 @@ def claim_one(
             )
         )
     )
+    # ...and every account something is *dialling* right now, which is not the same set.
+    #
+    # The line above reads task leases, so it can only see work that **names** one account. A
+    # ``sell_run`` names none — it is one task over a batch — so a run mid-offer was invisible
+    # here, and this guard's own docstring was not true of it. That is how, on 2026-09-10, a
+    # ``read_login_code`` was claimed for the very number run 24 was dialling: two Telethon
+    # clients on one ``.session`` file, and SQLite answered the second one *"database is
+    # locked"*.
+    #
+    # ``Account.lease_until`` is the lease every dialler takes before it connects
+    # (`verification._acquire_lease`), runs included now. Read it here and a task for a number
+    # something else is on is simply **not claimed yet** — it stays due, burns no attempt, and
+    # comes back on a later pass. A quiet wait, which is what it always was before the lanes,
+    # rather than a `ConflictError` three times over and a dead task.
+    busy_accounts |= set(
+        session.scalars(
+            select(Account.id).where(Account.lease_owner.is_not(None), Account.lease_until > now)
+        )
+    )
     crowded_accounts: set[int] = set()
     if exclude_proxies:
         crowded_accounts = set(
@@ -1366,7 +1385,22 @@ def tick_scheduler() -> list[str]:
 
 
 def recover_stale_leases() -> int:
-    """Startup recovery: expire leases a dead process left behind."""
+    """Startup recovery: give back the leases a dead process left behind.
+
+    There are two kinds, and until now only the first was collected. Returns the count of the
+    first, which is what the startup line reports.
+
+    **Task** leases are given back once they have *expired*, unchanged.
+
+    **Account** leases are given back whatever their expiry says, because nothing can be
+    holding one when this process starts: the lease is taken inside a running dial and given
+    back in that dial's ``finally``, so one that survived a restart belonged to a process that
+    is gone. (One app, one data directory — the same assumption the exclusive lane is built
+    on.) Leaving it used to cost only a `ConflictError` on the next dial of that number. Now
+    that both `claim_one` and `selling.hold_for_the_offer` read it, a stale one would keep that
+    number's work off the queue and refuse to offer it — for up to twenty-two minutes after a
+    run interrupted mid-offer, which on this machine means every power cut.
+    """
     now = utcnow()
     with session_scope() as session:
         stale = session.scalars(
@@ -1376,6 +1410,13 @@ def recover_stale_leases() -> int:
             task.state = TaskState.PENDING
             task.lease_owner = None
             task.lease_until = None
+
+        abandoned = session.scalars(select(Account).where(Account.lease_owner.is_not(None))).all()
+        for account in abandoned:
+            account.lease_owner = None
+            account.lease_until = None
+        if abandoned:
+            log.info("startup.accounts_given_back", count=len(abandoned))
         return len(stale)
 
 

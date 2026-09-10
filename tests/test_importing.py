@@ -130,23 +130,32 @@ def test_duplicate_check_happens_before_any_copy(data_dir: Path, tmp_path: Path)
 
 
 def test_orphans_are_quarantined_and_visible(data_dir: Path, tmp_path: Path) -> None:
-    """F1/F2: the predecessor's orphans were invisible by design."""
+    """F1/F2: the predecessor's orphans were invisible by design.
+
+    **The two halves stopped being symmetrical on 2026-09-10 (§209).** A sidecar with no
+    session is still an orphan — there is no account in a JSON file, and nothing can make one.
+    A *session* with no sidecar is an account: the auth key is right there, and the only thing
+    missing is the api credentials, which the delivery's own sidecars supply. So this delivery
+    now imports one and shelves the other, and what this test is *about* — that neither one
+    silently disappears — holds for both.
+    """
     source = tmp_path / "delivery"
-    make_session_file(source / f"{PHONE_A}.session")  # session, no sidecar
-    make_sidecar(source / f"{PHONE_B}.json", PHONE_B)  # sidecar, no session
+    make_session_file(source / f"{PHONE_A}.session")  # session, no sidecar → rebuilt
+    make_sidecar(source / f"{PHONE_B}.json", PHONE_B)  # sidecar, no session → still an orphan
 
     report = Importer().run(source)
 
-    assert (report.found, report.imported, report.quarantined) == (2, 0, 2)
+    assert (report.found, report.imported, report.quarantined) == (2, 1, 1)
     with session_scope() as session:
         rows = session.scalars(select(QuarantineItem)).all()
-        assert {r.reason for r in rows} == {
-            QuarantineReason.ORPHAN_SESSION,
-            QuarantineReason.ORPHAN_SIDECAR,
-        }
+        assert {r.reason for r in rows} == {QuarantineReason.ORPHAN_SIDECAR}
         assert all(r.resolved_at is None for r in rows)
         # Nothing was deleted: the artefact is on disk where the operator can see it.
         assert all(Path(r.stored_path).is_file() for r in rows)
+        # And the half that *is* an account is on the books, saying where its sidecar came from.
+        rebuilt = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert rebuilt is not None
+        assert "Sidecar rebuilt" in (rebuilt.notes or "")
 
 
 def test_an_orphan_resolves_when_its_other_half_arrives(data_dir: Path, tmp_path: Path) -> None:
@@ -268,9 +277,14 @@ def test_proxies_are_deduplicated(data_dir: Path, tmp_path: Path) -> None:
 
 
 def test_every_artefact_appears_in_the_report(data_dir: Path, tmp_path: Path) -> None:
+    """Nothing in the folder is left out of the report, whatever became of it.
+
+    The quarantined half is a lone **sidecar** since §209: a lone session is rebuilt and
+    imported now, so using one here would have tested a mix that no longer exists.
+    """
     source = tmp_path / "mixed"
     make_pair(source, PHONE_A)
-    make_session_file(source / f"{PHONE_B}.session")
+    make_sidecar(source / f"{PHONE_B}.json", PHONE_B)
 
     report = Importer().run(source)
 

@@ -244,16 +244,45 @@ def _refuse_on_a_reply_about_someone_else(session: Session, offer: Offer) -> Non
     )
 
 
+def _what_the_buyer_said(session: Session, offer_id: int) -> str | None:
+    """The buyer's own sentence about this number, off the transcript this run already kept.
+
+    ``Sale.raw_price_line`` is the sentence behind the figure, and it is what the *Buyer said*
+    column on Sales and on Inventory's Sold view reads. Reconciliation has written it since P2
+    — from the credit it reads out of a chat — and this path, the one every automated sale goes
+    through, wrote ``None``. So a run sale showed **nothing recorded** with the buyer's receipt
+    sitting in the transcript two tables away: three of the operator's four sold numbers said
+    it on 10 September, and the fourth only spoke because it was sold by hand and the note was
+    typed in.
+
+    The reply on file is the receipt (``Account Received completed … Sell price: 0.90 USD``) or
+    the refusal that came instead. Truncated to 500 like the other two call sites, and ``None``
+    when there is genuinely nothing — a silence still reads as a silence.
+    """
+    from ..infra.models import Transcript
+
+    transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer_id))
+    said = (transcript.raw_reply or "").strip() if transcript is not None else ""
+    return said[:500] or None
+
+
 def _journal(offer: Offer, step: str) -> None:
     offer.error_code = None
     offer.error_detail = f"settlement:{step}"
 
 
-async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
+async def settle(
+    offer_id: int, *, actor: str = "worker", lease_owner: str | None = None
+) -> SettlementResult:
     """Take one classified offer through the door.
 
     Idempotent by step: re-running after a crash resumes where the journal stopped and
     never double-writes a sale or double-signs-out.
+
+    ``lease_owner`` is passed by a run settling its own offer inline, so the hold it already
+    has on the account is *renewed* here rather than refused. Called on its own — the
+    ``settle_offer`` task — it mints its own, named after the offer so a retry re-takes the
+    same hold instead of queueing behind itself.
     """
     settings = get_settings()
 
@@ -386,6 +415,26 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         else:
             price_cents = 0
         country = account.country_iso
+
+        # Hold the account, the way every other dialler in the app does before it connects.
+        # Step 4 below opens a client on this account's own ``.session`` file, and a second
+        # client on one file is *"database is locked"* at best and a corrupt file — a lost
+        # account — at worst (**B23**, **I6**). `worker.claim_one` keeps two *tasks* off one
+        # account, but a live run is one task over many accounts and is invisible to it, so
+        # signing out a number a run was mid-offer on was never blocked by anything.
+        #
+        # Taken here, before the sale is written, so a busy account is a clean refusal with
+        # nothing changed rather than a sale on the books and a sign-out that did not happen.
+        owner = lease_owner or f"settle {offer_id}"
+        if not verification._acquire_lease(
+            session, account, owner, seconds=int(safety.OPERATION_SECONDS) + 60
+        ):
+            raise SettlementRefused(
+                f"{phone} is in use by {account.lease_owner} right now. Nothing was written "
+                "and the account is untouched — settle it again once that has finished.",
+                code="settlement.account_in_use",
+            )
+
         credential = verification.build_credential(session, account)
         offer.state = OfferState.SETTLING
         offer.stage = OfferStage.SIGNING_OUT
@@ -411,7 +460,7 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 price_cents=price_cents or 0,
                 quoted_price_cents=offer.quoted_price_cents,
                 price_source=price_source,
-                raw_price_line=None,
+                raw_price_line=_what_the_buyer_said(session, offer_id),
                 sold_at=utcnow(),
                 verification_deadline_at=offer.verification_deadline_at,
                 source="app",
@@ -474,6 +523,11 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
     finally:
         if client is not None:
             await client.close()
+        if lease_owner is None:
+            # Ours to give back. A run's hold is not: it covers the whole of that account's
+            # turn and is released by the run itself, after the confirmation press that
+            # some buyers only pay on.
+            verification.release_lease_held_by(phone, owner)
 
     # --- 5. finalise -----------------------------------------------------
     with session_scope() as session:

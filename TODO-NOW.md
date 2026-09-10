@@ -9,102 +9,338 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-10
+## Where this stands — 2026-09-10, afternoon
 
-**§201–§203 are committed** (`d265e5b` and the four before it). **§204, §205 and §206 are
-built and green, not committed yet** — two things the operator asked for in one sitting, and
-the nine red tests that verifying them turned up:
+**§200–§206 are on `main`** — PR #23 merged, `dev` was 0 commits ahead when this session began.
+The two items this file owed on arrival are both closed: the PR landed, and **a Telegram
+account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
 
-| § | What | Decision |
-|---|------|----------|
-| 204 | **Two workflows at the same time.** An import and a selling run now overlap, and so does every other kind of work. The queue runs in **lanes** — one width per kind of work — with a **balancer** on top: free connected accounts, a spread over exits, and a flood wait that halves the lane it was met in | **D74** |
-| 205 | **Another project can read this one.** API keys for a program on this machine, scoped by the same permission matrix people are held to, plus `GET /prices/best` — who pays most for each country right now, independent of stock | **D75** |
-| 206 | **Nine tests were red before any of this started**, all the same gap in **D69**'s landing — and one real bug behind two of them: `GET /imports` counted a set-aside account as *admitted*, so a wholly refused delivery read *"Imported 11 · Admitted 11 · Refused 11"* | **D69** |
+**Baseline before today's work:** `run_suite_chunked.py` — **1,795 passed, 5 skipped, green**.
 
-**New endpoints:** `GET /lanes` · `GET /prices/best` · `GET`/`POST /api-keys` ·
-`GET /api-keys/scopes` · `DELETE /api-keys/{id}`.
-**New settings:** seven lane widths on a **workers** section of Site Settings.
-**Migration:** `c4e8a1f60b93` (`api_keys`). Reversible — the audit log names a key by string,
-not by id, so history survives a downgrade.
-**New screens:** *Settings → Lanes* and *Settings → API keys*.
+**This session built §207 (money), §208 (UI), §209 (the missing sidecar), §210 (the hand
+sale nobody could see) and §211 (the run that dialled a number somebody else was on).**
+
+* All four are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`, `63ab3d2`,
+  `5c2225a`. `dev` is level with `origin/dev`. Suite after §208: **1,800 passed, 5 skipped**.
+* `[!]` **§210 was committed at the operator's request while the full suite was still
+  running** over that tree. Green on everything run directly: its own 23 + 4 new, 25
+  settlement, 22 said-column, 69 reconciliation, 119 across sales, manual sales and inventory;
+  `ruff`, `ruff format` and the secret scan clean. **The full run is the outstanding check** —
+  if it turns anything up it lands on top of `5c2225a`.
+
+The operator also asked about the shared numbers mid-session. That one needed no code — it is
+a switch, answered below.
+
+**Then they ran an automatic run and it failed on a lock.** That is §211, at the end of this
+file, and it is the one thing in this session that could have *lost an account* rather than
+merely mis-reported one.
 
 ---
 
-## Done today
+## §207 — the sale the buyer answered and the books never heard · **committed** `144f6db`
 
-- [x] **§204** the batch scheduler becomes seven lanes (`app/server/lanes.py`), and the loop
-      waits on `FIRST_COMPLETED` instead of `gather`. **A full lane contributes no kinds to the
-      claim**, which is what makes head-of-line blocking structurally absent rather than merely
-      unlikely
-- [x] **§204** the balancer (`services/balancer.py`): a run is claimed only while a connected
-      account is free to take it — *and only while accounts exist*, so a run with none connected
-      is refused by name instead of held for ever; dials spread over exits; a flood wait halves
-      the lane and widens it back a slot at a time (AIMD)
-- [x] **§204** two live bugs that had to go first: `_seller_lock` hung off the running event
-      loop and every task gets its own loop, so **it protected nobody**; and the thread pool was
-      narrower than the lanes total, which would have made them configured wide and silently
-      narrow
-- [x] **§204** `GET /lanes` and a Lanes tab — *queued* apart from *later*, done/h, and the
-      reason a lane is narrow printed in words
-- [x] **§205** API keys: table, service, four routes, a tab. Read-only by default, and
-      read-only is what holding no permissions *means*. A key cannot mint a key. The loopback
-      guard is untouched — **nothing is exposed to the network**
-- [x] **§205** two bugs found in testing: the token parser split on every underscore, and
-      `token_urlsafe` emits them (a key worked or not depending on its random bytes); and the
-      audit log named the wrong actor for a keyed request, because the contextvar can only be
-      set in the ASGI middleware
-- [x] **§205** `GET /prices/best`, the routing answer without owning stock
-- [x] **New tests: 33 green** across three new files; the docs-match test green after API,
-      DATABASE, ARCHITECTURE, WORKFLOWS, env, `.env.example` and README were brought up to date
-- [x] **§206** nine pre-existing red tests fixed, every one verified red at `d265e5b` in a
-      `git worktree` **before** anything was changed — `test_an_import_finishes_its_unreachable_accounts`,
-      `test_p1_verification`, `test_import_active`, `test_sellable_means_it_can_receive_a_code`,
-      `test_the_bell_carries_news`. Two now go through `inventory.refuse_account` instead of
-      staging the old world by hand, which is how they drifted
-- [x] **§206** `admitted` on `GET /imports` excludes the two fates Telegram hands down, and
-      only those — an account the *operator* parked was admitted and is still stock. A test
-      asserts `admitted + refused == imported`
-- [x] **§206** `scripts/run_suite_chunked.py` — the suite in groups of thirty files, one
-      process each. A single pytest over all 162 is killed for memory on this machine
-- [x] `ruff check` / `ruff format` clean · `tsc --noEmit` clean · `vite build` clean
-- [x] Migration `c4e8a1f60b93` rehearsed **up and down on a copy of the real database** —
-      294 accounts and 972 sales intact both ways, table and both indexes correct
+The operator found it on the running app: `+584146320674`, sold to TG-Lion for **$0.90** on
+08 Sept, reading *pending · overdue 27h 53m · nothing recorded* — while the buyer's own chat
+held `🔴 Deleted +584146320674 No Add`, sent **2026-09-09 03:49:05Z**.
+
+Two independent faults, either one enough on its own:
+
+- [x] **A stored `event_kind` is a snapshot of the parser.** Fixed by re-deriving on every
+      pass (`reconciliation.reread_unparsed`), not by a fourth migration. Rule kept from
+      `d6a2f04b8e15`: **only ever fill a blank.**
+- [x] **`deleted` was not a kind the books acted on.** It now joins `rejected`/`frozen`.
+      `refusals.apply` still leaves the *account* alone for anything but spam (**D62**
+      unchanged) — widening that is filed in `docs/TODO.md`, not taken quietly.
+- [x] **5 new tests**, three verified red first. Neighbouring files: 109 passed.
+- [x] **Rehearsed on a snapshot of the real database** (SQLite backup API — the app is running
+      on that file): **19 rows gain a late-learned kind, exactly one sale changes** (933 →
+      `rejected_at = 2026-09-09 03:49:05Z`). No sale un-verified, no money moved.
+
+**[!] It has not run against the live database yet.** It will on the next reconcile pass after
+a restart, or immediately from *Sales → Reconcile*.
+
+## §208 — the UI, as the operator chose it · **committed** `934dbe2`
+
+- [x] **The two wide tables scroll rather than drop.** The operator's call. `hideBelow` is off
+      on Sales (2 columns) and Inventory (2); it stays for the six other tables. Verified in
+      the running app at an 892px table: Sales keeps all 11 columns, the Sold tab all 13,
+      Inventory all 8; the page never scrolls sideways; the pinned Actions column keeps its
+      shadow, and at the far end the last column ends exactly where Actions begins.
+- [x] **The dead Hold/Release confirm dialog is gone** — removed, not wired up: it was never
+      finished, and every action it stood in front of is reversible in one click.
+- [x] **Reconcile-by-paste stops writing `source: "paste"`** — the server's `buyer_history`
+      stands. No sale on record carried it.
+- [x] **A rehearsal stops claiming the buyer answered** — it reads *Not contacted*.
+- [x] **The Buyers cards can be read to the end** — four lines, then *Read the rest*, shown
+      only when something is actually behind the clamp.
+- [x] **The copy pass is closed** — four of its five named areas were already done (measured,
+      not assumed); three genuine holdovers fixed, all in the run console: *OTP requested* →
+      *The buyer asked for the code*, *Classifying* → *Reading the buyer's reply*, and the
+      code panel's *"submitted through the authorized flow"*.
+- [x] `tsc -b --noEmit --force` clean · `vite build` clean · every claim checked in the app.
+
+## The shared numbers · **answered: it is a switch, and it is off** `[!]`
+
+**Asked**, 2026-09-10, from Inventory → sellable: *"ready column have shared number … those
+number don't have permission to start selling automatically or sell by hand … also make them
+like sellable, ready, alive"*.
+
+**Nothing needs building. It is one setting**, and the operator's own call by design:
+**Settings → Site Settings → Selling → *"Hand over an account that is still shared"***.
+
+Rehearsed on a snapshot of the real database:
+
+| | ready | blocked | first blocker |
+|---|---|---|---|
+| as it stands (off) | **6** | **10** | `other_sessions` × 10 |
+| with the switch on | **16** | **0** | — |
+
+- **Selling by hand was never blocked.** `manual_sales` lists only *already sold* and *this
+  availability cannot be sold* as blockers; other devices are a **warning** on the drawer. What
+  the *Ready* column's `shared` pill means is "an automated run will skip this", not "you
+  cannot sell it".
+- **What the switch costs.** A buyer that requires sole possession — TG GET and TG-Lion both
+  do — refuses to credit a number that still has another device on it, and waits a day. That
+  is what the setting is for: it is off so the refusal is not bought by accident.
+- **The free alternative is a few hours away.** Telegram lets a session sign the others out
+  once it is a day old, and the app does it automatically right before the hand-over
+  (**D57**). All ten clear themselves between **11 Sep 00:09** and **12:55 local**: four before
+  02:00, six after 05:00. Left alone they become ready with no refusal risk at all.
+
+**Not switched on.** It changes live selling on real stock with a money consequence, and it is
+one click on a page the operator was already looking at.
+
+## §209 — a session with no sidecar is rebuilt and asked · **committed and pushed** `63ab3d2`
+
+**Asked for**, 2026-09-10, from the Imports page: import #11 admitted 12 and shelved one —
+`58414…064`, *broken · sidecar missing*. **297 numbers were in that queue** on this machine.
+
+- [x] A lone `.session` is rebuilt rather than shelved: number and country from the filename
+      (**B4**), `api_id`/`api_hash` **borrowed from the delivery's own sidecars**. Nothing is
+      invented — a delivery with nothing to learn from still waits, which keeps **B2**'s
+      waiting room honest and left `test_an_orphan_resolves_when_its_other_half_arrives`
+      untouched.
+- [x] Staged in `data/inbox/rebuilt/<import_id>/` so `store_pair` puts a real sidecar in the
+      vault, marked
+      `rebuilt_by_tgsell` with a sentence saying what it is; a note on the row too.
+- [x] **It admits nothing** — the account is created `unverified` and Telegram decides
+      (**D41**, **D69**). `test_telegram_still_decides` says so.
+- [x] The pre-scan stopped saying *"would wait in quarantine for it"*, which is now untrue.
+- [x] **7 new tests**, six watched fail first. **Two existing tests described the world this
+      replaces** and were rewritten (`test_orphans_are_quarantined_and_visible`,
+      `test_every_artefact_appears_in_the_report`) — the same shape as §206's nine. Every
+      import test file: **92 green**. `ruff` and the secret scan clean.
+- [x] **Rehearsed read-only on the operator's own delivery**: `TG-08-New-Fable-10-09-26`
+      previews **13 new** where it previewed 12 new and 1 orphan, and the lone session's row
+      names the api_id it will borrow (`6`).
+
+### The two faults a review of §209 found before it was committed
+
+Both live on the same path — a lone session that turns out to be **unreadable**, which is
+exactly the population §209 opens the door to. Both were watched fail first.
+
+- [x] **It quarantined its own file.** A rebuilt sidecar is scratch this app wrote. On a bad
+      session it was copied to the Quarantine page as though the operator had supplied it,
+      sourced from a staging path deleted moments later, for a number whose registrator wrote
+      no `.json` at all. Now only the session — theirs — is held.
+- [x] **The staging file leaked.** Five paths leave the import between the rebuild and the
+      copy into the vault (bad session, bad sidecar, no credentials, duplicate, crash) and
+      only the last was cleaned up. A delivery of the 297 that mostly failed to read would
+      have left 297 synthesised files under `data/`. The sweep is now **one `finally` on the
+      run**, not a line repeated at each exit, and stages into `inbox/rebuilt/<import_id>/`
+      so two imports at once cannot sweep each other's.
+- [x] **2 new tests**, both red first. §209's file: **9 green**. Import, orphan and
+      quarantine files: **77 green**. `ruff check`, `ruff format` and the secret scan clean.
+- [x] **Two more existing tests described the world §209 replaces** — five in all now. The
+      first suite run found `test_api.py::TestImportFlow::test_import_runs_as_a_task…`, and
+      reading around it found `test_p6_…::test_preview_finds_duplicates_orphans_and_unreadables…`
+      before its group ran. Neither is an "import test file", which is why the earlier sweep of
+      those missed them. Both use a lone **sidecar** as their orphan now, the same fix as
+      §209's other two: the halves stopped being symmetrical. `test_api.py` and
+      `test_p6_…`: **47 green**.
+- [x] **Rehearsed for real, not previewed** — a *copy* of `TG-08-New-Fable-10-09-26` imported
+      into a throwaway data directory (the live database untouched, no network). **13 found,
+      13 imported, 0 quarantined**, counts reconcile. `584149155064` is on the books
+      `unverified` with api_id **6**, country **ve**, the note on the row, and a real sidecar
+      in the vault carrying `rebuilt_by_tgsell` and the borrowed `api_hash`. Run the same
+      folder a second time — 13 duplicates — and **the staging directory is still empty**,
+      which is the leak, on the exit that used to hit every number in a re-import. The
+      delivery copy came out byte-for-byte unchanged (**B20**).
+
+`[!]` **The 297 already in quarantine are not reached by this.** §209 repairs a lone session
+*at import*. To pick the shelved ones up, point the importer at the original delivery folders
+again — the rebuild runs, and the closing step already resolves any open orphan row for that
+number. Filed in `docs/TODO.md` as worth one action on screen instead.
+
+## §210 — the hand sale nobody could see, and the buyer that actually had it · **committed and pushed** `5c2225a`
+
+**Found by the operator**, 2026-09-10, on `/inventory?availability=sold` and `/sales`.
+`+584244951134` was sold by hand into **TG-LioN**, and in the drawer the operator picked
+**NewOne** by mistake. Confirmed against a snapshot of the live database:
+
+* sale **943** — buyer NewOne, $1.20 (NewOne's own VE rate), quote 120, still pending;
+* offer **1292** — `source=manual`, **`seller_account_id` NULL**;
+* offer **1294** — `source=buyer_history`, buyer **TG-LioN**, quote **90**, **no sale on it**;
+* TG-LioN's chat holds all three messages (out `+58…`, `Send Code`, the receipt at 06:42:36).
+
+Four faults, all on the hand-sale path:
+
+- [x] **1 · A hand sale names no account.** `manual_sales.record` never set
+      `offer.seller_account_id`, and `/sales` follows the connected account, where
+      `earned_here` excludes exactly that. That is why the number is on no page the operator
+      can reach. Now `sellers.connected_account` — one rule, and `hand_sale_watch._seller`
+      delegates to it, so the watch and the books cannot disagree about whose Telegram it was.
+      Stamped on the reservation at `start`, filled at `record` only if still blank.
+- [x] **2 · The books cannot be corrected.** Every lookup in `reconciliation._apply` is scoped
+      to the buyer *our row* names, so TG-LioN's own receipt could not reach a sale filed under
+      NewOne — it wrote a second offer instead. `_mistaken_hand_sale` + `_rebook` now move the
+      sale, its offer and the quote onto the buyer whose own message proves it, folding the
+      offer this bug wrote. Six conditions, all required; the price the operator typed is left
+      for the credit to settle (**B19**), and every move is `sale.buyer_corrected` in the audit.
+- [x] **3 · A run sale records no sentence.** `settlement` wrote `raw_price_line=None` while
+      the buyer's receipt sat in the transcript, so *Buyer said* read **nothing recorded**.
+      Now `_what_the_buyer_said` reads that transcript; the RECEIVED branch fills a blank sale
+      too, and the **credit replaces the receipt** — the column asks what the buyer's word *is*.
+- [x] **4 · `sold_offer_id` is never set by a hand sale**, though settlement and
+      reconciliation both set it. `inventory.record_manual_sale_state` sets it.
+
+Plus the screens, as the operator asked today, **all four done and checked in the running app**:
+the **Note** column off the Sold tab, the order **Verified · Sold · Window · Buyer said**,
+*pending* → **waiting** (on Sales too — the tile, the slice control and the toasts; the API's
+`status=pending` is a contract and is untouched), and *Buyer said* reading **account received**
+and then the credit. A new test reads the column order out of `InventoryPage.tsx` so it cannot
+drift back.
+
+### Reaching the rows already written
+
+A message is applied once — `reconciled_at` — and TG-LioN's receipt was applied six hours
+before the fix existed. So `reopen_mistaken_hand_sales` unapplies exactly the messages that
+name a number whose hand sale is filed under a buyer with no record of it, and the ordinary
+pass applies them again through the one implementation. Two migrations fill what the record
+already held: `a3f6d20b8c41` (the sentence, from the offer's own transcript) and
+`b7c5e91a04d2` (`sold_offer_id`, from the sale).
+
+### The second one — `+447368218319`
+
+**The fix found a mistake the operator has not seen yet.** Same shape, four hours later: the
+drawer opened at 10:43:37, the login code was read at 10:43:46, **TG-LioN's receipt landed at
+10:43:57**, and at 10:44:46 the sale was recorded to **TG GET** — which has never mentioned the
+number in its own chat. (Run 22's own offer to TG-LioN, 1297, was **aborted before contact** on
+a proxy failure, so it is not that run's hand-over; it stays on the books as the failed attempt
+it was.) The rebooking moves it to TG-LioN with the rest.
+
+### Rehearsed on a snapshot of the live database
+
+**949 sales, $574.12, 942 verified, 2 refused, 0 adjustments — every one unchanged.** What
+moved: NewOne −1 sale (−$1.20), TG GET −1 (−$0.40), **TG-LioN +2 (+$1.60)**. Offers 1299 → 1298
+(offer 1294 folded). Sales with no sentence 6 → 0. Sold accounts naming no offer 1 → 0. A
+second pass rebooked nothing, so it settles. Both numbers land on `/sales` under *Md. Rakib*.
+
+`[!]` **The migrations have already run on the live database** — the app was restarted at
+17:14 local and `schema.upgraded revision=b7c5e91a04d2` is in `run.logs`. Live now: the three
+run sales read *account received* instead of *nothing recorded*, and no sold account is missing
+its offer. **The rebooking has not run**: it needs a reconcile pass. The running process also
+predates the last two guards in `_mistaken_hand_sale`, so **restart the app first, then press
+*Sales → Reconcile***.
+
+## §211 — the run that dialled a number somebody else was already on · **committed and pushed** `ed65884`
+
+**Found by the operator**, 2026-09-10, from *Inventory → sellable*. One row in the run console:
+`58424…984`, **Done**, **Failed**, *"could not connect through its exit: database is locked"*,
+timeline one line long. Nothing sent, nothing spent — **and the exit was fine.**
+
+`run.logs` has the minute: a `read_login_code` on that number ran 11:43:02 → 11:45:09, and at
+11:44:00 run 24 opened the account's **own** Telethon client on the same `.session` file. SQLite
+answers the second connection *"database is locked"*. (Bare, with no `(sqlite3.OperationalError)`
+prefix and no SQL — which is how you know it is Telethon's session store and not our database.)
+
+The operator had a hand sale open on the number, asked for its code, got none, closed the sale —
+which puts the account back to `sellable` — and started a run. The code read was already leased,
+and `_abandon_code_reads` leaves a leased one to finish because nothing can interrupt a task
+mid-dial.
+
+**Two guards should have caught it and neither could.** The **account lease** is what every
+dialler takes before it connects; a run never took it, and neither did settlement. And
+**`claim_one`** — whose docstring says it skips a task "whose account is already leased" — read
+*task* leases, so it could not see a `sell_run`, which names no account because it is a batch.
+`verify_lease_seconds` already spells out the stake: two clients on one `.session` can **corrupt
+it**, which loses the account. A lock was the lucky outcome.
+
+- [x] **`selling.hold_for_the_offer`** — the run holds each number for its turn, under `run 24`.
+      A number somebody else is on is an ordinary pre-flight stop: **Skipped**, naming the job to
+      wait for, nothing sent, still sellable, and **B6** has not spent it. Live offers only.
+- [x] **Given back** beside `safety.relock`, and again in the run's outer `finally`.
+- [x] **`settlement.settle` holds it too**, *before* the sale is written — a busy number refuses
+      cleanly (`settlement.account_in_use`) instead of leaving a sale on the books with no
+      sign-out. A run passes its own owner, which renews rather than fights.
+- [x] **`claim_one` reads the account lease as well**, so a task for a number a run is on simply
+      waits — still due, no attempt burned — instead of failing three times into a dead task.
+      Tasks with no `account_id` are untouched, so `watch_hand_sale` still polls (**D74**).
+- [x] **Startup gives every held number back** — `recover_stale_leases` now clears account leases
+      whatever their expiry. **This one is for this machine:** the hold is released in a
+      `finally`, so only a power cut leaves one, and a stale one would keep that number off the
+      queue and out of a run for up to twenty-two minutes with no way to see why.
+- [x] **The message stops blaming the exit** for a lock on the session file.
+- [x] **16 new tests** in `test_a_run_holds_the_number_it_is_dialling.py`, including the
+      operator's own case end to end. Three existing `settle` spies updated for the new keyword.
+- [x] Written up as **§211** in `SESSION.md` and **D76** in `docs/DECISIONS.md`.
+
+`[!]` **Nothing here needs a migration and nothing touches the running database.** It takes
+effect on the next app restart. Until then a run can still collide — so if a hand sale's code
+read is in flight, wait for it before starting a run.
 
 ## Next, when the work resumes
 
-- [ ] **1 · `[!]` Commit and push**, then PR into `main` with §200–§206.
-- [ ] **2 · `[!]` Connect a Telegram account.** `seller_accounts` has been empty since
-      2026-09-09 16:34 (`seller.deleted`), so a run refuses with `run.no_seller` and the
-      hand-sale watcher has no chat to read. **The Lanes panel now says this in words** — the
-      sell lane reports *"no connected Telegram account can sell"* rather than looking idle.
-- [ ] **3 · `[!]` TG GET is under maintenance.** That is what §203 was found on. Nothing to
-      fix; the run stops cleanly and says so until the bot is back.
-- [ ] **4 · One real clear, watched.** The Telethon half of `scrub()` has only ever run against
-      the fake. Do the first one on a number that is not going to a buyer today.
-- [ ] **5 · Watch the lanes under a real import.** Everything in §204 is proved against fake
-      handlers and an in-memory Telegram. The numbers worth reading on the first real delivery:
-      does the verify lane hold four, does the import lane keep moving beside it, and does
-      anything narrow itself (the note on the row says why).
-- [ ] **6 · From §200:** NewOne's selling path (`send-code` → `sign-in` → `check-password`),
-      routing on `high_freeze_risk`, the per-country verification delays, `GET /dashboard`.
-- [ ] **7 · From before:** the Dashboard still scrolls; Inventory and Sales are wider than a
-      laptop window.
+- [~] **1 · §209 is committed and pushed** — `63ab3d2`, `dev` is level with `origin/dev`.
+      The final full suite is still running over exactly that tree; **the PR is not opened
+      until it comes back green.** Pre-commit ran the secret scan, `ruff format --check` and
+      `ruff check`: all clean.
+      The run before it came back **1,808 passed, 5 skipped** with a single failure —
+      `test_api.py`'s import flow, since fixed and re-run green — and every other group green,
+      `test_p6` included. Next, on green: **PR `dev` → `main`**, carrying §207, §208 and §209.
+- [ ] **2 · `[!]` The scrub's username step.** The first real *Clear all data* ran today and
+      files itself as *incomplete* over a step that did nothing wrong:
+      `UpdateUsernameRequest(username="")` on an account with **no username** raises
+      `UsernameNotModifiedError`. Most registrator stock has no username, so most clears will
+      report this. `photos()` two functions above already has the shape — look first, return
+      early. Filed in `docs/TODO.md`. **Small.**
+- [ ] **3 · `[!]` No sellable stock.** 2,256 accounts: 2,200 set aside, 51 sold, 5 locked 2FA.
+      The 09 Sept delivery (`TG-2FA-03-84-07-SEPT-26`, 1,533 pairs) came back **1,484 dead, 42
+      unreachable, 0 alive**. Telegram answered, so this is the stock, not the exits.
+- [ ] **4 · `[!]` `SESSION.md` has two §201s.** The numbering collided on 2026-09-10 —
+      `## 197`…`## 203`, then `## §199`…`## §202`, then `## §204`. Every cross-reference
+      written from here is ambiguous until it is settled. Filed in `docs/TODO.md`.
+- [ ] **5 · Watch the lanes under a real import** (from §204) — everything in it is still
+      proved only against fakes.
+- [ ] **6 · From §200:** NewOne's selling path, routing on `high_freeze_risk`, the per-country
+      verification delays, `GET /dashboard`.
+- [ ] **7 · Still open on screens:** the Dashboard scrolls (the one UI area not chosen today);
+      the account drawer's twelve sections want tabs.
 
 ## Owed to the operator
 
-`[!]` **PR into `main`.** `dev` is ahead by everything since `e61efc0` (PR #19), including
-§200–§206.
+`[!]` **TG-Lion's $0.00 balance is not lost money.** The record explains it, in a message that
+had never been parsed either: a **$14.20 withdrawal** on 09 Sept (BEP-20, $0.20 fee, VIP1
+nine-hour access) and another request submitted today at 13:00 local. TG GET holds **$9.25**
+against 63 sold.
 
-`[!]` **`data/app.db` is already on `c4e8a1f60b93`.** Building this ran the app against the
-real data directory a few times, and `ensure_schema()` migrates on start — so the `api_keys`
-table is already there rather than arriving at your next start. Nothing else was touched and
-nothing is lost: the migration only creates a table, and the same one was rehearsed up and
-down on a **copy** (294 accounts, 972 sales, intact both ways). Worth knowing only because
-the schema moved without you starting the app.
+`[!]` **The first API key is still to be minted by hand** — *Settings → API keys → New key*,
+every scope off for a read-only one. Shown once, stored as a hash. Nothing on the network can
+reach it; the loopback guard applies to keys as it does to the browser.
 
-`[!]` **The first API key is minted by hand.** *Settings → API keys → New key*, leave every
-scope off for a read-only one, and copy it then — it is shown once and stored only as a hash.
-The other project sends it as `X-API-Key`. Nothing on the network can reach it: the loopback
-guard applies to keys exactly as it does to the browser.
+**Last saved** 2026-09-10, evening. §207–§211 are committed and pushed on `dev`, through
+`ed65884`, and `dev` is level with `origin/dev`. The app is **not running** — nothing is on
+:8765 — so **restart it** to pick §211 up.
 
-**Last saved** 2026-09-10, with the full suite running.
+`[!]` **§211 was committed at the operator's request with the full suite part-way through.**
+Green on everything that ran: its own 16, plus batches 1–2, 4, 6, 7 and 8 — **763 tests, no
+failures** — and `ruff check`, `ruff format --check` and the staged secret scan all clean.
+**Two batches were killed with no summary line, not failed**: files 25–36 and 49–60. That is
+memory, not a red test — another project on this machine (`Saba Center/saba-mobela`) was
+running its own test processes at the same time, and the chunked runner exists because a
+single long pytest already outgrows this box. **Owed: re-run those twenty-four files alone.**
+Six of them touch selling or settlement and are the ones to look at first —
+`test_a_number_that_did_not_sell_lands_where_the_buyer_put_it`,
+`test_a_number_the_buyer_already_has_moves_on`, `test_a_receipt_is_not_a_reply_nobody_read`,
+`test_a_refusal_after_the_handover_is_read`, `test_a_refused_sale_is_not_money`,
+`test_a_refused_sale_stops_being_pending`.

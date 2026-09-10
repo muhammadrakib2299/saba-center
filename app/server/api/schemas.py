@@ -14,7 +14,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
 
 from ..domain.phones import country_name, dial_code_for, mask
 from ..infra.db import iso_millis
@@ -420,19 +427,42 @@ class ExitOut(BaseModel):
 
 class BulkAction(BaseModel):
     action: str = Field(
-        pattern="^(hold|release|quarantine|verify|refresh_exit"
+        pattern="^(hold|release|quarantine|verify|refresh_exit|set_exit|end_sessions|scrub"
         "|frozen|banned|dead|deleted|waiting|duplicate)$"
     )
     """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
     ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
     country) and re-verifies it; the six fates — ``frozen`` · ``banned`` · ``dead`` ·
     ``deleted`` · ``waiting`` · ``duplicate`` — set an account aside with a recorded
-    disposition, and every one of them is reversed by ``release``."""
+    disposition, and every one of them is reversed by ``release``.
+
+    ``set_exit`` · ``end_sessions`` · ``scrub`` are three of the registrator console's four
+    per-account buttons, over a selection instead of over one account: point them all at one
+    typed exit line and prove it, sign every *other* device out of each, and clear each back
+    to what a fresh signup looks like. Each is the single-account route's own service called
+    once per phone — same guards, same audit line, same queued task — so a batch can refuse
+    one number without abandoning the rest. The console's fourth button, *Sign out*, has no
+    bulk form on purpose: here a sign-out **is** the sale, and settlement is the one door
+    (**B7**, **I3**)."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
     until: Utc | None = None
     """For ``waiting`` only: when the wait ends. The hourly sweep releases the account then
     and re-checks it, so the date is acted on rather than remembered (**D57**)."""
+    line: str | None = Field(default=None, min_length=3, max_length=255)
+    """For ``set_exit`` only: ``host:port`` or ``host:port:username:password``, the line a
+    provider published. Required there and refused as a request rather than discovered as a
+    skip — an empty box is not an instruction to clear every selected account's exit."""
+    kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
+    """For ``set_exit`` only: the transport that line speaks."""
+
+    @model_validator(mode="after")
+    def _line_belongs_to_set_exit(self) -> BulkAction:
+        if self.action == "set_exit" and not (self.line or "").strip():
+            raise ValueError("set_exit needs the exit line to point these accounts at.")
+        if self.action != "set_exit" and self.line is not None:
+            raise ValueError("line is only read by set_exit.")
+        return self
 
 
 class ImportRequest(BaseModel):

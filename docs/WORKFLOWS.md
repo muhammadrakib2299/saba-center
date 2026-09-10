@@ -14,7 +14,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | A | Import and verify | Operator gives a local path | Yes |
 | B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
 | B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |
-| B3 | **Prepare one account** — a new exit, the other devices, *clear all data* | Operator, from the drawer's Actions tab or the row's `…` menu | The exit and the devices, yes. **The clear is not** — it deletes at Telegram |
+| B3 | **Prepare an account, or a selection of them** — a new exit, the other devices, *clear all data* | Operator, from the drawer's Actions tab, the row's `…` menu, or the selection bar's `⋯` | The exit and the devices, yes. **The clear is not** — it deletes at Telegram |
 | C | Country full → retarget | A buyer says a country is full | Yes |
 | D | Real-time prices | Channels every 60s, bots hourly, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
@@ -439,12 +439,28 @@ The fifth — a cloud password we do not hold — has its own way out since **D5
 cloud password* in the account drawer asks Telegram, the account waits seven days under
 *Waiting · twofa_reset*, and the sweep finishes it.
 
-## 4c. Workflow B3 — prepare one account
+## 4c. Workflow B3 — prepare an account, or a selection of them
 
 *Goal: the three things done to a number **before** it is handed to anybody, none of which is a
 sale and none of which may touch the credential (**D68**).*
 
-Reachable from the same two places: the account drawer's **Actions** tab, and the row's `…` menu.
+Reachable from three places: the account drawer's **Actions** tab, the row's `…` menu, and — since
+**D71** — the selection bar's `⋯`, over every number the operator ticked.
+
+**Over a selection they go through one door**, `POST /accounts/bulk` with `set_exit` ·
+`end_sessions` · `scrub`, and that door is a **loop over the same services the single-account
+routes call** rather than a second implementation: the same guards, the same audit line, the same
+queued task per account. What the batch adds is what to do when one number refuses — it refuses
+that one, by name, under `skipped`, and keeps going. Two things are decided before the loop
+starts: a `set_exit` line is parsed once, so a malformed line is one `422` that writes nothing
+rather than the same skip repeated per account; and `end_sessions` is checked against `sell.run`,
+which its per-account route carries, because a batch must never be the cheaper way past a
+permission.
+
+**There is no bulk sign-out.** Here a sign-out *is* the sale (§6), so the selection bar's *Sign
+out* opens the batch hand-sale on stock that has not sold, and its one destructive form is
+finishing sales whose sign-out never completed — `POST /offers/{id}/settle` per offer, the resume
+that already existed, idempotent, through the same token, archive and safety window.
 
 ```
   Change proxy…                            POST /accounts/{phone}/exit {line, kind}
@@ -462,7 +478,10 @@ Reachable from the same two places: the account drawer's **Actions** tab, and th
 
   Sign out other devices                   POST /accounts/{phone}/sessions/end
         └─ D57, unchanged: from the account's own connection, before a hand-over
-           and never after one, and Telegram refuses it for a day after signup
+           and never after one, and Telegram refuses it for a day after signup.
+           Nobody has to remember that date: the hourly `possession_sweep` does
+           it the moment the day is up and the row goes ready on its own, so this
+           button — and its bulk form — are ways of asking *sooner*
 
   Clear all data                           POST /accounts/{phone}/scrub   → 202
         │  typed confirmation: CLEAR

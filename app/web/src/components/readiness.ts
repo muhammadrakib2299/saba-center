@@ -35,10 +35,17 @@ const BLOCKER: Record<BlockerKey, { pill: string; sentence: string }> = {
   credentials: { pill: "no API credentials", sentence: "no API credentials" },
   exit: { pill: "exit not working", sentence: "exit not working" },
   alive: { pill: "not verified yet", sentence: "not verified yet" },
-  // "another device", not "another session": the operator reads it beside a sale the app
-  // *did* sign out of, and the word has to point away from us — it is the registrator's
-  // phone, or an earlier buyer's attempt, and D57 signs it out before the hand-over.
-  other_sessions: { pill: "another device", sentence: "another device is still signed in" },
+  // **shared** in the pill, the whole sentence on hover. "Another device" was the pill for a
+  // while and it was accurate and useless: it is what the *sentence* says, at pill length, so
+  // the column read as a description rather than as a state with a name. *Shared* is the
+  // operator's own word for it and it names the thing — this account is not ours alone yet —
+  // which is what makes it a state worth filtering the column by.
+  //
+  // The sentence keeps "another device" rather than "another session": the operator reads it
+  // beside a sale the app *did* sign out of, and the words have to point away from us — it is
+  // the registrator's phone, or an earlier buyer's attempt, and D57 signs it out before the
+  // hand-over.
+  other_sessions: { pill: "shared", sentence: "another device is still signed in" },
   // Not "2FA password missing", which Inventory used to say: what is missing is the *cloud
   // password*, and calling it a 2FA password reads as though a six-digit code went astray.
   twofa: { pill: "no cloud password", sentence: "cloud password we do not hold" },

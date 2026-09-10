@@ -10,62 +10,57 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-08, 14:50 local (08:50Z)
+## Where this stands · 2026-09-10, 06:15 local (00:15Z)
 
-*Read from `data/app.db` (read-only), from `git` after a `fetch`, and from the migration files
-themselves, not from memory. Replace this block each session rather than appending to it; the
-dated entries below are the history.*
+*Read from `data/app.db` (read-only), from `git` after a `fetch`, from the migration files
+themselves and from `hostname` — not from memory. Replace this block each session rather than
+appending to it; the dated entries below are the history.*
 
-> ⚠️ **There are two machines, and this block is now written from the other one.** The
-> paragraph that stood here said the previous reading "named the wrong machine" and concluded
-> **"there is one working copy"**. That was written on **DESKTOP-IPQ2GLC** (`D:\SB Projects\…`)
-> and was right about itself — but wrong about the world. `hostname` here is
-> **DESKTOP-1USL5GS** at `D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation`, the very path
-> it called non-existent. §194 settled it: **code travels between the two, data and `.env` do
-> not.** Every figure in the data table below is *this* machine's and does not describe the
-> other. A reading that cannot say which machine it came from is not a reading.
+> **This is DESKTOP-IPQ2GLC**, at `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`. The block
+> that stood here was written on **DESKTOP-1USL5GS** (`D:\Projects\SB Pro\…`) and every figure in
+> its data table was that machine's. §194 settled the rule and it still holds: **code travels
+> between the two, data and `.env` do not.** The two data tables are not versions of one reading —
+> 77 accounts and 923 sales there, 290 and 925 here — and neither describes the other.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev`, **level with `origin/dev`** at `e6a507e`, and **ahead of `main` by every commit since `e61efc0`** (PR #19, level since §185). That merge is still owed — PR #20. No count is given: a commit that records one moves it |
-| **Uncommitted** | nothing. §194, §195 and §196 went out as `2277a01` (the work and the documents) and `e6a507e` (the checkpoint), both pushed |
-| **Tests** | **Phases 1–3: 1,587 passed · 5 skipped · 0 failed**, complete. **Phases 4–7 and §195–196: no complete run** — four attempts killed by memory pressure at 53%, 57% and in chunks, all with **0 failures**. Every phase's own tests and its regression neighbours pass; collection is clean at **1,618 tests · 146 files · 0 errors** |
-| **Gates** | `ruff check` and `ruff format --check` clean, **243 files**. `tsc --noEmit` clean. `vite build` builds, with Chrome open |
-| **Schema** | **50 revisions, one root, one head `d2f8b6c41e93`** — verified by walking the `down_revision` chain, not by trusting a count. The chain is linear, no forks. This database is at the head. *(An earlier note said 48; it was wrong.)* |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored; `scan_secrets.py --tracked` clean. The purge of the two leaked strings (`3de426f`, `f3e3c49`) from history is **still owed** and is the operator's to run |
-| **The machine** | 8 GB, and about **0.6 GB free with the app and Chrome up**. One suite at a time, and not beside the app. Windows Defender scans every temp database the suite makes, which is why a full gate takes ~25 min here rather than the documented ~9 |
+| **Branch** | `dev`, **level with `origin/dev`** at `47c9471` (0 ahead, 0 behind). **`main` has caught up**: it is at `34c4642`, a merge of `dev`, so the gap is now **2 commits** — `8a41f4a` (find Python and Node where they are) and `47c9471` (D68/D69/D70). PR #20 as described in the last block is **done**; the two above are the next merge |
+| **Uncommitted** | §199's work, about to go out: five source files, four documents, one new test file |
+| **Tests** | **§199's own: 15 new + 84 regression, all passing** — and the docs and UI-contract suites with them. A **full `pytest -q` has still never completed on either machine**: the last attempts died on memory pressure, with 0 failures. Collection is clean — **1,715 tests across 157 files, 0 errors**, verified here |
+| **Gates** | `ruff check` and `ruff format --check` clean, **257 files**. `tsc --noEmit` clean. `vite build` builds |
+| **Schema** | **52 revisions, one root `83dddbc1496f`, one head `b7c2e91d4a68`** — verified by walking the `down_revision` chain, not by trusting a count. Linear, no forks. This database is at the head. *(The last block said 50 / `d2f8b6c41e93`, which was true of the code at `e6a507e`.)* |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored (`.gitignore:38`, `:72`); `scan_secrets.py --tracked` **clean**. The purge of the two leaked strings (`3de426f`, `f3e3c49`) from history is **still owed** and is the operator's to run |
 
-**This machine's data, at 08:50Z.** *(DESKTOP-1USL5GS. The other machine's figures were 226
-accounts and 904 sales; none of that is here.)*
+**This machine's data, at 00:15Z.** *(DESKTOP-IPQ2GLC.)*
 
 | | |
 |---|---|
-| **Stock** | **77 accounts** — 21 sellable, **32 sold**, 24 unverified. By liveness: 21 alive, 32 dead, 24 unknown. Four sold today through the app |
-| **Refused by Telegram** | **420 quarantine items** — 418 `dead_session`, 2 `bad_sidecar` |
-| **Exits** | **284 proxy rows**, 77 retired, **283 `ok` and 1 `dead`** by health; 77 are assigned to accounts, one each. **The kookeey question is answered** — §190 proved the *probe* was at fault, not the credential, and the exits answer |
-| **The books** | **923 sales / $553.12**. By buyer: TG-LioN **429 / $291.45**, TG GET **349 / $261.32**, BOT - STAR **145 / $0.35**. By source: `buyer_history` 919, **`app` 4** — the first four sales this installation made itself |
-| **Prices on sales** | `bot_field` 778, **`button` 1**, `unstated` **144**. That single `button` row is §191 working live; the 144 are BOT - STAR's history, and fill in as receipts come back |
-| **Sellers** | **two connected accounts** — `8801611345818` *Md. Rakib* (authorised, active, the default) and `8801351643115` *`..`* (neither). The books split **809 sales to `..` against 114 to Md. Rakib**, which is why §195's *Account* column exists |
-| **Prices** | **490** live buyer-country prices, 4,837 price-history rows |
-| **The worker** | queue empty — 1,310 done, 1 dead, none queued or leased. Database **10.8 MB**, 16 backups on disk |
+| **Stock** | **290 accounts** — **7 sellable**, **48 sold** (29 with no fate, 19 also carrying `dead`), **235 quarantined as `dead`**. By liveness: 15 alive, 241 dead, 34 unknown. From **5 imports** |
+| **The 7 sellable** | **4 of them are shared** — another device signed in — and all four are inside Telegram's one-day window, due **18:09Z to 19:45Z today**. `possession_sweep` last ran **23:24:32Z** and has **0 overdue**; 10 `end_other_sessions` tasks have completed. The other 3 are ready |
+| **Ready for nobody** | **0 connected seller accounts.** Every ready number is ready for nobody, which is the banner the Inventory page draws — this installation cannot make a sale until a Telegram account is connected |
+| **Refused by Telegram** | **397 quarantine items** — 394 `dead_session`, 2 `bad_sidecar`, 1 `orphan_session`. Since **D69** a refusal keeps its account row and reads under *Dead* |
+| **Exits** | **292 proxy rows** — 288 `ok`, 3 `unknown`, 1 `dead`. **97 are assigned** to accounts |
+| **The books** | **925 sales / $557.77**, every one `verified`, none rejected or blocked. By buyer: TG-LioN **435 / $297.25**, TG GET **346 / $260.52**, BOT - STAR **144 / $0.00**. By source: `buyer_history` **924**, `app` **1** |
+| **Prices on sales** | `bot_field` 781, `unstated` 144 — the BOT - STAR history, which fills in as receipts come back |
+| **Prices** | **662** live buyer-country prices, 6,709 price-history rows, 7 alerts |
+| **The worker** | queue **empty** — 1,747 done, 2 dead, none pending or leased. Database **11.5 MB**, **29 backups** on disk |
 | **People** | 1 user, the owner `rakib06` |
+| **The machine** | 8 GB. One suite at a time, and not beside the app. Windows Defender scans every temp database the suite makes, which is why a full gate takes ~25 min here rather than the documented ~9 |
 
 **Next, in order.** The build sequence in [`docs/TODO.md`](docs/TODO.md) is **finished — all 26
 steps**. What remains is not a phase:
 
-1. **The full `pytest -q` gate**, owed since Phase 4 and now owed for §195 and §196 as well.
-   Close the browser first. Adding the pytest temp directory to Defender's exclusions would
-   take it from ~25 minutes to ~9.
-2. **Sign in** — §196's restart locked the vault, so nothing since §195 has been seen on a
-   screen.
-3. **Merge `dev` into `main`** (PR #20), and **purge the two leaked strings** from history.
-   Both are the operator's.
+1. **Connect a Telegram account.** Nothing else on this list changes what the screen says: 3 ready
+   accounts, 0 sellers, and a page that says so in a banner. This is the block on selling here —
+   not the exits, which answer (288 of 292 `ok`).
+2. **The full `pytest -q` gate**, owed on both machines. Close the browser first. Adding the pytest
+   temp directory to Defender's exclusions would take it from ~25 minutes to ~9.
+3. **Merge `dev` into `main`** — 2 commits, plus §199 — and **purge the two leaked strings** from
+   history. Both are the operator's.
 
-[`TODO-NOW.md`](TODO-NOW.md) holds the step the current work is on. What blocks *selling* is no
-longer the exits: 52 of the 77 numbers here have never been verified, and `disposition` is NULL
-and `twofa_present` 0 on every row, because nothing has yet got through a sign-in to record one.
+[`TODO-NOW.md`](TODO-NOW.md) holds the step the current work is on.
 
 ---
 
@@ -17647,3 +17642,99 @@ screens were each spelling them their own way.
 **Tests.** Six, including the sentence itself, that ordinary patience is *not* maintenance, that
 the number is never sent, that the run stops on the first of two, that the number is still eligible
 afterwards without `retry_tried`, and that the transcript says why in the buyer's own words.
+
+---
+
+## §199 · The four actions reach a whole selection, the row menu keeps what is only its own, and *Ready* is a filter · 2026-09-10
+
+**Asked.** Four things, in the order they arrived. (1) On `?availability=sellable`, the selection
+bar's *More* should hold *change proxy · sign out · clear all data · sign out from all devices* —
+the registrator console's four buttons, over the ticked rows. (2) Then, from the screenshot of the
+row's `…` menu: remove *Open details*, *Sell by hand*, *Verify now* and *Try a fresh exit* —
+*"i don't [want] these options"*. (3) Put a filter on the **Ready** column heading, whose values
+are *ready* and *shared*, where shared means another device is signed in to the same account.
+(4) Twenty-four hours after a number is registered, sign the other devices out automatically and
+let it become sellable.
+
+**Done.**
+
+**(1) Three of the four reach a selection through the door that already existed.**
+`POST /accounts/bulk` learnt `set_exit`, `end_sessions` and `scrub`. Every one of them is a loop
+over the *same service the single-account route calls* — `proxies.assign_to_account` + a queued
+verification, `manual_sales.end_other_sessions_now`, `scrubbing.queue` — so the guards, the audit
+line and the task are the ones already tested, and the only new decision is what a batch does when
+one number refuses: it refuses that one by name under `skipped` and does the rest. Two things
+happen before the loop. A `set_exit` line is parsed once, so a bad line is one `422` that writes
+nothing instead of the same skip three times; and `end_sessions` is checked against **`sell.run`**,
+which its per-account route carries and this one does not — a batch must not be the cheap way past
+a permission.
+
+The bar's `⋯` gained *Sign other devices out*, *Change proxy…*, a **Clear them** group holding
+*Clear all data*, and a **Finish the sale** group. `ChangeExitDialog` and `ClearAllDialog` now take
+`phones: string[]` instead of one phone and are the same components the drawer's Actions tab and
+the row menu open — one dialog, three callers, one set of words. The many-account exit dialog says
+out loud what one account's does not need to: all of them would then dial through **one address**,
+which is the thing a per-account exit exists to avoid.
+
+**The fourth button was not copied, and that is the one deliberate divergence from the ask.**
+There, *Sign out* is a bare `log_out`. Here a credential is destroyed by exactly one thing —
+settlement, for an account a confirm token names, after the sale row is written (**B7**, **I3**) —
+so it appears in the only two honest bulk forms it has: *Sign out (record the sale)*, which opens
+the batch hand-sale, and *Sign out N sold accounts*, which re-runs `POST /offers/{id}/settle` for
+sales whose sign-out never completed, in series, behind **SIGN OUT** typed out. A parametrised test
+holds the absence of the other one, so adding it later has to be deliberate.
+
+**(2) Four items off the row menu**, each with a nearer door named in the comment that replaced
+them: the row itself opens the drawer, the button left of the `…` sells by hand, the bar's *Verify*
+verifies the ticked rows, and the header's *Fresh exit · N* does every unreachable account at once.
+`verifyOne` went with *Verify now* (`noUnusedLocals` would not have let it linger). Three
+conditions the menu stated inline — dialable, clearable, has-other-devices — became `canDial`,
+`canClearAll` and `canEndSessions` beside `canSellByHand`, because the bar has to ask the same
+questions to know which items to grey out, and a rule written twice is a rule that drifts.
+
+**(3) Ready is a filter.** `filter: "multi"` on the heading, options counted from the rows in view
+(`ready · 3`, `shared · 4`) so a choice that matches nothing is never offered; `col.ready` in the
+URL, so a link to *the shared ones* survives a reload. `readyKey(row)` is the one function the
+cell, the filter and the options all read, and it is empty where the cell draws a dash. The
+`other_sessions` pill became **shared** in `readiness.ts` — one home, so the Imports report says it
+too — and is drawn **`info` blue rather than `warn` amber**: the other six blockers are faults
+somebody must fix, while shared is a clock that clears itself.
+
+**(4) Already built, and running.** `possession_sweep` — hourly, `needs_vault`, on by default —
+queues `end_other_sessions` for every `sellable`/`held` account with another device the moment
+`session_created_at + 24h` has passed, and the account goes ready on its own afterwards
+(`services/possession.py:429`, `jobs.py:141`, tested since **D57**). Read from `data/app.db`
+read-only at 00:10Z: last pass **23:24:32Z**, **10** `end_other_sessions` tasks `done`, **0**
+accounts overdue, and the four shared numbers all still inside Telegram's window — due 18:09Z to
+19:45Z today, which is the *11 Sept 01:36* the operator's own drawer was showing. So nothing was
+missing except any **sign of it on screen**: the drawer drew the deadline next to a greyed-out
+button, which reads as *come back tomorrow and press this*. It now carries an **On its own** row
+saying the sweep does it from then and the account goes ready by itself, the Actions tab says the
+button is a way of asking sooner, and the shared pill's hover says it in both branches.
+
+**Files.** `api/schemas.py` (`BulkAction`: three actions, `line`/`kind`, and a `model_validator`
+that ties the line to the one action that reads it) · `api/routes/accounts.py`
+(`_console_actions`, and `bulk` now takes `actor` and the principal) · `api/client.ts`
+(`BulkActionKind`, `api.bulk`'s fifth argument) · `AccountActions.tsx` (both dialogs over
+`phones[]`) · `InventoryPage.tsx` (the bar's menu, the row menu's four removals, the shared rules,
+`readyKey`, `readyOptions`, the Ready column's filter and tone, the bulk sign-out and its
+confirmation) · `AccountDrawer.tsx` (*On its own*) · `readiness.ts` (*shared*) · `docs/API.md`,
+`docs/UI-UX.md`, `docs/WORKFLOWS.md`, `docs/DECISIONS.md` (**D71**, **D72**).
+
+**Verified.** `tests/test_the_console_actions_reach_a_whole_selection.py` — **15 new tests**: one
+line points every ticked account at one shared `Proxy` row and queues a verification for each; a
+malformed line and an empty box each change nothing for anybody; a `line` sent with `hold` is
+refused; a sold account keeps the exit it had while the other two move; a clear queues one pass per
+account and refuses `sold` and `offered` by name while the third still goes; a number that is not
+here is a skip, not a dead batch; the device sign-out queues the drawer's own task for each; a
+member holding *Change stock* and not *Sell* is allowed `hold` and refused `end_sessions` with
+*Sell* named in the message; and four spellings of a bulk sign-out are all `422`. Regression:
+**84 passed** across the clear/re-exit, fate, possession, roles, inventory-ready and readiness
+suites, plus the docs and UI-contract suites. Gates: `tsc --noEmit` clean · `vite build` clean ·
+`ruff check` and `ruff format --check` clean over **257 files**.
+
+**Left open.** The bulk *Change proxy* points every ticked account at one address by design and
+warns in the dialog; it is the right answer for a gateway a provider has just handed over and the
+wrong one as a way round a dead pool, and nothing in the server refuses it. The Ready filter is
+applied in the browser, so it narrows the page rather than the query — the same as *Worth*; a
+server-side *which check is in the way* would need a new parameter and an index behind it.

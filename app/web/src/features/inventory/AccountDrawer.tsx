@@ -411,6 +411,22 @@ export function AccountDrawer({
                 )}
               </Row>
             )}
+            {/* And nobody has to remember that date.
+                The button below is the operator's *sooner*, not the only way this happens: the
+                hourly sweep signs the other devices out of every sellable account the moment
+                the one-day rule allows it (**D57**), and the row goes ready on its own
+                afterwards. The drawer drew the deadline and a greyed-out button beside it,
+                which reads as *come back tomorrow and press this* — so it said the wait out
+                loud and kept the part that makes the wait harmless to itself. */}
+            {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
+              <Row label="On its own">
+                <span className="text-muted">
+                  {data.sessions_endable_at
+                    ? "the hourly sweep signs them out from then, and the account goes ready by itself"
+                    : "the hourly sweep signs them out on its next pass — the button below is only sooner"}
+                </span>
+              </Row>
+            )}
             {data.waiting_until && (
               <Row label="Waiting until">
                 {dayLabel(data.waiting_until)} {timeLabel(data.waiting_until)}

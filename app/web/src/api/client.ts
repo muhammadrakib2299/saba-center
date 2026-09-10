@@ -262,10 +262,25 @@ export const api = {
    *  door. Queued, because it dials; the task's result names every step. */
   scrubAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/scrub`, { method: "POST" }),
-  bulk: (action: BulkActionKind, phones: string[], reason?: string, until?: string | null) =>
+  /** One action over many accounts. `exit` is read by `set_exit` alone — the line every
+   *  selected account is pointed at, and the transport it speaks. The server refuses a
+   *  `set_exit` with no line rather than reading an empty box as *clear them all*. */
+  bulk: (
+    action: BulkActionKind,
+    phones: string[],
+    reason?: string,
+    until?: string | null,
+    exit?: { line: string; kind: ExitKind },
+  ) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
-      body: JSON.stringify({ action, phones, reason, until: until ?? null }),
+      body: JSON.stringify({
+        action,
+        phones,
+        reason,
+        until: until ?? null,
+        ...(exit ? { line: exit.line, kind: exit.kind } : {}),
+      }),
     }),
 
   // --- conversation classification -------------------------------------------
@@ -1110,8 +1125,23 @@ export type AccountFate =
   /** The same account twice, or a number imported by mistake. */
   | "duplicate";
 /** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
- *  country) and re-verify it — a proved sign-in promotes it to sellable on its own. */
-export type BulkActionKind = "hold" | "release" | "quarantine" | "verify" | "refresh_exit" | AccountFate;
+ *  country) and re-verify it — a proved sign-in promotes it to sellable on its own.
+ *
+ *  `set_exit`, `end_sessions` and `scrub` are three of the registrator console's four
+ *  per-account buttons over a whole selection: point them all at one typed exit line and
+ *  prove it, sign every *other* device out of each, clear each back to what a fresh signup
+ *  looks like. The console's fourth, *Sign out*, has no bulk form — here a sign-out **is**
+ *  the sale and settlement is its one door. */
+export type BulkActionKind =
+  | "hold"
+  | "release"
+  | "quarantine"
+  | "verify"
+  | "refresh_exit"
+  | "set_exit"
+  | "end_sessions"
+  | "scrub"
+  | AccountFate;
 
 export type AccountQuery = {
   availability?: string[];

@@ -1762,3 +1762,102 @@ operator has to read the reason for — which the console and the board now name
 (*"stopped — the buyer is under maintenance"*) rather than printing the column value.
 **Reconsider if:** a buyer starts saying it is under maintenance while still serving, which would
 make this an expensive false stop.
+
+
+### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own
+
+*2026-09-10. Asked for by the operator, in two messages: put the console's four buttons on the
+selection bar, then take four items off the row's `…` menu.*
+
+**The problem.** **D68** brought the registrator console's four per-account acts into this app —
+*Change proxy · Sign out other devices · Clear all data · Sign out* — in the drawer's Actions tab
+and on each row's `…` menu. Both are **per number**. An operator who had just ticked twelve rows
+and wanted a fresh exit typed into all of them opened twelve menus and twelve dialogs; the ticking
+was already done and then thrown away. Meanwhile that row menu had grown to thirteen items, four
+of which had a nearer door somewhere else on the same screen.
+
+**The choice.** Three of the four go over a selection through `POST /accounts/bulk` — the door the
+fates and the holds already use — as `set_exit`, `end_sessions` and `scrub`. Each is a **loop over
+the service the single-account route calls**, not a second implementation, so the guard, the audit
+line and the queued task are the ones already tested. The batch's own contribution is one rule:
+**one refusal is one refusal.** A `sold` account is not ours, an `offered` one is mid-conversation
+with a buyer (**B23**), a number may not be here at all — each comes back named under `skipped`,
+in the service's own words, and every other number still goes. Every refusal is raised before
+anything is written, so the transaction the survivors share is never poisoned by one that failed.
+
+Two things are settled before the loop:
+
+- a `set_exit` line is **parsed once**, so a malformed line is a single `422` that writes nothing
+  rather than the same skip repeated per account — and an empty box is refused as a request rather
+  than read as *clear every selected account's exit*, which is what the other console does with a
+  blank field one keystroke from *save*;
+- `end_sessions` additionally requires **`sell.run`**. Its per-account route carries that key and
+  `/accounts/bulk` carries `inventory.write`, and doing something to twelve accounts must never be
+  the cheaper way past a permission than doing it to one.
+
+**The fourth button is not copied, and this is where the two tools diverge on purpose.** There,
+*Sign out* is a bare `log_out` that files the pair under `sold` with no price and no buyer. Here a
+credential is destroyed by exactly one thing — settlement, for an account a confirm token names,
+after the sale row is written (**B7**, **I3**) — so *Sign out* appears in the two honest bulk forms
+that follow from that and no third: on stock that has not sold it **opens the batch hand-sale**,
+because that sign-out *is* the sale; on sales whose sign-out never completed it re-runs
+`POST /offers/{id}/settle` per offer — idempotent, same token, same hash-verified archive, same
+safety window (**D48**) — behind **SIGN OUT** typed out, because a list of twelve numbers is not
+read the way one number printed in a dialog is. A parametrised test asserts that `sign_out`,
+`log_out`, `settle` and `sell` are all `422` on the bulk endpoint, so a future bulk revoke has to
+be added deliberately rather than arrived at.
+
+**And four items came off the row menu**: *Open details* (the row opens the drawer on any cell),
+*Sell by hand* (the button immediately left of the `…`), *Verify now* (the bar's **Verify**, over
+the ticked rows) and *Try a fresh exit* (the header's *Fresh exit · N*, every unreachable account
+at once). Each is still one click away somewhere the eye already is; what is left in the menu is
+what is only about that one number. Three conditions the menu had stated inline became named rules
+beside `canSellByHand` — `canDial`, `canClearAll`, `canEndSessions` — because the bar asks the same
+questions to decide what to grey out, and a rule spelled out twice is a rule that drifts.
+
+**Cost:** three actions on one endpoint, one helper, two dialogs widened from `phone` to
+`phones[]`, and a `line` field on `BulkAction` that only one action may send.
+**Reconsider if:** an operator starts pointing large selections at one shared gateway as a habit
+rather than as the dead-pool remedy the dialog warns it is — that is a per-account exit defeated
+by hand, and the answer would be a server-side cap rather than a louder warning.
+
+
+### D72 — *Shared* is a state with a name and a clock, not one of six faults
+
+*2026-09-10. Asked for by the operator: put a filter on the Ready column, for **ready** and
+**shared**.*
+
+**The problem.** The Ready column names the first failed check in the row itself — *exit not
+working*, *no cloud password* — which **§182** introduced precisely so seven identical amber pills
+would stop conveying nothing. It could not be **narrowed to one**, so *show me only the shared
+ones* meant reading 290 rows; and the pill for `other_sessions` read *another device*, which is
+the hover sentence at pill length rather than the name of a state.
+
+**The choice.** Two changes, one idea: readiness has *answers*, and an answer you can name is an
+answer you can filter by.
+
+- The heading carries a **multi-select of the answers actually present**, counted from the rows in
+  view — `ready · 3`, `shared · 4`, `no cloud password · 1`. Built from the page rather than from
+  the seven checks `readiness.py` can fail, for the reason the country and best-buyer lists are:
+  a choice that matches nothing here is a filter that empties the table, and the operator has to
+  pick it to learn that. It rides in the URL as `col.ready` beside every other client-side filter,
+  so a link to *the shared ones* survives a reload. One function — `readyKey(row)` — is what the
+  cell, the filter and the option list all read, and it is empty exactly where the cell draws a
+  dash: readiness is a question about stock that could go out today, and a sold or quarantined
+  account is not being asked it.
+- The pill became **shared**, in `readiness.ts` so the Imports report says it too, and it is drawn
+  **`info` blue rather than `warn` amber**. The other six blockers are faults somebody has to go
+  and fix. *Shared* is a **clock**: the hourly `possession_sweep` signs the other device out the
+  moment Telegram's one-day rule allows it and the row goes ready on its own (**D57**). Six ambers
+  asked the operator to act on the one thing in that column that needs no action.
+
+**And the automatic half was made visible.** The sweep has done this since **D57** and no screen
+said so: the drawer drew *Can sign them out — from 11 Sept 01:36* beside a greyed-out button, which
+reads as *come back tomorrow and press this*. The drawer now carries an **On its own** row, the
+Actions tab says the button is a way of asking sooner, and the pill's hover says it in both
+branches — the date while Telegram is holding it, *"on its next pass"* once it is not.
+
+**Cost:** one filter, one `readyKey`, one word and one tone.
+**Reconsider if:** the page needs *which check is in the way* across the whole inventory rather
+than the page in view, which would mean a server-side parameter and an index behind it — the
+filter is applied in the browser today, like *Worth*.

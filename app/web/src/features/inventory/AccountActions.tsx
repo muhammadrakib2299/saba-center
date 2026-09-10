@@ -24,7 +24,15 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { api, type AccountDetail, type AccountSummary, type ExitKind } from "../../api/client";
+import {
+  api,
+  type AccountDetail,
+  type AccountExit,
+  type AccountSummary,
+  type BulkResult,
+  type ExitKind,
+  type Task,
+} from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -166,7 +174,9 @@ export function ActionsTab({
         <p className="mt-1.5 text-[11.5px] text-faint">
           It is the session we do <em>not</em> own that stops a buyer paying, and it is done
           before the hand-over rather than after — after a sale the buyer&apos;s own login is one
-          of the &ldquo;others&rdquo; (D57). Telegram refuses the reset for a day after signup.
+          of the &ldquo;others&rdquo; (D57). Telegram refuses the reset for a day after signup;
+          the hourly sweep does it the moment that day is up, so this button is a way of asking
+          sooner rather than the only way it happens.
         </p>
       </Section>
 
@@ -236,7 +246,7 @@ export function ActionsTab({
 
       {exitOpen && (
         <ChangeExitDialog
-          phone={phone}
+          phones={[phone]}
           current={account.proxy}
           onClose={() => setExitOpen(false)}
           onSaved={invalidate}
@@ -270,7 +280,7 @@ export function ActionsTab({
       )}
 
       {clearing && (
-        <ClearAllDialog phone={phone} onClose={() => setClearing(false)} onDone={invalidate} />
+        <ClearAllDialog phones={[phone]} onClose={() => setClearing(false)} onDone={invalidate} />
       )}
     </div>
   );
@@ -286,14 +296,23 @@ export function ActionsTab({
  * Empty is not a clear. The other console treats a blank box as *remove the proxy*, one keystroke
  * away from *save this line*, and those two deserve different confirmations — clearing has its
  * own button and its own dialog beside this one.
+ *
+ * **One account or a ticked set, one dialog.** The selection bar opens this as well, and a line
+ * saved over twelve numbers is the same act with one extra fact worth saying out loud: they would
+ * then all dial through *one address*. So the many-account form says so above the box rather than
+ * leaving it to be noticed afterwards. One phone goes through the single-account route, which
+ * answers with what it did; a set goes through the bulk one, which can refuse a sold number and
+ * still do the rest.
  */
 export function ChangeExitDialog({
-  phone,
+  phones,
   current,
   onClose,
   onSaved,
 }: {
-  phone: string;
+  /** The accounts to point at this line — one from the drawer or a row menu, or every number
+   *  the selection bar had ticked. */
+  phones: string[];
   /** What it dials through now, when the caller knows. The row menu opens this from a table
    *  whose rows carry only the exit's *health*, not its host — so the hint says what it is
    *  about to do rather than naming an exit it cannot see. */
@@ -308,12 +327,23 @@ export function ChangeExitDialog({
      of a `ConfirmDialog` is always live, and an empty line is not a request the server should be
      asked to refuse. So the dialog answers for itself, once the operator has actually pressed. */
   const [pressedEmpty, setPressedEmpty] = useState(false);
+  const many = phones.length > 1;
 
-  const save = useMutation({
-    mutationFn: () => api.setAccountExit(phone, line.trim(), kind),
+  const save = useMutation<AccountExit | BulkResult>({
+    mutationFn: () =>
+      many
+        ? api.bulk("set_exit", phones, undefined, null, { line: line.trim(), kind })
+        : api.setAccountExit(phones[0], line.trim(), kind),
     onSuccess: (result) => {
       onSaved();
-      toast.success("Exit set", result.detail);
+      if ("detail" in result) toast.success("Exit set", result.detail);
+      else
+        toast.success(
+          `${result.changed} account${result.changed === 1 ? "" : "s"} now dial through it`,
+          result.skipped.length
+            ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
+            : "Each is being verified through it — a proved sign-in is the only thing that says an exit works.",
+        );
       onClose();
     },
     onError: (error) => toast.error("Couldn't set the exit", problemOf(error)?.detail),
@@ -321,19 +351,29 @@ export function ChangeExitDialog({
 
   return (
     <ConfirmDialog
-      title={`Exit for +${phone}`}
+      title={many ? `Exit for ${phones.length} accounts` : `Exit for +${phones[0]}`}
       confirmLabel="Save and verify"
       loading={save.isPending}
       onCancel={onClose}
       onConfirm={() => (line.trim() ? save.mutate() : setPressedEmpty(true))}
       body={
         <div className="space-y-3">
+          {many && (
+            <Callout tone="warn">
+              All {phones.length} would then dial through{" "}
+              <span className="font-medium">one address</span>. Telegram sees them arrive
+              together, which is the thing a per-account exit exists to avoid — right for a
+              gateway a provider has just handed over, wrong as a way round a pool that is down.
+            </Callout>
+          )}
           <Field
             label="The line"
             hint={
-              current
-                ? `Replaces ${current.kind} ${current.host}:${current.port}.`
-                : "Replaces whatever this account dials through now."
+              many
+                ? `Replaces whatever each of the ${phones.length} dials through now.`
+                : current
+                  ? `Replaces ${current.kind} ${current.host}:${current.port}.`
+                  : "Replaces whatever this account dials through now."
             }
           >
             <input
@@ -354,8 +394,8 @@ export function ChangeExitDialog({
           </Field>
           {pressedEmpty && (
             <p className="text-[11.5px] text-bad">
-              Type a line first. To stop dialling through anything, use <em>Clear it</em> beside
-              this — an empty box is not a request to remove the exit.
+              Type a line first. To stop dialling through anything, use <em>Clear it</em> in the
+              account&apos;s own Actions tab — an empty box is not a request to remove the exit.
             </p>
           )}
           <Field label="Transport">
@@ -385,32 +425,42 @@ export function ChangeExitDialog({
 /**
  * *Clear all data*, with the one gate it needs: the word typed out.
  *
- * A separate component because the row's `…` menu opens it too — the operator asked for the four
- * actions there as well as in the drawer, and a confirmation this consequential should be the
- * same words in both places rather than two dialogs that drift.
+ * A separate component because the row's `…` menu opens it too, and the selection bar's — the
+ * operator asked for the four actions in all three places, and a confirmation this consequential
+ * should be the same words everywhere rather than three dialogs that drift.
  *
  * The typed phrase is the same gate a live run's buyer name is (**D48**, UI-UX §9), and for the
  * same reason: this is irreversible **at Telegram**, for the account's real owner as much as for
  * us. Where a hand-sale asks a plain yes/no — one account, in front of you, its number in the
- * dialog — this list is long enough that a reflex click is the likely mistake.
+ * dialog — this list is long enough that a reflex click is the likely mistake. Over a ticked set
+ * it is that mistake multiplied, so the phrase is asked for there too and the count is what the
+ * dialog names.
  */
 export function ClearAllDialog({
-  phone,
+  phones,
   onClose,
   onDone,
 }: {
-  phone: string;
+  /** The accounts to clear — one from the drawer or a row menu, or every number the selection
+   *  bar had ticked. */
+  phones: string[];
   onClose: () => void;
   onDone?: () => void;
 }) {
   const toast = useToast();
-  const scrub = useMutation({
-    mutationFn: () => api.scrubAccount(phone),
-    onSuccess: () => {
+  const many = phones.length > 1;
+  const scrub = useMutation<Task | BulkResult>({
+    mutationFn: () => (many ? api.bulk("scrub", phones) : api.scrubAccount(phones[0])),
+    onSuccess: (result) => {
       onDone?.();
+      const skipped = "skipped" in result ? result.skipped : [];
       toast.success(
-        "Clearing the account",
-        "Photos, name, username, contacts, chats and the block list — at Telegram. It stays signed in.",
+        many
+          ? `Clearing ${"changed" in result ? result.changed : phones.length} accounts`
+          : "Clearing the account",
+        skipped.length
+          ? `${skipped.length} skipped: ${skipped[0].reason}`
+          : "Photos, name, username, contacts, chats and the block list — at Telegram. They stay signed in.",
       );
       onClose();
     },
@@ -424,7 +474,7 @@ export function ClearAllDialog({
     <ConfirmDialog
       tone="danger"
       icon={<Icon.Alert size={16} {...ICON} />}
-      title="Clear everything on this account?"
+      title={many ? `Clear everything on ${phones.length} accounts?` : "Clear everything on this account?"}
       confirmLabel="Clear all data"
       phrase="CLEAR"
       loading={scrub.isPending}
@@ -433,8 +483,14 @@ export function ClearAllDialog({
       body={
         <div className="space-y-2">
           <p>
-            This makes <span className="font-mono text-ink">+{phone}</span> look brand new, and it{" "}
-            <span className="font-medium">stays signed in</span>:
+            This makes{" "}
+            {many ? (
+              <span className="font-medium text-ink">all {phones.length} selected accounts</span>
+            ) : (
+              <span className="font-mono text-ink">+{phones[0]}</span>
+            )}{" "}
+            look brand new, and {many ? "they" : "it"}{" "}
+            <span className="font-medium">stay{many ? "" : "s"} signed in</span>:
           </p>
           <ul className="ml-4 list-disc space-y-0.5 text-muted">
             <li>profile photos deleted</li>
@@ -452,6 +508,12 @@ export function ClearAllDialog({
             Irreversible, and not only here — the data is deleted at Telegram, not in this app.
             The credential is not touched: this is not a sign-out.
           </p>
+          {many && (
+            <p className="text-muted">
+              A sold account, or one being offered to a buyer right now, is refused by name and
+              the rest still go.
+            </p>
+          )}
         </div>
       }
     />

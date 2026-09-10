@@ -227,15 +227,35 @@ POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_has
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
-POST   /accounts/bulk            {action, phones[], reason?, until?}. action ∈ verify ·
-                                 refresh_exit · hold · release · quarantine · frozen ·
-                                 banned · dead · deleted · waiting · duplicate. `until` is
+POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?}. action ∈
+                                 verify · refresh_exit · set_exit · end_sessions · scrub ·
+                                 hold · release · quarantine · frozen · banned · dead ·
+                                 deleted · waiting · duplicate. `until` is
                                  for `waiting` only: when the wait ends, and the hourly
                                  sweep puts the account back on that date (**D57**).
                                  `refresh_exit` gives an unreachable account a fresh kookeey exit
                                  (a new IP in its own country) and re-verifies it — a proved
                                  sign-in turns it sellable on its own. The six fates set an
                                  account aside with a `disposition` (**D42**); `release` clears it
+                                 `set_exit` · `end_sessions` · `scrub` are three of the
+                                 registrator console's four per-account buttons over a
+                                 selection: point every phone at one typed exit line and queue
+                                 the verification that proves it, sign every *other* device out
+                                 of each, and clear each back to what a fresh signup looks like.
+                                 Each calls the single-account route's own service once per
+                                 phone, so the guards, the audit line and the queued task are
+                                 the same ones — a sold or `offered` number comes back named
+                                 under `skipped` and the rest of the batch still goes.
+                                 `line` (`host:port` or `host:port:user:pass`) and `kind` are
+                                 read by `set_exit` alone: required there, refused elsewhere,
+                                 and parsed once before anything is written, so a malformed
+                                 line is one 422 rather than the same skip per account. An
+                                 empty box is **not** read as *clear every selected exit*.
+                                 `end_sessions` additionally requires `sell.run`, which its own
+                                 per-account route carries — a batch must not be the cheaper
+                                 way past a permission. There is no bulk **sign-out**: here a
+                                 sign-out *is* the sale, and settlement is the one door
+                                 (**B7**, **I3**)
 POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreachable account,
                                  whatever page it is on — no phone list, because the query is
                                  the set, so the header button's count and its action cannot

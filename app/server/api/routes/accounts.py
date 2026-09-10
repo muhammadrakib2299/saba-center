@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import NotFoundError
+from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
@@ -31,9 +31,17 @@ from ...services import (
     readiness,
     sellers,
 )
+from ...services.auth import Principal
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission, stale_before
+from ..deps import (
+    ForbiddenError,
+    db_session,
+    require_operator,
+    require_permission,
+    require_principal,
+    stale_before,
+)
 from ..downloads import attachment
 from ..schemas import (
     AccountConversationOut,
@@ -1158,7 +1166,8 @@ def rescan_conversations(
 def bulk(
     payload: BulkAction,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    actor: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> dict:
     if payload.action == "verify":
         queued = []
@@ -1177,6 +1186,9 @@ def bulk(
             enqueue(session, "reproxy_and_verify", {"phone": account.phone}, account_id=account.id)
             queued.append(phone)
         return {"action": "refresh_exit", "changed": len(queued), "skipped": []}
+
+    if payload.action in {"set_exit", "end_sessions", "scrub"}:
+        return _console_actions(session, payload, actor=actor, principal=principal)
 
     from ...domain.states import AccountDisposition
 
@@ -1214,5 +1226,76 @@ def bulk(
             )
             changed += 1
         except Exception as exc:  # a bad row must not abort the batch
+            skipped.append({"phone": phone, "reason": str(exc)})
+    return {"action": payload.action, "changed": changed, "skipped": skipped}
+
+
+def _console_actions(
+    session: Session, payload: BulkAction, *, actor: str, principal: Principal
+) -> dict:
+    """Three of the registrator console's four per-account buttons, over a selection.
+
+    *Change proxy*, *Sign out other devices* and *Clear all data* each existed for one account
+    — in the drawer's Actions tab and on the row's ``…`` menu — and each was a menu per number
+    when the operator had already ticked twelve. Nothing new happens here: every phone goes
+    through the **same service the single-account route calls**, so the guards, the audit line
+    and the queued task are the ones already tested, and this loop only decides what a batch
+    does when one number refuses.
+
+    **It refuses that one and keeps going.** A sold account is not ours to clear, an `offered`
+    one is mid-conversation with a buyer, a number may not be here at all — and none of those
+    is a reason to abandon the other eleven. The refusal comes back named, in the service's own
+    words, under ``skipped``; the screen shows the first of them. Every refusal is raised
+    *before* anything is written, so the transaction the survivors share is never poisoned by
+    one that failed.
+
+    The console's fourth button, *Sign out*, is deliberately absent: here a sign-out **is** the
+    sale and settlement is its one door (**B7**, **I3**), so a bulk form of it would be a button
+    that destroys twelve credentials on one click.
+    """
+
+    # `end_sessions` dials Telegram on the operator's behalf and its own route is gated on
+    # `sell.run`, while this one is gated on `inventory.write`. Doing it to twelve accounts at
+    # once must not be the cheaper way in, so the stricter key is asked for by hand.
+    if payload.action == "end_sessions" and not principal.allows("sell.run"):
+        from ...services import permissions
+
+        raise ForbiddenError(
+            "Your role cannot do this. It needs: "
+            f"{permissions.BY_KEY['sell.run'].label}. Ask an owner for the permission."
+        )
+
+    # Parsed once, before a single account is touched: a malformed line is a bad request, not
+    # the same skip reported twelve times.
+    value = None
+    if payload.action == "set_exit":
+        from ...services import proxies as proxy_service
+
+        value = proxy_service.parse_line(payload.line or "", kind=payload.kind)
+
+    changed, skipped = 0, []
+    for phone in payload.phones:
+        try:
+            if payload.action == "scrub":
+                from ...services import scrubbing
+
+                scrubbing.queue(session, phone, actor=actor)
+            elif payload.action == "end_sessions":
+                manual_sales.end_other_sessions_now(session, phone, actor=actor)
+            else:
+                from ...services import proxies as proxy_service
+
+                account = inventory.get_account(session, phone)
+                if account.availability is Availability.SOLD:
+                    raise ConflictError("That account is sold; there is nothing left to dial.")
+                proxy_service.assign_to_account(session, account, value, actor=actor)
+                enqueue(
+                    session,
+                    "verify_account",
+                    {"phone": account.phone},
+                    account_id=account.id,
+                )
+            changed += 1
+        except Exception as exc:  # a refused number must not abort the batch
             skipped.append({"phone": phone, "reason": str(exc)})
     return {"action": payload.action, "changed": changed, "skipped": skipped}

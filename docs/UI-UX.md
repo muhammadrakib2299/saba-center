@@ -175,8 +175,8 @@ two days. A standing item leaves when it is fixed, on its page.*
 
 *The working surface.*
 
-Filters (in the URL): availability · **ready** · liveness · country · offerable-to-buyer ·
-has 2FA · stale · import · search.
+Filters (in the URL): availability · **ready** · **which check is in the way** · liveness ·
+country · offerable-to-buyer · has 2FA · stale · import · search.
 
 `ready` is a different axis from `availability` and clears it (and is cleared by it): a
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
@@ -263,9 +263,9 @@ given a whole row of height, when the dot alone already carries the answer (gree
 grey) and the word is on its hover.
 
 **Status stopped repeating the Ready column** (§182). A sellable account with another device on
-it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as
-the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that truncated it mid-month. One
-column owns the blocker, and the clock it turns on is on that pill's own hover.
+it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as the
+*shared* pill one cell to the right, in a 130px box that truncated it mid-month. One column owns
+the blocker, and the clock it turns on is on that pill's own hover.
 
 Together: **83px a row → 51px**, and fifteen rows visible where seven were.
 
@@ -551,6 +551,24 @@ A `sellable` row that is not ready is drawn **neutral, not green**, and the Read
 names the blocker (*exit not working*) instead of repeating the word "blocked" down the
 page. Green next to amber, in adjacent columns, was the screen contradicting itself.
 
+**Ready is a filter as well as a sentence** (2026-09-10, **D72**), at the operator's request. The
+column named the blocker and could not be narrowed to one, so *show me only the shared ones* meant
+reading 290 rows. Its heading now carries a **multi-select of the answers actually present**,
+counted from the rows in view — `ready · 3`, `shared · 4`, `no cloud password · 1` — for the same
+reason the country and best-buyer lists are built that way: a choice that matches nothing on this
+page is a filter that empties the table, and the operator has to pick it to find that out. It
+rides in the URL as `col.ready`, so a link to *the shared ones* survives a reload.
+
+**And *shared* is blue, not amber.** It was called *another device* — accurate, and the same
+sentence as the hover at pill length, so the column read as a description rather than as a state
+with a name. It is the operator's own word for it now, and it is drawn `info` rather than `warn`
+because it is **not the same kind of news** as the other six: a missing cloud password, a dead
+exit or an unreadable country is a fault somebody has to go and fix, while *shared* is a clock —
+the hourly sweep signs the other device out the moment Telegram's one-day rule allows and the row
+goes ready on its own (**D57**). Six ambers asked the operator to act on the one thing there that
+needs no action. The pill's hover says when, and now says so in both branches: the date when
+Telegram is still holding it, and *"the sweep does it on its next pass"* once it is not.
+
 The table, the tab counts and the header are refreshed together, and poll every 3s for 90s
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
 cadence a row the operator just acted on sat unchanged for most of a minute.
@@ -581,8 +599,23 @@ settlement alone, after the sale row is written (**B7**, **I3**).
 table: *Change proxy…* and *Clear all data* open the same two dialogs the tab does, *Sign out
 other devices* is the row action it always was, and *Sign out (record the sale)* opens the
 hand-sale. There is deliberately **no *Open* button** in the actions cell — the row has been
-clickable since it was written, the menu leads with *Open details*, and the hand-sale has its own
-icon in that cell already.
+clickable since it was written, and the hand-sale has its own icon in that cell already.
+
+**Four items came back off that menu** (2026-09-10, **D71**, on the operator's instruction), and
+each has a nearer door than a menu two clicks deep: *Open details* (the row itself opens the
+drawer, on any cell), *Sell by hand* (the button immediately left of the `…`), *Verify now* (the
+selection bar's **Verify**, over the ticked rows) and *Try a fresh exit* (the header's *Fresh
+exit · N*, which does every unreachable account at once, and the bar's `⋯` for the ticked ones).
+What is left is what the menu is *for*: the acts that are only about that one number and cannot be
+reached from anywhere else on the page.
+
+**The bar carries the four over a whole selection** (**D71**). *Sign other devices out* and
+*Change proxy…* join *Try a fresh exit* under the count; *Clear all data* has a **Clear them**
+heading of its own; and *Sign out* appears under **Finish the sale** in the only two honest forms
+it has — *record the sale*, which opens the batch hand-sale, and *Sign out N sold accounts*, which
+re-runs the settlement those sales never completed and asks for **SIGN OUT** typed. Each item
+greys out with the reason when nothing ticked can take it: every row sold, none with another
+device, or Telegram still holding the day it makes a new session wait.
 
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
@@ -1751,7 +1784,9 @@ hold and release — so a row stays recognisable and actionable while the middle
 the number is *not* there (removed 2026-09-01): the Number column already carries a copy button
 that fades in on hover, and the hand-sale drawer opens on a large *Copy number* of its own, so a
 third door to the same clipboard was spending width the real actions needed. A floating bar over the table carries the bulk actions while rows are
-ticked; the toolbar does not jump. `j`/`k`/`Enter` walk the rows.
+ticked — *Verify*, *Sell*, and a `⋯` holding everything an operator does to a **set**: a fresh
+exit, a typed exit, the other devices, *clear all data*, hold, release, the five fates, and the
+sale's own sign-out (**D71**); the toolbar does not jump. `j`/`k`/`Enter` walk the rows.
 
 Country cells carry a real SVG flag (Windows draws no flag emoji), the country's **name**,
 and the **dial code · ISO** underneath. Health is one glance: alive/dead, when it was last

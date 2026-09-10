@@ -17,12 +17,14 @@ account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
 
 **Baseline before today's work:** `run_suite_chunked.py` — **1,795 passed, 5 skipped, green**.
 
-**This session built §207 (money), §208 (UI) and §209 (the missing sidecar).**
+**This session built §207 (money), §208 (UI), §209 (the missing sidecar) and §210 (the hand
+sale nobody could see).**
 
-* §207 and §208 are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`. Suite after
-  them: **1,800 passed, 5 skipped**.
-* §209 is **written and green on every import test (92)**; the full suite is running over it.
-  Not committed until it comes back green.
+* §207, §208 and §209 are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`,
+  `63ab3d2`. Suite after §208: **1,800 passed, 5 skipped**.
+* §210 is **written and green on its own files (23 + 4 new, plus 25 settlement and 22
+  said-column)**; the full suite is running over exactly that tree. Not committed until it
+  comes back green.
 
 The operator also asked about the shared numbers mid-session. That one needed no code — it is
 a switch, answered below.
@@ -102,7 +104,7 @@ Rehearsed on a snapshot of the real database:
 **Not switched on.** It changes live selling on real stock with a money consequence, and it is
 one click on a page the operator was already looking at.
 
-## §209 — a session with no sidecar is rebuilt and asked · **done, awaiting the suite**
+## §209 — a session with no sidecar is rebuilt and asked · **committed and pushed** `63ab3d2`
 
 **Asked for**, 2026-09-10, from the Imports page: import #11 admitted 12 and shelved one —
 `58414…064`, *broken · sidecar missing*. **297 numbers were in that queue** on this machine.
@@ -164,14 +166,86 @@ exactly the population §209 opens the door to. Both were watched fail first.
 again — the rebuild runs, and the closing step already resolves any open orphan row for that
 number. Filed in `docs/TODO.md` as worth one action on screen instead.
 
+## §210 — the hand sale nobody could see, and the buyer that actually had it · **written, not committed**
+
+**Found by the operator**, 2026-09-10, on `/inventory?availability=sold` and `/sales`.
+`+584244951134` was sold by hand into **TG-LioN**, and in the drawer the operator picked
+**NewOne** by mistake. Confirmed against a snapshot of the live database:
+
+* sale **943** — buyer NewOne, $1.20 (NewOne's own VE rate), quote 120, still pending;
+* offer **1292** — `source=manual`, **`seller_account_id` NULL**;
+* offer **1294** — `source=buyer_history`, buyer **TG-LioN**, quote **90**, **no sale on it**;
+* TG-LioN's chat holds all three messages (out `+58…`, `Send Code`, the receipt at 06:42:36).
+
+Four faults, all on the hand-sale path:
+
+- [x] **1 · A hand sale names no account.** `manual_sales.record` never set
+      `offer.seller_account_id`, and `/sales` follows the connected account, where
+      `earned_here` excludes exactly that. That is why the number is on no page the operator
+      can reach. Now `sellers.connected_account` — one rule, and `hand_sale_watch._seller`
+      delegates to it, so the watch and the books cannot disagree about whose Telegram it was.
+      Stamped on the reservation at `start`, filled at `record` only if still blank.
+- [x] **2 · The books cannot be corrected.** Every lookup in `reconciliation._apply` is scoped
+      to the buyer *our row* names, so TG-LioN's own receipt could not reach a sale filed under
+      NewOne — it wrote a second offer instead. `_mistaken_hand_sale` + `_rebook` now move the
+      sale, its offer and the quote onto the buyer whose own message proves it, folding the
+      offer this bug wrote. Six conditions, all required; the price the operator typed is left
+      for the credit to settle (**B19**), and every move is `sale.buyer_corrected` in the audit.
+- [x] **3 · A run sale records no sentence.** `settlement` wrote `raw_price_line=None` while
+      the buyer's receipt sat in the transcript, so *Buyer said* read **nothing recorded**.
+      Now `_what_the_buyer_said` reads that transcript; the RECEIVED branch fills a blank sale
+      too, and the **credit replaces the receipt** — the column asks what the buyer's word *is*.
+- [x] **4 · `sold_offer_id` is never set by a hand sale**, though settlement and
+      reconciliation both set it. `inventory.record_manual_sale_state` sets it.
+
+Plus the screens, as the operator asked today, **all four done and checked in the running app**:
+the **Note** column off the Sold tab, the order **Verified · Sold · Window · Buyer said**,
+*pending* → **waiting** (on Sales too — the tile, the slice control and the toasts; the API's
+`status=pending` is a contract and is untouched), and *Buyer said* reading **account received**
+and then the credit. A new test reads the column order out of `InventoryPage.tsx` so it cannot
+drift back.
+
+### Reaching the rows already written
+
+A message is applied once — `reconciled_at` — and TG-LioN's receipt was applied six hours
+before the fix existed. So `reopen_mistaken_hand_sales` unapplies exactly the messages that
+name a number whose hand sale is filed under a buyer with no record of it, and the ordinary
+pass applies them again through the one implementation. Two migrations fill what the record
+already held: `a3f6d20b8c41` (the sentence, from the offer's own transcript) and
+`b7c5e91a04d2` (`sold_offer_id`, from the sale).
+
+### The second one — `+447368218319`
+
+**The fix found a mistake the operator has not seen yet.** Same shape, four hours later: the
+drawer opened at 10:43:37, the login code was read at 10:43:46, **TG-LioN's receipt landed at
+10:43:57**, and at 10:44:46 the sale was recorded to **TG GET** — which has never mentioned the
+number in its own chat. (Run 22's own offer to TG-LioN, 1297, was **aborted before contact** on
+a proxy failure, so it is not that run's hand-over; it stays on the books as the failed attempt
+it was.) The rebooking moves it to TG-LioN with the rest.
+
+### Rehearsed on a snapshot of the live database
+
+**949 sales, $574.12, 942 verified, 2 refused, 0 adjustments — every one unchanged.** What
+moved: NewOne −1 sale (−$1.20), TG GET −1 (−$0.40), **TG-LioN +2 (+$1.60)**. Offers 1299 → 1298
+(offer 1294 folded). Sales with no sentence 6 → 0. Sold accounts naming no offer 1 → 0. A
+second pass rebooked nothing, so it settles. Both numbers land on `/sales` under *Md. Rakib*.
+
+`[!]` **The migrations have already run on the live database** — the app was restarted at
+17:14 local and `schema.upgraded revision=b7c5e91a04d2` is in `run.logs`. Live now: the three
+run sales read *account received* instead of *nothing recorded*, and no sold account is missing
+its offer. **The rebooking has not run**: it needs a reconcile pass. The running process also
+predates the last two guards in `_mistaken_hand_sale`, so **restart the app first, then press
+*Sales → Reconcile***.
+
 ## Next, when the work resumes
 
-- [~] **1 · The final full suite is running** over exactly the tree that will commit.
+- [~] **1 · §209 is committed and pushed** — `63ab3d2`, `dev` is level with `origin/dev`.
+      The final full suite is still running over exactly that tree; **the PR is not opened
+      until it comes back green.** Pre-commit ran the secret scan, `ruff format --check` and
+      `ruff check`: all clean.
       The run before it came back **1,808 passed, 5 skipped** with a single failure —
-      `test_api.py`'s import flow, since fixed — and every other group green, `test_p6`
-      included. §207 and §208 are already committed and pushed. When this one is green:
-      commit §209, push, open the PR (dev → main, carrying §207, §208, §209).
-      The commit message is drafted in the session scratchpad.
+      `test_api.py`'s import flow, since fixed and re-run green — and every other group green,
+      `test_p6` included. Next, on green: **PR `dev` → `main`**, carrying §207, §208 and §209.
 - [ ] **2 · `[!]` The scrub's username step.** The first real *Clear all data* ran today and
       files itself as *incomplete* over a step that did nothing wrong:
       `UpdateUsernameRequest(username="")` on an account with **no username** raises

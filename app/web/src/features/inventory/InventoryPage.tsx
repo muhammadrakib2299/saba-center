@@ -1217,7 +1217,14 @@ export function InventoryPage() {
   };
 
   /* The sale that ended the account, for the Sold tab only — in the Sales page's own words
-     and order (D66, §171): Buyer · Quoted · Paid · Verified · Window · Source · Sold. It read
+     and order (D66, §171): Buyer · Quoted · Paid · Verified · Sold · Window · Buyer said.
+
+     **Sold moved left, next to Verified**, at the operator's request (2026-09-10). The three
+     columns after the money are one question read in order: what state is it in, when did it
+     start, how much of the buyer's clock is left, and what the buyer said about it. With
+     *Sold* at the far right the clock and the moment it started were four columns apart, so
+     "17h 39m left" could not be turned into a time of day without crossing the table. It read
+     Buyer · Quoted · Paid · Verified · Window · Source · Sold, and before that
      Buyer · Price · Paid · How · Sold, with *Paid* a state (paid / waiting / blocked / refused)
      where the Sales page's *Paid* is money and its state is *Verified* (verified / pending /
      blocked / refused); it had no quote, so a sale paid under quote looked like any other, and
@@ -1314,10 +1321,23 @@ export function InventoryPage() {
       render: (row) => <VerifiedPill sale={saleOf(row)} size="sm" />,
     },
     {
+      key: "sold_when",
+      header: "Sold",
+      width: "168px",
+      sortable: true,
+      // Ordered by the server, over the whole filtered set, rather than in the browser over
+      // one page of it: `SERVER_SORT` maps this to `?sort=sold_at`. The `value` stays — the
+      // column's filter and its CSV still read it.
+      serverSort: true,
+      value: (row) => row.sold_at ?? "",
+      render: (row) =>
+        row.sold_at ? <WhenCell value={row.sold_at} /> : <span className="text-faint">—</span>,
+    },
+    {
       key: "sold_window",
       header: "Window",
       title:
-        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase. A verified or refused sale shows when it ended.",
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still waiting after it has run out is the one to chase. A verified or refused sale shows when it ended.",
       width: "124px",
       sortable: true,
       value: (row) => windowSort(saleOf(row)),
@@ -1338,29 +1358,22 @@ export function InventoryPage() {
       value: (row) => saidWord(row.sold_said) || sourceWord(row.sold_source),
       render: (row) => <SaidCell said={row.sold_said} source={row.sold_source} />,
     },
-    {
-      key: "sold_when",
-      header: "Sold",
-      width: "168px",
-      sortable: true,
-      // Ordered by the server, over the whole filtered set, rather than in the browser over
-      // one page of it: `SERVER_SORT` maps this to `?sort=sold_at`. The `value` stays — the
-      // column's filter and its CSV still read it.
-      serverSort: true,
-      value: (row) => row.sold_at ?? "",
-      render: (row) =>
-        row.sold_at ? <WhenCell value={row.sold_at} /> : <span className="text-faint">—</span>,
-    },
   ];
 
   /* Sold swaps the three stock columns for the five sale ones. Number, Country, Status and the
      dates stay: they answer "which account was this" and "how long did we hold it", which are
-     as worth knowing after a sale as before one. */
+     as worth knowing after a sale as before one.
+
+     **No Note on Sold**, at the operator's request (2026-09-10). A note is for an account you
+     still hold and still have to decide something about — that is why the column exists on a
+     list at all (§144). On a row that has already left it is one more column between the money
+     and the buyer's own word, and on the operator's own screen every one of them was a dash.
+     Nothing is lost: `notes` is still on the row, still editable from the account drawer, and
+     still in the CSV. */
   const columns = viewingSold
     ? [
         ...baseColumns.filter((column) => !["ready", "health", "worth"].includes(column.key)),
         ...soldColumns,
-        noteColumn,
       ]
     : [...baseColumns, noteColumn];
 

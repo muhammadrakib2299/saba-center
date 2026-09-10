@@ -244,6 +244,28 @@ def _refuse_on_a_reply_about_someone_else(session: Session, offer: Offer) -> Non
     )
 
 
+def _what_the_buyer_said(session: Session, offer_id: int) -> str | None:
+    """The buyer's own sentence about this number, off the transcript this run already kept.
+
+    ``Sale.raw_price_line`` is the sentence behind the figure, and it is what the *Buyer said*
+    column on Sales and on Inventory's Sold view reads. Reconciliation has written it since P2
+    — from the credit it reads out of a chat — and this path, the one every automated sale goes
+    through, wrote ``None``. So a run sale showed **nothing recorded** with the buyer's receipt
+    sitting in the transcript two tables away: three of the operator's four sold numbers said
+    it on 10 September, and the fourth only spoke because it was sold by hand and the note was
+    typed in.
+
+    The reply on file is the receipt (``Account Received completed … Sell price: 0.90 USD``) or
+    the refusal that came instead. Truncated to 500 like the other two call sites, and ``None``
+    when there is genuinely nothing — a silence still reads as a silence.
+    """
+    from ..infra.models import Transcript
+
+    transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer_id))
+    said = (transcript.raw_reply or "").strip() if transcript is not None else ""
+    return said[:500] or None
+
+
 def _journal(offer: Offer, step: str) -> None:
     offer.error_code = None
     offer.error_detail = f"settlement:{step}"
@@ -411,7 +433,7 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 price_cents=price_cents or 0,
                 quoted_price_cents=offer.quoted_price_cents,
                 price_source=price_source,
-                raw_price_line=None,
+                raw_price_line=_what_the_buyer_said(session, offer_id),
                 sold_at=utcnow(),
                 verification_deadline_at=offer.verification_deadline_at,
                 source="app",

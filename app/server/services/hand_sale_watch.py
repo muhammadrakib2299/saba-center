@@ -89,12 +89,14 @@ def _seller(session: Session) -> SellerAccount | None:
     The hand sale happens in the operator's own Telegram, and this can only see it because
     that is the same account the app holds. An operator selling from a phone the app does not
     have is invisible here — which is the case the manual button remains for.
+
+    One rule, in `sellers.connected_account`, because the sale's books now name the same
+    account: this watch reading one chat and the offer saying whose sale it was must not be
+    able to disagree about which Telegram the hand-over went through.
     """
-    return session.scalar(
-        select(SellerAccount).where(
-            SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
-        )
-    )
+    from .sellers import connected_account
+
+    return connected_account(session)
 
 
 def find_code_request(

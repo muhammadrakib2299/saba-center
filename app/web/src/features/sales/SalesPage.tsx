@@ -100,11 +100,15 @@ const unpriced = (row: SaleRow) => row.price_source === "unstated";
 
 /** What each tab asks the server for. `all` and `unstated` name no status — the first wants
  *  every state, and the second is a question about the *price*, not the state, so it rides on
- *  `priced` instead and can hold a verified sale and a pending one at once. */
+ *  `priced` instead and can hold a verified sale and a waiting one at once.
+ *
+ *  The keys are what the operator reads (`waiting`, since 2026-09-10 — see `verifiedWord`);
+ *  the values are the API's, which still says `pending` and is a contract, not a word on a
+ *  screen. */
 const STATUS_PARAM: Record<string, string | undefined> = {
   all: undefined,
   verified: "verified",
-  pending: "pending",
+  waiting: "pending",
   refused: "rejected",
   unstated: undefined,
 };
@@ -139,7 +143,7 @@ export function SalesPage() {
      came up blank: the sales that name no amount are BOT - STAR's, read out of its chat, and
      they name no account either — so with the picker on the connected account (its own
      default) that slice is empty by construction. The operator asked for it fixed. */
-  const [show, setShow] = useState<"all" | "verified" | "pending" | "refused" | "unstated">(
+  const [show, setShow] = useState<"all" | "verified" | "waiting" | "refused" | "unstated">(
     "all",
   );
   /* Whose sales — the one scope this page has (§159).
@@ -189,7 +193,7 @@ export function SalesPage() {
     mutationFn: (saleId: number) => api.unverifySale(saleId),
     onSuccess: () => {
       refresh();
-      toast.success("Back to pending", "The verification was cleared. The sale itself is unchanged.");
+      toast.success("Back to waiting", "The verification was cleared. The sale itself is unchanged.");
     },
     onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
   });
@@ -486,7 +490,7 @@ export function SalesPage() {
       key: "window",
       header: "Window",
       title:
-        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase. A verified or refused sale shows when it ended.",
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still waiting after it has run out is the one to chase. A verified or refused sale shows when it ended.",
       // 124px: `overdue 6h 48m` is the longest thing this cell says, and the bar under it wants
       // the full width to be readable as a proportion.
       width: "124px",
@@ -618,14 +622,14 @@ export function SalesPage() {
                     title: "Sales the buyer has confirmed",
                   },
                   {
-                    value: "pending",
-                    label: "Pending",
-                    title: "Agreed, still inside the verification window",
+                    value: "waiting",
+                    label: "Waiting",
+                    title: "Agreed, still inside the buyer's verification window",
                   },
                   {
                     value: "refused",
                     label: "Refused",
-                    title: "Sales the buyer refused after the hand-over — void, not pending",
+                    title: "Sales the buyer refused after the hand-over — void, not waiting",
                   },
                   {
                     value: "unstated",
@@ -702,7 +706,7 @@ export function SalesPage() {
               }
             />
             <Stat
-              label="Pending"
+              label="Waiting"
               value={money(summary.data?.pending_cents ?? 0)}
               tone={overdue > 0 ? "warn" : undefined}
               icon={<Icon.Clock size={13} {...ICON} />}
@@ -748,7 +752,7 @@ export function SalesPage() {
               loading={summary.isLoading}
               sub={
                 summary.data?.rejected_count
-                  ? `${summary.data.rejected_count} sale${summary.data.rejected_count === 1 ? "" : "s"} the buyer handed back — void, not pending`
+                  ? `${summary.data.rejected_count} sale${summary.data.rejected_count === 1 ? "" : "s"} the buyer handed back — void, not waiting`
                   : "no sale in this window was refused"
               }
             />
@@ -938,7 +942,7 @@ export function SalesPage() {
                 return row.verified_at ? (
                   <IconButton
                     size="sm"
-                    label="Verified — the buyer's credit is on record. Click to put it back to pending; that does not mean the buyer refused."
+                    label="Verified — the buyer's credit is on record. Click to put it back to waiting; that does not mean the buyer refused."
                     disabled={busy}
                     onClick={() => unverify.mutate(row.id)}
                     tone="good"

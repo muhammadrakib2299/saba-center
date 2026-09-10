@@ -116,6 +116,25 @@ def open_reservations_for(session: Session, accounts) -> dict[str, int]:
     return dict(rows)  # type: ignore[arg-type]
 
 
+def _selling_account_id(session: Session) -> int | None:
+    """Whose Telegram this hand-over goes through.
+
+    A hand sale is made in the operator's own Telegram — the same account `hand_sale_watch`
+    reads the buyer's reply on — and the offer never said so. `/sales` follows the connected
+    account, and both of its conditions (`earned_here`, `earned_by`) deliberately exclude a
+    sale that names none, so a number sold by hand was reachable from no option the page
+    offers: the operator sold `+584244951134`, went to look for it, and it was nowhere.
+
+    ``None`` when the app holds no Telegram, which is the honest answer rather than a guess —
+    the sale is still recorded, and it reads *not traceable to an account* until something
+    with evidence fills it in.
+    """
+    from .sellers import connected_account
+
+    row = connected_account(session)
+    return row.id if row is not None else None
+
+
 def _availability_before_reservation(session: Session, account) -> Availability:
     """What the account was before it was reserved, read from its own history.
 
@@ -165,6 +184,7 @@ def start(session: Session, phone: str, buyer_key: str, *, actor: str = "operato
         account_id=account.id,
         account_phone=account.phone,
         buyer_id=buyer.id,
+        seller_account_id=_selling_account_id(session),
         state=OfferState.PRECHECK,
         stage=OfferStage.SUBMITTING_NUMBER,
         stage_at=utcnow(),
@@ -686,6 +706,10 @@ def record(
     )
     offer.run_id = run.id
     offer.buyer_id = buyer.id
+    # Only ever fills a blank: a reservation stamped it at `start`, and a sale recorded
+    # without ever opening the drawer has nothing on it to keep.
+    if offer.seller_account_id is None:
+        offer.seller_account_id = _selling_account_id(session)
     offer.state = OfferState.CLASSIFIED if sign_out else OfferState.SETTLED
     offer.stage = OfferStage.SIGNING_OUT if sign_out else OfferStage.DONE
     offer.stage_at = now

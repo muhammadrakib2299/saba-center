@@ -10,7 +10,7 @@
  * cells to the right. Everything both screens say about a sale now comes from here.
  *
  * The words: **Quoted** and **Paid** are money; **Verified** is the state — *verified ·
- * pending · blocked · refused*; *not stated* is a price the buyer never named; **Window** is
+ * waiting · blocked · refused*; *not stated* is a price the buyer never named; **Window** is
  * the buyer's own clock, counted down; **Source** is *run · by hand · buyer's chat*; **Sold**
  * is when — the day, the clock and how long ago, because two sales twenty hours apart both
  * read "1d ago".
@@ -32,21 +32,27 @@ export type SaleLike = {
   unpriced: boolean;
 };
 
-export type VerifiedWord = "verified" | "refused" | "blocked" | "pending";
+export type VerifiedWord = "verified" | "refused" | "blocked" | "waiting";
 
-/** Four states, because the fact has four. */
+/** Four states, because the fact has four.
+ *
+ *  **waiting**, not *pending*, at the operator's request (2026-09-10). The state is the buyer
+ *  holding the account with its own clock running, and *waiting* is what a person calls that;
+ *  *pending* is the database's word for it and reads like a job that might be stuck. The API
+ *  still calls the filter `status=pending` — that is a contract, and nothing on screen says
+ *  it. `Window`, one column to the right, is what is being waited on. */
 export function verifiedWord(sale: SaleLike): VerifiedWord {
   if (sale.verified_at) return "verified";
   if (sale.rejected_at) return "refused";
   if (sale.blocked_at) return "blocked";
-  return "pending";
+  return "waiting";
 }
 
 const VERIFIED_TONE: Record<VerifiedWord, "good" | "bad" | "warn"> = {
   verified: "good",
   refused: "bad",
   blocked: "bad",
-  pending: "warn",
+  waiting: "warn",
 };
 
 function verifiedTitle(sale: SaleLike): string | undefined {
@@ -128,6 +134,14 @@ const SAID_WORD: [RegExp, string][] = [
   [/has\s+been\s+verified/i, "verified"],
   [/\bconfirmed\b/i, "confirmed"],
   [/congrats|congratulations/i, "congrats"],
+  // The receipt: the buyer has the account and its clock is running. Last of the positives,
+  // so a message that somehow carried both a receipt and a credit reads as the credit — and
+  // safely after the refusals above, because TG GET edits *over* its own receipt, leaving
+  // "rejected due to spam" under the words "Account received".
+  //
+  // Without it the fallback below cut the sentence mid-word — the operator's own screen read
+  // "Account Received compl" — which is the column saying something it does not mean.
+  [/account\s+received|account\s+is\s+received/i, "account received"],
 ];
 
 export function saidWord(said: string | null | undefined): string {

@@ -7,7 +7,14 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-10, afternoon.** §207 — **the buyer answered and the books never
+Last updated: **2026-09-10, afternoon.** §209 — **a `.session` with no `.json` is rebuilt and
+asked**: import #11 shelved `+584149155064` as *broken · sidecar missing* while 297 numbers sat
+in the same queue, each a good Telethon session waiting for a registrator file that was never
+coming. A lone session now borrows its delivery's own API credentials — api_id `6` is ~90% of
+every folder here — takes its number and country from the filename, and goes through the
+ordinary path, where **Telegram decides**. Nothing is invented: a delivery with nothing to learn
+from still waits, which is what keeps B2's waiting room honest.
+§207 — **the buyer answered and the books never
 heard**: the operator found `+584146320674` on the Sales page reading *pending · overdue 27h
 53m* while TG-Lion's `🔴 Deleted +584146320674 No Add` had been on the record since the morning
 before. Two faults, either one enough: a stored `event_kind` is a snapshot of the parser and
@@ -1331,21 +1338,33 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ### From the Imports page, 2026-09-10 — asked for by the operator
 
-- [ ] **A `.session` with no `.json` is shelved instead of repaired.** Import #11 admitted 12
-      and quarantined one — `+584149155064`, *broken · sidecar missing* — and **297 numbers are
-      sitting in `orphan_session` on this machine**, each a good 28 KB Telethon session waiting
-      for a registrator JSON that is never coming. The operator asked for the session to be
-      repaired, verified and admitted if nothing else is wrong. Design settled and **seven
-      tests written and watched fail** (`test_a_session_with_no_sidecar_is_rebuilt_and_asked.py`,
-      untracked until the code exists): phone from the filename, country from E.164 (**B4**),
+- [x] **A `.session` with no `.json` is shelved instead of repaired** — done 2026-09-10
+      (**§209**). Import #11 admitted 12 and quarantined one — `+584149155064`, *broken ·
+      sidecar missing* — and **297 numbers were sitting in `orphan_session` on this machine**,
+      each a good 28 KB Telethon session waiting for a registrator JSON that is never coming.
+      A lone session is rebuilt now: phone from the filename, country from E.164 (**B4**),
       `api_id`/`api_hash` **borrowed from the delivery's own readable sidecars** — measured
-      across all ten folders here, api_id `6` is ~90% of every one — nothing invented, so a
-      delivery with nothing to learn from keeps today's quarantine; written to a temp file so
-      `store_pair` puts a real sidecar in the vault, marked `rebuilt_by_tgsell`; a note on the
-      account; then the ordinary path, where **Telegram decides** (**D41**, **D69**). The
-      cloud password is the one thing knowingly lost — `verification` already corrects
-      `twofa_present` from Telegram's own answer, so the flag self-heals and the password does
-      not, which parks such a number as `locked_2fa` with D59's reset as the way out.
+      across all ten folders here, api_id `6` is ~90% of every one. **Nothing is invented**: a
+      delivery with nothing to learn from keeps today's quarantine, which is also what leaves
+      **B2**'s waiting room intact. The file is staged in `data/inbox/rebuilt/<import_id>/` so `store_pair`
+      puts a real sidecar in the vault, marked `rebuilt_by_tgsell`, with a note on the row; then
+      the ordinary path, where **Telegram decides** (**D41**, **D69**) — a rebuilt sidecar
+      admits nothing, it only gets the number as far as being asked. The cloud password is the
+      one thing knowingly lost; `verification` already corrects `twofa_present` from Telegram's
+      own answer, so the flag self-heals and the password does not, which parks such a number as
+      `locked_2fa` with D59's reset as the way out. Rehearsed read-only on the operator's own
+      delivery: **13 new** where it previewed 12 new and 1 orphan. A review before it was
+      committed found two faults on the path it creates — a lone session that cannot be read —
+      and both are fixed: it no longer quarantines the sidecar *it wrote* as though the operator
+      had supplied it, and the staging file is swept by one `finally` on the run rather than
+      leaking out of four of the five exits (`inbox/rebuilt/<import_id>/`, per run).
+
+- [ ] **The 297 already in quarantine are not reached by this.** §209 repairs a lone session
+      *at import*; the numbers shelved before it exist as `QuarantineItem` rows with their
+      session files in `data/quarantine/orphan_session/`. Re-importing the original folders
+      would pick them up — the ordinary way — but nothing sweeps the quarantine itself. Worth
+      one action on the *Refused* tab, or a line in the runbook saying to point the importer at
+      the delivery again. **Small, and the operator's call which.**
 
 - [x] **The shared numbers cannot be sold** — 2026-09-10. **Nothing to build: it is a switch**,
       *Settings → Site Settings → Selling → "Hand over an account that is still shared"*

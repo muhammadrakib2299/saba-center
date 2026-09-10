@@ -19,6 +19,7 @@ imported rather than nothing.
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -273,6 +274,8 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
     distinct identity, concurrently, so a folder of 500 pairs on one provider is one probe.
     """
     candidates, warnings = scan(source)
+    # What a lone session would be given, read once for the whole delivery.
+    borrowed = delivery_credentials(candidates)
     report = ImportPreview(source_path=str(source), warnings=list(warnings))
     counts: Counter[str] = Counter()
     sidecars: dict[str, Sidecar] = {}
@@ -293,7 +296,7 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
             if cand.session is None and cand.sidecar is None:
                 continue
 
-            item, sidecar = _preview_one(session, cand)
+            item, sidecar = _preview_one(session, cand, borrowed)
             if sidecar is not None:
                 sidecars[item.stem] = sidecar
             report.items.append(item)
@@ -398,7 +401,94 @@ def _read_sidecar(path: Path, *, fallback_phone: str) -> Sidecar:
     return parse_sidecar(json.loads(text), fallback_phone=fallback_phone)
 
 
-def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidecar | None]:
+#: The key a rebuilt sidecar carries so it can never be mistaken for the registrator's own.
+#:
+#: The account page prints every key of this file. A synthesised one that looked original
+#: would have somebody debugging a device fingerprint that was never real, or trusting a
+#: `twoFA: ""` that means *we do not know* rather than *there is none*.
+REBUILT_MARK = "rebuilt_by_tgsell"
+
+
+def delivery_credentials(candidates: list[_Candidate]) -> tuple[int, str] | None:
+    """The ``api_id``/``api_hash`` this delivery's own sidecars agree on, or ``None``.
+
+    A ``.session`` with no ``.json`` beside it holds everything Telegram needs — the auth key,
+    the datacentre — and nothing this app needs to *build a client with*. `build_credential`
+    refuses an account with no api credentials, so such a number was shelved as
+    ``ORPHAN_SESSION`` to wait for a second half that, for a registrator that simply failed to
+    write one, is never coming. **297 numbers were in that queue** on the operator's machine.
+
+    Its neighbours are the honest place to look. A registrator writes one application id
+    across a delivery: measured across all ten folders on the operator's machine, api_id ``6``
+    — Telegram Desktop's published id — is about 90% of every one of them, with ``4``
+    (Android) the remainder. So the commonest pair in the delivery is not a guess about *this*
+    number so much as a reading of the tool that made it.
+
+    ``None`` when the delivery has nothing readable to learn from, and that is deliberate:
+    an invented credential produces a row that reads as inventory and can never be dialled,
+    which is a worse answer than the honest wait it would replace.
+    """
+    counts: Counter[tuple[int, str]] = Counter()
+    for cand in candidates:
+        if cand.sidecar is None:
+            continue
+        try:
+            side = _read_sidecar(cand.sidecar, fallback_phone=cand.phone)
+        except (OSError, json.JSONDecodeError, SidecarError):
+            continue  # a broken neighbour teaches nothing; it is reported on its own row
+        api_hash = (side.api_hash or "").strip()
+        if side.api_id and api_hash:
+            counts[(int(side.api_id), api_hash)] += 1
+    if not counts:
+        return None
+    return counts.most_common(1)[0][0]
+
+
+def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
+    """The sidecar the registrator did not write, from what is actually known.
+
+    Two facts and one borrowing. The **number** is the filename, which this importer already
+    treats as evidence — it is what `is_plausible` was checked against. The **country** comes
+    from the number itself (**B4**: E.164 is the only trustworthy source, and `reg_country` is
+    the sidecar's own guess even when there is one). The **api credentials** are borrowed from
+    the delivery, and :func:`delivery_credentials` says why that is a reading rather than a
+    guess.
+
+    What is *not* written is as deliberate as what is. No proxy, so the account is dialled
+    through an exit assigned here rather than over the operator's own IP (**R5**); no device
+    fingerprint, because inventing one would be a lie told to Telegram; and no ``twoFA``,
+    which is the one real loss — an account that has a cloud password reads as though it has
+    none until verification asks Telegram and corrects `twofa_present` from the answer. The
+    password itself is gone, so such a number parks as `locked_2fa` and the drawer's
+    seven-day reset (**D59**) is the way out.
+    """
+    api_id, api_hash = credentials
+    country = phones.resolve_country(phone, None)
+    return {
+        "phone": phone,
+        "session_file": phone,
+        "api_id": api_id,
+        "api_hash": api_hash,
+        # Both spellings, because `parse_sidecar` reads either and the account page prints
+        # what it finds — a file carrying one of them reads as half-written.
+        "app_id": api_id,
+        "app_hash": api_hash,
+        "twoFA": "",
+        "reg_country": country.iso or "",
+        REBUILT_MARK: True,
+        "rebuilt_at": f"{utcnow():%Y-%m-%dT%H:%M:%SZ}",
+        "rebuilt_note": (
+            "The registrator wrote no .json for this number. This file was built by TG Sell "
+            "Automations from the session's own filename and the API credentials the rest of "
+            "this delivery uses. It carries no proxy, no device fingerprint and no cloud "
+            "password."
+        ),
+    }
+
+
+def _preview_one(
+    session: Session, cand: _Candidate, borrowed: tuple[int, str] | None = None
+) -> tuple[PreviewItem, Sidecar | None]:
     """One candidate's verdict, plus its parsed sidecar so the caller can probe exits.
 
     The sidecar is handed back rather than re-read: a folder of 500 pairs should be parsed
@@ -451,16 +541,32 @@ def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidec
             None,
         )
 
-    if session_file is None or sidecar_file is None:
-        missing = "session" if session_file is None else "sidecar"
+    # A session with no sidecar is rebuilt on import, so the gate must say so. It read
+    # "would wait in quarantine for it", which is the one thing that will not happen — and a
+    # pre-scan describing the old behaviour is worse than no pre-scan.
+    if session_file is not None and sidecar_file is None and borrowed is not None:
+        country = phones.resolve_country(cand.phone, None)
         return (
             PreviewItem(
                 cand.stem,
                 cand.phone,
                 masked,
-                "orphan",
-                f"{missing} file is missing — would wait in quarantine for it",
+                "new",
+                "no sidecar — one will be rebuilt from the number and this delivery's own "
+                f"API credentials (api_id {borrowed[0]}), then Telegram decides",
+                country_iso=country.iso,
+                country_name=phones.country_name(country.iso),
             ),
+            None,
+        )
+
+    if session_file is None or sidecar_file is None:
+        missing = "session" if session_file is None else "sidecar"
+        waiting = f"{missing} file is missing — would wait in quarantine for it"
+        if missing == "sidecar":
+            waiting += "; nothing in this folder to rebuild one from"
+        return (
+            PreviewItem(cand.stem, cand.phone, masked, "orphan", waiting),
             None,
         )
 
@@ -884,6 +990,11 @@ class Importer:
     def __init__(self, settings: Settings | None = None, vault: Vault | None = None) -> None:
         self.settings = settings or get_settings()
         self.vault = vault or Vault(self.settings)
+        #: The api credentials this delivery's own sidecars agree on, read once per run and
+        #: used to rebuild a sidecar the registrator did not write. ``None`` until `run` has
+        #: scanned, and ``None`` afterwards for a delivery with nothing readable to learn
+        #: from — in which case a lone session waits in quarantine exactly as it used to.
+        self._borrowed: tuple[int, str] | None = None
 
     # -- public ------------------------------------------------------------
     def run(
@@ -930,6 +1041,10 @@ class Importer:
         except Exception as exc:
             self._mark_failed(import_id, exc)
             raise
+
+        # Read once, before the first pair is copied: what a session with no sidecar of its
+        # own will be given. A whole-delivery fact, so it cannot be computed per candidate.
+        self._borrowed = delivery_credentials(candidates)
 
         report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
         # What the progress bar counts down: candidates that could become an account. A
@@ -989,6 +1104,12 @@ class Importer:
         except Exception as exc:
             self._mark_failed(import_id, exc)
             raise
+        finally:
+            # Scratch, not a store. A rebuilt sidecar exists only long enough to be copied
+            # into the vault by `store_pair`, and a delivery of 297 lone sessions that mostly
+            # fail to read must not leave 297 synthesised files under `data/`. Its own
+            # directory per run, so two imports at once cannot sweep each other's.
+            shutil.rmtree(self._staging_dir(import_id), ignore_errors=True)
 
         report.by_country = dict(counts.most_common())
         report.duration_ms = int((time.perf_counter() - started) * 1000)
@@ -1134,6 +1255,22 @@ class Importer:
                 else:
                     sidecar_file = Path(held.stored_path)
 
+        # The registrator wrote no sidecar. Build one rather than shelve the number.
+        #
+        # Asked for by the operator on 2026-09-10, looking at import #11: twelve admitted and
+        # `+584149155064` shelved as *broken · sidecar missing*, its 28 KB session perfectly
+        # good. It is not one number — 297 were waiting in `ORPHAN_SESSION` on that machine.
+        #
+        # **This admits nothing.** Everything the rebuilt file carries is read off the number
+        # or borrowed from the delivery, and then the ordinary path runs: the session is read,
+        # the account is created *unverified*, and Telegram decides whether it is stock
+        # (**D41**, **D69**). A rebuilt sidecar cannot talk a dead session into inventory; all
+        # it does is get the number as far as being asked.
+        rebuilt_from: tuple[int, str] | None = None
+        if session_file is not None and sidecar_file is None and self._borrowed is not None:
+            rebuilt_from = self._borrowed
+            sidecar_file = self._write_rebuilt_sidecar(import_id, cand.phone, self._borrowed)
+
         if session_file is None or sidecar_file is None:
             present = sidecar_file or session_file
             assert present is not None
@@ -1186,14 +1323,15 @@ class Importer:
         try:
             sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
         except (OSError, json.JSONDecodeError, SidecarError) as exc:
-            self._quarantine(
-                session,
-                import_id,
-                QuarantineReason.BAD_SIDECAR,
-                sidecar_file,
-                cand.phone,
-                note=str(exc),
-            )
+            if rebuilt_from is None:
+                self._quarantine(
+                    session,
+                    import_id,
+                    QuarantineReason.BAD_SIDECAR,
+                    sidecar_file,
+                    cand.phone,
+                    note=str(exc),
+                )
             self._quarantine(
                 session,
                 import_id,
@@ -1215,14 +1353,15 @@ class Importer:
         missing = sidecar.missing_required
         if missing:
             note = f"sidecar has no {', '.join(missing)}; the account could never be dialled"
-            self._quarantine(
-                session,
-                import_id,
-                QuarantineReason.BAD_SIDECAR,
-                sidecar_file,
-                cand.phone,
-                note=note,
-            )
+            if rebuilt_from is None:
+                self._quarantine(
+                    session,
+                    import_id,
+                    QuarantineReason.BAD_SIDECAR,
+                    sidecar_file,
+                    cand.phone,
+                    note=note,
+                )
             self._quarantine(
                 session,
                 import_id,
@@ -1248,14 +1387,20 @@ class Importer:
                 cand.phone,
                 note=str(exc),
             )
-            self._quarantine(
-                session,
-                import_id,
-                QuarantineReason.BAD_SESSION,
-                sidecar_file,
-                cand.phone,
-                note="its session could not be read",
-            )
+            # Not `sidecar_file` unconditionally: when the session arrived alone, that file
+            # is one *this app* wrote a moment ago. Holding it would put an artefact the
+            # operator never supplied on the Quarantine page, sourced from a staging path
+            # that is swept at the end of the run, for a number whose registrator wrote no
+            # `.json` at all. Only the session is theirs, so only the session is held.
+            if rebuilt_from is None:
+                self._quarantine(
+                    session,
+                    import_id,
+                    QuarantineReason.BAD_SESSION,
+                    sidecar_file,
+                    cand.phone,
+                    note="its session could not be read",
+                )
             return self._record_item(
                 session,
                 import_id,
@@ -1278,9 +1423,16 @@ class Importer:
             account = self._create_account(
                 session, import_id, cand.phone, sidecar, stored.directory
             )
+            if rebuilt_from is not None:
+                self._note_rebuilt_sidecar(session, account, rebuilt_from)
         except Exception:
             self.vault.remove_account_dir(cand.phone)
             raise
+        finally:
+            # The temp file has been copied into the vault by `store_pair`, or the whole
+            # directory has just been removed. Either way this is litter now.
+            if rebuilt_from is not None and sidecar_file is not None:
+                sidecar_file.unlink(missing_ok=True)
 
         outcome = ImportItemOutcome.RESOLVED if resolved_quarantine else ImportItemOutcome.IMPORTED
         if resolved_quarantine is not None:
@@ -1367,6 +1519,69 @@ class Importer:
         )
         self._note_prior_handover(session, account)
         return account
+
+    def _staging_dir(self, import_id: int) -> Path:
+        """Where this run stages the sidecars it rebuilds. Swept when the run ends."""
+        return self.settings.data_dir / "inbox" / "rebuilt" / str(import_id)
+
+    def _write_rebuilt_sidecar(
+        self, import_id: int, phone: str, credentials: tuple[int, str]
+    ) -> Path:
+        """Put the rebuilt sidecar somewhere `store_pair` can copy it from.
+
+        A real file rather than a `Sidecar` threaded through the flow, for two reasons. The
+        vault stores a *pair* and the account page reads the stored `.json` back — so a
+        rebuilt account with no file there would be the one row whose sidecar tab is empty.
+        And every step between here and `store_pair` — parsing, the required-field check, the
+        credential read — then runs on exactly what a real delivery would have produced,
+        rather than on a second path that has to be kept in step with the first.
+
+        Written under the data directory, never beside the operator's own files: the importer
+        copies and never writes into a delivery (**B20**).
+        """
+        staging = self._staging_dir(import_id)
+        staging.mkdir(parents=True, exist_ok=True)
+        path = staging / f"{phone}.json"
+        path.write_text(
+            json.dumps(rebuilt_sidecar(phone, credentials), ensure_ascii=False, indent=1),
+            encoding="utf-8",
+        )
+        return path
+
+    def _note_rebuilt_sidecar(
+        self, session: Session, account: Account, credentials: tuple[int, str]
+    ) -> None:
+        """Say on the row that this account's sidecar is ours, not the registrator's.
+
+        The same shape as :meth:`_note_prior_handover` and for the same reason: appended,
+        never assigned, and the machine's own line replaced rather than stacked when the
+        number is imported again.
+        """
+        api_id, _ = credentials
+        note = (
+            f"Sidecar rebuilt on import ({utcnow():%Y-%m-%d}): the registrator wrote none. "
+            f"Number and country read from the file name, api_id {api_id} borrowed from this "
+            "delivery. No cloud password — if this account has one, it will show as 2FA once "
+            "Telegram is asked."
+        )
+        kept = (account.notes or "").strip()
+        if kept.startswith("Sidecar rebuilt on import"):
+            rest = kept.split("\n", 1)
+            kept = rest[1].strip() if len(rest) > 1 else ""
+        account.notes = f"{note}\n{kept}".strip() if kept else note
+        audit.record(
+            session,
+            action="account.sidecar_rebuilt",
+            actor="importer",
+            entity_type="account",
+            entity_id=account.phone,
+            after={"api_id": api_id, "note": note},
+        )
+        log.info(
+            "import.sidecar_rebuilt",
+            phone=f"{account.phone[:5]}…{account.phone[-3:]}",
+            api_id=api_id,
+        )
 
     def _note_prior_handover(self, session: Session, account: Account) -> None:
         """A number the record already knows was handed over arrives with that on its note.

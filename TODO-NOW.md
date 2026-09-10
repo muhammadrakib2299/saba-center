@@ -17,18 +17,19 @@ account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
 
 **Baseline before today's work:** `run_suite_chunked.py` — **1,795 passed, 5 skipped, green**.
 
-**This session built §207 (money) and §208 (UI). Both are green and **committed** — `144f6db`
-and `934dbe2`. Suite after them: **1,800 passed, 5 skipped**. Nothing is pushed.**
+**This session built §207 (money), §208 (UI) and §209 (the missing sidecar).**
 
-Then the operator asked for two more things, mid-session: the shared numbers (answered below —
-it is a switch) and §209, the missing-sidecar repair (tests written and red, code not written).
-`tests/test_a_session_with_no_sidecar_is_rebuilt_and_asked.py` is **untracked on purpose**: six
-of its seven tests are red until §209 is built, so committing it would put a red suite on the
-branch.
+* §207 and §208 are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`. Suite after
+  them: **1,800 passed, 5 skipped**.
+* §209 is **written and green on every import test (92)**; the full suite is running over it.
+  Not committed until it comes back green.
+
+The operator also asked about the shared numbers mid-session. That one needed no code — it is
+a switch, answered below.
 
 ---
 
-## §207 — the sale the buyer answered and the books never heard · **done, uncommitted**
+## §207 — the sale the buyer answered and the books never heard · **committed** `144f6db`
 
 The operator found it on the running app: `+584146320674`, sold to TG-Lion for **$0.90** on
 08 Sept, reading *pending · overdue 27h 53m · nothing recorded* — while the buyer's own chat
@@ -50,7 +51,7 @@ Two independent faults, either one enough on its own:
 **[!] It has not run against the live database yet.** It will on the next reconcile pass after
 a restart, or immediately from *Sales → Reconcile*.
 
-## §208 — the UI, as the operator chose it · **done, uncommitted**
+## §208 — the UI, as the operator chose it · **committed** `934dbe2`
 
 - [x] **The two wide tables scroll rather than drop.** The operator's call. `hideBelow` is off
       on Sales (2 columns) and Inventory (2); it stays for the six other tables. Verified in
@@ -101,39 +102,76 @@ Rehearsed on a snapshot of the real database:
 **Not switched on.** It changes live selling on real stock with a money consequence, and it is
 one click on a page the operator was already looking at.
 
-## §209 — a session with no sidecar is rebuilt and asked · `[~]` **tests red, code not written**
+## §209 — a session with no sidecar is rebuilt and asked · **done, awaiting the suite**
 
 **Asked for**, 2026-09-10, from the Imports page: import #11 admitted 12 and shelved one —
-`58414…064`, *broken · sidecar missing*. *"when improt aCCOUNTS if found if have sidecar
-misising issues, then our systam fix the issues and verfiy again then import the accounts if
-there have no others issue"*.
+`58414…064`, *broken · sidecar missing*. **297 numbers were in that queue** on this machine.
 
-**Worth more than one account: 297 numbers are sitting in `orphan_session` quarantine** on this
-machine — a good 28 KB Telethon session each, shelved for want of a registrator JSON.
+- [x] A lone `.session` is rebuilt rather than shelved: number and country from the filename
+      (**B4**), `api_id`/`api_hash` **borrowed from the delivery's own sidecars**. Nothing is
+      invented — a delivery with nothing to learn from still waits, which keeps **B2**'s
+      waiting room honest and left `test_an_orphan_resolves_when_its_other_half_arrives`
+      untouched.
+- [x] Staged in `data/inbox/rebuilt/<import_id>/` so `store_pair` puts a real sidecar in the
+      vault, marked
+      `rebuilt_by_tgsell` with a sentence saying what it is; a note on the row too.
+- [x] **It admits nothing** — the account is created `unverified` and Telegram decides
+      (**D41**, **D69**). `test_telegram_still_decides` says so.
+- [x] The pre-scan stopped saying *"would wait in quarantine for it"*, which is now untrue.
+- [x] **7 new tests**, six watched fail first. **Two existing tests described the world this
+      replaces** and were rewritten (`test_orphans_are_quarantined_and_visible`,
+      `test_every_artefact_appears_in_the_report`) — the same shape as §206's nine. Every
+      import test file: **92 green**. `ruff` and the secret scan clean.
+- [x] **Rehearsed read-only on the operator's own delivery**: `TG-08-New-Fable-10-09-26`
+      previews **13 new** where it previewed 12 new and 1 orphan, and the lone session's row
+      names the api_id it will borrow (`6`).
 
-- [x] **7 tests written and watched fail** (`test_a_session_with_no_sidecar_is_rebuilt_and_asked.py`);
-      the seventh, which asserts today's behaviour where nothing can be learned, passes.
-- [ ] **The code.** In `importing.py`, before the `ORPHAN_SESSION` quarantine
-      (`~line 1146`): rebuild the sidecar rather than shelve it.
-  - phone from the filename, country from E.164 (**B4** — the only trustworthy source);
-  - `api_id`/`api_hash` **borrowed from the delivery's own readable sidecars**, commonest
-    pair wins. Measured across all ten folders here: api_id `6` (Telegram Desktop) is ~90% of
-    every one. **Nothing invented** — a delivery with no sidecar to learn from keeps today's
-    quarantine, because a credential we made up produces a row no run can ever dial;
-  - written to a temp file so `store_pair` copies a real sidecar into the vault, marked
-    `rebuilt_by_tgsell: true` so the account page cannot mistake it for the registrator's;
-  - a note on the account saying so;
-  - then the ordinary path — verify, and **Telegram decides** (**D41**, **D69**).
-  - `preview()` must stop saying *"would wait in quarantine for it"*, which will be untrue.
-- [ ] **Knowingly lost: the cloud password.** A rebuilt sidecar has no `twoFA`. Verification
-      already corrects `twofa_present` from Telegram's own answer
-      (`verification.py:397`), so the *flag* self-heals; the password does not, so such an
-      account parks as `locked_2fa` and D59's seven-day reset is the way out.
+### The two faults a review of §209 found before it was committed
+
+Both live on the same path — a lone session that turns out to be **unreadable**, which is
+exactly the population §209 opens the door to. Both were watched fail first.
+
+- [x] **It quarantined its own file.** A rebuilt sidecar is scratch this app wrote. On a bad
+      session it was copied to the Quarantine page as though the operator had supplied it,
+      sourced from a staging path deleted moments later, for a number whose registrator wrote
+      no `.json` at all. Now only the session — theirs — is held.
+- [x] **The staging file leaked.** Five paths leave the import between the rebuild and the
+      copy into the vault (bad session, bad sidecar, no credentials, duplicate, crash) and
+      only the last was cleaned up. A delivery of the 297 that mostly failed to read would
+      have left 297 synthesised files under `data/`. The sweep is now **one `finally` on the
+      run**, not a line repeated at each exit, and stages into `inbox/rebuilt/<import_id>/`
+      so two imports at once cannot sweep each other's.
+- [x] **2 new tests**, both red first. §209's file: **9 green**. Import, orphan and
+      quarantine files: **77 green**. `ruff check`, `ruff format` and the secret scan clean.
+- [x] **Two more existing tests described the world §209 replaces** — five in all now. The
+      first suite run found `test_api.py::TestImportFlow::test_import_runs_as_a_task…`, and
+      reading around it found `test_p6_…::test_preview_finds_duplicates_orphans_and_unreadables…`
+      before its group ran. Neither is an "import test file", which is why the earlier sweep of
+      those missed them. Both use a lone **sidecar** as their orphan now, the same fix as
+      §209's other two: the halves stopped being symmetrical. `test_api.py` and
+      `test_p6_…`: **47 green**.
+- [x] **Rehearsed for real, not previewed** — a *copy* of `TG-08-New-Fable-10-09-26` imported
+      into a throwaway data directory (the live database untouched, no network). **13 found,
+      13 imported, 0 quarantined**, counts reconcile. `584149155064` is on the books
+      `unverified` with api_id **6**, country **ve**, the note on the row, and a real sidecar
+      in the vault carrying `rebuilt_by_tgsell` and the borrowed `api_hash`. Run the same
+      folder a second time — 13 duplicates — and **the staging directory is still empty**,
+      which is the leak, on the exit that used to hit every number in a re-import. The
+      delivery copy came out byte-for-byte unchanged (**B20**).
+
+`[!]` **The 297 already in quarantine are not reached by this.** §209 repairs a lone session
+*at import*. To pick the shelved ones up, point the importer at the original delivery folders
+again — the rebuild runs, and the closing step already resolves any open orphan row for that
+number. Filed in `docs/TODO.md` as worth one action on screen instead.
 
 ## Next, when the work resumes
 
-- [~] **1 · The full suite is running** (`run_suite_chunked.py`) over §207 and §208. When it is
-      green: commit those two, then build §209 above, then the suite again, then push and PR.
+- [~] **1 · The final full suite is running** over exactly the tree that will commit.
+      The run before it came back **1,808 passed, 5 skipped** with a single failure —
+      `test_api.py`'s import flow, since fixed — and every other group green, `test_p6`
+      included. §207 and §208 are already committed and pushed. When this one is green:
+      commit §209, push, open the PR (dev → main, carrying §207, §208, §209).
+      The commit message is drafted in the session scratchpad.
 - [ ] **2 · `[!]` The scrub's username step.** The first real *Clear all data* ran today and
       files itself as *incomplete* over a step that did nothing wrong:
       `UpdateUsernameRequest(username="")` on an account with **no username** raises
@@ -164,4 +202,6 @@ against 63 sold.
 every scope off for a read-only one. Shown once, stored as a hash. Nothing on the network can
 reach it; the loopback guard applies to keys as it does to the browser.
 
-**Last saved** 2026-09-10, with the full suite running over §207 and §208.
+**Last saved** 2026-09-10, with the *final* full suite running. Nothing is committed beyond
+`f4ba766`; all of §209 is the working tree — `importing.py`, one new test file, and four
+existing tests that described the world it replaces.

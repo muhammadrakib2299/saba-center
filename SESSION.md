@@ -18335,3 +18335,148 @@ project, so those two plus the browser are the gate, exactly as CI runs them.
 `UpdateUsernameRequest(username="")` on an account with no username raises
 `UsernameNotModifiedError`; and `SESSION.md`'s numbering collided on 2026-09-10, so *§201* now
 names two different sessions three hours apart.
+
+---
+
+## §209 — A `.session` with no `.json` is rebuilt and asked, not shelved
+
+**What the operator asked for**, 2026-09-10, from the Imports page. Import #11 admitted twelve
+and shelved one — `+584149155064`, *broken · sidecar missing*: *"when improt aCCOUNTS if found
+if have sidecar misising issues, then our systam fix the issues and verfiy again then import the
+accounts if there have no others issue"*.
+
+**It was never one number.** `+584149155064.session` is 28 KB of perfectly good Telethon
+session — the auth key, the datacentre, the lot. What it lacks is the registrator's little JSON,
+and `build_credential` refuses an account with no `api_id`/`api_hash`, so the importer shelved
+it as `ORPHAN_SESSION` to wait for a second half that, for a registrator that simply failed to
+write one, is never coming. **297 numbers were in that queue** on the operator's machine — at
+the $0.63 the historical average sale fetched, something like $180 of stock the app was
+refusing to look at.
+
+**Where the credentials come from, and why it is a reading rather than a guess.** A registrator
+writes one application id across a delivery. Measured across all ten folders on this machine:
+
+| | api_id 6 | api_id 4 | other |
+|---|---|---|---|
+| every folder | ~90% | ~9% | 1 or 2 |
+
+`6` is Telegram Desktop's published id and `4` is Android's. So a lone session borrows the
+commonest `(api_id, api_hash)` from its own delivery's readable sidecars —
+`delivery_credentials`, read **once per run**, before the first pair is copied.
+
+**`None` is a real answer.** A delivery with nothing readable to learn from keeps exactly
+today's behaviour: the number waits in quarantine for the half that is missing. An invented
+credential would produce a row that reads as inventory and can never be dialled, which is a
+worse outcome than the honest wait it replaces — and it would break **B2**, whose waiting room
+still resolves when the real sidecar turns up in a later import.
+
+**The rebuilt file, and what is deliberately not in it.** The **number** is the filename, which
+this importer already treats as evidence — `is_plausible` has been checked against it two
+branches above. The **country** comes from the number (**B4**: E.164 is the only trustworthy
+source; `reg_country` is the sidecar's own guess even when there is one). Not written: a proxy,
+so the account is given an exit here rather than dialling over the operator's own IP (**R5**);
+a device fingerprint, because inventing one is a lie told to Telegram; and `twoFA`.
+
+It is written to a real file under `data/inbox/rebuilt/<import_id>/` and copied into the vault by
+`store_pair` like any other, rather than threaded through as an object. Two reasons: the account
+page reads the stored `.json` back, so a rebuilt account would otherwise be the one row with an
+empty sidecar tab; and every step between there and the vault — parsing, the required-field
+check, the credential read — then runs on exactly what a real delivery produces, instead of on a
+second path that has to be kept in step with the first. It carries `rebuilt_by_tgsell: true`,
+a timestamp and a sentence saying what it is, because a file the app wrote must never be
+mistaken for one the registrator wrote — otherwise somebody debugs a device fingerprint that was
+never real. The **row** says so too, in a note, appended and never assigned (§198's rule).
+
+**The cloud password is the one real loss, and it is stated rather than discovered.** A rebuilt
+sidecar has no `twoFA`, so an account that has one reads as though it has none — until
+verification asks Telegram and corrects `twofa_present` from the answer (`verification.py:397`,
+which already did this). The *flag* self-heals; the password does not, so such a number parks as
+`locked_2fa` and the drawer's seven-day reset (**D59**) is the way out. The note on the row says
+so in advance.
+
+**This admits nothing.** That is the property worth stating plainly: a rebuilt sidecar only gets
+the number as far as *being asked*. The account is created `unverified` like every other, the
+session is read, and Telegram decides whether it is stock (**D41**, **D69**) — a refusal sets it
+aside with Telegram's own verdict, exactly as for a pair that came complete. `test_telegram_still_decides`
+is the test that says so.
+
+**The pre-scan had to change with it.** It said *"sidecar file is missing — would wait in
+quarantine for it"*, which is now the one thing that will not happen, and a gate describing the
+old behaviour is worse than no gate. It reads *"no sidecar — one will be rebuilt from the number
+and this delivery's own API credentials (api_id 6), then Telegram decides"*, and a lone session
+in a delivery with nothing to learn from still says it will wait, and now adds why.
+
+**Two existing tests described the world this replaces** — the same shape as §206's nine, and
+found the same way:
+
+* `test_orphans_are_quarantined_and_visible` asserted `(2, 0, 2)` over one lone session and one
+  lone sidecar. **The two halves stopped being symmetrical**: there is no account in a JSON
+  file and nothing can make one, while a session *is* an account with one field missing. It
+  asserts `(2, 1, 1)` now, and still asserts what it was always about — that neither artefact
+  silently disappears.
+* `test_every_artefact_appears_in_the_report` used a lone session as its quarantined artefact.
+  It uses a lone **sidecar**, because the mix it was testing no longer exists.
+
+`test_an_orphan_resolves_when_its_other_half_arrives` needed no change and is the reason to
+check: its delivery holds only the lone session, so there is nothing to borrow from, so **B2**'s
+waiting room is untouched.
+
+**Two more of them turned up in the suite, and neither was an import test.** The first full run
+failed `test_api.py::TestImportFlow::test_import_runs_as_a_task_and_produces_a_report`, whose
+delivery carried a lone session marked *"an orphan, on purpose"* — and reading around it found
+`test_p6_manual_sales_and_scan.py::test_preview_finds_duplicates_orphans_and_unreadables_without_copying`,
+which does the same thing, before its group ran. That is the lesson worth keeping: *"every
+import test file is green"* was measured over files whose names contain **import**, and a
+change to the importer is not confined to them. Both keep their orphan and both take the same
+fix as the other two — a lone **sidecar**, because that is what an orphan is now.
+
+**New tests:** `test_a_session_with_no_sidecar_is_rebuilt_and_asked.py` (9), eight of them
+watched fail before the code existed. Every import test file re-run: 92 green; `test_api.py`
+and `test_p6_manual_sales_and_scan.py`: 47.
+
+**Rehearsed on the operator's own delivery**, read-only, nothing copied:
+`TG-08-New-Fable-10-09-26` previews **13 new** where it previewed 12 new and 1 orphan, and the
+lone session's row names the api_id it will borrow.
+
+### Two faults a review found before any of it was committed
+
+Both sit on the path §209 itself creates: a lone session that turns out to be **unreadable**.
+That is not a corner — it is the shape of the population this change opens the door to. 297
+numbers nobody could read before are about to be read for the first time, and some of them are
+rubbish. Both faults were watched fail first.
+
+**It put its own file on the Quarantine page.** When `read_credential` refuses a session, the
+importer quarantines *both* halves of the pair so neither artefact silently disappears. For a
+rebuilt pair the second half is a file this app wrote ninety milliseconds earlier. The operator
+would have opened Quarantine to find a `584149155064.json` they never supplied, its
+`source_path` a staging directory that no longer exists, for a number whose registrator wrote no
+`.json` at all — the app inventing evidence and then filing it as the operator's. Only the
+session is theirs, so only the session is held; the rebuilt one is discarded. The same guard is
+on the two paths that judge the sidecar itself, where it cannot fire today and costs nothing,
+so the rule stays true if `rebuilt_sidecar` ever changes.
+
+**The staging file leaked on four of five exits.** A cleanup written as a `finally` around the
+copy into the vault covers the path where everything works. It does not cover bad session, bad
+sidecar, no credentials, or duplicate — and *duplicate* is what a second run of the same folder
+does to every number in it. A delivery of the 297 that mostly failed to read would have left
+almost 297 synthesised sidecars sitting under `data/`. The fix is not a fifth `unlink` at a
+fifth exit — a cleanup repeated at every exit is one that will be forgotten at the sixth. It is
+**one `finally` on the run**, sweeping a directory the run owns: `inbox/rebuilt/<import_id>/`,
+per run so two imports at once cannot sweep each other's in-flight file, and swept whatever
+happened, including the exception path that already calls `_mark_failed`.
+
+`test_a_broken_lone_session_does_not_put_our_own_file_in_quarantine` and
+`test_a_broken_lone_session_leaves_no_rebuilt_file_behind`. Import, orphan and quarantine
+files after both: 77 green.
+
+**And then rehearsed for real rather than previewed.** The earlier rehearsal was a read-only
+`preview`, which never writes a rebuilt sidecar, never stores a pair and never reaches any of
+the exits the two faults live on. So a *copy* of `TG-08-New-Fable-10-09-26` was imported end to
+end into a throwaway data directory — the operator's database untouched, no network
+(`verify_after=False`, `check_proxies=False`). **13 found, 13 imported, 0 quarantined**, counts
+reconciling. `+584149155064` comes out `unverified` with api_id `6`, country `ve` off its own
+number, the note on the row, and a real `sidecar.json` in the vault carrying
+`rebuilt_by_tgsell`, the `api_hash` its twelve neighbours use, and the sentence saying what it
+is. The same folder run a second time reports 13 duplicates and leaves the staging directory
+**empty** — that is the leak, demonstrated on the exit that would have hit every number in
+every re-import. The delivery copy came out unchanged (**B20**).

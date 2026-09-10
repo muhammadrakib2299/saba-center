@@ -18162,3 +18162,176 @@ failures and was stopped by the OS. Nothing about that is a test problem: a long
 holds every module it imported and every engine a fixture built, and argon2 wants 64 MiB per
 hash on the way past. `scripts/run_suite_chunked.py` runs the same tests in the same order in
 groups of thirty files, one process each. CI has the memory and still runs `pytest` plainly.
+
+---
+
+## §207 — The buyer answered, and the books never heard
+
+**How it was found.** Not by a test — by the operator reading the Sales page, mid-session:
+*"in this page table have a number 08 Sept 2026 … +584146320674 … Md. Rakib · TG-LioN | API ·
+$0.90 · $0.90 · pending · overdue 27h 53m · nothing recorded. run still pending, but i saw the
+buyer bots coversation the buyer already replied about this number why its not update find the
+out and fix"*.
+
+They were right. TG-Lion had answered at **2026-09-09 03:49:05Z**, seven minutes after that
+sale's eighteen-hour window closed:
+
+    🔴 Deleted +584146320674 No Add
+
+The message was on the record — stored, readable, sitting in `buyer_messages` id 14508 — and
+the books had never looked at it.
+
+**Two faults, and either one alone was enough to keep the sale pending.**
+
+**One: a stored `event_kind` is a snapshot of the parser.** `buyer_history._annotate` stamps the
+kind once, at the moment a message is stored, and `reconcile_from_record` selects on it. A
+sentence the parser learns *afterwards* therefore never reaches a message already on record —
+the row keeps its `NULL` and is invisible to the books for ever. `_TGLION_DELETED` shipped in
+the work pulled onto this machine **today**; the message was stored on the 9th. Nothing was
+ever going to look at it again.
+
+This is not a new discovery. It has been corrected by hand three times — migrations
+`a2c5e81b4d90`, `e9c4d7f21a58` and `d6a2f04b8e15`, the last of whose docstring says plainly
+*"nothing has ever re-derived it"* — and each correction was good until the next pattern
+landed. `docs/TODO.md` has carried the item since §102 with two suggested designs. What settled
+it was that the fourth occurrence cost a real sale, found by a person reading a screen and
+wondering where the money was.
+
+**So the sweep runs on every pass instead of once per migration.**
+`reconciliation.reread_unparsed` re-annotates the rows the parser could not read before —
+`outgoing = 0`, `event_kind IS NULL`, `reconciled_at IS NULL` — and `reconcile_from_record`
+calls it before it selects, so a sentence learned since is applied on *this* pass rather than
+never. The rule is the one migration `d6a2f04b8e15` settled and it is kept for its reason:
+**only ever fill a blank.** A pattern later narrowed must never erase a kind a message already
+has, because that would hide a real sale from reconciliation, which is the failure this whole
+area exists to prevent. A stored kind that is *wrong* is a different problem and wants a
+person.
+
+Not free, and the docstring says so rather than implying otherwise: the blanks that will never
+parse — price lists, mostly — are re-read every time. Measured on the operator's own record,
+**692 blanks, 188 ms for TG-Lion's 435, about 320 ms for all four buyers**, against a job that
+runs six-hourly and after each history sync. The figure will not stay still: the blank set only
+shrinks when a pattern is added and the record grows by ninety days per connected account. If
+it stops being cheap, a parser fingerprint on the row is the next move — more moving parts, and
+not worth them at 320 ms.
+
+**Two: `deleted` was a verdict nothing acted on.** Independent of the first, and it would have
+kept the sale pending on its own. `EventKind.DELETED` was in the parser — with a docstring
+counting 46 of them on the operator's record — and in `services/outcomes`, which already knows
+a deletion puts the number in the `deleted` bucket. It was in neither
+`reconciliation._RECORD_KINDS` nor `_apply`. So a deletion was parsed, stored, and moved
+nothing: the sale stayed pending, the offer kept `unknown`, and the money went on being counted
+as still expected. It joins `rejected` and `frozen` now — the sale is void, the offer closed on
+the buyer's word — because TG-Lion signs into everything it was handed and reports one verdict
+per number, so a deletion arrives *after* the hand-over. The buyer had the account, and nothing
+is coming.
+
+`refusals.apply` is deliberately **not** changed. It files the *account* only for a spam
+refusal, which is what **D62** was written about; widening that to freezes and deletions is a
+decision about stock rather than a bug fix, and it is filed in `docs/TODO.md` instead of taken
+quietly. All four numbers this pass touched are already out of the pool on this machine.
+
+**Verified.** Five new tests in
+`tests/test_a_sentence_the_parser_learns_late_still_reaches_the_books.py`, three of them
+watched fail first — one per fault, plus the credit-shaped version of the first, because the
+same bug in the other direction is a sale that was paid for and never booked (which is exactly
+what BOT - STAR's 1,673 unread messages were in §102). Two more assert what must *not* happen:
+a kind already stored is never overwritten, and a price list stays blank and moves nothing.
+The neighbouring record and reconciliation files re-run green (109).
+
+**Rehearsed on the real database**, on a snapshot taken with SQLite's backup API rather than a
+file copy — the app is running on that file and a WAL copy would have been a torn read. On the
+operator's own 945 sales and 2,772 messages: **19 rows gain a late-learned kind** (12
+`two_step_refused`, 3 `unavailable` — the maintenance sentence D70 taught it — 3 `deleted`, 1
+`rejected`), and **exactly one sale changes**: 933 gains
+`rejected_at = 2026-09-09 03:49:05Z`, the buyer's own moment rather than the moment we noticed.
+No sale is un-verified. No money moves. The other three deletions name numbers with no sale row
+and no account row left, so they change nothing but the record's own honesty.
+
+**It has not run against the live database.** It will on the next reconcile pass after a
+restart, or at once from *Sales → Reconcile*.
+
+**One thing worth writing down that is not a bug.** TG-Lion's balance reads **$0.00** against 79
+sold, which looks alarming beside TG GET's $9.25. The record explains it, in a message that had
+also never been parsed: a **$14.20 withdrawal** on 09 Sept (BEP-20, $0.20 fee, nine-hour VIP1
+access time) and a further request submitted at 13:00 local today. The money was taken out, not
+lost.
+
+---
+
+## §208 — The UI, at the operator's request
+
+Asked for as *"Fix UI and update TODO"*. Three of the four open areas were chosen — the two
+tables that do not fit, the small frontend defects, and the copy pass — and the Dashboard was
+left. One question was put back to the operator first, because `docs/TODO.md` had recorded for
+three sessions that *"which columns give way is the operator's call"*.
+
+**The two wide tables: scroll, and lose nothing.** That was the answer, and it turned the item
+around. The tables have scrolled sideways since `DataTable` learned to sum its columns into a
+`minWidth`; what lost columns was `hideBelow`, which drops them through a CSS media query. At
+the 1369px the operator actually works at, Sales had no *Buyer said* column and Inventory no
+*Worth* — not narrowed, not put away, simply absent, with nothing on screen to say so. The
+difference that decided it: the *View* control does the same job and **says what it hid**.
+`hideBelow` is off on Sales (2 columns) and Inventory (2), and stays for the six other tables
+that use it deliberately.
+
+Verified in the running app rather than reasoned about, at an 892px-wide table: Sales keeps all
+**11** columns, the Sold tab all **13** — *Buyer said*, *Sold* and *Note*, the three this item
+was originally written about — and Inventory all **8**. The page itself never scrolls sideways.
+The pinned Actions column keeps its right-edge shadow while there is more to reach, and at the
+far end the last column ends exactly where Actions begins, with no overlap.
+
+**The Hold/Release confirm dialog: removed, not wired up.** `confirm` was only ever set to
+`null`, so the dialog could not open and the selection bar had always acted immediately. It was
+also never finished — its confirm button read *"Release them"* for the quarantine case and its
+body had no branch for one — so making it appear would have meant inventing the behaviour
+rather than restoring it. Every action it stood in front of is reversible in one click; the two
+that are not, *Clear all data* and *Sign out*, have their own dialogs and their own typed
+phrases. The comment beside the selection bar claiming Hold and Release confirmed with a count
+went with it. A guard that does not run is worse than no guard: it tells the next reader there
+is one.
+
+**Reconcile-by-paste stops inventing a fourth source word.** Both callers sent
+`source: "paste"`, which reached `sales.source` — a word the sale vocabulary does not know, so
+such a sale would print a raw `paste` and fall into an unnamed bucket in the by-source counts.
+They send no `source` at all now and the server's own `buyer_history` stands: a paste is a
+*transport*, not a provenance. No sale on the operator's record carried it, so there is nothing
+to repair.
+
+**A rehearsal stops claiming the buyer answered.** The BUYER dimension fell through to
+`offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal that
+transmitted nothing (`dry_run` skips `submit_account`, where both remaining buyer dialogues
+open) reported that the buyer had replied. It reads *"Not contacted"* now, which is what the
+VERIFICATION dimension had been saying correctly off the same field two branches below.
+
+**The Buyers cards can be read to the end.** Four lines, then **Read the rest**. The toggle
+appears only when something is actually behind the clamp — measured, not guessed from a
+character count, and measured only while clamped, because an open paragraph is its own full
+height and would report nothing to show, taking the way back out with it. These notes run
+402–675 characters and what got cut was the end, which is where the settlement conditions are:
+*"pays only once our session is gone: 'To confirm the account, please l…"*.
+
+**The copy pass is closed, and most of it was already done.** The item named five areas still
+in the app's older voice. Four of them had been rewritten by the sessions since §182 and nobody
+came back to tick it. Measured rather than assumed: the longest operator-facing strings in the
+import wizard (124 chars), the settings rows (118) and the Buyers cards (179) are all `title=`
+tooltips, which are *supposed* to carry the long form, and the readiness sentences are already
+the short-pill / long-sentence pair the item asked for. **Three genuine holdovers, all in the
+run console**: `otp_requested` read *"OTP requested"* while every other part of the app —
+including the dimension derived from that very stage — says **login code**; `classifying` read
+*"Classifying"*, which names our own machinery rather than what the operator is waiting for
+(*"Reading the buyer's reply"*); and the code panel said *"submitted through the authorized
+flow"*, now *"The login code arrived and went to the buyer. It is never shown here and never
+written down."* A stale to-do naming four false targets is worse than no to-do: it sends the
+next session rewriting text that is already right, so `docs/TODO.md` now records what was
+measured.
+
+**Verified.** `tsc -b --noEmit --force` clean (with `noUnusedLocals`), `vite build` clean, and
+every claim above checked in the running app. There is no frontend test framework in this
+project, so those two plus the browser are the gate, exactly as CI runs them.
+
+**Found while reading, filed rather than fixed** — both in `docs/TODO.md`: the first real
+*Clear all data* ran today and files itself as *incomplete* because
+`UpdateUsernameRequest(username="")` on an account with no username raises
+`UsernameNotModifiedError`; and `SESSION.md`'s numbering collided on 2026-09-10, so *§201* now
+names two different sessions three hours apart.

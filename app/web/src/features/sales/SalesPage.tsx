@@ -428,7 +428,8 @@ export function SalesPage() {
         ),
       total: (shown) =>
         money(shown.reduce((sum, row) => sum + (row.quoted_price_cents ?? 0), 0)),
-      hideBelow: "md",
+      // No `hideBelow`. See *Buyer said* below: on this table a narrow window scrolls, it
+      // does not drop columns.
     },
     {
       key: "paid",
@@ -512,7 +513,14 @@ export function SalesPage() {
       // `Congratulations, the number … has been verified` are one answer said twice.
       value: (row) => saidWord(row.said) || sourceWord(row.source),
       render: (row) => <SaidCell said={row.said} source={row.source} />,
-      hideBelow: "xl",
+      // **This table scrolls rather than drops.** `hideBelow: "xl"` meant that at the width
+      // the operator actually works at — 1369px, below Tailwind's `xl` — the buyer's own word
+      // about the sale was simply not on the page, with nothing to say so. The *View* control
+      // is how a column is put away; a media query is not, because nobody chose it and
+      // nothing reports it. The table has scrolled sideways since it had a `minWidth`, and
+      // the pinned Actions column keeps its shadow while there is more to reach, so the cost
+      // of keeping every column is a drag and the cost of dropping one was a wrong answer.
+      // Asked and settled with the operator, 2026-09-10.
     },
   ];
 

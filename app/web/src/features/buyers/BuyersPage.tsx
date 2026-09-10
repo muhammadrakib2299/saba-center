@@ -11,7 +11,7 @@
  * marker turns live runs off for that buyer until someone reviews a dry run.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -488,17 +488,71 @@ function BuyerCard({
         {!buyer.supports_automated_settlement && <Tag tone="neutral">settles manually</Tag>}
       </div>
 
-      {buyer.notes && (
-        <p className="mt-2.5 line-clamp-4 whitespace-pre-line break-words text-[11px] leading-relaxed text-muted">
-          {buyer.notes}
-        </p>
-      )}
+      {buyer.notes && <BuyerNotes text={buyer.notes} />}
 
       <Button size="sm" className="mt-2.5" onClick={onMarkers}>
         <Icon.Filter size={11} {...ICON} />
         Markers
       </Button>
     </Panel>
+  );
+}
+
+/** The buyer's own rulebook in prose — how it is entered, where its prices are, and how it
+ *  settles.
+ *
+ *  Four lines of it, and a way to read the rest. It was `line-clamp-4` and nothing else, so
+ *  the sentence that says how a buyer pays stopped mid-word — *"pays only once our session is
+ *  gone: 'To confirm the account, please l…"* — with no hover and nowhere to click. These
+ *  notes run to 400–675 characters each and the part that gets cut is the end, which is where
+ *  the conditions are.
+ *
+ *  The toggle appears only when there is something behind the clamp, measured rather than
+ *  guessed from a character count — a note that happens to fit should not offer to expand
+ *  itself. Measured only while clamped: open, the paragraph is its own full height and would
+ *  report nothing to show, which would take the way back out with it.
+ */
+function BuyerNotes({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (open) return;
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    // The cards are a responsive grid, so the same note is clipped at one width and not at
+    // the next. Nothing else on the page re-renders on a resize.
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text, open]);
+
+  return (
+    <>
+      <p
+        ref={ref}
+        className={cx(
+          "mt-2.5 whitespace-pre-line break-words text-[11px] leading-relaxed text-muted",
+          !open && "line-clamp-4",
+        )}
+      >
+        {text}
+      </p>
+      {clipped && (
+        <button
+          type="button"
+          // `block`, because the *Markers* button below is an inline-flex one and the two sat
+          // on the same line with this one behind it.
+          className="mt-1 block text-[11px] font-medium text-accent hover:underline"
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? "Show less" : "Read the rest"}
+        </button>
+      )}
+    </>
   );
 }
 

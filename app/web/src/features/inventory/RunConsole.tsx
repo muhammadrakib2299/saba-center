@@ -47,13 +47,20 @@ const STAGE_LABEL: Record<string, string> = {
   awaiting_prompt: "Waiting for the prompt",
   submitting_number: "Sending number",
   awaiting_otp_request: "Waiting for the buyer to ask",
-  otp_requested: "OTP requested",
+  // "OTP requested" and "Classifying" were the last two words on this panel that were not
+  // the operator's. The whole rest of the app calls it a **login code** — the row action, the
+  // hold setting, the dimensions two functions below, which already read "Asked for the code"
+  // off this very stage — so the console was the one screen still saying OTP. And
+  // `classifying` is the app matching the buyer's reply against that buyer's markers, which
+  // is a name for our own machinery: what the operator is waiting for is us to read what the
+  // buyer said.
+  otp_requested: "The buyer asked for the code",
   reading_code: "Reading the code",
   code_sent: "Code sent",
   awaiting_receipt: "Waiting for receipt",
   account_received: "Account received",
   buyer_processing: "Buyer processing",
-  classifying: "Classifying",
+  classifying: "Reading the buyer's reply",
   signing_out: "Signing out",
   done: "Done",
 };
@@ -125,11 +132,18 @@ function dimensions(offer: LiveOffer) {
             // revoked — is not the buyer answering; the buyer never heard of the number.
             !offer.contacted && offer.state === "aborted"
             ? "Not contacted"
-            : offer.verdict
-              ? "Answered"
-              : WAITING.has(stage)
-                ? "Waiting"
-                : "—";
+            : // A rehearsal transmits nothing: `dry_run` skips `submit_account`, which is
+              // where both remaining buyer dialogues open. `rehearsed` is a verdict about
+              // *us*, so falling through to the line below had this column reporting that a
+              // buyer which was never messaged had replied — while VERIFICATION, reading the
+              // same field two branches down, said "Rehearsed" correctly.
+              offer.verdict === "rehearsed"
+              ? "Not contacted"
+              : offer.verdict
+                ? "Answered"
+                : WAITING.has(stage)
+                  ? "Waiting"
+                  : "—";
 
   // The buyer's verdict on the account, and then the sale's own verification.
   const verification = offer.sale?.verified_at
@@ -574,7 +588,8 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
       {offer.otp_received && (
         <p className="mt-2.5 flex items-center gap-2 rounded-[7px] border border-good bg-good-soft px-3 py-2 text-[11.5px] text-good">
           <Icon.Check size={12} {...ICON} />
-          Code received and submitted through the authorized flow — the value is never shown or stored.
+          The login code arrived and went to the buyer. It is never shown here and never
+          written down.
         </p>
       )}
 

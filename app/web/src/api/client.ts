@@ -708,16 +708,24 @@ export const api = {
 
   /** Read a buyer's own messages and make our books agree with them.
    *  Both of these have existed since P1 and nothing in the UI called either, so every
-   *  runbook step that says "run a reconcile" was CLI-only. */
+   *  runbook step that says "run a reconcile" was CLI-only.
+   *
+   *  **No `source` is sent**, so the server's own `buyer_history` stands. These two used to
+   *  send `source: "paste"`, which reached `sales.source` — a word the sale vocabulary does
+   *  not know, so such a sale printed a raw `paste` in the *Buyer said* column and fell into
+   *  an unnamed bucket in the by-source counts. A paste is a *transport*, not a provenance:
+   *  the words are the buyer's own either way, and it is the operator carrying them rather
+   *  than the sync. Three source words is the whole vocabulary — run · by hand · buyer's
+   *  chat — and this is the third of them. */
   reconcilePreview: (buyer: string, messages: string[]) =>
     request<ReconcileResult>(`/buyers/${buyer}/reconcile:preview`, {
       method: "POST",
-      body: JSON.stringify({ messages, source: "paste" }),
+      body: JSON.stringify({ messages }),
     }),
   reconcile: (buyer: string, messages: string[]) =>
     request<Task>(`/buyers/${buyer}/reconcile`, {
       method: "POST",
-      body: JSON.stringify({ messages, source: "paste" }),
+      body: JSON.stringify({ messages }),
     }),
 
   /** Correct a sale with a signed adjustment row (**B19**) — never an edit. */

@@ -218,7 +218,16 @@ export function InventoryPage() {
   /** Runs the operator put away without closing. They keep running either way — what this
    *  buys is the page underneath, and a way back that is not a menu. */
   const [minimized, setMinimized] = useState<number[]>([]);
-  const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
+  /* There was a `confirm` state here, and a dialog for it at the foot of this file, and
+     nothing ever set it to anything but `null` — so the dialog could not open and the
+     selection bar had always acted immediately. Removed rather than wired up, for two
+     reasons. It was never finished: its confirm button read *"Release them"* for the
+     quarantine case and its body had no branch for one at all, so making it appear would
+     have meant inventing the behaviour, not restoring it. And every action it stood in front
+     of — Hold back, Put back to sellable, the four fates — is reversible in one click, while
+     the two that are not, *Clear all data* and *Sign out*, have their own dialogs and their
+     own typed phrases. A guard that does not run is worse than no guard: it tells the next
+     reader there is one. (2026-09-10) */
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
   /** When a run was asked for. `POST /sell/runs` answers with the *task*; the run row is
@@ -272,8 +281,10 @@ export function InventoryPage() {
   //
   // `selected` was never cleared when the server-side filter or page changed, so the
   // floating bar acted on rows the operator could no longer see — chosen under a filter
-  // that had since been changed, or on a page they had left. Hold and Release confirm with
-  // a count, which softened it; bulk Verify fires immediately on the whole hidden set.
+  // that had since been changed, or on a page they had left. Every one of the bar's actions
+  // fires immediately on whatever is ticked, so clearing the selection here is the whole
+  // protection rather than half of it. (This used to say Hold and Release confirmed with a
+  // count. They never did — see the note on the removed dialog above.)
   const viewKey = params.toString();
   useEffect(() => {
     setSelected(new Set());
@@ -466,7 +477,6 @@ export function InventoryPage() {
       api.bulk(action, phones, action === "hold" ? "held from inventory" : undefined),
     onSuccess: (result) => {
       setSelected(new Set());
-      setConfirm(null);
       refreshInventory({ worker: QUEUES_WORK.has(result.action) });
       // One word per action rather than a ladder of ternaries: the list grew a rung every
       // time the bar learnt an action, and a fate — which is most of them — reached the
@@ -1065,8 +1075,8 @@ export function InventoryPage() {
     },
     {
       key: "health",
-      // Narrow drops detail before it scrolls — the health story needs three lines of room to be worth showing.
-      hideBelow: "lg",
+      // No `hideBelow`. This table scrolls sideways rather than dropping columns — see the
+      // note on *Worth* below, and the same change on the Sales table.
       header: "Health",
       title: "Does the credential still sign in, when was that last proved, and is its exit up?",
       width: "170px",
@@ -1079,8 +1089,13 @@ export function InventoryPage() {
     },
     {
       key: "worth",
-      // Narrow drops detail before it scrolls — price and buyer, both secondary to knowing which account this is.
-      hideBelow: "md",
+      // **This table scrolls rather than drops.** `hideBelow` used to take *Worth* below `md`
+      // and *Health* below `lg`, and on the **Sold** tab it took the three columns that tab
+      // exists for. A column removed by a media query is a column the operator did not choose
+      // to put away and is not told about — while the *View* control, which does the same job,
+      // says what it has hidden and gives it back. The table has scrolled sideways since it
+      // had a `minWidth`; the pinned Actions column keeps its shadow while there is more to
+      // reach. Asked and settled with the operator, 2026-09-10.
       header: "Worth",
       // +32px: the cell carries a runner-up line under the winner, and a tie draws more than
       // one name. Both are short names (`short_name`), which is what makes that fit. +18px
@@ -2379,32 +2394,6 @@ export function InventoryPage() {
             signOutMany.mutate(signingOutMany.map((row) => row.sold_offer_id!))
           }
           onCancel={() => setSigningOutMany(null)}
-        />
-      )}
-
-      {confirm && (
-        <ConfirmDialog
-          title={
-            confirm === "hold" ? "Hold these accounts?" : confirm === "release" ? "Release these accounts?" : "Quarantine these accounts?"
-          }
-          icon={<Icon.Inventory size={16} {...ICON} />}
-          body={
-            confirm === "hold" ? (
-              <>
-                <strong>{selected.size}</strong> account{selected.size === 1 ? "" : "s"} will be held back from every run until
-                released. Nothing is destroyed and nothing is offered.
-              </>
-            ) : (
-              <>
-                <strong>{selected.size}</strong> account{selected.size === 1 ? "" : "s"} go back into the pool. Verified ones become
-                sellable again and can be offered by the next run.
-              </>
-            )
-          }
-          confirmLabel={confirm === "hold" ? "Hold them" : "Release them"}
-          loading={bulk.isPending}
-          onConfirm={() => bulk.mutate({ action: confirm, phones: [...selected] })}
-          onCancel={() => setConfirm(null)}
         />
       )}
     </Page>

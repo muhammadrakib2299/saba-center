@@ -7,7 +7,19 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-08, 19:00 local**. §199 — **"today" meant the last twenty-four hours**:
+Last updated: **2026-09-10, afternoon.** §207 — **the buyer answered and the books never
+heard**: the operator found `+584146320674` on the Sales page reading *pending · overdue 27h
+53m* while TG-Lion's `🔴 Deleted +584146320674 No Add` had been on the record since the morning
+before. Two faults, either one enough: a stored `event_kind` is a snapshot of the parser and
+nothing ever re-derived it (corrected by hand three times before this), and `deleted` was a
+verdict `_RECORD_KINDS` and `_apply` did not act on. Both closed above; rehearsed on a snapshot
+of the real database, where 19 rows gain a late-learned kind and exactly one sale changes.
+§208 — **the UI, at the operator's request**: the two wide tables scroll rather than drop
+columns (their call), the dead Hold/Release dialog is gone, reconcile-by-paste stops writing a
+source word the vocabulary does not know, a rehearsal stops claiming the buyer answered, the
+Buyers cards can be read to the end, and the copy pass is closed — four of its five named areas
+turned out to have been done already, which is why this file now says so.
+§199 — **"today" meant the last twenty-four hours**:
 the dashboard's *Received today · Sold today* tile measured `utcnow() - 1 day` and called it
 today, so at 17:50 on the operator's clock it carried five sales made between 21:30 and 23:18
 the night before — **42 and $29.20** where the day itself held **37 and $24.70**, the error
@@ -684,11 +696,19 @@ what is genuinely still open, worst first. Every one was confirmed in the source
 
 **Still open — the frontend** (both re-confirmed in the source, §194)
 
-- [ ] **The Hold/Release confirm dialog is dead code** — `confirm` is only ever set to `null`,
-      so the selection bar acts immediately, which is not what the code beside it claims.
-- [ ] **Reconcile-by-paste writes `source: "paste"`** — `app/web/src/api/client.ts:672,677` — a
-      word the sale vocabulary does not know, so those sales print a raw `paste` and fall into an
-      unmapped bucket. **Small.**
+- [x] **The Hold/Release confirm dialog is dead code** — removed 2026-09-10 (§208), not wired
+      up. It was never finished: its confirm button read *"Release them"* for the quarantine
+      case and its body had no branch for one, so making it appear would have been inventing
+      behaviour rather than restoring it. Every action it stood in front of — Hold back, Put
+      back to sellable, the four fates — is reversible in one click, and the two that are not,
+      *Clear all data* and *Sign out*, have their own dialogs and their own typed phrases. The
+      comment beside the selection bar claiming Hold and Release confirmed with a count went
+      with it; they never did.
+- [x] **Reconcile-by-paste writes `source: "paste"`** — done 2026-09-10 (§208). The two callers
+      no longer send `source` at all, so the server's own `buyer_history` stands. A paste is a
+      *transport*, not a provenance: the words are the buyer's own either way, and the
+      vocabulary stays three long — run · by hand · buyer's chat. No sale on the operator's
+      record carried `paste`, so there is nothing to repair.
 
 **Built and unreachable** (endpoints with no caller): sale adjustments (`POST /sales/{id}/adjust`),
 inventory CSV export, price-alert acknowledgement, dead-task dismiss, offer transcripts, the
@@ -718,25 +738,36 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
       rather than a screen change. A sale's note is the one an operator writes when a buyer
       pays under the quote; a buyer's is the standing one about how it settles.
 
-- [ ] **The copy pass is one page in, not finished.** The operator asked for *simple English,
-      short text, but meaningful* across the app. §182 did it on the Activity log (61 actions in
-      words, the worker's lease as *this app*) and on the Inventory row. What is still written
-      in the app's older, longer voice: the Buyers cards, the import wizard, the run console,
-      the readiness sentences, the settings rows. The Activity log is the model to hold them to.
-- [ ] **The Buyers cards truncate their descriptions with no way to read the rest.** *"Reads the
-      number, acknowledges it, and pays only once our session is gone: 'To confirm the account,
-      please l…"* — the sentence that says how a buyer settles, cut mid-word, with no hover and
-      no expander.
-- [ ] **Two tables are wider than the window at 1270px**, so their last column renders half-cut
-      under the pinned Actions column: Sales (`Window`) and the Inventory **Sold** tab (`Source`,
-      `Sold`, `Note` — 1,759px of columns in 1,369). Which columns give way is the operator's
-      call; the options are per-column breakpoints, or narrowing `Country` (208px) and `Number`
-      (212px), which buys back ~150px without losing a column.
-      **Worse since §195, deliberately and with the cost stated**: the *Account* column the
-      operator asked for adds **124px to each of these two tables** — 1,883px on the Sold tab.
-      It was not given a `hideBelow` breakpoint, because a column that disappears at the width
-      the operator actually works at is not the column they asked for. The *View* control hides
-      columns per table in the meantime, and this item is now the one to settle.
+- [x] **The copy pass — closed 2026-09-10 (§208), and it was mostly already done.** This item
+      listed five areas still in the app's older voice; four of them had been rewritten by the
+      sessions since §182 and nobody came back to tick it. Measured rather than assumed: the
+      longest operator-facing strings in the import wizard (124 chars), the settings rows (118)
+      and the Buyers cards (179) are all `title=` tooltips, which are *supposed* to carry the
+      long form; the readiness sentences are already the short pill / long sentence pair this
+      file asked for. **Three genuine holdovers were found and fixed**, all in the run console:
+      `otp_requested` read *"OTP requested"* while the rest of the app — including the
+      dimension derived from that very stage — says **login code**; `classifying` read
+      *"Classifying"*, which names our machinery rather than the wait (*"Reading the buyer's
+      reply"*); and the code panel said *"submitted through the authorized flow"*. A stale
+      to-do that names four false targets is worse than none: it sends the next session
+      rewriting text that is already right.
+- [x] **The Buyers cards truncate their descriptions with no way to read the rest** — done
+      2026-09-10 (§208). Four lines, then **Read the rest**, and the toggle appears only when
+      something is actually behind the clamp (measured, not guessed from a character count).
+      These notes run 402–675 characters and what gets cut is the end, which is where the
+      settlement conditions are.
+- [x] **Two tables are wider than the window** — settled 2026-09-10 (§208). **The operator's
+      call, asked and answered: scroll sideways inside the table, and lose nothing.**
+      The tables had scrolled since they had a `minWidth`; what lost columns was `hideBelow`,
+      which drops them by media query — so at the 1369px the operator works at, Sales simply
+      had no *Buyer said* column and Inventory no *Worth*, with nothing on screen to say so.
+      `hideBelow` is off on both tables now (it stays for the other six that use it). Verified
+      in the running app at an 892px table: Sales keeps all 11 columns, the Sold tab all 13,
+      Inventory all 8; the page itself never scrolls sideways; the pinned Actions column keeps
+      its shadow while there is more to reach, and at the far end the last column ends exactly
+      where Actions begins. The *View* control remains the way to put a column away
+      deliberately — which is the difference that mattered: it says what it hid, and a media
+      query does not.
 - [ ] **The worker writes its lease id as the audit actor.** `worker.worker_id()` —
       `DESKTOP-IPQ2GLC:16368`, a hostname and a pid — is passed as `owner=` to the services,
       which write it to `audit.actor`. §182 translates it for display (*this app*), which is the
@@ -808,16 +839,36 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
       them (below), `verified_at` means *a person looked*, not *the money landed*, and the Sales
       page cannot tell the two apart.
 
-- [ ] **A stored `event_kind` is a snapshot of a parser that keeps changing.**
-      `buyer_messages.event_kind` is written once, by `_annotate`, at the moment a message is
-      stored — and `reconcile_from_record` selects on it. So a pattern added later reaches
-      nothing already on record: BOT - STAR's 1,673 messages sat with `event_kind = NULL` and
-      produced **zero sales** while its Buyer history tab showed 140 confirmations in plain
-      sight (§102). §102's migration re-derived the blanks once. Nothing stops it happening
-      again the next time a pattern is added — and the message that goes unread is, by
-      definition, one nobody is looking for. Options: stamp a parser version beside the kind
-      and re-derive when it moves; or drop the cached column and parse on read, which costs a
-      few thousand regex passes per reconcile and is probably cheap enough.
+- [x] **A stored `event_kind` is a snapshot of a parser that keeps changing** — closed
+      2026-09-10 (§207), on the fourth occurrence, which is the one that cost a sale.
+      `buyer_messages.event_kind` was written once, by `_annotate`, at the moment a message was
+      stored — and `reconcile_from_record` selects on it — so a pattern added later reached
+      nothing already on record. Corrected by hand three times (`a2c5e81b4d90`,
+      `e9c4d7f21a58`, `d6a2f04b8e15`) and back each time. **The operator found the fourth on
+      the running app**: `+584146320674`, sold to TG-Lion for $0.90 on 08 Sept, reading
+      *pending · overdue 27h 53m* while `🔴 Deleted +584146320674 No Add` sat on the record
+      from the morning of the 9th; the pattern for that sentence shipped after the message was
+      stored. `reconciliation.reread_unparsed` now re-derives the blanks **on every pass**
+      rather than once per migration, keeping `d6a2f04b8e15`'s rule — *only ever fill a blank*,
+      so a pattern later narrowed can never erase a kind a message already has. Measured on the
+      operator's record: 692 blanks, 188 ms for TG-Lion's 435, ~320 ms for all four buyers.
+      **Watch the cost**: the blank set is every message the parser cannot read, it only
+      shrinks when a pattern is added, and the record grows by ninety days per connected
+      account. If it stops being cheap, the next move is a parser fingerprint on the row.
+
+- [x] **`deleted` was a verdict nothing acted on** — closed 2026-09-10 (§207), found beside the
+      item above and independent of it. `EventKind.DELETED` was in the parser and in
+      `outcomes`, and in neither `reconciliation._RECORD_KINDS` nor `_apply` — so even a
+      *freshly parsed* deletion moved nothing at all. It joins `rejected`/`frozen`: the sale is
+      void, the offer closed on the buyer's word.
+
+- [ ] **A refusal that is not spam leaves the account where it was.** `refusals.apply` files the
+      *account* only for a spam refusal, which is what **D62** was written about. TG-Lion's
+      other two per-number verdicts now reach the books — a freeze and a deletion void the sale
+      — but the number itself stays in whatever bucket it was in, while `outcomes._BY_KIND`
+      already says where each belongs (`FROZEN` → frozen, `DELETED` → deleted). Widening D62 is
+      a deliberate decision about stock, not a bug fix, so it is filed rather than taken: on
+      this machine all four affected numbers are already out of the pool. *Small, once decided.*
 
 - [~] **BOT - STAR's old sales have no price — the new ones do.** Its confirmation names no
       amount: the offer lives on an inline button, which is not message text and never reached
@@ -1278,6 +1329,32 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ## 🟠 Next code work
 
+### From the first real *Clear all data*, 2026-09-10
+
+- [ ] **A username that is already empty reports the clear as incomplete.** The first live
+      scrub ran today at 12:40 local on `+584244951134` — the account hand-sold to NewOne three
+      minutes later — and every step of it worked. It is filed as `account.scrub_incomplete`,
+      *"could not do: username"*, because `telethon_gateway` calls
+      `UpdateUsernameRequest(username="")` unconditionally and Telegram answers
+      **`UsernameNotModifiedError: The username is not different from the current username`**
+      when there is no username to clear. Most registrator stock has none, so most clears will
+      report a failure that did not happen — and this is the one step of the pass whose
+      failure the operator cannot check by eye. `photos()`, two functions above, already has
+      the shape: read first, return early when there is nothing to do. The rest of that report
+      is correct, including `sessions_too_young_until` — Telegram's one-day rule, reported and
+      rightly not counted as a failure. **Small**, and the fake never modelled the error, which
+      is why 1,795 green tests did not have it.
+
+### The record of this build has two §201s
+
+- [ ] **`SESSION.md`'s numbering collided on 2026-09-10.** Sections run `## 197` … `## 203`,
+      and then restart at `## §199` … `## §202` before jumping to `## §204` — so *§201* names
+      two different sessions three hours apart, *§199*, *§200* and *§202* likewise, and there
+      is no `§203` in the second series at all. `TODO-NOW.md` cites "§201–§203" meaning the
+      first series and this file cites both. Nothing is lost, but every cross-reference written
+      from here on is ambiguous until it is settled. Cheap now, expensive once anything else
+      cites it. *Renumber the second series, or date-qualify every reference.*
+
 ### From the first live run (SESSION §105)
 
 - [ ] **A failed offer burns the number at that buyer, for ever.** `preflight` counts any offer
@@ -1310,10 +1387,11 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       no longer a step in the operator's flow — but the API still takes `dry_run` and the
       console still renders one, so the promise is still made where it is still reachable.
 
-- [ ] **A rehearsal reports the buyer "Answered".** `RunConsole.tsx:81` falls through to
-      `offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal
-      that contacted nobody claims the buyer replied. VERIFICATION reads "Rehearsed" correctly
-      from the same field.
+- [x] **A rehearsal reports the buyer "Answered"** — done 2026-09-10 (§208). The BUYER
+      dimension now reads *"Not contacted"* for a `rehearsed` verdict, which is what a dry run
+      is: `dry_run` skips `submit_account`, where both remaining buyer dialogues open, so
+      nothing was ever transmitted. VERIFICATION had been reading "Rehearsed" correctly off the
+      same field two branches down.
 
 - [x] **Safe mode says one thing** (done §106). The banner is gone — a standing state is not an
       event — and safe mode is an indicator in the header, one click from the switch that moves

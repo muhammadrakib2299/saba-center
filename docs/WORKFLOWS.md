@@ -550,11 +550,11 @@ where the number belongs afterwards.
 | `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
 | `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
 | `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
-| `Number already exists` | `duplicate` | **stays in stock** until the last buyer has said it; then **Duplicate** | ✓ |
-| `This country is full` | `country_full` | **stays in stock** | ✓ |
-| `you have an active session you haven't logged out from` | `blocked` | **stays in stock** | ✓ |
-| `The bot is under maintenance` | `unavailable` | **stays in stock** | ✓ |
-| anything unread | — | **stays in stock** | — |
+| `Number already exists` | `duplicate` | **stays sellable** until the last buyer has said it; then **Duplicate** | ✓ |
+| `This country is full` | `country_full` | **stays sellable** | ✓ |
+| `you have an active session you haven't logged out from` | `blocked` | **stays sellable** | ✓ |
+| `The bot is under maintenance` | `unavailable` | **stays sellable** | ✓ |
+| anything unread | — | **stays sellable** | — |
 
 **Only the number's own faults leave the pool.** The last three are the buyer's business, ours
 and nobody's respectively, and none of them will still be true in an hour — a number set aside

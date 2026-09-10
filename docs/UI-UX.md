@@ -504,8 +504,8 @@ twice.
 
 State quick-tabs sit above the table with live counts, and they read **left to right as the
 life of a number** (2026-09-10, §201, at the operator's request):
-**In stock · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] · [Frozen] · [Dead] ·
-[Deleted] · [Waiting] · [Duplicate] · [Set aside] · All**.
+**Active Stock · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] · [Frozen] ·
+[Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside] · All**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
@@ -515,17 +515,20 @@ other tab answers *where is this number in its life* and that one answers nothin
 position the eye lands on first and was giving it to a total. It is the way back, and the way
 back belongs at the end.
 
-And *Sellable* became **In stock**. The operator asked for *Live or Active or something else*;
-*Live* is the one word this tab cannot have. The **Health** column two cells to the right prints
-`ALIVE` and `DEAD` for a different axis entirely — whether the credential still signs in — and
-**Dead** is a tab three along in the same bar, so a *Live* tab beside a *Dead* tab reads as that
-pair and is not: a number whose session is `alive` can be in stock, held, offered, sold or set
-aside, and the Dead tab is a *fate*. *In stock* is the word this page's own documents already
-use for the same set, and it puts the bar in the vocabulary of a ledger — what we have, what
-went, what died. The word is set once in `AVAILABILITY_LABEL`, so the **Status** stamp says it
-too and the tab and the column cannot name the same rows differently; the stored state, the URL
-(`?availability=sellable`) and the API are untouched, exactly as `quarantined` → *set aside*
-already worked.
+And *Sellable* became **Active Stock** on the tab — **while the row keeps `sellable`**. They are
+the same set said at two scales, and the two scales want two words: a tab is a heading over a
+list and reads as a *place* (Active Stock, beside Sold and Dead — a ledger: what we have, what
+went, what died), while a stamp in the **Status** column is an answer about one number, and
+there the answer is *sellable*. That is also the word the stored state, the URL
+(`?availability=sellable`) and the API use, so what the stamp says is what a link carries.
+
+Neither is *Live*, which the operator offered as a candidate for both. The **Health** column two
+cells to the right prints `ALIVE` and `DEAD` for a different axis entirely — whether the
+credential still signs in — and **Dead** is a tab three along in the same bar. A *Live* tab
+beside a *Dead* tab reads as that pair and is not: a number whose session is `alive` can be
+active stock, held, offered, sold or set aside, and the Dead tab is a *fate*. A `LIVE` stamp
+beside an `ALIVE` stamp would be worse still — two words for two different questions, one row
+apart.
 
 The quick tabs are the **one** control for the availability axis (2026-09-01). The Status
 column used to carry a `multi` filter dropdown of the same states — the same axis under two

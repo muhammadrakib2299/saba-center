@@ -1391,17 +1391,21 @@ export function InventoryPage() {
                lands on first, and pushed the stock an operator actually opens this page for
                into second place behind a total. */
             options: [
-              // **In stock**, not *Sellable*, and not *Live*.
+              // **Active Stock** on the tab, **sellable** on the row.
               //
-              // The operator asked for *Live or Active or something else*. *Live* is the one
-              // word this column cannot have: the **Health** column two cells right prints
-              // `ALIVE` and `DEAD` for a different axis entirely — whether the credential
-              // still signs in — and **Dead** is a tab three along in this same bar. A
-              // *Live* tab beside a *Dead* tab reads as that pair, and it is not: a number
-              // whose session is `alive` can be sold, held, refused or set aside, and the
-              // Dead tab is a *fate* rather than a liveness. *In stock* is the word this
-              // page's own documents already use for the same set, and it puts the tab bar
-              // in the vocabulary of a ledger — what we have, what went, what died.
+              // The same set said at two scales, and the two scales want two words. A tab is a
+              // heading over a list and reads as a place — *Active Stock*, beside *Sold* and
+              // *Dead*, which is a ledger: what we have, what went, what died. A stamp in the
+              // Status column is an answer about one number, and there the answer is
+              // *sellable* — the word the stored state, the URL and the API all use, so the
+              // stamp says what a link carries.
+              //
+              // Neither is *Live*, which was the other candidate. The **Health** column two
+              // cells right prints `ALIVE` and `DEAD` for a different axis entirely — whether
+              // the credential still signs in — and **Dead** is a tab three along in this same
+              // bar. A *Live* tab beside a *Dead* tab reads as that pair, and it is not: a
+              // number whose session is `alive` can be sold, held, refused or set aside, and
+              // the Dead tab is a *fate* rather than a liveness.
               //
               // One tab, not two. `Ready` and `Sellable` are different questions — a
               // sellable account with a dead exit is sellable and not ready, which is
@@ -1411,7 +1415,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "In stock", count: mix.sellable ?? 0 },
+              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0 },
               // Not a standing category. Imports are meant to produce accounts that sign
               // in, so in the ordinary case this is empty and the tab is not there.
               //

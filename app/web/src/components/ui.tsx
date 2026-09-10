@@ -903,15 +903,22 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
  * Every state is listed, including the ones whose word happens to match the key, so the
  * next screen that needs a name has one place to ask.
  */
-/** The word on screen for each stored state. Two of them differ from the state's own name,
- *  and both differ on purpose: `quarantined` is a database word for what an operator did by
- *  hand, and `sellable` reads as a claim about *today* — which it is not, since a sellable
- *  account with a dead exit cannot go out. **In stock** is what the Inventory tab bar calls
- *  the same set, and one word in one place is what keeps the tab and the Status stamp from
- *  naming the same rows differently. The stored state, the URL (`?availability=sellable`) and
- *  the API are untouched. */
+/** The word on screen for each stored state. Only one of them differs from the state's own
+ *  name — `quarantined` is a database word for what an operator did by hand.
+ *
+ *  **The row keeps `sellable`, and the tab above it says *Active Stock*** (2026-09-10, at the
+ *  operator's request). They are the same set said at two scales, and the two scales want two
+ *  words: a tab is a heading over a list and reads as a place — *Active Stock*, beside *Sold*
+ *  and *Dead* — while a stamp on one row is an answer about that number, and *sellable* is the
+ *  answer. The stored state, the URL (`?availability=sellable`) and the API are the row's word
+ *  too, so what the stamp says is what a link carries.
+ *
+ *  Not *live*, which was the other candidate for both: the **Health** column two cells to the
+ *  right prints `ALIVE` and `DEAD` for a different axis entirely — whether the credential still
+ *  signs in — so a `LIVE` stamp beside an `ALIVE` stamp would put two words for two different
+ *  questions in one row. */
 export const AVAILABILITY_LABEL: Record<string, string> = {
-  sellable: "in stock",
+  sellable: "sellable",
   unverified: "unverified",
   held: "held",
   locked_2fa: "2FA",

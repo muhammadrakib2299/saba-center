@@ -889,7 +889,7 @@ function StepCard({
 }
 
 /** Where an account can go when this sale does not end in a sale. Reversible to the last one:
- *  each moves it out of stock into a set-aside bucket with a disposition, makes no Telegram
+ *  each moves it out of Sellable into a set-aside bucket with a disposition, makes no Telegram
  *  call, and is undone by Release from the row menu.
  *
  *  `gone` separates the two questions the grid used to blur. *Frozen · Banned · Dead · Deleted*
@@ -929,7 +929,7 @@ export const FATE_OPTIONS: {
   {
     key: "quarantine",
     label: "Set aside",
-    blurb: "Out of stock, no reason recorded yet",
+    blurb: "Out of Sellable, no reason recorded yet",
     gone: false,
   },
 ];
@@ -995,7 +995,7 @@ function FateSection({
         Didn&apos;t sell? Set what happened to it
       </h3>
       <p className="mt-1 text-[12px] text-muted">
-        Moves it out of stock. Nothing is dialled, and you can put it back.{" "}
+        Moves it out of Sellable. Nothing is dialled, and you can put it back.{" "}
         <span className="text-faint">If it sold, record it in step 3 instead.</span>
       </p>
       {note.trim() && (

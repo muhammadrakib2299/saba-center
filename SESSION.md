@@ -17839,13 +17839,15 @@ into **D73** with the reasoning.
   data-loss fix, not a preference: an `<input>` has no newlines, so a two-line note rendered
   there differs from the server's, and `commit` fires on blur whenever the draft differs.
   Clicking through a cell and away would have saved the flattened version over the real one.
-* **The tab bar** — `In stock · Sold · Dead · … · All`. *In stock* rather than the operator's
-  suggested *Live*: the **Health** column two cells right prints `ALIVE`/`DEAD` for a different
-  axis — whether the credential signs in — and **Dead** is a tab three along in the same bar, so
-  a *Live* tab beside a *Dead* tab reads as that pair and is not. The word is set in
-  `AVAILABILITY_LABEL`, so the Status stamp says it too; the stored state, the URL
-  (`?availability=sellable`) and the API are untouched. *All* moved to the end: it is the way
-  back rather than a state, and it had the position the eye lands on first.
+* **The tab bar** — `Active Stock · Sold · Dead · … · All`, **and the row keeps `sellable`**.
+  The same set at two scales wants two words: a tab is a heading over a list and reads as a
+  place, beside *Sold* and *Dead*; a stamp in the Status column is an answer about one number,
+  and *sellable* is what the stored state, the URL (`?availability=sellable`) and the API all
+  say, so the stamp says what a link carries. Neither is *Live*, which the operator offered for
+  both: the **Health** column two cells right prints `ALIVE`/`DEAD` for a different axis —
+  whether the credential signs in — and **Dead** is a tab three along, so a `LIVE` stamp beside
+  an `ALIVE` one is two words for two questions a cell apart. *All* moved to the end: it is the
+  way back rather than a state, and it had the position the eye lands on first.
 
 **Verified.** `tests/test_a_number_that_did_not_sell_lands_where_the_buyer_put_it.py` — **30
 tests**: the three unread replies parse; TG-Lion's spam line and TG GET's file to the same

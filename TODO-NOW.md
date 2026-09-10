@@ -243,7 +243,7 @@ its offer. **The rebooking has not run**: it needs a reconcile pass. The running
 predates the last two guards in `_mistaken_hand_sale`, so **restart the app first, then press
 *Sales → Reconcile***.
 
-## §211 — the run that dialled a number somebody else was already on · **working tree**
+## §211 — the run that dialled a number somebody else was already on · **committed and pushed** `ed65884`
 
 **Found by the operator**, 2026-09-10, from *Inventory → sellable*. One row in the run console:
 `58424…984`, **Done**, **Failed**, *"could not connect through its exit: database is locked"*,
@@ -328,6 +328,19 @@ against 63 sold.
 every scope off for a read-only one. Shown once, stored as a hash. Nothing on the network can
 reach it; the loopback guard applies to keys as it does to the browser.
 
-**Last saved** 2026-09-10, evening. §207–§210 are committed and pushed on `dev` (through
-`8cf1659`). **§211 is the working tree** — `selling.py`, `settlement.py`, `verification.py`,
-`worker.py`, one new test file, three updated test spies, and the three md files.
+**Last saved** 2026-09-10, evening. §207–§211 are committed and pushed on `dev`, through
+`ed65884`, and `dev` is level with `origin/dev`. The app is **not running** — nothing is on
+:8765 — so **restart it** to pick §211 up.
+
+`[!]` **§211 was committed at the operator's request with the full suite part-way through.**
+Green on everything that ran: its own 16, plus batches 1–2, 4, 6, 7 and 8 — **763 tests, no
+failures** — and `ruff check`, `ruff format --check` and the staged secret scan all clean.
+**Two batches were killed with no summary line, not failed**: files 25–36 and 49–60. That is
+memory, not a red test — another project on this machine (`Saba Center/saba-mobela`) was
+running its own test processes at the same time, and the chunked runner exists because a
+single long pytest already outgrows this box. **Owed: re-run those twenty-four files alone.**
+Six of them touch selling or settlement and are the ones to look at first —
+`test_a_number_that_did_not_sell_lands_where_the_buyer_put_it`,
+`test_a_number_the_buyer_already_has_moves_on`, `test_a_receipt_is_not_a_reply_nobody_read`,
+`test_a_refusal_after_the_handover_is_read`, `test_a_refused_sale_is_not_money`,
+`test_a_refused_sale_stops_being_pending`.

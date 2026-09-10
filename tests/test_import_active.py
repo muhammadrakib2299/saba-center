@@ -15,6 +15,7 @@ from sqlalchemy import select
 from app.server.domain.states import TaskState
 from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import ImportRun, Task
+from app.server.services import inventory
 from tests.conftest import TEST_PASSPHRASE, make_pair
 
 CSRF = {"X-Requested-With": "tg-sell"}
@@ -215,7 +216,7 @@ def test_the_history_row_reports_admission_not_just_custody(
     Telegram 11". Custody and admission are separate (**D41**) and the row now says which.
     """
     from app.server.domain.states import QuarantineReason
-    from app.server.infra.models import Account, QuarantineItem
+    from app.server.infra.models import Account
     from app.server.worker import run_once
 
     source = tmp_path / "delivery"
@@ -232,36 +233,46 @@ def test_the_history_row_reports_admission_not_just_custody(
     rows = client.get("/api/v1/imports").json()
     assert rows[0]["imported"] == 2 and rows[0]["admitted"] == 2, "both admitted at first"
     assert rows[0]["refused"] == 0
-    import_id = rows[0]["id"]
 
-    # Telegram refuses one of them after the fact — the pair is quarantined and the account
-    # taken back out of inventory, which is exactly what a dead session does.
+    # Telegram refuses one of them after the fact. Since **D69** that *keeps the row* and sets
+    # it aside under its fate — it does not delete it and does not go to quarantine — so this
+    # goes through `refuse_account`, the same door verification uses, rather than staging the
+    # world by hand. Staged by hand it drifts, which is how this test came to assert D41's
+    # arrangement three commits after D69 replaced it.
     with session_scope() as session:
         account = session.scalar(select(Account).where(Account.phone == PHONE_A))
-        session.add(
-            QuarantineItem(
-                import_id=import_id,
-                reason=QuarantineReason.DEAD_SESSION,
-                phone=PHONE_A,
-                filename=f"{PHONE_A}.session",
-                stored_path="x",
-                source_path="y",
-                note="Telegram answered dead",
-            )
+        inventory.refuse_account(
+            session,
+            account,
+            reason=QuarantineReason.DEAD_SESSION,
+            result="dead",
+            detail="Telegram answered dead",
         )
-        session.delete(account)
 
     rows = client.get("/api/v1/imports").json()
     assert rows[0]["imported"] == 2, "what the import did does not change afterwards"
     assert rows[0]["admitted"] == 1, "and what it kept does"
     assert rows[0]["refused"] == 1
+    assert rows[0]["admitted"] + rows[0]["refused"] == rows[0]["imported"], (
+        "the two are printed side by side under the total and have to add up — `admitted` "
+        "counted every undeleted row, so after D69 a wholly refused delivery read "
+        "'Imported 11 · Admitted 11 · Refused 11'"
+    )
 
 
 def test_quarantined_counts_numbers_not_files(data_dir: Path, client, tmp_path: Path) -> None:
-    """A refused pair puts *two* rows in quarantine — the session and its sidecar. The
-    operator counts numbers, so eleven refused accounts must not read as twenty-two."""
+    """The operator counts numbers, so eleven refused accounts must not read as twenty-two.
+
+    The way that *could* go wrong changed under **D69** and the property did not. A refusal
+    used to put two rows in quarantine — the session and its sidecar — and counting those rows
+    doubled every number. It now sets one account aside, so the count is off the accounts and
+    the doubling is structurally impossible; the assertion stays because "one number, not two
+    files" is the rule, and the next thing that stores a refusal per *file* would break it
+    again. The quarantine rows below are the ones a refusal before D69 left behind, and they
+    must still not be counted a second time.
+    """
     from app.server.domain.states import QuarantineReason
-    from app.server.infra.models import QuarantineItem
+    from app.server.infra.models import Account, QuarantineItem
     from app.server.worker import run_once
 
     source = tmp_path / "delivery"
@@ -276,6 +287,15 @@ def test_quarantined_counts_numbers_not_files(data_dir: Path, client, tmp_path: 
     import_id = client.get("/api/v1/imports").json()[0]["id"]
 
     with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        inventory.refuse_account(
+            session,
+            account,
+            reason=QuarantineReason.DEAD_SESSION,
+            result="dead",
+            detail="Telegram answered dead",
+        )
+        # Two file rows from the old arrangement, sitting beside the one number.
         for name in (f"{PHONE_A}.session", f"{PHONE_A}.json"):
             session.add(
                 QuarantineItem(

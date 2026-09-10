@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from app.server.domain.states import Availability, Liveness
+from app.server.domain.states import AccountDisposition, Availability, Liveness
 from app.server.infra.db import session_scope
 from app.server.infra.models import Account
 from app.server.infra.telegram import Identity, VerifyOutcome, set_gateway
@@ -100,11 +100,15 @@ async def test_a_restricted_account_is_not_sellable(imported) -> None:
 
     assert report.outcome == VerifyOutcome.BANNED.value
     assert "limited" in (report.detail or "")
-    # D41: not sellable, and no longer inventory at all — a banned number cannot become
-    # good, so the row goes and the pair is kept in quarantine as evidence.
+    # Not sellable, and set aside under Telegram's own verdict. **D41** deleted the row here;
+    # **D69** keeps it as `quarantined` + `banned`, with the buyer-facing point unchanged — a
+    # banned number is outside every sellable count and every run's pre-flight either way.
     assert report.rejected is True
     with session_scope() as session:
-        assert _account(session) is None
+        account = _account(session)
+        assert account is not None
+        assert account.availability is Availability.QUARANTINED
+        assert account.disposition is AccountDisposition.BANNED
 
 
 @pytest.mark.asyncio
@@ -114,7 +118,9 @@ async def test_a_deleted_account_is_not_sellable(imported) -> None:
     assert report.outcome == VerifyOutcome.BANNED.value
     assert report.rejected is True
     with session_scope() as session:
-        assert _account(session) is None
+        account = _account(session)
+        assert account is not None, "kept and set aside since **D69**, not deleted"
+        assert account.availability is Availability.QUARANTINED
 
 
 @pytest.mark.asyncio

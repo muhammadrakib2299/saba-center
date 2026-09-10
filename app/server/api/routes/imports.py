@@ -9,7 +9,7 @@ faithful.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError
@@ -277,10 +277,31 @@ def list_imports(
     # Two grouped queries rather than `scan_status` per row: that walks every account and
     # every verify task for one import, which is right for a modal and N+1 for a list.
     ids = [r.id for r in rows] or [0]
+    #: The two fates Telegram itself hands down. Named once because ``admitted`` and
+    #: ``refused`` below have to stay each other's complement: they are printed side by side
+    #: under a total, and a row where they do not add up is worse than a row with neither.
+    telegram_refused = (AccountDisposition.DEAD, AccountDisposition.BANNED)
+    # What Telegram *allowed*, which is not the same as what is on disk.
+    #
+    # This counted every undeleted row, and that was right while a refusal deleted one
+    # (**D41**). **D69** keeps the row and sets it aside — so a delivery Telegram rejected
+    # entirely came out as "Imported 11 · Admitted 11 · Refused 11", which is arithmetic
+    # nobody can read and the exact contradiction the comment below was written to stop.
+    #
+    # Only the two fates Telegram hands down are excluded. An account the *operator* parked —
+    # Waiting, Duplicate, Set aside — was admitted and is still stock; it is parked, not
+    # rejected, and counting it out here would answer a different question than the column asks.
     admitted = dict(
         session.execute(
             select(Account.import_id, func.count(Account.id))
-            .where(Account.import_id.in_(ids), Account.deleted_at.is_(None))
+            .where(
+                Account.import_id.in_(ids),
+                Account.deleted_at.is_(None),
+                or_(
+                    Account.disposition.is_(None),
+                    Account.disposition.not_in(telegram_refused),
+                ),
+            )
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
@@ -294,7 +315,7 @@ def list_imports(
             .where(
                 Account.import_id.in_(ids),
                 Account.deleted_at.is_(None),
-                Account.disposition.in_([AccountDisposition.DEAD, AccountDisposition.BANNED]),
+                Account.disposition.in_(telegram_refused),
             )
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]

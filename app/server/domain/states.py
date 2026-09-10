@@ -33,10 +33,14 @@ class AccountDisposition(StrEnum):
 
     Distinct from :class:`Availability`: an account carrying any of these still reads
     ``availability = quarantined`` (out of the sellable pool, its row and its files kept),
-    and this says *which* dead end it reached. It is the operator's own verdict — set from
-    the sell-by-hand drawer or a row action when a number could not be sold — never
-    Telegram's. Telegram's own refusal at verification is :class:`Liveness` and removes the
-    row outright (**D41**); this keeps it, as a record.
+    and this says *which* dead end it reached.
+
+    Usually the operator's own verdict, set from the sell-by-hand drawer or a row action when a
+    number could not be sold — **and since D69 also Telegram's own.** A refusal at verification
+    used to delete the row (**D41**), which left the number visible only as a filename and grew
+    a second screen answering the same question as the *Dead* tab beside it. It now lands here,
+    as ``dead`` or ``banned``, with Telegram's own sentence in ``notes``: one bucket, one
+    vocabulary, one place to look.
 
     All four are reversible in exactly one way: releasing the account back to ``sellable``
     clears the disposition, the same clearing a hold gets. ``NULL`` is the generic

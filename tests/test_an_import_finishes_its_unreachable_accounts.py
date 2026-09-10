@@ -93,15 +93,30 @@ def test_alive_on_the_first_pass_is_sellable(imported) -> None:
 # ------------------------------------------------------------------- B · dead
 
 
-def test_dead_on_the_first_pass_leaves_inventory(imported) -> None:
-    """**D41**: Telegram's own refusal removes the row; the pair is kept in quarantine."""
+def test_dead_on_the_first_pass_is_set_aside_not_deleted(imported) -> None:
+    """**D69**, which reverses half of **D41**.
+
+    D41 deleted the row, and the counting problem it fixed was real — 31 of 50 accounts on the
+    operator's laptop were revoked sessions every screen counted as stock. It went one step too
+    far: a deleted row left the number visible only as a *filename*, so the app grew a second
+    screen answering the same question as the Dead tab beside it.
+
+    The row stays now, `quarantined` with `disposition = dead`, which is outside every sellable
+    count and every run's pre-flight — so nothing D41 fixed comes back. This test asserted the
+    deletion until 2026-09-10 and went red at the commit that changed it (`47c9471`), two
+    commits before anyone read it.
+    """
     fake, _ = imported
     fake.set_account(PHONE, outcome=VerifyOutcome.DEAD)
 
     _drain()
 
-    assert _account() is None, "a session Telegram refuses is not inventory"
-    assert _rows() == 0
+    account = _account()
+    assert account is not None, "a refused number is a number, not two filenames"
+    assert account.availability is Availability.QUARANTINED, "and it is out of the sellable pool"
+    assert account.liveness is Liveness.DEAD
+    assert account.disposition is not None and account.disposition.value == "dead"
+    assert _rows() == 1
 
 
 # ------------------------------------ C · unreachable, then alive on a new exit
@@ -142,7 +157,10 @@ def test_unreachable_then_dead_is_recorded_as_dead(imported) -> None:
     fake.set_account(PHONE, outcome=VerifyOutcome.DEAD)
     _drain()
 
-    assert _account() is None, "now Telegram has answered, and D41 applies"
+    account = _account()
+    assert account is not None, "the row is kept and set aside (**D69**), not deleted"
+    assert account.availability is Availability.QUARANTINED
+    assert account.liveness is Liveness.DEAD, "now Telegram has answered, and it is a verdict"
 
 
 # ------------------------------------------------------- E · unreachable twice

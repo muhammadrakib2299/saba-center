@@ -218,10 +218,17 @@ def test_numbers_telegram_refused_are_news_with_the_reason(data_dir) -> None:
         session.flush()
         (item,) = [n for n in _news(session) if n["key"] == "left_inventory"]
 
-    assert item["title"] == "3 number(s) left inventory — Telegram refused them"
+    # The words and the destination both moved with **D69**: a refusal no longer takes the row
+    # out of inventory, so *"left inventory"* stopped being true and *"cannot be sold"* is what
+    # it always meant, and there is now a row to open — on Inventory, not on Imports.
+    #
+    # `key` is still `left_inventory`. It is an identifier, not a sentence: the browser stores
+    # dismissals against it, and renaming it would quietly un-dismiss every notice an operator
+    # has already dealt with.
+    assert item["title"] == "3 number(s) cannot be sold — Telegram refused them"
     assert "2 no authorisation, 1 banned" in item["detail"]
     assert item["phones"] == ["447000000001", "447000000002", "447000000003"]
-    assert item["to"] == "/imports"
+    assert item["to"] == "/inventory?disposition=dead"
 
 
 def test_a_price_cut_is_news_and_louder_where_we_hold_stock(data_dir) -> None:

@@ -1329,6 +1329,37 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ## 🟠 Next code work
 
+### From the Imports page, 2026-09-10 — asked for by the operator
+
+- [ ] **A `.session` with no `.json` is shelved instead of repaired.** Import #11 admitted 12
+      and quarantined one — `+584149155064`, *broken · sidecar missing* — and **297 numbers are
+      sitting in `orphan_session` on this machine**, each a good 28 KB Telethon session waiting
+      for a registrator JSON that is never coming. The operator asked for the session to be
+      repaired, verified and admitted if nothing else is wrong. Design settled and **seven
+      tests written and watched fail** (`test_a_session_with_no_sidecar_is_rebuilt_and_asked.py`,
+      untracked until the code exists): phone from the filename, country from E.164 (**B4**),
+      `api_id`/`api_hash` **borrowed from the delivery's own readable sidecars** — measured
+      across all ten folders here, api_id `6` is ~90% of every one — nothing invented, so a
+      delivery with nothing to learn from keeps today's quarantine; written to a temp file so
+      `store_pair` puts a real sidecar in the vault, marked `rebuilt_by_tgsell`; a note on the
+      account; then the ordinary path, where **Telegram decides** (**D41**, **D69**). The
+      cloud password is the one thing knowingly lost — `verification` already corrects
+      `twofa_present` from Telegram's own answer, so the flag self-heals and the password does
+      not, which parks such a number as `locked_2fa` with D59's reset as the way out.
+
+- [x] **The shared numbers cannot be sold** — 2026-09-10. **Nothing to build: it is a switch**,
+      *Settings → Site Settings → Selling → "Hand over an account that is still shared"*
+      (`offer_shared_accounts`), off by default and the operator's call by design. Rehearsed on
+      a snapshot of the real database: **6 ready / 10 blocked** with it off, every one of them
+      first-blocked on `other_sessions`; **16 ready / 0 blocked** with it on. Selling **by
+      hand** was never blocked — `manual_sales` lists only *already sold* and *this
+      availability cannot be sold*, and other devices are a warning on the drawer. What it
+      costs: TG GET and TG-Lion both refuse to credit a number that still has another device
+      and wait a day, which is exactly why the setting exists. The free alternative is hours
+      away — a session may sign the others out once it is a day old and the app does it right
+      before the hand-over (**D57**); all ten clear themselves between 11 Sep 00:09 and 12:55
+      local.
+
 ### From the first real *Clear all data*, 2026-09-10
 
 - [ ] **A username that is already empty reports the clear as incomplete.** The first live

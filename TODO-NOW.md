@@ -17,8 +17,14 @@ account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
 
 **Baseline before today's work:** `run_suite_chunked.py` — **1,795 passed, 5 skipped, green**.
 
-**This session built §207 (money) and §208 (UI). Both are done and green; neither is
-committed yet.**
+**This session built §207 (money) and §208 (UI). Both are green and **committed** — `144f6db`
+and `934dbe2`. Suite after them: **1,800 passed, 5 skipped**. Nothing is pushed.**
+
+Then the operator asked for two more things, mid-session: the shared numbers (answered below —
+it is a switch) and §209, the missing-sidecar repair (tests written and red, code not written).
+`tests/test_a_session_with_no_sidecar_is_rebuilt_and_asked.py` is **untracked on purpose**: six
+of its seven tests are red until §209 is built, so committing it would put a red suite on the
+branch.
 
 ---
 
@@ -63,6 +69,37 @@ a restart, or immediately from *Sales → Reconcile*.
       *The buyer asked for the code*, *Classifying* → *Reading the buyer's reply*, and the
       code panel's *"submitted through the authorized flow"*.
 - [x] `tsc -b --noEmit --force` clean · `vite build` clean · every claim checked in the app.
+
+## The shared numbers · **answered: it is a switch, and it is off** `[!]`
+
+**Asked**, 2026-09-10, from Inventory → sellable: *"ready column have shared number … those
+number don't have permission to start selling automatically or sell by hand … also make them
+like sellable, ready, alive"*.
+
+**Nothing needs building. It is one setting**, and the operator's own call by design:
+**Settings → Site Settings → Selling → *"Hand over an account that is still shared"***.
+
+Rehearsed on a snapshot of the real database:
+
+| | ready | blocked | first blocker |
+|---|---|---|---|
+| as it stands (off) | **6** | **10** | `other_sessions` × 10 |
+| with the switch on | **16** | **0** | — |
+
+- **Selling by hand was never blocked.** `manual_sales` lists only *already sold* and *this
+  availability cannot be sold* as blockers; other devices are a **warning** on the drawer. What
+  the *Ready* column's `shared` pill means is "an automated run will skip this", not "you
+  cannot sell it".
+- **What the switch costs.** A buyer that requires sole possession — TG GET and TG-Lion both
+  do — refuses to credit a number that still has another device on it, and waits a day. That
+  is what the setting is for: it is off so the refusal is not bought by accident.
+- **The free alternative is a few hours away.** Telegram lets a session sign the others out
+  once it is a day old, and the app does it automatically right before the hand-over
+  (**D57**). All ten clear themselves between **11 Sep 00:09** and **12:55 local**: four before
+  02:00, six after 05:00. Left alone they become ready with no refusal risk at all.
+
+**Not switched on.** It changes live selling on real stock with a money consequence, and it is
+one click on a page the operator was already looking at.
 
 ## §209 — a session with no sidecar is rebuilt and asked · `[~]` **tests red, code not written**
 

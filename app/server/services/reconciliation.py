@@ -445,7 +445,12 @@ def _apply(
                 sale.verification_deadline_at = when + timedelta(seconds=event.verification_seconds)
         return
 
-    if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
+    # A deletion is a refusal the buyer found by signing in, so it lands here rather than in a
+    # branch of its own: the sale is void and the offer is closed on the buyer's word, exactly
+    # as a freeze is. Where it *differs* — the number is gone for good rather than frozen — is
+    # a question about the account, and `outcomes` already answers it; `refusals.apply` leaves
+    # the account alone for anything but a spam refusal (**D62**), which this does not change.
+    if event.kind in (EventKind.REJECTED, EventKind.FROZEN, EventKind.DELETED):
         report.accounts_rejected.append(event.phone)
         # The sale, the offer and — after a hand-over — the account, in one place, so this
         # pass and the run's own read-back cannot disagree about what a refusal means (**D62**).
@@ -567,7 +572,16 @@ def _apply(
 #: What a buyer's own messages have been telling us, kept by the six-hourly history sync and
 #: read from here. Only the kinds that move a sale or an account; a `/account` mirror is a
 #: balance, not an event about a number.
-_RECORD_KINDS = ("sold", "received", "rejected", "blocked", "frozen")
+#:
+#: ``deleted`` joined the other five on 2026-09-10. It had been in the parser and in
+#: :mod:`outcomes` since TG-Lion's three per-number verdicts were read together, and in neither
+#: of these two places — so a deletion was parsed, stored, and then moved nothing at all:
+#: `+584146320674` sold for $0.90 on 08 September was still *pending, overdue 27h* while
+#: ``🔴 Deleted +584146320674 No Add`` sat on the record. It belongs here for the same reason
+#: ``frozen`` does: TG-Lion signs into everything it was handed and reports one verdict per
+#: number, so a deletion arrives *after* the hand-over. The buyer had the account, and nothing
+#: is coming.
+_RECORD_KINDS = ("sold", "received", "rejected", "blocked", "frozen", "deleted")
 
 
 def earned_here() -> object:
@@ -639,6 +653,74 @@ def unreconciled(session: Session, buyer: Buyer) -> int:
     )
 
 
+def reread_unparsed(session: Session, buyer: Buyer) -> int:
+    """Give the parser as it stands **today** another look at what it could not read before.
+
+    `event_kind` is stamped once, by `buyer_history._annotate`, at the moment a message is
+    stored — and :func:`reconcile_from_record` selects on it. So a sentence the parser learns
+    afterwards never reaches a message already on record: the row keeps its `NULL` and is
+    invisible to the books for ever.
+
+    That is not a hypothetical. It has been corrected by hand three times — migrations
+    `a2c5e81b4d90`, `e9c4d7f21a58` and `d6a2f04b8e15`, whose own docstring says *"nothing has
+    ever re-derived it"* — and each correction held only until the next pattern landed. The
+    fourth occurrence was found by the operator on the running app: `+584146320674`, sold to
+    TG-Lion for $0.90, reading *pending · overdue 27h 53m* while ``🔴 Deleted +584146320674 No
+    Add`` had been sitting in the record since the morning of the 9th. The pattern for that
+    sentence shipped after the message was stored, so nothing was ever going to look at it
+    again. A one-off sweep would have fixed that number and left the fifth occurrence to be
+    found the same way — by a person, reading a screen, wondering why the money had not come.
+
+    So the sweep runs on every pass instead. It is the same rule migration `d6a2f04b8e15`
+    settled, and for its reason: **only ever fill a blank.** A pattern that is later narrowed
+    must never erase a kind a message already has, because that would hide a real sale from
+    reconciliation — the exact failure this area exists to prevent. A stored kind that is
+    *wrong* is a different problem and wants a person, not a sweep.
+
+    The cost is re-reading the blanks that will never parse — price lists, mostly, which is
+    what the great majority of them are. Measured on the operator's own record: **692 blanks,
+    188 ms for TG-Lion's 435 and about 320 ms for all four buyers**, paid by a job that runs
+    six-hourly and after each history sync. Cheap enough to prefer over another migration,
+    which is the alternative it replaces.
+
+    What that figure does *not* do is stay still: the blank set is every message the parser
+    cannot read, it only shrinks when a pattern is added, and the record grows by ninety days
+    per connected account. If it ever stops being cheap the answer is to stamp the parser's own
+    fingerprint on the row and sweep only what is behind it — more moving parts, and not worth
+    them at 320 ms.
+    """
+    rows = session.scalars(
+        select(BuyerMessage).where(
+            BuyerMessage.buyer_id == buyer.id,
+            BuyerMessage.outgoing.is_(False),
+            BuyerMessage.event_kind.is_(None),
+            # A message already applied is not re-read even if it gains a kind: `reconciled_at`
+            # is the record of our having acted, and re-opening it would double-count.
+            BuyerMessage.reconciled_at.is_(None),
+            BuyerMessage.text.is_not(None),
+            BuyerMessage.text != "",
+        )
+    ).all()
+    if not rows:
+        return 0
+
+    # The same function that stamped the row in the first place, so the sweep and the store
+    # path cannot drift apart — as the migrations that came before this also did.
+    from .buyer_history import _annotate
+
+    filled = 0
+    for row in rows:
+        kind, phone, cents = _annotate(row.text or "", row.buttons or ())
+        if kind is None:
+            continue
+        row.event_kind, row.event_phone, row.price_cents = kind, phone, cents
+        filled += 1
+    if filled:
+        session.flush()
+        log.info("reconcile.reread", buyer=buyer.key, looked_at=len(rows), filled=filled)
+    return filled
+
+
 def reconcile_from_record(
     session: Session, buyer: Buyer, *, actor: str = "scheduler"
 ) -> ReconcileReport | None:
@@ -667,7 +749,11 @@ def reconcile_from_record(
     Messages are applied in the order they were sent, with their own timestamps, per connected
     account (a buyer keeps a separate chat and a separate balance with each). Returns ``None``
     when there is nothing new.
+
+    The record is re-read first (:func:`reread_unparsed`), so a sentence the parser learned
+    since a message was stored is applied on this pass rather than never.
     """
+    reread_unparsed(session, buyer)
     rows = session.scalars(
         select(BuyerMessage)
         .where(

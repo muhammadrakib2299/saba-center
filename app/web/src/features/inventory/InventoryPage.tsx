@@ -181,9 +181,14 @@ type Offer = { cents: number; buyer: string; name: string };
 /** What a country is worth, and to whom — including the parts a single winner cannot say.
  *
  *  `tied` is every buyer paying the top price (one entry when nobody ties), so a free choice
- *  reads as a free choice. `runnerUp` is the best price *below* the top, which is what the
- *  country is still worth if the winner fills up. */
-type BestPrice = Offer & { tied: Offer[]; runnerUp: Offer | null };
+ *  reads as a free choice. `runnersUp` is the same list one price down — what the country is
+ *  still worth if the winner fills up, and *who* would pay it.
+ *
+ *  Both are lists for the same reason. A tie is not a detail: when three buyers pay $1.00 for
+ *  Germany, naming whichever one the price list yielded first prints a decision that was never
+ *  made. That is as true of the second price as of the first, and `runnerUp` used to be a
+ *  single offer — so a second place shared by two buyers showed one of them and hid the other. */
+type BestPrice = Offer & { tied: Offer[]; runnersUp: Offer[] };
 
 export function InventoryPage() {
   useTicker(60_000);
@@ -425,14 +430,18 @@ export function InventoryPage() {
       offers.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
       const top = offers[0];
       const tied = offers.filter((offer) => offer.cents === top.cents);
-      const runnerUp = offers.find((offer) => offer.cents < top.cents) ?? null;
+      // The *second price*, and everyone who pays it — not the second offer in the list. With
+      // three buyers at $1.00 and two at $0.90, the runner-up is $0.90 and it is both of them.
+      const nextCents = offers.find((offer) => offer.cents < top.cents)?.cents ?? null;
+      const runnersUp =
+        nextCents === null ? [] : offers.filter((offer) => offer.cents === nextCents);
       map.set(iso, {
         cents: top.cents,
         buyer: top.buyer,
         name: top.name,
         // Every buyer paying the top price, best-first — one entry when nobody ties.
         tied,
-        runnerUp,
+        runnersUp,
       });
     }
     return map;
@@ -1072,9 +1081,11 @@ export function InventoryPage() {
       // Narrow drops detail before it scrolls — price and buyer, both secondary to knowing which account this is.
       hideBelow: "md",
       header: "Worth",
-      // +32px: the cell now carries a runner-up line under the winner, and a tie draws more
-      // than one name. Both are short names (`short_name`), which is what makes that fit.
-      width: "150px",
+      // +32px: the cell carries a runner-up line under the winner, and a tie draws more than
+      // one name. Both are short names (`short_name`), which is what makes that fit. +18px
+      // again when the runner-up came back onto the cell (2026-09-10): the second line is
+      // `then $1.10 TG GET`, which is the first line plus a word.
+      width: "168px",
       align: "right",
       // Filtered by **who would pay**, not by the amount. A price range is a poor question to
       // ask of this column — the figure is derived per country and moves on its own — whereas
@@ -1108,38 +1119,64 @@ export function InventoryPage() {
            still worth if the winner fills up — the question a page showing one number cannot
            answer at all. */
         const tie = entry.tied.length > 1;
-        const next = entry.runnerUp;
-        /* One line. The price and who pays it.
-           It was three: the money, the winner, and a third reading `then $0.90 TG_Lion` —
-           the runner-up. Three lines in one cell set the height of *every* row in the table
-           to eighty-three pixels, so fourteen accounts showed seven, and the operator scrolled
-           a page that had room for all of them. The runner-up is worth knowing and is not
-           worth a third of the table: it is on the hover, with the tie and the exact figures,
-           where the question "and if that buyer fills up?" is actually asked. */
+        const next = entry.runnersUp;
+        const nextTie = next.length > 1;
+        /* Two lines: what it is worth now, and what it is worth if that buyer fills up.
+
+           This has been one line and it has been three. Three — money, winner, runner-up, each
+           on its own — set the height of *every* row to eighty-three pixels, so fourteen
+           accounts showed seven and the operator scrolled a page that had room for all of them
+           (§182); one line answered *what is this worth* and could not answer *and then?* at
+           all, which left the second-best price on a hover nobody opens while scanning a
+           column. Two is the shape that answers both: the money and its buyers share a line,
+           and the next price sits under it in smaller, fainter type, drawn only when there
+           **is** one. A country with a single buyer stays one line high.
+
+           **A tie is named on both lines.** Every buyer at that price, `·`-joined, with an `=`
+           after them — because "$1.00 · New one" over a country three buyers pay $1.00 for
+           prints a decision that was never made, and that is as true of second place as of
+           first. */
+        const names = (offers: Offer[]) => offers.map((offer) => offer.name).join(" · ");
         return (
           <span
-            className="flex items-baseline justify-end gap-1.5 leading-tight"
+            className="flex flex-col items-end leading-tight"
             title={[
               tie
-                ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied.map((offer) => offer.name).join(", ")}`
+                ? `${entry.tied.length} buyers pay ${money(entry.cents)} here — the choice is free: ${names(entry.tied)}`
                 : `${entry.name} pays ${money(entry.cents)}`,
-              next ? `Next best: ${next.name} pays ${money(next.cents)}` : null,
+              next.length === 0
+                ? "No other buyer publishes a price for this country."
+                : nextTie
+                  ? `Next best, if that buyer fills up: ${next.length} buyers pay ${money(next[0].cents)} — ${names(next)}`
+                  : `Next best, if that buyer fills up: ${next[0].name} pays ${money(next[0].cents)}`,
             ]
               .filter(Boolean)
               .join("\n")}
           >
-            <span
-              className={cx(
-                "font-mono tabular-nums",
-                row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
-              )}
-            >
-              {money(entry.cents)}
+            <span className="flex items-baseline gap-1.5">
+              <span
+                className={cx(
+                  "font-mono tabular-nums",
+                  row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
+                )}
+              >
+                {money(entry.cents)}
+              </span>
+              <span className="min-w-0 truncate text-[10.5px] text-faint">
+                {names(entry.tied)}
+                {tie && <span className="ml-1 text-accent">=</span>}
+              </span>
             </span>
-            <span className="min-w-0 truncate text-[10.5px] text-faint">
-              {entry.tied.map((offer) => offer.name).join(" · ")}
-              {tie && <span className="ml-1 text-accent">=</span>}
-            </span>
+            {next.length > 0 && (
+              <span className="flex items-baseline gap-1 text-[10px] text-faint">
+                <span className="opacity-60">then</span>
+                <span className="font-mono tabular-nums">{money(next[0].cents)}</span>
+                <span className="min-w-0 truncate">
+                  {names(next)}
+                  {nextTie && <span className="ml-1 text-accent">=</span>}
+                </span>
+              </span>
+            )}
           </span>
         );
       },

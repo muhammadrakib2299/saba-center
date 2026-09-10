@@ -17738,3 +17738,52 @@ warns in the dialog; it is the right answer for a gateway a provider has just ha
 wrong one as a way round a dead pool, and nothing in the server refuses it. The Ready filter is
 applied in the browser, so it narrows the page rather than the query — the same as *Worth*; a
 server-side *which check is in the way* would need a new parameter and an index behind it.
+
+---
+
+## §200 · Worth says what a country is worth next, and a tie is named on both lines · 2026-09-10
+
+**Asked.** On `?availability=sellable`, the **Worth** column shows the highest-paying buyer's
+name; show the **second-highest** too — *"and also when price are [same] then also need to show
+the equal"*.
+
+**Done.** The cell is two lines again, and the second one is what §182 moved to a hover:
+
+```
+     $1.20  New one
+then $0.90  TG_Lion
+```
+
+**Why the hover was the wrong home for it.** §152 put the runner-up on its own third line and
+§182 took it off, because three lines in one cell set the height of *every* row to 83px — fourteen
+accounts showing seven. That reading was right about the cost and wrong about which line to cut:
+the fix that bought the height back was **merging the money and the winner onto one line**, and
+the runner-up went with it only because it was the third. *What is this country still worth if
+that buyer fills up* is asked while scanning a column, and a hover answers questions you ask about
+one account. So the merge stands and the runner-up comes back under it — **two lines, not three**,
+in smaller and fainter type, and **only where there is a next price**. A country with one buyer
+stays one line high. Read from `data/app.db`: **205 of 242** priced countries draw it.
+
+**And `runnerUp` became `runnersUp`.** It was a single `Offer` — `offers.find(cents < top)` — so a
+second place shared by two buyers showed whichever the sort yielded and hid the other. That is
+exactly the lie the *first* line was fixed for in §152, one price down, and it is live on **30 of
+the 242** priced countries here. The second line now names every buyer at the second price,
+`·`-joined with the same `=` the first line uses. The runner-up is also computed as *the second
+distinct price* rather than *the second offer*, which is what makes "everyone who pays it" true.
+
+**Not changed:** `filterValue` still matches only the buyers at the **top** price. The Worth
+filter's question is *show me what this buyer would take best*, and folding second places into it
+would quietly turn it into *has a price for this country* — a different question, and one no chip
+on screen would describe.
+
+**Files.** `InventoryPage.tsx` — `BestPrice.runnersUp`, the `best` computation, the cell, and the
+column at 150px → **168px** (the second line is the first plus a word). `docs/UI-UX.md` §4.2.
+
+**Verified.** `tsc --noEmit` clean · `vite build` clean · `ruff` untouched (no Python changed).
+Against this installation's own prices: Venezuela, which is all 7 sellable accounts here, reads
+`$1.20 New one` over `then $0.90 TG_Lion` — with Tg_gete at $0.85 and Bot start at $0.80 below
+them, correctly not drawn. 45 countries carry a top-price tie, 30 a second-price tie.
+
+**Left open.** Rows with a second line are taller than rows without, so a page of mixed countries
+is not perfectly even. The alternative — reserving the line everywhere — is the 83px table §182
+removed, and evenness is not worth it.

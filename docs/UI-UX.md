@@ -243,7 +243,13 @@ so two stamps became **four lines**, and four lines set the height of every row 
 The date and the age are the two an operator scans a list for; `12:30` is the one you ask about
 a single account, which is what a tooltip is. The column is still the **150px** it always was.
 
-**Worth is the price and who pays it**, on one line (§182):
+**Worth is what it is worth now, and what it is worth next** — two lines (2026-09-10, §200, at
+the operator's request), in a **168px** column:
+
+```
+     $1.20  New one
+then $0.90  TG_Lion
+```
 
 * **The price**, at the best live offer for that country.
 * **Who pays it — all of them.** Buyers tie: three pay $1.00 for Germany, and naming whichever
@@ -251,11 +257,22 @@ a single account, which is what a tooltip is. The column is still the **150px** 
   Worse, filtering by *best buyer* hid the row from the two who would pay exactly the same. Ties
   are drawn together with a `=`, and the filter matches **any** of them (`filterValue`, a column
   may match on several values now).
-* **The next best is on the hover.** It had a third line of its own — `then $0.90 TG_Lion` —
-  from §152 to §182. *What is this country still worth if that buyer fills up* is a real
-  question and it is not worth a third of the table: three lines in one cell set every row in
-  the table to **83px**, so fourteen accounts showed seven. On the hover it sits beside the tie
-  and the exact figures, where that question is actually asked.
+* **The next best is on the cell, not only the hover.** It had a third line of its own — `then
+  $0.90 TG_Lion` — from §152 to §182, and §182 took it off: three lines in one cell set every
+  row in the table to **83px**, so fourteen accounts showed seven. That was the right fix for
+  *three* lines and the wrong resting place for the fact. *What is this country still worth if
+  that buyer fills up* is a question asked while **scanning a column**, and a hover is a thing
+  you open about one account. So the money and its buyers now share the first line — which is
+  what §182 actually bought — and the next price sits under them in smaller, fainter type. Two
+  lines, not three, and **only when there is a next price**: a country with one buyer stays one
+  line high. On this installation that is 205 countries of 242 that draw the second line.
+* **A tie is named on both lines** (§200). `runnerUp` was a single offer, so a second place
+  shared by two buyers showed one of them and hid the other — the same lie the first line had
+  been fixed for, one price down, on **30 of the 242** priced countries here. It is `runnersUp`
+  now: every buyer at the second price, `·`-joined, with its own `=`.
+* **The hover still carries the sentences** — *"3 buyers pay $1.00 here — the choice is free"*,
+  *"Next best, if that buyer fills up: …"*, and *"No other buyer publishes a price for this
+  country"* where the second line is absent, so its absence is an answer rather than a gap.
 
 **Health is one line** (§182): the liveness stamp, the exit as a coloured dot, and when it was
 last proved. The exit had a line to itself reading `● exit ok` — five characters and a colour

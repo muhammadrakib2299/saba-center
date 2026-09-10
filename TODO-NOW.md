@@ -20,11 +20,13 @@ account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
 **This session built §207 (money), §208 (UI), §209 (the missing sidecar) and §210 (the hand
 sale nobody could see).**
 
-* §207, §208 and §209 are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`,
-  `63ab3d2`. Suite after §208: **1,800 passed, 5 skipped**.
-* §210 is **written and green on its own files (23 + 4 new, plus 25 settlement and 22
-  said-column)**; the full suite is running over exactly that tree. Not committed until it
-  comes back green.
+* All four are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`, `63ab3d2`,
+  `5c2225a`. `dev` is level with `origin/dev`. Suite after §208: **1,800 passed, 5 skipped**.
+* `[!]` **§210 was committed at the operator's request while the full suite was still
+  running** over that tree. Green on everything run directly: its own 23 + 4 new, 25
+  settlement, 22 said-column, 69 reconciliation, 119 across sales, manual sales and inventory;
+  `ruff`, `ruff format` and the secret scan clean. **The full run is the outstanding check** —
+  if it turns anything up it lands on top of `5c2225a`.
 
 The operator also asked about the shared numbers mid-session. That one needed no code — it is
 a switch, answered below.
@@ -166,7 +168,7 @@ exactly the population §209 opens the door to. Both were watched fail first.
 again — the rebuild runs, and the closing step already resolves any open orphan row for that
 number. Filed in `docs/TODO.md` as worth one action on screen instead.
 
-## §210 — the hand sale nobody could see, and the buyer that actually had it · **written, not committed**
+## §210 — the hand sale nobody could see, and the buyer that actually had it · **committed and pushed** `5c2225a`
 
 **Found by the operator**, 2026-09-10, on `/inventory?availability=sold` and `/sales`.
 `+584244951134` was sold by hand into **TG-LioN**, and in the drawer the operator picked

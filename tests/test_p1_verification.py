@@ -102,9 +102,16 @@ async def test_a_dead_account_is_never_photographed(imported) -> None:
 
     assert ("snapshot", PHONE) not in imported.calls
     with session_scope() as session:
-        # D41: and there is no row left to have photographed — Telegram refused it, so it
-        # is not inventory. The pair is kept in quarantine instead.
-        assert session.scalar(select(Account).where(Account.phone == PHONE)) is None
+        # **D69**: the row is kept and set aside under Telegram's own verdict. **D41** deleted
+        # it, and this asserted that until 2026-09-10 — the counting problem D41 fixed was
+        # real, but a deleted row left the number visible only as a filename.
+        #
+        # Either way, nothing photographed it: the snapshot is taken only from an account that
+        # answered, which is what this test is actually about.
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account is not None
+        assert account.availability is Availability.QUARANTINED
+        assert account.has_photo is False and account.photo_at is None
 
 
 async def test_a_hung_dial_times_out_as_unreachable_and_never_blocks(imported, monkeypatch) -> None:
@@ -182,8 +189,8 @@ async def test_a_proved_sign_in_makes_an_account_sellable(imported) -> None:
         assert account.last_verified_at is not None
 
 
-async def test_an_unregistered_key_is_dead_and_quarantined(imported) -> None:
-    from app.server.domain.states import QuarantineReason
+async def test_an_unregistered_key_is_dead_and_set_aside(imported) -> None:
+    from app.server.domain.states import AccountDisposition, QuarantineReason
     from app.server.infra.models import QuarantineItem
 
     imported.set_account(PHONE, outcome=VerifyOutcome.DEAD, detail="auth key is not registered")
@@ -193,17 +200,28 @@ async def test_an_unregistered_key_is_dead_and_quarantined(imported) -> None:
     assert report.outcome == VerifyOutcome.DEAD.value
     assert report.rejected is True
     with session_scope() as session:
-        # D41: quarantined means quarantined — the row leaves inventory and the pair is
-        # kept as evidence, rather than sitting in `accounts` for ever as unsellable stock.
-        assert session.scalar(select(Account).where(Account.phone == PHONE)) is None
-        held = session.scalars(
+        # **D69**, which reversed half of **D41**. Quarantined still means quarantined — out of
+        # every sellable count and every run's pre-flight, so nothing D41 fixed comes back —
+        # but it is now a *state on the row* rather than the absence of one, with Telegram's
+        # own sentence on it. `Refused` and `Dead` were two screens answering one question.
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account is not None, "a refused number is a number, not two filenames"
+        assert account.availability is Availability.QUARANTINED
+        assert account.liveness is Liveness.DEAD
+        assert account.disposition is AccountDisposition.DEAD
+        assert "auth key is not registered" in (account.notes or "")
+
+        # And the pair stays in the vault where the row points at it — nothing is copied into
+        # `data/quarantine/` and nothing is moved, so the drawer can still read the session
+        # database and tell "the key was revoked" from "this was never a session".
+        assert not session.scalars(
             select(QuarantineItem).where(
                 QuarantineItem.phone == PHONE,
                 QuarantineItem.reason == QuarantineReason.DEAD_SESSION,
             )
         ).all()
-        assert {item.filename for item in held} == {f"{PHONE}.session", f"{PHONE}.json"}
-        assert all(Path(item.stored_path).is_file() for item in held)
+        assert Path(account.vault_path).is_dir(), "the files are the evidence and they stay"
+
         # The reason reaches the trail, not just the verdict — so an operator can tell a dead
         # session (auth key not registered) from a dead phone number.
         event = session.scalar(

@@ -89,13 +89,39 @@ is append-only with no update path. `pricing` writes prices and never reads acco
 
 ## 4. The worker
 
-One asyncio consumer. **Selling concurrency = 1** by design: buyer bots are conversational
-and rate-limited, replies must be attributable to an offer, and session files are SQLite.
-**Everything else is serial too, and the document used to claim otherwise.** `worker.loop`
-claims and runs one task at a time; there is no semaphore, no `gather` and no width setting.
-The only 4–8-wide thing in the system is the SOCKS5 dialler *inside* one task
-(`proxies.probe_many`, eight threads). Making verification and price syncs concurrent is
-open work, not a description of the build — see `docs/TODO.md`.
+One asyncio consumer, running in **lanes** (**D74**). Every task kind belongs to exactly one
+lane (`app/server/lanes.py`), each lane has its own width, and the loop refills a slot the
+moment its own task ends — `asyncio.wait(..., FIRST_COMPLETED)`, not `gather`.
+
+| Lane | Width | Setting | Kinds |
+|---|---|---|---|
+| `interactive` | 2 | `lane_interactive_width` | `read_login_code`, `settle_offer`, `end_other_sessions`, `scrub_account`, the two cloud-password ones |
+| `sell` | 4 | `lane_sell_width` | `sell_run`, `watch_hand_sale` |
+| `import` | 1 | `lane_import_width` | `import_path` |
+| `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan` |
+| `sync` | 1 | `lane_sync_width` | the price passes, the buyer books, the record top-ups |
+| `maintenance` | 1 | `lane_maintenance_width` | the sweeps, `check_proxies`, the reconcilers |
+| `exclusive` | 1 | — | `backup`, `purge_sessions` — **drains every other lane first** |
+
+**A full lane contributes no kinds to the claim.** That single property is what lets an import
+run beside a selling run, and what stops four hundred queued verifications hiding either behind
+them: it is not a priority that happens to work out, it is head-of-line blocking being
+structurally absent. Claiming itself is unchanged and still strictly serial — one short write,
+with `claim_one`'s per-account guard (**B23**) and its leases exactly as they were.
+
+The width in the table is a **ceiling**. What a lane may use at any moment is
+`services/balancer.py`: the sell lane is capped at the number of connected accounts free to take
+a run, the verify lane spreads over exits (`verify_per_exit`), and a Telegram flood wait halves
+the lane it was met in and widens it back a slot at a time (AIMD). `GET /lanes` reports both
+numbers and the reason they differ, in words.
+
+Two things the lanes depend on, both fixed with them: opening a connected account takes a
+**process-wide** lock (it used to hang off the running event loop, and every task gets its own
+loop — so it protected nobody), and the thread pool is sized from the lanes at startup rather
+than left at `min(32, cpu + 4)`, which the default widths already exceed on a small machine.
+
+The other 4–8-wide thing in the system is the SOCKS5 dialler *inside* one task
+(`proxies.probe_many`, eight threads).
 
 ```
 tasks(id, kind, payload, state, attempts, max_attempts, next_run_at,
@@ -126,9 +152,12 @@ Task kinds (23): `import_path`, `verify_account`, `conversation_scan`, `reproxy_
 `reconcile_all`, `release_abandoned_sales`, `purge_sessions`, `check_proxies`, `verify_sweep`,
 `backup`.
 
-**`INTERACTIVE_KINDS` are claimed before scheduled work** — `read_login_code`, `settle_offer`
-and `sell_run`. A run the operator is standing over must not queue behind an import's thirty
-proxy dials; it did, for fifteen silent minutes, before `sell_run` was added to that tuple.
+**`INTERACTIVE_KINDS` are claimed before scheduled work** — `read_login_code`, `settle_offer`,
+`sell_run`, `end_other_sessions`, `scrub_account`. A run the operator is standing over must not
+queue behind an import's thirty proxy dials; it did, for fifteen silent minutes, before
+`sell_run` was added to that tuple. Since **D74** this is an ordering *within* a claim rather
+than the only thing standing between an operator and that silence — the interactive lane has
+slots of its own, so a click is not competing with a sweep for the same one.
 
 **A sold account is nobody's to dial.** Every handler that opens an `account_session` refuses one
 — `verify_account`, `read_login_code`, a run's pre-flight, and, since 2026-09-01,

@@ -18,7 +18,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every five minutes, with every
 > screen following the record live. The engine is
-> exercised by **1,519 tests (1,514 pass, 5 skipped)** across 126 files against an in-memory
+> exercised by **1,806 tests** across 162 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -109,7 +109,10 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **The buyer asking is not something you tell us** — copying the number starts a watch on that buyer's own chat, and the drawer moves to *the buyer asked for the code* by itself. Matched on buyer **and** number **and** a moment after the number went out, so one operator selling three numbers advances the right one; the manual button stays as the fallback for a sale made from an account the app does not hold
 - [x] **Several runs at once, one per connected account** — twenty German numbers through one Telegram account while thirty Venezuelan go through another. Bounded by the thing that actually collides: two runs sharing an account would interleave in the same buyer chat, so a second run on a busy account is refused by name, and the picker says which account is taken
 - [x] **Watch every run at once** — *Live runs* in the Inventory header, with the count, opens a board of one card per workflow: the buyer, the connected account speaking for it (the only thing telling two same-buyer runs apart), a bar that fills on what has **come back** rather than what was sent, and a *Now* line naming the account in flight, the buyer's own step and **how long it has been there** — a run held nine minutes at *waiting for the buyer to ask* is the one worth looking at. One request draws the whole board; finished runs stay on it, so you can still read what a run did after it ended
+- [x] **A run and an import go on at the same time** — and so does every other kind of work (**D74**). The queue used to have one door: an import ran alone, and a run held the whole batch window for the length of a buyer conversation, so *"import numbers while a run sells"* was impossible in **either** order. Each kind of work now has its own lane with its own width, and a full lane stops asking for work — so four hundred queued verifications cannot hide an import behind them either. A slot refills the moment its own task ends, instead of when the slowest of its four neighbours does
 - [x] **Watch a run happen** — starting one opens the console: each account's live stage in the buyer's *own* order (sending number → **the buyer asks for the code** → code sent → account received → buyer processing), the account it is on with its four separate states and elapsed time, the timeline from the transcript, and *Stop after this account*. The login code never appears (**D44**)
+
+- [x] **The queue balances itself** — a lane's width is a ceiling, not a plan. A run is only claimed while a connected account is free to take it (claiming four with two free used to mean two failures and a backoff); dials are spread over exits; and a Telegram flood wait **halves the lane it was met in** and widens it back a slot at a time, instead of the whole lane walking into the same 517-second wall four abreast. *Settings → Lanes* shows what each lane is doing, what is waiting, and — in words — what is in its way
 
 **Sales & money**
 - [x] **Received and owed are two figures** — a single *Net* answered *what was agreed* and was read as *what came in*; they differ by every sale still inside its verification window. $430.14 agreed against **$414.94 received** on the operator's own books, and *Earned today* $17.00 against **$1.80**
@@ -118,6 +121,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 **Prices & routing**
 - [x] Best-price routing per country, in integer cents
+- [x] **`GET /prices/best`** — who pays most for each country right now, best payer first, with every other buyer and the reason it did not win, **independent of what is in stock**. The matrix answers the same question about accounts you hold, so a country with none is absent from it; this is the one another project can ask (**D75**)
 - [x] Five price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$` and BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131)
 - [x] **Near-real-time channel prices** — buyer price channels re-read every **60 s** (incremental)
 - [x] Bots asked hourly; account status refreshed every 5 min
@@ -129,6 +133,12 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Buyers are **data, not code** — two transports, five price formats, four rulebooks
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
+
+**Another project can read this one** (**D75**)
+- [x] **API keys** — a credential for a *program* on this machine, sent as `X-API-Key` or `Authorization: Bearer`. Everything else here signs in with a browser cookie, which another program has no way to hold
+- [x] **Read-only by default, and read-only is not a flag** — a key with no scopes is refused by every route that names a permission, because scopes *are* the permission matrix people are held to. It reads prices, inventory, sales and the live feed; it starts no run and signs nothing out
+- [x] **Nothing else is relaxed** — the loopback guard still refuses any request not addressed to this machine, keys included; a key cannot mint or revoke a key; and the audit log names it as `key:<name>`, so a program's change and a person's are tellable apart
+- [x] **Real-time without polling** — the existing server-sent stream (`GET /events`) now opens with a key, so a consumer subscribes to `price.updated`, `sale.recorded` and `account.updated` and reads a REST snapshot on connect or after a drop
 
 **Profile / the accounts you sell *from***
 - [x] Connect an operator account by login (code, and cloud-password branch)
@@ -188,8 +198,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
-| Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,519 (1,514 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
+| Tests | **pytest** — 1,806 | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -415,9 +425,16 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,519 tests
+.venv/Scripts/python.exe -m pytest                    # 1,806 tests
+python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
+
+`run_suite_chunked.py` runs the suite in groups of thirty files, one process each. On a
+**machine with 8 GB** a single pytest walking all 162 files is killed for memory around a
+fifth of the way through — not a test problem, just a long-lived process holding every
+module it imported and every engine a fixture built. Same tests, same order, a fraction of
+the peak. CI has the memory and runs `pytest` plainly.
 
 The database and the vault live in `data/`, which is gitignored — one committed `.session`
 file would publish a live account.
@@ -465,7 +482,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,519 tests, incl. acceptance against the real folders
+├── tests/                    # 1,806 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

@@ -755,6 +755,9 @@ export const api = {
   proxies: () => request<ProxyRow[]>("/proxies"),
   checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
   jobs: () => request<JobRow[]>("/jobs"),
+  /** Every lane, what is in it and what is holding it back (**D74**). One request for
+   *  the whole panel, the same rule the runs board keeps. */
+  lanes: () => request<LanesOut>("/lanes"),
   notifications: () => request<Notice[]>("/notifications"),
   audit: (params: {
     entity?: string;
@@ -785,6 +788,20 @@ export const api = {
       body: JSON.stringify({ value }),
     }),
   resetSetting: (key: string) => request<SiteSetting>(`/settings/${key}`, { method: "DELETE" }),
+
+  // --- API keys: the credential another program on this machine carries (**D75**) ---
+  apiKeys: (includeRevoked = false) =>
+    request<ApiKeyRow[]>(`/api-keys${qs({ include_revoked: includeRevoked })}`),
+  apiKeyScopes: () => request<ScopeRow[]>("/api-keys/scopes"),
+  /** The one response in this app that carries a secret. It is not stored, so it cannot be
+   *  fetched again — the caller must show it before it is dropped. */
+  createApiKey: (body: { name: string; scopes: string[]; expires_in_days: number | null }) =>
+    request<ApiKeyMinted>("/api-keys", { method: "POST", body: JSON.stringify(body) }),
+  revokeApiKey: (id: number) => request<ApiKeyRow>(`/api-keys/${id}`, { method: "DELETE" }),
+
+  /** Who pays most for each country right now, independent of what is in stock. */
+  bestPrices: (params: { country?: string; max_age_hours?: number } = {}) =>
+    request<BestPriceRow[]>(`/prices/best${qs(params)}`),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
@@ -2508,6 +2525,78 @@ export type JobRow = {
   due: boolean;
   /** False when an operator switched this job off from Site Settings. */
   enabled: boolean;
+};
+
+export type ScopeRow = { key: string; label: string; description: string };
+
+export type ApiKeyRow = {
+  id: number;
+  name: string;
+  /** The public half — enough to recognise a key in a log, useless on its own. */
+  prefix: string;
+  scopes: string[];
+  /** live · revoked · expired. */
+  state: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  last_used_ip: string;
+  /** How many requests this key has made — the answer to "is anything still using it?", which
+   *  is the question that decides whether revoking it is safe. */
+  calls: number;
+};
+
+export type ApiKeyMinted = { key: ApiKeyRow; token: string; note: string };
+
+export type BestPriceRow = {
+  country_iso: string;
+  country_name: string;
+  dial_code: string | null;
+  /** null when no buyer can take this country right now — `reason` says so in words. */
+  buyer: string | null;
+  price_cents: number | null;
+  reason: string;
+  price_age_seconds: number | null;
+  alternatives: {
+    buyer: string;
+    price_cents: number | null;
+    blocked_reason: string | null;
+    capacity: string;
+    price_age_seconds: number | null;
+  }[];
+};
+
+export type LaneRow = {
+  name: string;
+  label: string;
+  description: string;
+  /** The Site Settings key carrying this lane's width, so the panel can link to it. */
+  setting: string;
+  /** This lane drains every other before it runs: the backup and the shredder. */
+  exclusive: boolean;
+  kinds: string[];
+  /** The width the operator asked for. */
+  configured: number;
+  /** What the lane may use right now — below `configured` when the balancer narrowed it. */
+  width: number;
+  running: number;
+  running_kinds: Record<string, number>;
+  /** Due now, waiting for a slot. */
+  queued: number;
+  /** Not due yet: a deferred retry, or a flood wait being sat out. Counted apart from
+   *  `queued`, because a lane with fifty of these is idle correctly. */
+  scheduled_later: number;
+  done_last_hour: number;
+  /** Why the lane is narrower than it was asked to be, in the operator's own words. */
+  note: string;
+  caps: Record<string, number>;
+};
+
+export type LanesOut = {
+  lanes: LaneRow[];
+  sellers: { connected: number; free: number; busy: number; note: string };
+  worker_running: boolean;
 };
 
 export type DashboardOut = {

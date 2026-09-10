@@ -35,6 +35,7 @@ from .api.routes import (
     site_settings,
     users,
 )
+from .api.routes import api_keys as api_key_routes
 from .api.routes import auth as auth_routes
 from .config import get_settings
 from .infra.db import iso_millis, session_scope
@@ -108,11 +109,42 @@ class ActorContext:
             if name == SESSION_COOKIE:
                 token = value
                 break
-        reset = audit.current_actor.set(auth_service.actor_for_token(token))
+        reset = audit.current_actor.set(_actor_for(scope, token))
         try:
             await self.app(scope, receive, send)
         finally:
             audit.current_actor.reset(reset)
+
+
+def _actor_for(scope, cookie_token: str | None) -> str | None:
+    """Who is behind this request, for the audit log — a person, or a program (**D75**).
+
+    The key is checked here rather than in the dependency for the reason the class above
+    exists: this is the only place that runs in the request's own context, so it is the only
+    place whose contextvar the audit write will actually see.
+
+    Cookie first, because that is every request the browser makes and it costs no query. A
+    key is looked at only when there is no session, so the ordinary path is unchanged.
+    """
+    from .services import api_keys
+
+    named = auth_service.actor_for_token(cookie_token)
+    if named is not None:
+        return named
+
+    headers = dict(scope.get("headers", ()))
+    presented = headers.get(b"authorization", b"").decode("latin-1")
+    token = (
+        presented[7:].strip()
+        if presented[:7].lower() == "bearer "
+        else headers.get(b"x-api-key", b"").decode("latin-1").strip()
+    )
+    if not token:
+        return None
+    try:
+        return api_keys.actor_for(token)
+    except Exception:  # pragma: no cover - naming the actor must never fail a request
+        return None
 
 
 class LoopbackOnly:
@@ -158,6 +190,33 @@ WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 def worker_is_running() -> bool:
     return _worker_task is not None and not _worker_task.done()
+
+
+def _size_worker_threads() -> None:
+    """Give this loop a thread pool wide enough for every lane at once (**D74**).
+
+    Every in-flight task occupies one thread — ``worker.loop`` runs each through
+    ``asyncio.to_thread`` — and the pool ``asyncio.to_thread`` reaches for by default holds
+    ``min(32, cpu_count + 4)``. With the lanes at their default widths that is thirteen
+    threads of work plus the fill and the scheduler tick, which on a four-core machine is
+    already more than the eight the default would give: the lanes would be *configured* wide
+    and *silently* narrow, with tasks queued inside the executor where nothing on any screen
+    can see them.
+
+    So the pool is sized from the lanes themselves, with headroom for the fill, the scheduler
+    tick and the odd shutdown. Starlette's own threadpool for sync routes is anyio's, with its
+    own limiter — untouched by this, which is why setting the asyncio default here is safe.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .lanes import LANES, configured_width
+
+    width = sum(configured_width(lane) for lane in LANES) + 8
+    executor = ThreadPoolExecutor(
+        max_workers=max(16, min(width, 128)), thread_name_prefix="tgsell-lane"
+    )
+    asyncio.get_running_loop().set_default_executor(executor)
+    log.info("startup.worker_threads", threads=executor._max_workers)
 
 
 @contextlib.asynccontextmanager
@@ -206,6 +265,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if moved:
             log.info("startup.default_account_repaired", phone=moved)
 
+    _size_worker_threads()
     _stop_event = asyncio.Event()
     _worker_task = (
         asyncio.create_task(worker.loop(_stop_event), name="tgsell-worker")
@@ -261,6 +321,7 @@ def create_app() -> FastAPI:
     app.include_router(sellers.router, prefix=api_prefix)
     app.include_router(site_settings.router, prefix=api_prefix)
     app.include_router(users.router, prefix=api_prefix)
+    app.include_router(api_key_routes.router, prefix=api_prefix)
     app.include_router(me.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():

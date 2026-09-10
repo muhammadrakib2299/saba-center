@@ -31,7 +31,15 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 - **Every step that touches money or credentials writes an audit row in the same
   transaction** (**I8**).
 - **Ambiguity stops and asks.** No flow guesses its way past an unexpected state.
-- **One client per account, process-wide** (**B23**).
+- **One client per account, process-wide** (**B23**) — and since **D74** that is a
+  process-wide lock rather than a scheduling promise, which is what lets the flows below
+  overlap without ever sharing a session file.
+- **Two flows run at the same time** (**D74**). Each kind of work has its own lane with its own
+  width, so importing a folder, selling a batch and proving stock go on beside each other
+  rather than in turn — and a full lane cannot hide another lane's work behind it. The two
+  exceptions are stated where they apply: an import is one at a time (two of the same folder
+  race on the phone number), and the backup drains everything and runs alone. What each lane is
+  doing right now is *Settings → Lanes*.
 
 ---
 
@@ -58,7 +66,8 @@ POST /api/v1/imports {source_path}  → 202, import row created
  6. insert   accounts row: liveness=unknown, availability=unverified
  7. resolve  does this pair complete an earlier quarantined orphan?
              → release the quarantine entry, note it in the report       [B2]
- 8. enqueue  verify_account (concurrency 4–8) · check_proxies naming ONLY the exits
+ 8. enqueue  verify_account (the verify lane's width, `verify_concurrency`, default 4 —
+             D74) · check_proxies naming ONLY the exits
              these accounts use — and nothing at all when they use none, since an
              empty scope is not "check them all" · optionally one conversation_scan
              per account that verification then proves sellable       (Workflow I)
@@ -875,7 +884,8 @@ told so by the owner; a forgotten owner password is recovered from the machine
 ```
 jobs.verify_sweep (nightly, and on demand before a run)
   candidates: availability ∈ {sellable, held} AND last_verified_at < now - N days
-  concurrency 4–8, per-account lease, FloodWait-aware backoff
+  the verify lane's width (`verify_concurrency`, default 4), per-account lease, and a
+  flood wait that defers the task past Telegram's own figure and halves the lane (D74)
   transitions as in §3
   outputs: today's dead count, dead rate per country, and the DECAY CURVE   (M9, N6)
 ```

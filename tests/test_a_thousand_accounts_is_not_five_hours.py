@@ -133,6 +133,12 @@ def test_the_kinds_that_may_share_a_worker_are_named_not_inferred() -> None:
     second live run on a connected account that already has one. Two runs are therefore always
     two accounts holding two chats. The guard is asserted beside it, because without the guard
     this membership is the bug the original list existed to prevent.
+
+    Since **D74** `PARALLEL_KINDS` is *derived* from the lane table rather than hand-written,
+    and the name of this test survives that: the naming moved one level up. A kind is parallel
+    exactly when the lane it was deliberately put in is more than one wide and does not own the
+    machine — so nothing is inferred from a kind's behaviour, only read off a decision somebody
+    made about it. What this test asserts is unchanged, which is the point of asserting it.
     """
     assert "verify_account" in worker.PARALLEL_KINDS
     assert "sell_run" in worker.PARALLEL_KINDS
@@ -211,7 +217,10 @@ async def test_the_loop_runs_parallel_kinds_beside_each_other(data_dir: Path, mo
         return {"ok": True}
 
     register(monkeypatch, "verify_account", _slow)
-    monkeypatch.setattr(worker, "_batch_size", lambda: 4)
+    # The verify lane is four wide by default, and its width is what this needs. Patching
+    # `_batch_size` used to be how you said that; since **D74** the loop reads the lane, so
+    # the honest way to widen it in a test is the setting the lane actually reads.
+    monkeypatch.setenv("TGSELL_VERIFY_CONCURRENCY", "4")
 
     with session_scope() as session:
         for index in range(4):
@@ -257,7 +266,6 @@ async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> No
         return {}
 
     register(monkeypatch, "backup", _serial)
-    monkeypatch.setattr(worker, "_batch_size", lambda: 4)
 
     with session_scope() as session:
         for index in range(3):
@@ -273,31 +281,42 @@ async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_a_serial_kind_queued_behind_a_parallel_one_waits_its_turn(
+async def test_a_price_pass_runs_beside_a_run_instead_of_after_it(
     data_dir: Path, monkeypatch
 ) -> None:
-    """The fill claimed *whatever was next* and stopped after appending it.
+    """This test used to assert the opposite, and the reversal is the point of **D74**.
 
-    So a serial task that followed a parallel one was gathered beside it — a price pass
-    opening the operator's own session file while a live run held it. The fill claims by
-    kind now: a serial task is never in a batch, whatever it was queued behind.
+    §187 made a serial kind wait for a parallel one, because a one-minute price pass was
+    opening the operator's own ``.session`` file while a live run held it — two Telethon
+    clients on one SQLite session. The fix worked. It was also the wrong place: it bought
+    safety for *one* pair of kinds with a rule that stopped **every** unrelated workflow
+    running beside every other, and that rule is what made "import numbers while a run sells"
+    impossible.
+
+    The guarantee has moved onto the resource, where the file's own docstring always said it
+    belonged: opening a connected account takes a process-wide lock
+    (``test_one_account_is_opened_once_at_a_time``). With that in place the scheduler is free
+    to do the thing the operator asked for — a price pass and a selling run are two different
+    lanes, and two different lanes run at the same time.
     """
     from app.server.infra.db import session_scope
 
-    spans: dict[str, tuple[float, float]] = {}
+    # A list, not a dict keyed by kind: the scheduler enqueues its own `sync_price_channels`
+    # at startup, so the second one to run would quietly overwrite the span this test cares
+    # about and the assertion would be about the wrong pair of numbers.
+    spans: list[tuple[str, float, float]] = []
 
     def _timed(kind: str):
         def handler(_payload: dict) -> dict:
             began = time.perf_counter()
-            time.sleep(0.2)
-            spans[kind] = (began, time.perf_counter())
+            time.sleep(0.25)
+            spans.append((kind, began, time.perf_counter()))
             return {}
 
         return handler
 
     register(monkeypatch, "sell_run", _timed("sell_run"))
     register(monkeypatch, "sync_price_channels", _timed("sync_price_channels"))
-    monkeypatch.setattr(worker, "_batch_size", lambda: 4)
 
     with session_scope() as session:
         worker.enqueue(session, "sell_run", {"buyer": "x"})
@@ -305,14 +324,16 @@ async def test_a_serial_kind_queued_behind_a_parallel_one_waits_its_turn(
 
     stop = asyncio.Event()
     task = asyncio.create_task(worker.loop(stop))
-    await asyncio.sleep(1.2)
+    await asyncio.sleep(1.5)
     stop.set()
     await asyncio.wait_for(task, timeout=10)
 
-    assert set(spans) == {"sell_run", "sync_price_channels"}, "both ran"
-    _run_start, run_end = spans["sell_run"]
-    sync_start, _sync_end = spans["sync_price_channels"]
-    assert sync_start >= run_end, "the price pass ran beside the run instead of after it"
+    run = next((s for s in spans if s[0] == "sell_run"), None)
+    sync = next((s for s in spans if s[0] == "sync_price_channels"), None)
+    assert run is not None and sync is not None, f"both must run: {spans}"
+    assert sync[1] < run[2] and run[1] < sync[2], (
+        f"the price pass still waited for the run to end: {spans}"
+    )
 
 
 def test_account_exclusivity_sees_every_live_lease(data_dir: Path) -> None:

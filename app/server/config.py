@@ -116,7 +116,48 @@ class Settings(BaseSettings):
     rather than a branch. ``0`` restores the old send-immediately behaviour."""
 
     verify_concurrency: int = 4
+    """How many stock accounts prove their sign-in at once — and, since **D74**, the width of
+    the *verify lane*. Kept under its original name because it is in `.env.example`, in
+    `docs/env.md`, and set by hand on installations that would silently lose the value under
+    a rename."""
     verify_timeout_s: int = 45
+
+    # --- lanes (D74) ---------------------------------------------------------
+    #
+    # One width per lane, so a workflow is never behind another workflow. Every one of these
+    # is also a Site Settings key, and the database outranks what is here (**D61**): the
+    # operator changes the shape of the queue without a restart.
+    lane_interactive_width: int = 2
+    """Work a person is standing over: a login code, a settlement, an exit typed by hand.
+    Two, so a second click is not behind the first."""
+
+    lane_sell_width: int = 4
+    """Live selling — runs and hand-sale watches. Bounded again at claim time by how many
+    connected accounts are actually free, so this is a ceiling and not a target."""
+
+    lane_import_width: int = 1
+    """Imports. One at a time on purpose: two imports of overlapping folders race on the
+    phone number's uniqueness and quarantine accounts that imported perfectly well."""
+
+    lane_sync_width: int = 1
+    """Price passes, buyer books and the record top-ups. These speak through the operator's
+    own accounts, and two of them on one account is two clients on one session file."""
+
+    lane_maintenance_width: int = 1
+    """Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger."""
+
+    lane_exclusive_width: int = 1
+    """The backup and the shredder. Above one this is meaningless — an exclusive lane waits
+    for the machine to be quiet — and it exists only so every lane's width is readable in
+    one place."""
+
+    verify_per_exit: int = 2
+    """The most stock accounts dialled through **one exit row** at the same time.
+
+    Usually a no-op: each account has its own kookeey exit, so a lane four wide is four
+    exits. It earns its keep on a delivery where several numbers arrived behind one IP,
+    where four simultaneous connections from one residential address is the shape that gets
+    an exit throttled. ``0`` turns the spread off."""
 
     buyer_history_days: int = 90
     """How far back a freshly connected account's buyer conversations and price-channel posts

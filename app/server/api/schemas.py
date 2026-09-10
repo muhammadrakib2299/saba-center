@@ -816,6 +816,79 @@ class TaskOut(BaseModel):
     ``dead``: this says a person has seen it, not that the work ran."""
 
 
+class BestPriceOut(BaseModel):
+    """Who pays most for one country right now, and why the others do not.
+
+    ``alternatives`` carries every buyer with its own blocking reason rather than only the
+    winner, because a caller shown one number has no way to tell *"nobody else came close"*
+    from *"three buyers pay more and are all full"*, and those mean opposite things about
+    what to do next.
+    """
+
+    country_iso: str
+    country_name: str
+    dial_code: str | None
+    buyer: str | None
+    """None when no buyer can take this country right now — ``reason`` says so in words."""
+    price_cents: int | None
+    reason: str
+    price_age_seconds: int | None
+    """How long ago the winning price was observed. A number a caller can apply its own
+    staleness rule to, rather than one it has to trust."""
+    alternatives: list[dict]
+
+
+# --- API keys (D75) -----------------------------------------------------------
+
+
+class ScopeOut(BaseModel):
+    """One permission a key may be given — the same matrix people are held to."""
+
+    key: str
+    label: str
+    description: str
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    """What the key is for, in the operator's words. It is the actor in the audit log, so a
+    vague name here is a vague history later."""
+    scopes: list[str] = Field(default_factory=list)
+    """Permission keys. Empty — the default — is a read-only key: everything that only asks
+    *are you authenticated*, and nothing that names a permission."""
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class ApiKeyOut(BaseModel):
+    """A key as it can safely be shown. There is no field here that could carry a secret,
+    because none is stored — ``TestRedaction`` walks the real OpenAPI document to prove it."""
+
+    id: int
+    name: str
+    prefix: str
+    """The public half. Enough to recognise a key in a log or a config file, and useless
+    on its own."""
+    scopes: list[str]
+    state: str
+    """``live`` · ``revoked`` · ``expired`` — one word, because three columns of dates is not
+    an answer to *"will this key work?"*"""
+    created_at: Utc
+    expires_at: Utc | None
+    revoked_at: Utc | None
+    last_used_at: Utc | None
+    last_used_ip: str
+    calls: int
+    """How many requests this key has made — the cheap answer to *"is anything still using
+    it?"*, which is the question that decides whether revoking it is safe."""
+
+
+class ApiKeyMintedOut(BaseModel):
+    key: ApiKeyOut
+    token: str
+    """The whole credential, for the only time it exists outside the caller."""
+    note: str
+
+
 class TwoFactorRequest(BaseModel):
     code: str = Field(min_length=1, max_length=32)
     """A 6-digit TOTP code, or a recovery code."""
@@ -1546,6 +1619,56 @@ class JobStatusOut(BaseModel):
     enabled: bool = True
     """False when an operator has switched this job off from Site Settings. Only the jobs in
     ``jobs.SWITCHES`` can be off; everything else is always true."""
+
+
+# --- lanes (D74) -------------------------------------------------------------
+
+
+class LaneOut(BaseModel):
+    """One pool of workers, as it stands right now."""
+
+    name: str
+    label: str
+    description: str
+    setting: str
+    """The Site Settings key that carries this lane's width, so the panel can link to it."""
+    exclusive: bool
+    """This lane drains every other before it runs. The backup and the shredder."""
+    kinds: list[str]
+    configured: int
+    """The width the operator asked for."""
+    width: int
+    """What the lane may actually use right now. Below ``configured`` when the balancer has
+    narrowed it — see ``note``."""
+    running: int
+    running_kinds: dict[str, int]
+    queued: int
+    """Due now, and waiting for a slot."""
+    scheduled_later: int
+    """Not due yet — a deferred retry, or a flood wait being sat out. Counted apart from
+    ``queued`` because a lane with fifty of these is idle *correctly*, and a panel that
+    called them the same thing would report a jam that is not there."""
+    done_last_hour: int
+    note: str
+    """Why the lane is narrower than it was asked to be, in the operator's own words. Empty
+    when it is running at the width it was given."""
+    caps: dict[str, int]
+    """Per-kind ceilings inside the lane — how many runs may start, given free accounts."""
+
+
+class SellerCapacityOut(BaseModel):
+    connected: int
+    free: int
+    busy: int
+    note: str
+
+
+class LanesOut(BaseModel):
+    lanes: list[LaneOut]
+    sellers: SellerCapacityOut
+    """The sell lane's real bound. A width of four with one connected account is four slots
+    and one run, and saying so is the difference between a number and an explanation."""
+    worker_running: bool
 
 
 # --- site settings ----------------------------------------------------------

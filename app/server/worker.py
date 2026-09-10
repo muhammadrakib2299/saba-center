@@ -1,10 +1,22 @@
-"""The durable worker: a leased task table and one asyncio consumer.
+"""The durable worker: a leased task table and one asyncio consumer, running in lanes.
 
 Leases rather than locks — a crashed process's work expires and is reclaimed, which is
-how a run survives a restart (I9). P0 has one task kind (``import_path``); verification,
-price sync and selling plug into the same loop in later phases.
+how a run survives a restart (I9).
 
 Nothing that talks to Telegram or a buyer ever runs inside an HTTP request.
+
+**The loop runs lanes, not a batch** (**D74**). It used to claim a batch, ``gather`` it, and
+claim nothing more until every task in it had finished, which meant an import and a selling
+run could not overlap in either order: the import was a serial kind so it held the loop alone,
+and the run held the batch window open for the length of a buyer conversation. Now every kind
+belongs to a lane (:mod:`app.server.lanes`), each lane has its own width, and the loop refills
+a slot the moment its own task ends — ``asyncio.wait(..., FIRST_COMPLETED)`` rather than
+``gather``. A full lane drops out of the claim, so no lane's backlog can hide another lane's
+work behind it.
+
+Claiming is still strictly serial and still exactly as it was: one short database write, with
+``claim_one``'s per-account guard (**B23**) and its lease semantics untouched. Only the
+*running* is parallel, because that is the part that is a minute of network.
 """
 
 from __future__ import annotations
@@ -16,10 +28,10 @@ import inspect
 import os
 import socket
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,7 +41,10 @@ from .domain.states import TaskState
 from .infra.db import session_scope, utcnow
 from .infra.logging import get_logger
 from .infra.models import Account, Task
+from .infra.telegram.gateway import FloodWait
+from .lanes import EXCLUSIVE_KINDS, LANES, configured_width, lane_of
 from .services.importing import Importer, validate_source
+from .services.sellers import SellerBusyError
 
 log = get_logger("worker")
 
@@ -48,31 +63,31 @@ LOCKED_RETRY_AFTER = timedelta(seconds=60)
 #: When to stop waiting. A vault locked for a day means nobody is coming.
 LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 
-#: Kinds that may run **beside each other**. Every one is a single account's own network
-#: round trip — minutes of waiting on Telegram or on a SOCKS5 exit, and no shared state
-#: beyond its own row. `claim_one` already refuses to hand out two tasks for one account
-#: (**B23**), so account-level serialisation is unchanged; this parallelises *different*
-#: accounts.
+#: How long to wait before re-trying work that wanted a connected account somebody else was
+#: holding. Longer than a flood wait's floor and much shorter than a run: the common holder
+#: is a selling run, and the common waiter is a price pass whose own clock is a minute.
+BUSY_RETRY_AFTER = timedelta(seconds=90)
+
+#: How long a stop waits for work already in flight before giving up on it. A lease outlives
+#: the process, so an abandoned task is reclaimed rather than lost — but a run three seconds
+#: from writing a sale should be allowed to write it.
 #:
-#: Everything not listed here still runs strictly alone: a sell run talks to a buyer in a
-#: conversation that cannot interleave, `backup` and `purge_sessions` touch the whole data
-#: directory, and the reconcilers rewrite the ledger. Opting in by name rather than opting
-#: out is the difference between "imports got faster" and "two runs offered the same account".
+#: **Under** the ten seconds ``main.lifespan`` gives the whole worker task, deliberately. Set
+#: above it, this number would never be reached: the lifespan's ``wait_for`` would cancel the
+#: loop first and the grace would be a comment describing something that does not happen.
+SHUTDOWN_GRACE_SECONDS = 8.0
+
+#: Kinds that may run **beside each other** — now derived from the lanes rather than listed,
+#: because "may this share a worker" and "how wide is this kind of work" had become two
+#: spellings of one fact and they were drifting apart.
+#:
+#: A kind is parallel exactly when its lane is more than one wide and does not own the
+#: machine. So `verify_account` and `sell_run` are, as they were; `import_path`,
+#: `reconcile_all`, `backup` and `purge_sessions` are not, as they were. Read at import from
+#: the lane's *declared* shape, not from the operator's current setting — this is the design
+#: statement, and narrowing a lane to one for an evening should not rewrite it.
 PARALLEL_KINDS = frozenset(
-    {
-        "verify_account",
-        "reproxy_and_verify",
-        "conversation_scan",
-        # One open sale's buyer chat. Read-only, network-bound, and independent of every other
-        # sale — and it must not queue behind a two-minute verification, because a live
-        # workflow that lags by one slow neighbour is the thing it exists to stop being.
-        "watch_hand_sale",
-        # A selling run. Safe **because of the guard, not despite it**: `run_offers` refuses a
-        # second live run on a connected account that already has one, so two runs here are
-        # always two accounts holding two chats. Without that guard this line would interleave
-        # two scripts in one conversation.
-        "sell_run",
-    }
+    kind for lane in LANES if not lane.exclusive and lane.width > 1 for kind in lane.kinds
 )
 
 Handler = Callable[[dict[str, Any]], Any]
@@ -849,12 +864,23 @@ INTERACTIVE_KINDS = (
 )
 
 
-def claim_one(session: Session, owner: str, *, kinds: frozenset[str] | None = None) -> Task | None:
+def claim_one(
+    session: Session,
+    owner: str,
+    *,
+    kinds: frozenset[str] | None = None,
+    exclude_proxies: set[int] | None = None,
+) -> Task | None:
     """Claim the oldest due task whose account is not already leased (B23).
 
-    Interactive kinds go first; among equals, the oldest wins. ``kinds`` narrows the claim
-    to those task kinds — what the loop passes when it is filling a batch, so that only work
-    which may share a worker is ever put beside work that already does.
+    Interactive kinds go first; among equals, the oldest wins. ``kinds`` narrows the claim to
+    those task kinds — what the loop passes for each lane, so that work is only ever put
+    beside work its lane allows.
+
+    ``exclude_proxies`` skips candidates whose account dials through an exit that is already
+    carrying its share of in-flight work (**D74**). *Skips*, not blocks: the task stays due
+    and is claimed on a later pass, so a crowded exit reorders the queue rather than stopping
+    it. Twenty candidates are read, so a lane four wide has plenty of room to step over a few.
     """
     from sqlalchemy import case
 
@@ -881,11 +907,18 @@ def claim_one(session: Session, owner: str, *, kinds: frozenset[str] | None = No
             )
         )
     )
+    crowded_accounts: set[int] = set()
+    if exclude_proxies:
+        crowded_accounts = set(
+            session.scalars(select(Account.id).where(Account.proxy_id.in_(sorted(exclude_proxies))))
+        )
 
     for task in candidates:
         if task.state is TaskState.LEASED and task.lease_until and task.lease_until > now:
             continue  # still held by a live worker
         if task.account_id and task.account_id in busy_accounts:
+            continue
+        if task.account_id and task.account_id in crowded_accounts:
             continue
         task.state = TaskState.LEASED
         task.lease_owner = owner
@@ -896,32 +929,90 @@ def claim_one(session: Session, owner: str, *, kinds: frozenset[str] | None = No
     return None
 
 
+class Claimed(NamedTuple):
+    """One task taken off the queue, and the little the scheduler needs to know about it.
+
+    A tuple, and the first five fields in their original order, because ``_execute(*claimed)``
+    and ``claimed[1]`` are how the queue has been driven since it was written. The three
+    fields after them are the balancer's — which lane the slot came out of, and which exit
+    the work will dial through — and they are keyword-defaulted so every existing caller
+    keeps working unchanged.
+    """
+
+    id: int
+    kind: str
+    payload: dict[str, Any]
+    attempts: int
+    max_attempts: int
+    lane: str = "maintenance"
+    account_id: int | None = None
+    proxy_id: int | None = None
+
+
 def _claim(
-    owner: str, kinds: frozenset[str] | None = None
-) -> tuple[int, str, dict[str, Any], int, int] | None:
+    owner: str,
+    kinds: frozenset[str] | None = None,
+    *,
+    exclude_proxies: set[int] | None = None,
+    session: Session | None = None,
+) -> Claimed | None:
     """Take one task off the queue. The whole critical section, and nothing else.
 
     Kept separate from running it so several tasks can be *executed* at once while claiming
     stays strictly serial — the claim is a short database write and the run is a minute of
     network, so it is the second that needs parallelising and the first that must not be.
+
+    ``session`` lets one fill claim several tasks inside one transaction. That matters for
+    correctness, not for speed: a task flushed as ``leased`` earlier in the fill is visible to
+    ``claim_one``'s own account guard on the next claim, so per-account exclusivity (**B23**)
+    holds *within* a fill and not only between them.
     """
-    with session_scope() as session:
-        task = claim_one(session, owner, kinds=kinds)
-        if task is None:
-            return None
-        return (
-            task.id,
-            task.kind,
-            dict(task.payload or {}),
-            task.attempts,
-            task.max_attempts,
-        )
+    if session is not None:
+        return _claim_in(session, owner, kinds, exclude_proxies)
+    with session_scope() as scoped:
+        return _claim_in(scoped, owner, kinds, exclude_proxies)
+
+
+def _claim_in(
+    session: Session,
+    owner: str,
+    kinds: frozenset[str] | None,
+    exclude_proxies: set[int] | None,
+) -> Claimed | None:
+    task = claim_one(session, owner, kinds=kinds, exclude_proxies=exclude_proxies)
+    if task is None:
+        return None
+    proxy_id: int | None = None
+    if task.account_id is not None:
+        proxy_id = session.scalar(select(Account.proxy_id).where(Account.id == task.account_id))
+    return Claimed(
+        task.id,
+        task.kind,
+        dict(task.payload or {}),
+        task.attempts,
+        task.max_attempts,
+        lane_of(task.kind).name,
+        task.account_id,
+        proxy_id,
+    )
 
 
 def _execute(
-    task_id: int, kind: str, payload: dict[str, Any], attempts: int, max_attempts: int
+    task_id: int,
+    kind: str,
+    payload: dict[str, Any],
+    attempts: int,
+    max_attempts: int,
+    lane: str = "maintenance",
+    _account_id: int | None = None,
+    _proxy_id: int | None = None,
 ) -> bool:
-    """Run one already-claimed task and record what happened to it."""
+    """Run one already-claimed task and record what happened to it.
+
+    ``lane`` is carried only so a flood wait can be reported against the lane that met it.
+    The last two are the claim's, unused here, and named with an underscore so it is clear
+    that accepting ``*claimed`` is the reason they exist.
+    """
     func = _handlers.get(kind)
     if func is None:
         with session_scope() as session:
@@ -935,6 +1026,61 @@ def _execute(
     token = _current_task_id.set(task_id)
     try:
         result = _call(func, payload)
+    except SellerBusyError:
+        # Another task is holding the connected account this one needs.
+        #
+        # This is new with the lanes, and it is the cost of them. Before **D74** the sync lane
+        # and the sell lane could not run at the same time, so a price pass simply *waited* in
+        # the queue for the length of a run. Now it is claimed, meets a run holding the only
+        # connected account, and — left to the generic path below — would be a **failure**:
+        # `task.failed`, an attempt burned, and on the third one a dead task and a notice. The
+        # outcome was always "no prices until the run ends"; the difference would be a column
+        # of red where there used to be a quiet wait.
+        #
+        # So it is a deferral, the same shape as a flood wait: the attempt is given back and
+        # the retry is pushed out past a short run's worth of conversation. Nothing is lost —
+        # a price pass that runs two minutes late is a price two minutes old.
+        with session_scope() as session:
+            waiting = session.get(Task, task_id)
+            assert waiting is not None
+            waiting.state = TaskState.PENDING
+            waiting.attempts = max(0, waiting.attempts - 1)  # a queue is not an attempt
+            waiting.lease_owner = None
+            waiting.lease_until = None
+            waiting.last_error = "the connected account was in use; waiting for it"
+            waiting.next_run_at = utcnow() + BUSY_RETRY_AFTER
+        log.info("task.deferred_busy", task_id=task_id, kind=kind, lane=lane)
+        _current_task_id.reset(token)
+        return True
+    except FloodWait as exc:
+        # Telegram's own wait, met anywhere inside the handler.
+        #
+        # Two things were wrong with letting this fall through to the generic failure path
+        # below. The task burned an attempt and came back on a 2s / 4s / 8s backoff — three
+        # attempts spent inside a wait that is routinely 500 seconds long, so it was dead
+        # before the wall came down. And the *rest of the lane* carried on at full width into
+        # the same wall, because nothing told it: every account here shares one official
+        # `api_id` (**V5**), so a wait is a fact about the installation, not about a row.
+        #
+        # So the task is deferred past Telegram's own figure — a wait is not an attempt — and
+        # the lane is halved for the length of it, widening a slot at a time afterwards
+        # (**D74**, `services/balancer`).
+        seconds = max(1, int(getattr(exc, "retry_after_s", 0) or 0))
+        from .services import balancer
+
+        balancer.met_flood_wait(lane, seconds, detail=f"Telegram asked for {seconds}s")
+        with session_scope() as session:
+            waiting = session.get(Task, task_id)
+            assert waiting is not None
+            waiting.state = TaskState.PENDING
+            waiting.attempts = max(0, waiting.attempts - 1)
+            waiting.lease_owner = None
+            waiting.lease_until = None
+            waiting.last_error = f"Telegram asked us to wait {seconds}s before trying again."
+            waiting.next_run_at = utcnow() + timedelta(seconds=seconds)
+        log.warning("task.flood_wait", task_id=task_id, kind=kind, lane=lane, seconds=seconds)
+        _current_task_id.reset(token)
+        return True
     except LockedError:
         # A locked vault is a fact about the operator, not about the task.
         #
@@ -1016,33 +1162,154 @@ def run_once(owner: str | None = None) -> bool:
 
 
 def _batch_size() -> int:
-    """How many parallel-safe tasks to run at once. One disables the whole thing."""
-    from .config import get_settings
+    """The verify lane's width, under the name it had before there were lanes.
 
-    return max(1, min(int(get_settings().verify_concurrency or 1), 16))
+    The loop does not call this any more — there is no single width to call, there are seven,
+    and ``_fill`` reads each lane's own. It stays because "how many accounts verify at once"
+    is what every caller that ever asked this meant, and that is still one number with one
+    answer. A test that monkeypatches it is patching the old knob and changing nothing; the
+    width to set now is ``verify_concurrency``, which this reads.
+    """
+    from .lanes import BY_NAME
+
+    return configured_width(BY_NAME["verify"])
+
+
+class _InFlight(NamedTuple):
+    """What is running right now, in the shape the fill needs to read it."""
+
+    by_lane: dict[str, dict[str, int]]
+    proxies: dict[str, list[int | None]]
+    total: int
+
+
+def _snapshot(running: Mapping[Any, Claimed]) -> _InFlight:
+    by_lane: dict[str, dict[str, int]] = {}
+    proxies: dict[str, list[int | None]] = {}
+    for claimed in running.values():
+        counts = by_lane.setdefault(claimed.lane, {})
+        counts[claimed.kind] = counts.get(claimed.kind, 0) + 1
+        proxies.setdefault(claimed.lane, []).append(claimed.proxy_id)
+    return _InFlight(by_lane=by_lane, proxies=proxies, total=len(running))
+
+
+def _exclusive_waiting(session: Session) -> bool:
+    """Is there work due that needs the machine to itself?
+
+    Asked once per pass, and only while something is running: when nothing is, the exclusive
+    lane is claimed like any other and this costs nothing. It is what turns "runs alone" into
+    a *drain* — new work stops being admitted, the lanes empty, and the backup then finds the
+    quiet it needs rather than waiting for a gap a busy installation never has.
+    """
+    return (
+        session.scalar(
+            select(Task.id)
+            .where(
+                Task.kind.in_(sorted(EXCLUSIVE_KINDS)),
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+                Task.next_run_at <= utcnow(),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _per_exit() -> int:
+    """The most stock accounts dialled through one exit at once. ``0`` turns it off."""
+    from .services import app_settings
+
+    try:
+        return max(0, int(app_settings.value("verify_per_exit")))
+    except Exception:  # pragma: no cover - a bad setting must not stop the scheduler
+        return 2
+
+
+def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
+    """Claim whatever the lanes have room for. Serial, short, and runs in a thread.
+
+    One transaction for the whole fill, so a task leased earlier in it is visible to
+    ``claim_one``'s account guard later in it (**B23**).
+
+    The important property is a negative one: **a lane that is full contributes no kinds to
+    any claim**, so its backlog is invisible to every other lane. That is what makes an import
+    begin while four hundred verifications are queued ahead of it — not a priority that
+    happens to work out, but head-of-line blocking being structurally absent.
+    """
+    from .services import balancer
+
+    claimed: list[Claimed] = []
+    with session_scope() as session:
+        if in_flight.total == 0:
+            # The machine is quiet. If something wants it to itself, this is its moment.
+            exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session)
+            if exclusive is not None:
+                return [exclusive]
+        elif _exclusive_waiting(session):
+            return []  # draining: admit nothing new until the lanes are empty
+
+        per_exit = _per_exit()
+        for lane in LANES:
+            if lane.exclusive:
+                continue  # handled above, and only when nothing else is running
+            admission = balancer.admit(session, lane, configured=configured_width(lane))
+            lane_flight = dict(in_flight.by_lane.get(lane.name, {}))
+            lane_proxies = list(in_flight.proxies.get(lane.name, []))
+            while True:
+                kinds = admission.claimable(lane.kinds, lane_flight)
+                if not kinds:
+                    break
+                crowded = (
+                    balancer.crowded_exits(lane_proxies, per_exit=per_exit)
+                    if lane.name == "verify"
+                    else set()
+                )
+                task = _claim(owner, kinds, exclude_proxies=crowded, session=session)
+                if task is None:
+                    break
+                claimed.append(task)
+                lane_flight[task.kind] = lane_flight.get(task.kind, 0) + 1
+                lane_proxies.append(task.proxy_id)
+    return claimed
 
 
 async def loop(stop: asyncio.Event) -> None:
-    """Claim serially, run in parallel.
+    """Claim serially, run in lanes, and refill a slot the moment it empties.
 
     An import of a thousand accounts queues a thousand proofs of sign-in, and each one dials
-    Telegram through a SOCKS5 exit. Run one at a time — which is what this loop did — that is
-    the whole of the operator's four-to-five hours: the files themselves are **43 seconds**
-    for a thousand accounts, measured. The work is network latency, so it parallelises almost
-    perfectly and costs nothing but sockets.
+    Telegram through a SOCKS5 exit. Run one at a time — which is what this loop did before
+    §148 — and that is the whole of the operator's four-to-five hours: the files themselves
+    are **43 seconds** for a thousand accounts, measured. The work is network latency, so it
+    parallelises almost perfectly and costs nothing but sockets.
 
-    `verify_concurrency` has been in `config.py` since the beginning, defaulting to 4, and was
-    read by nothing at all. It is the knob now.
+    What §148 built was a *batch*, and a batch has two faults this does not have (**D74**):
 
-    Claiming stays serial and stays exactly as it was, so `claim_one`'s account guard (**B23**)
-    and its lease semantics are untouched. Only kinds in `PARALLEL_KINDS` are batched, and a
-    batch is filled from those kinds alone; anything else is claimed on its own, executed on
-    its own, and only claimed once the batch before it has finished — which keeps backups, the
-    price passes and the reconcilers strictly one-at-a-time. (A sell run *is* parallel, on the
-    strength of `run_offers` refusing a second live run per account — see `PARALLEL_KINDS`.)
+    * **It claimed one class of work at a time.** An import is not a batchable kind, so while
+      one ran the loop claimed nothing else at all, and a run pressed during it could not
+      start. Reverse the order and it is the same wall from the other side: a ``sell_run`` is
+      minutes of conversation and held the batch window open, so an import queued behind it
+      waited for the buyer to finish talking. *"Import numbers while a run sells"* was
+      impossible in either direction — not because any of it was unsafe, but because the queue
+      had one door.
+    * **It waited for the whole batch.** Three verifications finishing in four seconds left
+      three slots idle until the fourth one's forty-five-second timeout expired.
+
+    So: a lane per kind of work, each with its own width (:mod:`app.server.lanes`); a fill
+    that asks only the lanes with room in them; and ``asyncio.wait(..., FIRST_COMPLETED)``, so
+    a finished task's slot is refilled on the next pass rather than at the end of whichever
+    batch it happened to be in.
+
+    Claiming is unchanged — one short write, ``claim_one``'s per-account guard (**B23**) and
+    its lease semantics exactly as they were. Only the running is parallel, because that is
+    the part that is a minute of network.
     """
     owner = worker_id()
-    log.info("worker.started", owner=owner, concurrency=_batch_size())
+    log.info(
+        "worker.started",
+        owner=owner,
+        lanes=",".join(f"{lane.name}:{configured_width(lane)}" for lane in LANES),
+    )
+    running: dict[asyncio.Future, Claimed] = {}
     ticks = 0
     while not stop.is_set():
         ticks += 1
@@ -1050,46 +1317,43 @@ async def loop(stop: asyncio.Event) -> None:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(tick_scheduler)
 
-        batch: list[tuple[int, str, dict[str, Any], int, int]] = []
         try:
-            first = await asyncio.to_thread(_claim, owner)
-            if first is not None:
-                batch.append(first)
-                # Only fill the batch when the first one is safe to share the worker. A
-                # serial kind claimed first runs alone, which is the old behaviour exactly.
-                #
-                # And only with kinds that may share it. The fill used to claim *whatever was
-                # next* and stop after appending it — so a serial task that happened to follow
-                # a parallel one was gathered right beside it. With `sell_run` parallel, that
-                # was a one-minute price pass opening the operator's own session file while a
-                # live run held it: two Telethon clients on one SQLite session, the exact
-                # corruption the docstring above says never happens. Claiming by kind means a
-                # serial task waits its turn, which is what "runs alone" was always meant to
-                # mean.
-                if first[1] in PARALLEL_KINDS:
-                    for _ in range(_batch_size() - 1):
-                        nxt = await asyncio.to_thread(_claim, owner, PARALLEL_KINDS)
-                        if nxt is None:
-                            break
-                        batch.append(nxt)
+            for claimed in await asyncio.to_thread(_fill, owner, _snapshot(running)):
+                future = asyncio.ensure_future(asyncio.to_thread(_execute, *claimed))
+                running[future] = claimed
         except Exception as exc:  # pragma: no cover - the loop must never die
             log.error("worker.crash", error=str(exc), stage="claim")
-            batch = []
 
-        if not batch:
+        if not running:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
             continue
 
-        try:
-            # `return_exceptions` because one account's failure is its own row's business —
-            # `_execute` already records it — and must never take the other three down.
-            await asyncio.gather(
-                *(asyncio.to_thread(_execute, *claimed) for claimed in batch),
-                return_exceptions=True,
-            )
-        except Exception as exc:  # pragma: no cover - the loop must never die
-            log.error("worker.crash", error=str(exc), stage="execute")
+        # Wake on the first task to finish, or after a poll — whichever comes first. The
+        # timeout is what lets a lane that was empty a moment ago pick work up while the other
+        # lanes are still busy; without it the loop would look again only when something
+        # ended, and an idle lane would be waiting on a lane it has nothing to do with.
+        done, _pending = await asyncio.wait(
+            set(running), timeout=POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED
+        )
+        for future in done:
+            finished = running.pop(future, None)
+            # `_execute` records its own failures, so an exception here is the thread
+            # machinery itself — worth a line, never worth taking the other lanes down for.
+            error = future.exception()
+            if error is not None:  # pragma: no cover - defensive
+                log.error(
+                    "worker.crash",
+                    error=str(error),
+                    stage="execute",
+                    kind=finished.kind if finished else "?",
+                )
+
+    if running:
+        # A lease outlives the process, so nothing is lost either way — but a run three
+        # seconds from writing a sale should be allowed to write it.
+        with contextlib.suppress(Exception):
+            await asyncio.wait(set(running), timeout=SHUTDOWN_GRACE_SECONDS)
     log.info("worker.stopped", owner=owner)
 
 

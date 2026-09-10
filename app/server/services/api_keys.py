@@ -1,0 +1,270 @@
+"""Credentials for programs: mint, check, revoke (**D75**).
+
+The app's own screen signs in as a person and carries a cookie. Another program on this
+machine cannot, and should not be made to: a cookie is attached by the browser to every
+request whether the code meant it or not, which is why every mutating route also demands an
+``X-Requested-With`` header. A key is the opposite — nothing sends it by accident, because
+nothing else knows it — so a keyed request needs no CSRF header, and needs everything else.
+
+**What a key is.** ``tgs_<prefix>_<secret>``. The prefix is public and indexed, so a check is
+one row and one comparison rather than a scan; the secret is 32 bytes of ``token_urlsafe`` and
+only its SHA-256 is stored. The whole string exists exactly once, in the response that created
+it, and is never recoverable — losing it means minting another, which is the property that
+makes "was it leaked?" answerable.
+
+**Why SHA-256 and not argon2.** Argon2 is what hashes people's passwords here, and it is the
+right tool there: a human password has perhaps 40 bits of entropy and stretching is what buys
+time against a dictionary. This secret has 256, so there is no dictionary — the cheapest attack
+is guessing the key, which is infeasible against a plain hash and equally infeasible against a
+stretched one. What stretching *would* buy is 64 MiB of memory on every single request from a
+client that polls a price feed every few seconds. That trade is the wrong way round.
+
+**Scopes are the same permissions people hold.** Not a parallel vocabulary — the keys in
+``services/permissions.PERMISSIONS``, checked by the same ``require_permission`` on the same
+routes. A key with no scopes can reach everything that only asks *are you authenticated*, and
+nothing that names a permission: read the prices, read the inventory, read the books; start no
+run, sign nothing out, reveal no secret. That is the shape a feed wants, and it is the default.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..domain.errors import NotFoundError, ValidationError
+from ..infra.db import utcnow
+from ..infra.logging import get_logger
+from ..infra.models import ApiKey
+from . import audit, permissions
+
+log = get_logger("api_keys")
+
+#: What every key starts with, so one found in a log or a config file is recognisable as
+#: this app's and can be revoked without having to work out what it belongs to.
+TOKEN_PREFIX = "tgs"
+
+PREFIX_BYTES = 6
+SECRET_BYTES = 32
+
+#: The most keys one installation may hold at once. Not a scaling limit — a hygiene one: a
+#: list nobody can read is a list nobody audits, and "which of these forty is still in use"
+#: is the question that stops keys ever being revoked.
+MAX_KEYS = 40
+
+
+@dataclass(frozen=True, slots=True)
+class Minted:
+    """A new key, and the one moment its secret exists outside the caller."""
+
+    row: ApiKey
+    token: str
+
+
+def _hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def parse(token: str) -> tuple[str, str] | None:
+    """``tgs_<prefix>_<secret>`` → ``(prefix, secret)``, or None if it is not one of ours.
+
+    **Split twice, not on every underscore.** ``token_urlsafe`` draws from an alphabet that
+    includes ``_``, so roughly a third of secrets contain one and a plain ``split("_")``
+    returned four or five parts for them. The length check then rejected the key — a
+    credential that worked or did not depending on which random bytes it was minted from,
+    which is the shape of bug that survives a test suite by passing two runs out of three.
+    The prefix is hex, so it can never carry one; everything after the second underscore is
+    the secret, whatever is in it.
+
+    Returning None rather than raising: an ``Authorization`` header this app did not issue is
+    not an error to report, it is simply not a key, and the caller falls through to the cookie.
+    """
+    parts = (token or "").strip().split("_", 2)
+    if len(parts) != 3 or parts[0] != TOKEN_PREFIX:
+        return None
+    prefix, secret = parts[1], parts[2]
+    if not prefix or not secret:
+        return None
+    return prefix, secret
+
+
+def mint(
+    session: Session,
+    *,
+    name: str,
+    scopes: list[str] | None = None,
+    expires_in_days: int | None = None,
+    created_by: int | None = None,
+    actor: str = "operator",
+) -> Minted:
+    """Create a key and return it once. The secret is not stored and cannot be shown again."""
+    label = (name or "").strip()
+    if not (1 <= len(label) <= 60):
+        raise ValidationError("Give the key a name of up to 60 characters — what it is for.")
+
+    wanted = list(dict.fromkeys(scopes or []))
+    unknown = [key for key in wanted if key not in permissions.BY_KEY]
+    if unknown:
+        raise ValidationError(
+            f"Not a permission this app has: {', '.join(unknown)}. "
+            "A key can only be given permissions a person could hold."
+        )
+    # Owner-only permissions are owner-only because they are held by a person who can be
+    # asked about them afterwards. A key is a string in somebody else's configuration file.
+    reserved = [key for key in wanted if permissions.BY_KEY[key].owner_only]
+    if reserved:
+        raise ValidationError(
+            f"{', '.join(reserved)} cannot be given to a key — it is an owner's to hold in "
+            "person, not a program's to carry in a config file."
+        )
+
+    live = session.scalar(select(ApiKey).where(ApiKey.revoked_at.is_(None)))
+    if live is not None:
+        count = len(list(session.scalars(select(ApiKey.id).where(ApiKey.revoked_at.is_(None)))))
+        if count >= MAX_KEYS:
+            raise ValidationError(
+                f"There are already {count} live keys, which is the limit. Revoke one you no "
+                "longer recognise first — the Calls column says whether anything still uses it."
+            )
+
+    prefix = secrets.token_hex(PREFIX_BYTES)
+    secret = secrets.token_urlsafe(SECRET_BYTES)
+    expires_at: datetime | None = None
+    if expires_in_days is not None:
+        if not (1 <= int(expires_in_days) <= 3650):
+            raise ValidationError("An expiry is between 1 and 3650 days, or leave it unset.")
+        expires_at = utcnow() + timedelta(days=int(expires_in_days))
+
+    row = ApiKey(
+        name=label,
+        prefix=prefix,
+        secret_hash=_hash(secret),
+        scopes=wanted,
+        created_by=created_by,
+        expires_at=expires_at,
+    )
+    session.add(row)
+    session.flush()
+    audit.record(
+        session,
+        action="apikey.created",
+        actor=actor,
+        entity_type="api_key",
+        entity_id=row.id,
+        after={
+            "name": label,
+            "scopes": wanted,
+            "expires_at": expires_at and expires_at.isoformat(),
+        },
+    )
+    log.info("apikey.created", name=label, prefix=prefix, scopes=",".join(wanted))
+    return Minted(row=row, token=f"{TOKEN_PREFIX}_{prefix}_{secret}")
+
+
+def resolve(session: Session, token: str, *, ip: str = "") -> ApiKey | None:
+    """The live key this token names, or None. Records the use in the same transaction.
+
+    ``compare_digest`` rather than ``==``: the prefix already narrows this to one row, so the
+    only thing a timing difference could leak is the secret itself, one character at a time.
+    It costs nothing to close.
+
+    A revoked or expired key resolves to None and is logged — a program still calling with a
+    key that was turned off is worth seeing, and it is invisible if the check is silent.
+    """
+    parsed = parse(token)
+    if parsed is None:
+        return None
+    prefix, secret = parsed
+
+    row = session.scalar(select(ApiKey).where(ApiKey.prefix == prefix))
+    if row is None:
+        return None
+    if not secrets.compare_digest(row.secret_hash, _hash(secret)):
+        log.warning("apikey.bad_secret", prefix=prefix)
+        return None
+    now = utcnow()
+    if row.revoked_at is not None:
+        log.warning("apikey.revoked_key_used", name=row.name, prefix=prefix)
+        return None
+    if row.expires_at is not None and row.expires_at <= now:
+        log.warning("apikey.expired_key_used", name=row.name, prefix=prefix)
+        return None
+
+    row.last_used_at = now
+    row.last_used_ip = ip or ""
+    row.calls = int(row.calls or 0) + 1
+    return row
+
+
+def actor_for(token: str) -> str | None:
+    """``key:<name>`` for a token that works, else None. **Reads only.**
+
+    Its own function because of *where* it is called from. ``audit.record`` takes the actor
+    from a context variable, and that variable can only be set in the ASGI middleware:
+    FastAPI runs sync dependencies and route handlers in worker threads, each with a *copy*
+    of the request context, so a value set in a dependency never reaches the handler that
+    writes the audit row. Without this, everything a key did was written down under whoever
+    happened to be signed in — or under nobody — and *"who changed that setting"* had no
+    answer for exactly the caller that most needs one.
+
+    Deliberately does not touch ``calls`` or ``last_used_at``. The dependency's own
+    :func:`resolve` does that, once, and counting a request twice because it passed through
+    two functions would make the number that decides whether revoking is safe a lie.
+    """
+    from ..infra.db import session_scope
+
+    parsed = parse(token)
+    if parsed is None:
+        return None
+    prefix, secret = parsed
+    with session_scope() as session:
+        row = session.scalar(select(ApiKey).where(ApiKey.prefix == prefix))
+        if row is None or not secrets.compare_digest(row.secret_hash, _hash(secret)):
+            return None
+        if row.revoked_at is not None:
+            return None
+        if row.expires_at is not None and row.expires_at <= utcnow():
+            return None
+        return f"key:{row.name}"
+
+
+def revoke(session: Session, key_id: int, *, actor: str = "operator") -> ApiKey:
+    """Turn a key off. The row stays, because the audit log names what it did."""
+    row = session.get(ApiKey, key_id)
+    if row is None:
+        raise NotFoundError("No such key.")
+    if row.revoked_at is None:
+        row.revoked_at = utcnow()
+        audit.record(
+            session,
+            action="apikey.revoked",
+            actor=actor,
+            entity_type="api_key",
+            entity_id=row.id,
+            before={"name": row.name, "calls": row.calls},
+        )
+        log.info("apikey.revoked", name=row.name, prefix=row.prefix, calls=row.calls)
+    return row
+
+
+def listing(session: Session, *, include_revoked: bool = False) -> list[ApiKey]:
+    """Every key, newest first. Never a secret — there is none stored to leak."""
+    stmt = select(ApiKey)
+    if not include_revoked:
+        stmt = stmt.where(ApiKey.revoked_at.is_(None))
+    return list(session.scalars(stmt.order_by(ApiKey.created_at.desc(), ApiKey.id.desc())))
+
+
+def state_of(row: ApiKey, *, now: datetime | None = None) -> str:
+    """``live`` · ``revoked`` · ``expired``. One word, because three columns of dates is not
+    an answer to *"will this key work?"*"""
+    now = now or utcnow()
+    if row.revoked_at is not None:
+        return "revoked"
+    if row.expires_at is not None and row.expires_at <= now:
+        return "expired"
+    return "live"

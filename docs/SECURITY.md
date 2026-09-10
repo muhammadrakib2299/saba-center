@@ -94,6 +94,27 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   *legacy* session that may do everything — the migration is a banner, not a script.
 - A person signed in with a temporary password (a reset, or a password somebody else typed)
   can reach nothing but their own account page until they choose their own.
+- **A program signs in with a key, and the key is bounded by the same matrix** (2026-09-10,
+  **D75**). `X-API-Key` or `Authorization: Bearer`, for another project *on this machine*.
+  The exemption is precise and it is the only one: a keyed request does not need
+  `X-Requested-With`, because that header exists to prove a request carrying an *ambient*
+  credential came from our own code, and a key is never ambient. Everything else stands, in
+  this order:
+  - **The loopback check runs first**, keys included. A key changes *who* may call and never
+    *from where* — §193's removal of `allow_remote` is untouched, and remote access is still
+    a different product rather than a header.
+  - **Scopes are `services/permissions.PERMISSIONS`**, checked by the same
+    `require_permission` on the same routes. A key with none is read-only because every route
+    that changes something names a permission — not because of a flag that could be flipped.
+  - **A key cannot mint or revoke a key**, and cannot be given an owner-only permission. The
+    first is the escalation that would make a scoped credential unscoped; the second is
+    because an owner-only permission is one a *person* holds and can be asked about, and a key
+    is a string in somebody else's configuration file.
+  - **The secret is shown once** and stored as SHA-256 of 32 random bytes — the one place in
+    this app where argon2 is the wrong hash, because there is no dictionary to run against 256
+    bits of entropy and 64 MiB per request would make a polling client a memory problem.
+  - **Revoked, not deleted**, and every action is audited as `key:<name>`, resolved in the
+    ASGI middleware so a program's change and a person's are tellable apart afterwards.
 - Vault ACL: the operator user only, inheritance disabled, checked by `cli doctor`.
 - **A stored secret is revealed on request, one at a time, and the request is written down.**
   `POST /accounts/{phone}/reveal/{api_hash|twofa_password}` returns exactly one value and

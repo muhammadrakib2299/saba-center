@@ -1661,11 +1661,11 @@ account was connected. Sync history polls every twenty seconds instead of five a
 
 ### 4.9 Settings
 
-**Site Settings** · **Exits** · **Scheduled work**. Three tabs; `?tab=safety`, `?tab=security`
-and `?tab=backup` all redirect to the first, because those are now *sections* of one page
-rather than tabs of their own.
+**Site Settings** · **Lanes** · **API keys** · **Exits** · **Scheduled work**. Five tabs;
+`?tab=safety`, `?tab=security` and `?tab=backup` all redirect to the first, because those are
+now *sections* of one page rather than tabs of their own.
 
-**Site Settings** is where fifteen values live that used to need a file edit and a restart: safe
+**Site Settings** is where twenty-three values live that used to need a file edit and a restart: safe
 mode, the login-code hold, the staleness window, the two *Selling* switches (sign other devices
 out before a hand-over; hand over a still-shared account anyway — **D57**), the three *Prices*
 numbers (how often the channels are read, how often the bots are asked, how far a price may
@@ -1683,6 +1683,38 @@ flash; anything flagged `danger_off` confirms before it goes off.
 The page is an **allow-list**, and that is a security property rather than a convenience: a
 key with no definition has no route at all, so the kookeey secrets are a 404 rather than a
 redaction.
+
+**Lanes** (**D74**) is the queue made legible, and it is built around one question the
+**Scheduled work** tab beside it cannot answer: *is this lane idle because there is nothing to
+do, or because something is in its way?* Those look identical from a task count and need
+opposite reactions, so every column exists to tell them apart.
+
+* The bar and `n / w` — how full the lane is, against the width it may use **now**. When the
+  balancer has narrowed it, the configured width is struck through beside it rather than
+  hidden: a lane quietly running at half is the thing this panel exists to stop.
+* **Queued** is due now; **Later** is deliberately not due yet — a deferred retry, a flood wait
+  being sat out. Two columns, because a lane with fifty of the second is idle *correctly*.
+* **Done/h** is the only figure that is not instantaneous, and it separates *busy* from
+  *moving*: four slots stuck on a dead exit look exactly like four slots working until this
+  reads zero.
+* The **note** is the balancer in words — *all 2 connected accounts are mid-run*, *narrowed to
+  1 of 4 — Telegram asked for 517s; takes a slot back in 41s*. The width links to its own Site
+  Settings key.
+
+A dead worker is a banner rather than a column: every lane reads idle and every queue reads
+deep, which is indistinguishable from a quiet afternoon and needs the opposite reaction. Under
+the table, what the sell lane is **really** bounded by — a width of four with one connected
+account is four slots and one run, and saying so is the difference between a number and an
+explanation. The tab badges the number of lanes running narrower than configured, because that
+is the queue silently doing less than the operator asked.
+
+**API keys** (**D75**) is the credential a *program* on this machine carries. Two things on it
+are the design rather than decoration: the token is shown **once** — a key you can read back
+off a screen is one that leaks through a screenshot, and *"can this be recovered?"* and *"has
+this leaked?"* are the same question — and the scope checkboxes default to **none**, which
+means read-only, because every route that changes something names a permission. The **Calls**
+column is what makes revoking possible at all: nobody turns off a credential they cannot tell
+is unused. Below the table, the three curl lines another project actually needs.
 
 **Exits** lists the exits **in service** — a row no held account dials through is retired and
 kept, not shown. **Scheduled work** shows each job, its age and whether it is due; the daily

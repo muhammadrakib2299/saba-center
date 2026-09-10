@@ -1722,6 +1722,28 @@ that is the honest count of *numbers this installation holds* rather than of *st
 if:** the Dead tab grows past what a person will scroll — then it wants an age filter and a purge,
 not a second screen.
 
+**Found afterwards, 2026-09-10 (§206): "keeps the row" reaches further than the two counts that
+were changed with it.** Nine tests were red at `d265e5b` and the import history was printing
+arithmetic that does not add up.
+
+- **`GET /imports` counted a set-aside account as admitted.** `refused` was updated for D69 and
+  `admitted` — the query directly above it — was not: it counts every undeleted row, and a
+  refused account now *has* one. A delivery Telegram rejected entirely came out as *"Imported
+  11 · Admitted 11 · Refused 11"*, which is the exact contradiction the comment beside that
+  query was written to stop. `admitted` now excludes the two fates **Telegram** hands down, and
+  only those — an account the *operator* parked as Waiting was admitted and is still stock.
+- **Nine tests still asserted D41's arrangement** — `_account() is None`, a pair in quarantine,
+  a notice reading *"left inventory"* — across five files. The notice itself had been updated
+  with D69 (*"cannot be sold"*, pointing at Inventory rather than Imports, because there is a
+  row to open now); only its test was left behind. They were red at `HEAD`, verified in a worktree at `d265e5b` before
+  anything was changed, so this is a gap in D69's landing rather than a regression from the work
+  that found it. Rewritten to assert what D69 actually produces, and two of them now go through
+  `inventory.refuse_account` rather than staging the old world by hand — staged by hand is how
+  they drifted in the first place.
+- **`AccountDisposition`'s own docstring** still said Telegram's refusal *"removes the row
+  outright (**D41**); this keeps it, as a record"* — backwards about the thing the class is now
+  the home of.
+
 ### D70 — A buyer that says it is under maintenance stops the run, before the number goes out
 
 *2026-09-10, from the operator's own console during a live run to TG GET:*
@@ -1937,3 +1959,202 @@ read-only Note cell for multi-line notes.
 **Reconsider if:** the operator starts releasing filed numbers in bulk — that would mean a
 bucket is catching something that is not a fault of the number, and the table is where to fix
 it rather than the release button.
+
+---
+
+### D74 — The queue runs in lanes, and a lane that is full stops asking for work
+
+*2026-09-10, on the operator's own words: "I need at the same time our system can do both
+things — user imports numbers workflow running, also user run the automatically selling
+workflows."*
+
+**The problem it replaces.** They could not, and nothing about it was a safety decision. The
+worker claimed a **batch**, `gather`ed it, and claimed nothing more until every task in that
+batch had finished. Two consequences, and the operator met both:
+
+* `import_path` was not a batchable kind, so while an import ran the loop claimed **nothing at
+  all**. A run pressed during an import never began.
+* Reverse the order and it is the same wall from the other side. A `sell_run` *was* batchable
+  and is minutes of buyer conversation, so it held the batch window open and an import queued
+  behind it waited for the buyer to stop talking.
+
+So the answer was no in both directions, because the queue had one door. The same flaw wasted
+slots inside a batch: three verifications finishing in four seconds left three idle until the
+fourth one's forty-five-second timeout expired.
+
+**The choice.** Every task kind belongs to exactly one **lane** (`app/server/lanes.py`), each
+lane has its own width, and the loop refills a slot the moment its own task ends —
+`asyncio.wait(..., FIRST_COMPLETED)` rather than `gather`.
+
+| Lane | Width | What is in it |
+|---|---|---|
+| Standing over it | 2 | a login code, a settlement, an exit typed by hand |
+| Selling | 4 | `sell_run`, `watch_hand_sale` |
+| Importing | 1 | `import_path` |
+| Proving stock | `verify_concurrency` (4) | `verify_account`, `reproxy_and_verify`, `conversation_scan` |
+| Reading the buyers | 1 | the price passes, the books, the record top-ups |
+| Housekeeping | 1 | the sweeps, the exit probe, the reconcilers |
+| Owns the machine | 1, exclusive | `backup`, `purge_sessions` |
+
+**The property worth writing down is a negative one.** A lane that is full contributes **no
+kinds to the claim**, so its backlog is invisible to every other lane. An import beginning
+while four hundred verifications are queued is not a priority that happens to work out — it is
+head-of-line blocking being structurally absent. `INTERACTIVE_KINDS` still orders *within* a
+claim, and it is now a tie-break rather than the only thing standing between an operator and a
+fifteen-minute silence.
+
+**Claiming did not change.** One short write, `claim_one`'s per-account guard (**B23**) and its
+lease semantics exactly as they were. Only the running is parallel, because that is the part
+that is a minute of network. A fill claims several tasks in **one transaction**, which matters
+for correctness rather than speed: a task flushed as `leased` earlier in the fill is visible to
+the account guard later in it.
+
+**The exclusive lane is a drain, not a gap.** A backup taken while another task is writing a
+session file is a corrupt backup. So when exclusive work is due, new work stops being admitted,
+the lanes empty, and only then does it start. Waiting for a gap is not the same thing: on a
+busy installation a gap never comes.
+
+**Width is a ceiling; the balancer decides what is used** (`services/balancer.py`). Three
+things in this app are scarce in ways a static number cannot express:
+
+* **Connected accounts.** `run_offers` refuses a second run on an account that already has one,
+  so claiming four runs with two accounts free means two `run.seller_busy` failures, two burned
+  attempts and an exponential backoff. The sell lane now caps `sell_run` at the number of free
+  accounts — *and only while accounts exist*. With none connected the run is let through to be
+  refused by name, because *"Connect one in Profile first"* is a sentence an operator can act
+  on and a spinner that never resolves is not.
+* **Exits.** At most `verify_per_exit` (2) accounts dialled through one exit row at a time.
+  Usually a no-op; it earns its keep on a delivery where several numbers arrived behind one IP.
+  A crowded exit is **stepped over**, never blocked — it reorders the queue rather than
+  stalling it.
+* **Flood waits.** Every account here shares one official `api_id` (**V5**), so Telegram's wait
+  is a fact about the installation. It is now caught in the worker's own failure path: the task
+  is deferred past Telegram's own figure (a wait is not an attempt — it used to burn 2s, 4s, 8s
+  and die inside a 517-second wall), and the **lane is halved**, widening back one slot at a
+  time once the wait is over. That is AIMD, the control law every network this app talks over
+  already uses: multiplicative decrease reacts as fast as the problem arrives, additive
+  increase stops the recovery re-causing it.
+
+**Two things had to be fixed before this was safe to widen.**
+
+*The account lock protected nobody.* `_seller_lock` hung off the running event loop, and
+`worker._call` gives **every task its own loop in its own thread** — so every task got a
+private lock, and a private lock excludes nothing. The old scheduler hid it by keeping the
+price passes away from the sell lane; this design puts them side by side deliberately. The lock
+is now a process-wide `threading.Lock`, acquired off the loop, with a short wait: a run holds
+its account for the whole run, so a watcher that *waited* would hold a worker thread for half
+an hour and then do work that was half an hour stale. Failing is a retry; a stall is the only
+outcome with no way out.
+
+*The thread pool was narrower than the lanes.* Every in-flight task occupies one thread, and
+`asyncio.to_thread` reaches for a pool of `min(32, cpu + 4)`. At the default widths that is
+thirteen threads of work on a machine that might offer eight — the lanes would have been
+*configured* wide and *silently* narrow, with tasks queued inside an executor where no screen
+could see them. The pool is sized from the lanes at startup.
+
+**And one cost had to be paid rather than hidden: busy is not broken.** With one connected
+account, a price pass and a selling run now want the same session file, and the run wins — it
+holds the account for its whole length. Under the old scheduler the pass simply *waited in the
+queue*; under the lanes it is claimed, meets the lock, and would otherwise be a **failure**: an
+attempt burned, 2s/4s/8s, and on the third one a dead task and a notice on the bell. The outcome
+was always "no prices until the run ends" — the difference would be a column of red where there
+used to be a quiet wait. So `SellerBusyError` is a *deferral* in the worker, the same shape a
+flood wait gets, and `price_sync` finishes such a pass as **completed with a skip** rather than
+failed. *In use* and *unreachable* need opposite reactions from an operator, and a screen that
+spelled them the same way would train them to ignore both.
+
+**And it is on a screen.** `GET /lanes` and a Lanes tab, built around the question the old
+Scheduled-work tab could not answer: *is this lane idle because there is nothing to do, or
+because something is in its way?* Those look identical from a task count and need opposite
+reactions — so *queued* (due now) is a different column from *later* (a deferred retry, a flood
+wait being sat out), **done/h** separates *busy* from *moving*, and the balancer's reason is
+printed in words on the row.
+
+**Cost:** the scheduler is a lane table and a fill rather than twenty lines, there are seven
+widths to get wrong instead of one, and the balancer holds in-memory state that a restart
+forgets — deliberately, because it describes what Telegram thinks of this process in this hour.
+`test_a_serial_kind_queued_behind_a_parallel_one_waits_its_turn` asserted the **opposite** of
+this and was rewritten: its guarantee moved from the scheduler onto the resource, which is where
+its own docstring always said it belonged.
+**Reconsider if:** one machine stops being enough. The lease design already supports several
+worker processes against the same table; the lanes are then per-process and the widths need a
+shared budget, which is a different decision and a bigger one.
+
+---
+
+### D75 — A program gets a credential of its own, bounded by the same matrix a person is
+
+*2026-09-10: "I want to connect this project with API with a different project — realtime
+pricing APIs, accounts informations APIs."*
+
+**The problem it replaces.** It could not be done, and not because the endpoints were missing.
+There are about a hundred and seventy of them and they already answer every one of those
+questions. What was missing was a way for anything but a browser to authenticate: the app takes
+a session **cookie** plus `X-Requested-With`, and another program has neither. Every
+integration attempt would have ended at a 401 with nothing to try next.
+
+**The choice.** `tgs_<prefix>_<secret>`, sent as `X-API-Key` or `Authorization: Bearer`. Both
+spellings, because one is what an HTTP library does by default and the other is what a person
+writing one line of curl reaches for, and the commonest reason a first integration fails is
+that neither of those was the one implemented.
+
+**A keyed request is exempt from the CSRF header and from nothing else.** That is not a
+relaxation; it is the same reasoning that put the header there. It exists because a cookie is
+*ambient* — the browser attaches it to any request to this origin, including one made by a page
+the operator merely visited — so a second factor is needed to show the request came from our
+own code. A key is never ambient. The only way it is on a request is that the caller put it
+there, so a header alongside it would prove nothing the key does not already prove.
+
+**What is not relaxed, in the order it is checked:**
+
+* **The loopback guard runs first.** `LoopbackOnly` refuses every request whose `Host` is not
+  this machine, keys included. A key changes *who* may call and never *from where*. Remote
+  access is still a different product (**§193**), not a header — and this is the line that
+  makes the feature safe to ship on an app that holds the vault.
+* **Scopes are `services/permissions.PERMISSIONS`,** checked by the same `require_permission`
+  on the same routes. Read-only is not a flag that could be got round: a key with no scopes is
+  refused by every route that names a permission, with the same message a member gets. That is
+  the default, and it is the shape a pricing feed wants.
+* **A key cannot mint or revoke a key.** Those routes need a signed-in person, so a leaked
+  `settings.manage` key cannot promote itself — the one escalation that would make a scoped
+  credential unscoped.
+* **An owner-only permission cannot be given to one at all.** It is owner-only because a person
+  holds it and can be asked about it; a key is a string in somebody else's configuration file.
+
+**The secret is shown once.** Not because storing it would be hard — because a key you can read
+back off a screen is a key that leaks through a screenshot, and *"can this be recovered?"* and
+*"has this leaked?"* are the same question asked twice. Losing it means minting another.
+
+**SHA-256, and this is the one place in the app where argon2 is wrong.** Argon2 hashes people's
+passwords here and should: forty bits of entropy, and stretching is what buys time against a
+dictionary. This secret has 256, so there is no dictionary — the cheapest attack is guessing the
+key, infeasible against either. What stretching *would* buy is 64 MiB of memory on every request
+from a client polling a price feed. That trade is the wrong way round.
+
+**The audit log names it** as `key:<name>`, resolved in the ASGI middleware — the only place
+that runs in the request's own context, because FastAPI gives sync dependencies and handlers a
+*copy* of it. Without that, everything a key did was written down under whoever happened to be
+signed in, and *"who changed that setting"* had no answer for exactly the caller that most needs
+one. **Revoked, not deleted**, for the same reason: the rows name it.
+
+**One endpoint was genuinely missing**, and it is the pricing one. `GET /prices/best` — who pays
+most for each country right now, best payer first, with every other buyer and the reason it did
+not win. Everything it needs already existed and was reachable from nowhere: `POST
+/sell/overview` answers the same question *about stock you hold*, so a country with no accounts
+in it is simply absent. That is right for the sell dialog and useless to anything asking what
+the market is doing. Real-time is the existing SSE stream (`GET /events`, **D58**), which a key
+now opens — so a consumer subscribes rather than polls, and reads a REST snapshot on connect or
+after a drop.
+
+**One bug worth recording, because of its shape.** `parse` split the token on every underscore
+and required three parts. `token_urlsafe` draws from an alphabet that includes `_`, so about a
+third of minted keys had four or five parts and were rejected — a credential that worked or did
+not depending on which random bytes it happened to be made from. It passed two test runs in
+three. Split twice, not on every underscore.
+
+**Cost:** one table, one service, four routes, a tab, and a second authentication path through
+`require_operator` — which is the part to watch: every future change to that function now has
+two callers to be right about, and the keyed one has no browser behind it to notice.
+**Reconsider if:** the consuming project moves off this machine. That is not a bigger key, it is
+TLS, a bind address, an allow-list and a threat model — the decision **§193** declined, and it
+should be declined again or taken properly, never half-taken.

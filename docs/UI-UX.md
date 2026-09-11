@@ -1745,9 +1745,11 @@ account was connected. Sync history polls every twenty seconds instead of five a
 
 ### 4.9 Settings
 
-**Site Settings** · **Lanes** · **API keys** · **Exits** · **Scheduled work**. Five tabs;
+**Site Settings** · **Lanes** · **API keys** · **Scheduled work**. Four tabs;
 `?tab=safety`, `?tab=security` and `?tab=backup` all redirect to the first, because those are
-now *sections* of one page rather than tabs of their own.
+now *sections* of one page rather than tabs of their own — and **`?tab=exits` redirects off
+this page entirely**, to `/activity?tab=exits`, since §219 moved Exits to the log it is read
+beside (**§4.12b**).
 
 **Site Settings** is where twenty-three values live that used to need a file edit and a restart: safe
 mode, the login-code hold, the staleness window, the two *Selling* switches (sign other devices
@@ -1800,9 +1802,10 @@ means read-only, because every route that changes something names a permission. 
 column is what makes revoking possible at all: nobody turns off a credential they cannot tell
 is unused. Below the table, the three curl lines another project actually needs.
 
-**Exits** lists the exits **in service** — a row no held account dials through is retired and
-kept, not shown. **Scheduled work** shows each job, its age and whether it is due; the daily
-backup is the only one an operator can switch off.
+**Scheduled work** shows each job, its age and whether it is due; the daily backup is the only
+one an operator can switch off. (**Exits** stood here until §219 and is on Activity now: it
+lists the exits **in service** — a row no held account dials through is retired and kept, not
+shown.)
 
 ### 4.10 My account
 

@@ -220,7 +220,8 @@ dial with a placeholder.
    TGSELL_KOOKEEY_SECURITY_NAME=<security-name>
    ```
 3. Restart the app — settings are read once, at startup.
-4. Inventory → select all → **Verify**. Exits should report reachable and accounts `alive`.
+4. Inventory → select all → **Verify**. Accounts should come back `alive`, and
+   *Activity → Exits* should report them reachable (that tab was on Settings until §219).
 
 ### Rotating them, on a machine that already has accounts
 

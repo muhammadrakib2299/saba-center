@@ -7,7 +7,19 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-11.** §216 — **the front door**: the sign-in page asked for three
+Last updated: **2026-09-11.** §218 — **the Inventory table's two corners and three things off
+Sales**: the Worth sum moved from a Σ row that landed wherever the last row ended into the
+footer, labelled; the page stepper stopped vanishing on single-page tabs; `1–50 of 61 accounts`
+and the *Rows* select came off the bottom, with rows-per-page moving into **View** (now the
+glyph alone, on every table). On Sales: the picker says the name, *Export CSV* came off the top
+bar (`GET /sales/export.csv` still answers — it was the only way in from the interface), the
+*Not stated* chip and tile are gone (the *Paid* column and `?status=unstated` still carry the
+fact), and *Reconcile* is `ListChecks` rather than the circular arrow this app spends on
+*reload*. §219 — **Exits moved from Settings to Activity**, where status belongs beside the log
+that records it; `/settings?tab=exits` redirects. `[!]` §219 was not seen rendering — the
+browser tooling went unresponsive — so the tab bar, the redirect and Settings' four tabs are
+worth one look.
+§216 — **the front door**: the sign-in page asked for three
 secrets at once in a 400px card adrift in the window, and first run asked for an unrecoverable
 vault key **with no confirm box beside it**. Now it is one secret per screen — username and
 password, then the vault key on a screen of its own — behind a real server step, because

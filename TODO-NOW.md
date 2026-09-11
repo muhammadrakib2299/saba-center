@@ -695,3 +695,51 @@ Checked on :8765: both inventory tabs, the View menu's page size, and Sales — 
 the Reconcile dialog still opens. Users, Activity and
 an account's own tabs still use the older footer strip — **not** part of the instruction; say
 the word and they can match.
+
+---
+
+## §219 — Exits moved into Activity · **done, uncommitted**
+
+Asked: *"move the exit page inside the activity page"*. Done, and it is the right way round —
+`SettingsPage`'s own header already conceded that Exits is **status**, not configuration, and
+status belongs beside the log that records it.
+
+- [x] `ExitsTab` → `features/activity/Exits.tsx`, now **self-contained** (owns its query and its
+      *Check now*) rather than the prop-fed shell it was.
+- [x] Activity gained a tab bar — *Log* · *Exits*, the latter badged with the count of exits not
+      answering. The log's search, range and entity filter draw **only on the log**.
+- [x] Settings lost the tab, the query, the mutation, the `EXIT_REASON` map and five imports.
+- [x] **`/settings?tab=exits` redirects to `/activity?tab=exits`** — an old link landing
+      somewhere plausible but wrong is worse than landing nowhere.
+
+`[!]` **Not seen rendering.** `tsc` clean, bundle carries it, 25 UI-facing tests pass — but the
+browser tooling went unresponsive partway through, so **worth one look**: the tab bar on
+Activity, the redirect, and Settings reading right with four tabs.
+
+## What the 2FA and Waiting tabs are — asked for, and explored
+
+They are **two halves of one mechanism** (**D59**, `services/cloud_password.py`).
+
+* **2FA** (`availability=locked_2fa`) — the account signs in, but Telegram asks for a cloud
+  two-step password the sidecar never carried and nobody here holds. It cannot be sold. **5 on
+  this machine, all `alive`**, imported 8–9 Sept.
+* **Waiting** (`quarantined` + `disposition=waiting`, `waiting_kind=twofa_reset`) — the way
+  *out*. `account.resetPassword` from the account's own signed-in session starts Telegram's
+  seven-day timer; the row parks as *Waiting* with the date and comes back **sellable and
+  re-verified** when Telegram says ok. Never destructive: the session stays signed in and
+  cancelling is one call.
+
+**`[!]` The five have never been started down it.** `disposition` here is only `dead` (2,225)
+and `frozen` (2) — **no Waiting tab exists because nothing is waiting** — and
+`select … from tasks where kind='reset_cloud_password'` returns **nothing, ever**. The way out
+is one button per account: *Inventory → the row → 2FA → **Reset the cloud password***.
+
+**`twofa_gap` is 29, and the tab says 5** — both correct, counting different things. The stat
+counts every account Telegram says has a password we do not hold; **24 of those are already
+`quarantined/dead`**, so only the 5 live ones are worth acting on. Worth knowing before the
+number is read as "29 accounts to fix".
+
+**`[!]` One thing I could not confirm.** `cloud_password.py` says *"the hourly sweep asks again
+on the day"*, but nothing in `jobs.py` mentions `waiting` or `twofa_reset`. Either the re-ask
+lives somewhere I did not find, or a parked reset never completes by itself. **Nothing here is
+parked, so nothing is at risk today** — but it is worth settling before the first one is.

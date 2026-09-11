@@ -9,9 +9,16 @@
  * Server-paged and server-filtered, because filtering one page of fifty is not filtering.
  * The row opens to show the before/after payload verbatim — a summary of an audit record is
  * exactly the thing you cannot trust.
+ *
+ * **Two tabs since §219**: the log, and **Exits** — which moved here from Settings at the
+ * operator's request. The move is the right way round. Settings is where you *decide* things
+ * and an exit's health decides nothing; it is something that happened to the machine, the
+ * same kind of fact as the rows beside it. They are also read together: *why did that run
+ * fail at 04:05* and *was the exit dead at 04:05* are one question asked twice.
  */
 
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -33,9 +40,11 @@ import {
   Row,
   SearchInput,
   Segmented,
+  Tabs,
   selectClass,
   useTicker,
 } from "../../components/ui";
+import { ExitsPanel, useDeadExits } from "./Exits";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -187,6 +196,18 @@ function toneFor(action: string): { tone: "good" | "warn" | "bad" | "info" | "ne
 
 export function ActivityPage() {
   useTicker(30_000);
+
+  // In the URL, like every other tab in this app, so a pasted `?tab=exits` opens one — and
+  // so the old `/settings?tab=exits` has somewhere real to redirect to (§219).
+  const [search, setSearch] = useSearchParams();
+  const tab: "log" | "exits" = search.get("tab") === "exits" ? "exits" : "log";
+  const setTab = (next: "log" | "exits") => {
+    const params = new URLSearchParams(search);
+    if (next === "log") params.delete("tab");
+    else params.set("tab", next);
+    setSearch(params, { replace: true });
+  };
+  const deadExits = useDeadExits();
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -357,7 +378,11 @@ export function ActivityPage() {
             Refresh
           </Button>
         }
+        /* Only the log's. On *Exits* they would filter nothing: a search box and a date
+           range over a four-row table of endpoints is furniture that lies about what it
+           does. The panel there carries its own one control. */
         tools={
+          tab !== "log" ? null : (
           <>
             <SearchInput
               className="w-56"
@@ -428,11 +453,30 @@ export function ActivityPage() {
               Append-only · written with the change it describes
             </span>
           </>
+          )
         }
       />
 
       <PageFill>
         <Panel fill bodyClassName="p-0" rise={1}>
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { value: "log", label: "Log", icon: <Icon.History size={12} {...ICON} /> },
+              {
+                value: "exits",
+                label: "Exits",
+                icon: <Icon.Globe size={12} {...ICON} />,
+                count: deadExits,
+              },
+            ]}
+          />
+          {tab === "exits" ? (
+            <div className="scroll-area min-h-0 flex-1 p-3">
+              <ExitsPanel />
+            </div>
+          ) : (
           <DataTable
             id="activity"
             rows={rows}
@@ -477,6 +521,7 @@ export function ActivityPage() {
               />
             }
           />
+          )}
         </Panel>
       </PageFill>
 

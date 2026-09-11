@@ -19241,3 +19241,37 @@ Four tiles now fill the row where five were cramped.
   app already spends on *reload this panel*, and reconciling is not a reload — it is reading a
   buyer's chat and ticking the books against it, which is what `ListChecks` draws. The dialog
   behind it is unchanged; the `aria-label` carries the sentence the word never did.
+
+## §219 — Exits moved from Settings to Activity · 2026-09-11
+
+**Asked:** *"http://127.0.0.1:8765/settings?tab=exits now, move the exit page inside the
+http://127.0.0.1:8765/activity this page"*.
+
+**And it is the right way round.** `SettingsPage`'s own header comment already conceded the
+problem — *"What stayed its own tab is what is not configuration. Exits and Scheduled work are
+**status**"* — which is a page admitting it is hosting two things it is not about. Settings is
+where you decide things; an exit's health decides nothing. It is something that happened to the
+machine, the same kind of fact as the audit rows beside it, and the two are read together:
+*why did that run fail at 04:05* and *was the exit dead at 04:05* are one question asked twice.
+
+**What moved.** `ExitsTab` left `SettingsPage.tsx` as `features/activity/Exits.tsx`, and came
+out **self-contained** rather than as the prop-fed shell it was: it owns its `proxies` query and
+its *Check now*, so the page hosting it needs to know nothing but where to put it. Settings lost
+the query, the mutation, the `deadExits` count, the tab, the `EXIT_REASON` map and five imports
+with it.
+
+**Activity gained a tab bar** — *Log* and *Exits*, the latter badged with the count of exits not
+answering, so an outage is visible without opening it. The log's search, date range and entity
+filter are drawn **only on the log**: over a four-row table of endpoints they would filter
+nothing, and a control that lies about what it does is worse than no control.
+
+**The old link follows the page.** `/settings?tab=exits` redirects to `/activity?tab=exits`.
+Settings already had a `MOVED` map for folded-away tabs, but folding this one into *Site
+Settings* would have landed a pasted link somewhere plausible and wrong, which is worse than
+landing nowhere — so it is a `Navigate`, not a fallback.
+
+`[!]` **Not seen rendering.** `tsc` is clean, the bundle carries the panel, the wiring reads
+right in both files and 25 UI-facing tests pass — but the browser tooling went unresponsive
+partway through (navigations reporting success while the tab stayed on `chrome://newtab`), so
+the three things only an eye can confirm are unconfirmed: that the tab bar looks right on
+Activity, that the redirect lands, and that Settings reads correctly with four tabs.

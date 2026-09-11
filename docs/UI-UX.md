@@ -1908,6 +1908,24 @@ Each of those replaced something that did not work on the operator's own log:
   it. A key with no value says less than no key at all.
 * **A `Run` column that was an em dash fifty times.**
 
+### 4.12b Activity — the log, and the exits (§219)
+
+*Two tabs. The log is unchanged; **Exits** moved here from Settings at the operator's request.*
+
+The move is the right way round. Settings is where you **decide** things, and an exit's health
+decides nothing — it is something that happened to the machine, the same kind of fact as the
+rows beside it. They are also read together: *why did that run fail at 04:05* and *was the exit
+dead at 04:05* are one question asked twice, and they used to live two pages apart.
+
+* The tab carries a **count of exits that are not answering**, so an outage is visible from the
+  rail without opening it.
+* The log's search, date range and entity filter are drawn **only on the log**. Over a
+  four-row table of endpoints they would filter nothing, and a control that lies about what it
+  does is worse than no control.
+* `?tab=exits` is in the URL, like every other tab here, and **`/settings?tab=exits`
+  redirects to it** — an old link that lands somewhere plausible but wrong is worse than one
+  that lands nowhere.
+
 ### 4.13 The gate — set up, sign in, the vault key, the code
 
 *Everything in front of the shell. `features/account/Gate.tsx`, §216.*

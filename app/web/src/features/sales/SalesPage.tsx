@@ -560,13 +560,15 @@ export function SalesPage() {
                 options, and the "N sold by this app · N read from a buyer's chat · N recorded
                 by hand" line that stood beside the picker is gone with them. */}
             {(byAccount.length > 0 || accounts.length > 0) && (
-              /* The number is part of the name.
-                 An option printed `label` alone, and a label comes from the account's own
-                 Telegram profile — which the person who owns it is free to set to anything.
-                 On the operator's books one of them renders as two dots, so the control that
-                 says which account's ledger you are reading said nothing at all. The masked
-                 number is the one name an account cannot fail to have, and the count is what
-                 the picker is being asked about, so both ride along. */
+              /* The name, on the operator's instruction (§218) — `Md. Rakib`, not
+                 `Md. Rakib · 88016…81 · 17`.
+                 The number and the count were added because a label comes from the account's
+                 own Telegram profile, which its owner is free to set to anything: one on these
+                 books renders as two dots, and a picker that says nothing is worse than a
+                 cluttered one. That reason survives without the clutter — `accountName` falls
+                 back to the username and then to the masked number, so an account with no
+                 usable label still names itself, and every account that *has* one now reads as
+                 the one word it is. The count was never part of the name. */
               <span className="w-[190px] shrink-0">
                 <select
                   className={selectClass}
@@ -579,7 +581,10 @@ export function SalesPage() {
                     .filter((row) => row.phone !== null)
                     .map((row) => (
                       <option key={row.phone ?? ""} value={row.phone ?? ""}>
-                        {row.label} · {row.phone_masked} · {row.count}
+                        {accountName({
+                          label: row.label,
+                          phone_masked: row.phone_masked ?? "",
+                        })}
                       </option>
                     ))}
                   {quiet.map((row) => (
@@ -631,11 +636,11 @@ export function SalesPage() {
                     label: "Refused",
                     title: "Sales the buyer refused after the hand-over — void, not waiting",
                   },
-                  {
-                    value: "unstated",
-                    label: "Not stated",
-                    title: "Confirmed sales whose buyer never named an amount",
-                  },
+                  /* *Not stated* was a fifth chip here and a fifth tile below, and both
+                     came off on the operator's instruction (§218). The fact itself has not
+                     gone anywhere: the *Paid* column still prints **not stated** on the rows
+                     it belongs to, and `?status=unstated` still narrows to them — this is the
+                     two summaries of it, not the thing. */
                 ]}
               />
             </span>
@@ -756,26 +761,15 @@ export function SalesPage() {
                   : "no sale in this window was refused"
               }
             />
-            {/* *Average sale* stood here and is gone at the operator's request. It was one
-                number over two populations — real money divided by a count that included every
-                sale whose buyer never named a figure — and the honest version of it needed a
-                footnote longer than the tile. What it was reaching for is on *Verified* and
-                *Not stated*, each said plainly. */}
-            <Stat
-              label="Not stated"
-              value={summary.data?.unpriced_count ?? 0}
-              icon={<Icon.Alert size={13} {...ICON} />}
-              loading={summary.isLoading}
-              sub={
-                summary.data?.unpriced_count
-                  ? `sales with no amount — real, and not $0${
-                      summary.data.unpriced_verified_count === summary.data.unpriced_count
-                        ? " · all confirmed"
-                        : ` · ${summary.data.unpriced_verified_count} confirmed`
-                    }`
-                  : "every sale in this window names its price"
-              }
-            />
+            {/* Two tiles stood here and both are gone at the operator's request.
+                *Average sale* (§169) was one number over two populations — real money divided
+                by a count that included every sale whose buyer never named a figure — and the
+                honest version needed a footnote longer than the tile.
+                *Not stated* (§218) spent a fifth of this row saying **0** on a page where the
+                figure is almost always 0, and where the rows it counts already say so
+                themselves in the *Paid* column. When it is not 0 it is on *Sales* — whose
+                sub-line already reads `N name no amount` — and the rows are still one click
+                away at `?status=unstated`. */}
           </Grid>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.6fr_1fr]">

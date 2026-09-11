@@ -659,3 +659,32 @@ one-line footer, a one-sentence reset hint. **20 tests.**
 
 `[!]` **Restart the app to pick this up.** The migration adds two columns and there are four
 new routes; `dist` is rebuilt already.
+
+---
+
+## §218 — the Inventory table's two corners · **done, uncommitted**
+
+Four things off the running app, all on `/inventory`:
+
+- [x] **The Worth sum is in the footer**, labelled — `Worth $0.40`, and `Quoted · Paid` on the
+      Sold tab. The Σ row came off: it lands under the *last row*, which on a one-account tab
+      is the middle of an empty table, and a footer is the one strip always in the same place.
+- [x] **View is the icon alone** — every table, since it is one shared control. The tooltip
+      still says the word; a small accent dot says a column is hidden, which the word never did.
+- [x] **The stepper no longer comes and goes** between tabs — `always`, greyed, `1 / 1`.
+- [x] **`1–50 of 61 accounts` and *Rows* are off the bottom.** Rows-per-page moved into
+      **View** under *Rows*, so `?size=` is still reachable without typing a URL.
+
+And three on **Sales**, asked in the same session:
+
+- [x] **The account picker says the name** — `Md. Rakib`, not `Md. Rakib · 88016…81 · 17`.
+      `accountName` still falls back to the username and then the masked number, so an account
+      whose Telegram label is blank does not end up unnamed.
+- [x] **The *Not stated* chip and tile are off.** `[!]` The fact is not: the *Paid* column still
+      prints it, the *Sales* sub-line still reads `N name no amount`, and `?status=unstated`
+      still narrows to those rows. What went is the two summaries — say the word if the chip
+      should come back.
+
+Checked on :8765: both inventory tabs, the View menu's page size, and Sales. Users, Activity and
+an account's own tabs still use the older footer strip — **not** part of the instruction; say
+the word and they can match.

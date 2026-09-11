@@ -19172,3 +19172,60 @@ changed the shape of the feature rather than its paint:
 → portal (not locked) → lock from `/inventory?availability=sellable` → `/locked` → PIN → back
 on `/inventory?availability=sellable` → sign out → `/` → sign in → **lock screen** → password
 fallback → portal.
+
+## §218 — The Inventory table's two corners · 2026-09-11
+
+**Asked**, on the running app at `/inventory?availability=sellable`: the Worth total *"need to
+show in the footer"*; the **View** button *"keep icons only … remove the text"*; the `1 / 2`
+stepper seen on the Sold tab *"add this all pages table top right side"*; and
+`1–50 of 61 accounts` plus *Rows* *"remove this from bottom from every inventory pages"*.
+
+**The sum was in the wrong place, and the reason is worth keeping.** §208 had *moved* Worth out
+of the footer on the grounds that the Σ row says the same number under the column it totals, and
+that was a good argument about a full table. On a tab holding one account it is not: `tfoot
+sticky bottom-0` has nothing to stick to, so the figure lands immediately under the last row —
+the middle of an empty table. A footer is the one strip that is always in the same place. So the
+Σ row came off Inventory and its sums went to the footer, **labelled** (*Worth $0.40*; *Quoted
+$36.15 · Paid $36.15* on the Sold tab, where the columns differ), which is what lets them read
+correctly without sitting under their columns. `footerTotals` follows `viewingSold`, so the
+footer never names a column that is not on screen.
+
+**The stepper stopped coming and going.** It returned `null` below two pages, so it was on
+*Sold* (61 accounts, 2 pages) and absent on *Active Stock* (1) — which the operator read as the
+control being missing. `PageStepper` gained `always`: greyed, reading `1 / 1`. A pair of dead
+arrows costs less than a control that moves between the tabs of one table.
+
+**View is the glyph alone**, across every table in the app — it is one shared control. The
+tooltip and the `aria-label` still say the word, and a 5px accent dot carries the one thing the
+word never did: that a column is hidden.
+
+**And rows-per-page went into View**, under *Rows*, beside *Compact rows* and *Striped rows*,
+rather than off a cliff — the footer strip it lived on is gone, and dropping it would have left
+`?size=` reachable only by typing a URL. `DataTable` forwards `pageSize`/`onPageSize` to the
+menu; no other table passes them, so no other table grows the item.
+
+**Checked on the operator's own running app**, both tabs: `sellable` → footer *Worth $0.40*,
+stepper `1 / 1`, no Σ row, no range, no *Rows*; `sold` → *Quoted $36.15 · Paid $36.15*, stepper
+`1 / 2`; setting 100 in View gave `?size=100` and collapsed it to `1 / 1`. Sales still draws its
+own toolbar correctly with the icon-only View.
+
+**Not touched:** Users, Activity and an account's own tabs still carry the older footer strip
+with the range and the controls. They were not part of the instruction, and matching them is a
+separate decision.
+
+**Three more, on the Sales page, asked in the same session.**
+
+* **The account picker says the name.** `Md. Rakib`, not `Md. Rakib · 88016…81 · 17`. The
+  number and count were added in §169 for a real reason — a label comes from the account's own
+  Telegram profile, and one on these books renders as two dots, so a picker can end up saying
+  nothing. That reason survives without the clutter: `accountName` already falls back to the
+  username and then to the masked number, so an account with no usable label still names
+  itself and every account that has one reads as the one word it is.
+* **The *Not stated* chip and tile are gone.** A fifth of the stat row saying **0** on a page
+  where the figure is almost always 0, beside rows that already say *not stated* in their own
+  *Paid* column. **The fact is not gone**: the column still prints it, the *Sales* tile's
+  sub-line still reads `N name no amount` when there are any, and `?status=unstated` still
+  narrows to them — what came off is the two summaries, not the thing. Worth saying plainly
+  because it is the one change here that removes a way to *find* something.
+
+Four tiles now fill the row where five were cramped.

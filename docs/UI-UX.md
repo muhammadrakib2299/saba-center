@@ -1993,6 +1993,28 @@ range.
 - **Secrets are write-only**: `••••••` with a Replace action; the stored value never returns
   (**I7**).
 
+### 5b. A table's corners (§218)
+
+**Top right, in this order: the page stepper, then View.** Both are where an operator working
+down a list reaches for them, and both stay put while the table scrolls.
+
+* The stepper is `‹ 1 / 2 ›` and **is drawn on a single-page table too**, greyed, reading
+  `1 / 1`. It used to vanish below two pages, so it was on Inventory's *Sold* tab and absent on
+  *Active Stock* — which reads as the control being missing rather than as there being nowhere
+  to go. A control that moves between the tabs of one table costs more than a pair of dead
+  arrows.
+* **View is the glyph alone.** The word was the only spelt-out control in a row of icons; the
+  tooltip and the `aria-label` still say it, and a small accent dot — which the word never
+  carried — says that a column is hidden.
+* **Rows per page lives inside View**, under *Rows*, beside *Compact rows* and *Striped rows*.
+  It came off the footer with the count, and dropping it would have left `?size=` reachable
+  only by typing a URL.
+
+**Bottom: the money, and nothing else.** `1–50 of 61 accounts` came off on the operator's
+instruction — the count is already on the tab they clicked to get here — and what is there
+instead is the sum. Other pages (Sales, Users, Activity, an account's own tabs) still carry the
+older footer strip with the range and the controls; they were not part of this instruction.
+
 ## 6. Tables
 
 Server-side pagination, sorting and filtering; the client only virtualises. Curated column
@@ -2174,9 +2196,13 @@ other, lying over the rail's edge line so it reads as attached (the thumb index 
 the open section is the one whose tab shows the paper). It is the one structural device that says
 *where you are* rather than *what this is*, and it is the thing the screen is remembered by.
 
-**A sum is ruled off.** The totals row of every table sits under a double rule, the way a ledger
+**A sum is ruled off.** The totals row of a table sits under a double rule, the way a ledger
 rules off a total. It is the one row on the screen that is arithmetic rather than a record, and
-the rule says so.
+the rule says so. **Inventory ruled it off differently from §218**: a Σ row lands immediately
+under the last row, which on a one-account tab is the middle of an empty table, so its sums
+moved to the footer — the one strip on a table that is always in the same place. Labelled, so
+they do not need to sit under their columns to be read: *Worth $0.40*, or *Quoted · Paid* on
+the Sold tab.
 
 **The mark is №.** The stock this app keeps is numbers and the books it keeps are numbered rows;
 the numero sign says both, the buyers write it on their own receipts, and it is set in the mono

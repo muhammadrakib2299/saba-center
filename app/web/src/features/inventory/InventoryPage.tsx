@@ -27,7 +27,6 @@ import { ICON } from "../../components/icons";
 import { BLOCKER_LABEL, BLOCKER_SENTENCE } from "../../components/readiness";
 import {
   DataTable,
-  PageRange,
   PageStepper,
   type Column,
   type SortState,
@@ -56,7 +55,6 @@ import {
   cx,
   money,
   plural,
-  selectClass,
   problemOf,
   useTicker,
   type FilterChip,
@@ -1447,6 +1445,35 @@ export function InventoryPage() {
       ]
     : [...baseColumns, importedColumn, noteColumn];
 
+  /* What the rows on this page come to, for the footer.
+   *
+   * Derived from the same places the columns are: *Worth* from the best price for the row's
+   * country, *Quoted* and *Paid* from the sale. Which ones appear follows which columns the
+   * tab shows — the Sold tab drops *Worth* for *Quoted* and *Paid*, so the footer does too,
+   * and a footer naming a column that is not on screen would be worse than no footer.
+   *
+   * `rows` is the page, not the whole filter: this is what is in front of you, the way the Σ
+   * row it replaced was. The tab's own badge already carries the count across every page.
+   */
+  const footerTotals = useMemo(() => {
+    if (viewingSold) {
+      const quoted = rows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
+      const paid = rows.reduce(
+        (sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)),
+        0,
+      );
+      return [
+        { label: "Quoted", value: money(quoted) },
+        { label: "Paid", value: money(paid) },
+      ];
+    }
+    const worth = rows.reduce(
+      (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
+      0,
+    );
+    return [{ label: "Worth", value: money(worth) }];
+  }, [rows, viewingSold, best]);
+
   /* An account is sellable by hand unless selling it again would be a mistake.
      `offered` was missing from this list: an account already in flight through a run could
      be sold a second time by hand, which books two sales for one number and signs out a
@@ -1711,8 +1738,22 @@ export function InventoryPage() {
             columns={columns}
             getKey={(row) => row.phone}
             slStart={(page - 1) * pageSize}
-            totals
+            /* No Σ row. It sat immediately under the last row, which on a one-account tab is
+               the middle of an empty table — the operator pointed at a figure floating in
+               white space and asked for it in the footer, which is the one strip that is
+               always in the same place (§218). Its columns still declare `total`; nothing
+               draws them here. */
             keyboard
+            /* Rows-per-page lives in **View** now, under *Rows*, beside the other two row
+               settings. It came off the footer with the count, and losing it would have left
+               `?size=` reachable only by typing a URL. */
+            pageSize={pageSize}
+            onPageSize={(next) => {
+              const search = new URLSearchParams(params);
+              search.set("size", String(next));
+              search.delete("page");
+              setParams(search, { replace: true });
+            }}
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             /* The name is named here because the search now looks at it (§214). It read
@@ -2247,48 +2288,33 @@ export function InventoryPage() {
                 }
               />
             }
-            // Beside **View**, where an operator working down a list reaches for it — and
-            // where it stays put as the table scrolls. The footer keeps the count.
+            /* Beside **View**, where an operator working down a list reaches for it and
+               where it stays put as the table scrolls. `always`, so it does not come and go
+               between the tabs of one table: it was on Sold and absent on Active Stock, which
+               read as the control being missing rather than as there being nowhere to go. */
             toolbar={
-              <PageStepper page={page} pages={pages} onPage={(next) => patch("page", String(next))} />
+              <PageStepper
+                always
+                page={page}
+                pages={pages}
+                onPage={(next) => patch("page", String(next))}
+              />
             }
+            /* The money, and only the money (§218).
+               What was here — `1–50 of 61 accounts` and a *Rows* select — came off on the
+               operator's instruction: the count is already on the tab they clicked to get
+               here, and the page size moved into **View**. What is here instead is the sum
+               that used to be the Σ row, which sat wherever the last row happened to end. A
+               footer is the one strip on a table that is always in the same place, so it is
+               where a total belongs. */
             footer={
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <PageRange page={page} total={total} pageSize={pageSize} unit="account" />
-                {/* Rows-per-page came off `Pagination` with the stepper. It is not a duplicate
-                    of anything — the stepper moves between pages, this sets how big one is —
-                    and dropping it would have left `?size=` reachable only by typing a URL. */}
-                {total > 25 && (
-                  <label className="flex items-center gap-1 text-faint">
-                    Rows
-                    <select
-                      aria-label="Rows per page"
-                      value={pageSize}
-                      onChange={(event) => {
-                        const search = new URLSearchParams(params);
-                        search.set("size", event.target.value);
-                        search.delete("page");
-                        setParams(search, { replace: true });
-                      }}
-                      className={cx(selectClass, "h-[22px] w-[64px] px-1 text-[11px]")}
-                    >
-                      {[25, 50, 100, 200].map((size) => (
-                        <option key={size} value={size}>
-                          {size}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {/* No *Worth* here.
-                    This carried what the rows on the page are worth, and its own comment
-                    claimed the figure was "said once where the eye ends up" — which it was
-                    not: the table's own totals row says the same number, under the Worth
-                    column, above this bar and pinned there (`tfoot sticky bottom-0`). Two
-                    copies of one sum, a centimetre apart, and only one of them was under the
-                    column it totals. The Σ row is the one that is, so it is the one that
-                    stays; the footer keeps the count and the rows-per-page, neither of which
-                    is said anywhere else. */}
+              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                {footerTotals.map((entry) => (
+                  <span key={entry.label} className="flex items-baseline gap-1.5">
+                    <span className="font-sans text-faint">{entry.label}</span>
+                    <span className="text-[12.5px] font-semibold text-ink">{entry.value}</span>
+                  </span>
+                ))}
               </div>
             }
           />

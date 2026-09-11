@@ -268,6 +268,8 @@ export function DataTable<T>({
   controls = true,
   controlsPortal,
   totals,
+  pageSize,
+  onPageSize,
   title,
   footer,
   keyboard = false,
@@ -338,6 +340,10 @@ export function DataTable<T>({
   controlsPortal?: Element | null;
   /** Draw the totals row. Only columns with a `total` contribute. */
   totals?: boolean;
+  /** How big a page is, and how to change it. Drawn in the **View** menu beside the other
+   *  row settings (§218) — the table itself does no paging. */
+  pageSize?: number;
+  onPageSize?: (next: number) => void;
   title?: ReactNode;
   footer?: ReactNode;
   /** j / k / Enter navigation. */
@@ -698,6 +704,8 @@ export function DataTable<T>({
       isNarrowFor={isNarrowFor}
       onPrefs={setPrefs}
       numbersAvailable
+      pageSize={pageSize}
+      onPageSize={onPageSize}
     />
   ) : null;
   const hasToolbar =
@@ -1382,6 +1390,8 @@ function ViewMenu<T>({
   isNarrowFor,
   onPrefs,
   numbersAvailable,
+  pageSize,
+  onPageSize,
 }: {
   columns: Column<T>[];
   prefs: Prefs;
@@ -1391,17 +1401,37 @@ function ViewMenu<T>({
   isNarrowFor: (column: Column<T>) => boolean;
   onPrefs: (next: Prefs) => void;
   numbersAvailable?: boolean;
+  /** How big a page is. Given together, these draw *Rows per page* under the same heading
+   *  as the other two row settings — which is where it belongs and where it went when the
+   *  footer strip was taken off the bottom of the table (§218). */
+  pageSize?: number;
+  onPageSize?: (next: number) => void;
 }) {
   const hiddenCount = columns.filter((column) => isHidden(column)).length;
   return (
     <Dropdown
       width={250}
       trigger={({ open, toggle }) => (
-        <Button size="sm" variant={open ? "soft" : "default"} onClick={toggle} data-tour="table-view">
-          <Icon.Columns size={12} {...ICON} />
-          View
-          {hiddenCount > 0 && <span className="text-faint">· {hiddenCount} hidden</span>}
-        </Button>
+        /* The glyph alone, on the operator's instruction (§218). Three columns of icons in
+           one toolbar and one of them spelling itself out was the odd one; the tooltip and
+           the `aria-label` still say the word, and a dot carries the one thing the word never
+           did — that something is hidden. */
+        <IconButton
+          size="sm"
+          label={hiddenCount > 0 ? `View · ${hiddenCount} hidden` : "View — columns, density, page size"}
+          active={open}
+          onClick={toggle}
+          className="relative"
+          data-tour="table-view"
+        >
+          <Icon.Columns size={14} {...ICON} />
+          {hiddenCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute right-[3px] top-[3px] h-[5px] w-[5px] rounded-full bg-accent"
+            />
+          )}
+        </IconButton>
       )}
     >
       {() => (
@@ -1432,6 +1462,29 @@ function ViewMenu<T>({
             >
               Row numbers
             </MenuItem>
+          )}
+          {onPageSize && pageSize && (
+            <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px] text-ink">
+              {/* A spacer where the toggles above carry a glyph, so the three items under
+                  *Rows* line up. No icon of its own: `Density` is already *Compact rows*, and
+                  borrowing it would give one mark two meanings in one menu. */}
+              <span className="flex items-center gap-2">
+                <span aria-hidden="true" className="inline-block w-[13px]" />
+                Rows per page
+              </span>
+              <select
+                aria-label="Rows per page"
+                value={pageSize}
+                onChange={(event) => onPageSize(Number(event.target.value))}
+                className={cx(selectClass, "h-[24px] w-[68px] px-1.5 text-[11px]")}
+              >
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <MenuDivider />
           <MenuLabel>Columns</MenuLabel>
@@ -1520,12 +1573,20 @@ export function PageStepper({
   page,
   pages,
   onPage,
+  always,
 }: {
   page: number;
   pages: number;
   onPage: (next: number) => void;
+  /** Draw it on a single-page table too, greyed and reading `1 / 1`.
+   *
+   *  Asked for by the operator (§218), who found it on the Sold tab and not on Active Stock
+   *  and read the absence as the control being missing rather than as there being nowhere to
+   *  go. A control that moves around between tabs of one table costs more than a pair of dead
+   *  arrows does. */
+  always?: boolean;
 }) {
-  if (pages <= 1) return null;
+  if (pages <= 1 && !always) return null;
   return (
     <span className="flex items-center gap-0.5">
       <IconButton size="sm" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>

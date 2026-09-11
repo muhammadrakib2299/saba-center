@@ -379,6 +379,7 @@ operator: an import and a selling run could not overlap in either direction.*
 | ~~The 113 locked accounts are worth unlocking~~ | ~~A clear-2FA workflow~~ — built 2026-09-05 (**D59**): Telegram's seven-day reset from the drawer, the account waiting with the date and coming back on its own |
 | A second person needs access | Roles, login, TLS — the seam exists |
 | Stock exceeds a few thousand | Postgres, a separate worker process |
+| Stock is reliable enough that runs are routine **and** sales are being lost overnight | The **schedule page** the operator asked for on 2026-09-11 — researched and written up in [`TODO.md`](TODO.md), nothing decided. One object, three triggers (a time · a country reopening · a price at or above a figure), consent bounded and armed once, and the confirm token still minted and spent at fire time so **D48** is not weakened. Not before the stock is worth scheduling: 1 sellable of 2,292 the day it was asked |
 
 ---
 

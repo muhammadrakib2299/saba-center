@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-11.** §214 — **Inventory's first column split, and five faults found reading the rest of the page**: *Registered & imported* is now **Registered** (first, with **adopted** / **registered** under the date — `reg_outcome`, on the account drawer since P1 and on no list) and **Imported** (after *Worth*, before *Note*); `register_time` is sortable and the CSV carries the outcome. Found while checking it: the holder's **name was searchable nowhere** despite §185 removing it from the row on that promise (158 accounts have one, 13 have a username); **every keystroke was a full server query**, now debounced 220ms; **a page past the end was a dead end** with the stepper gone and no way back; a **sort counted as a filter**; and two comments claiming the page pre-ticks rows it has not ticked since 2026-09-07. §215 — **the run that stood live for nineteen hours**: `sell_runs` 25 sat in `stopping` from 12:47 on the 10th with all four accounts resolved, because a run's ending is written by its own task and that process had died — badging three screens as live and **blocking the connected account's deletion**, with *Stop* asking a process that was gone. `selling.recover_abandoned_runs()` closes such rows at startup, recomputing the counters from the offers and dating the end by the last offer rather than by the restart (**D78**). **1,894 tests across 171 files**; 21 new this session, 17 verified red first.
+Last updated: **2026-09-11.** §214 — **Inventory's first column split, and five faults found reading the rest of the page**: *Registered & imported* is now **Registered** (first, with **adopted** / **registered** under the date — `reg_outcome`, on the account drawer since P1 and on no list) and **Imported** (after *Worth*, before *Note*); `register_time` is sortable and the CSV carries the outcome. Found while checking it: the holder's **name was searchable nowhere** despite §185 removing it from the row on that promise (158 accounts have one, 13 have a username); **every keystroke was a full server query**, now debounced 220ms; **a page past the end was a dead end** with the stepper gone and no way back; a **sort counted as a filter**; and two comments claiming the page pre-ticks rows it has not ticked since 2026-09-07. §215 — **the run that stood live for nineteen hours**: `sell_runs` 25 sat in `stopping` from 12:47 on the 10th with all four accounts resolved, because a run's ending is written by its own task and that process had died — badging three screens as live and **blocking the connected account's deletion**, with *Stop* asking a process that was gone. `selling.recover_abandoned_runs()` closes such rows at startup, recomputing the counters from the offers and dating the end by the last offer rather than by the restart (**D78**). **1,894 tests across 171 files**; 21 new this session, 17 verified red first. Also filed, **not built and nothing decided**: the **schedule page** the operator asked for — research and the design question it turns on are in *🔵 A schedule page* below.
 
 §212 — **the pulled code verified, and `dev` retired**: the full chunked suite ran to the end over §207–§211 for the first time — **1,856 passed, 5 skipped, every group green** — with `ruff`, the format check, the secret scan and the web build clean; PR #24's server and web diffs were read line by line and no functional fault found. Two filed items closed (the scrub's username step, the two §201s), §210 was written into `SESSION.md` where the session that built it never appended it, D77 records its rebooking rule, and `dev` was deleted locally and on the remote: **`main` is the only branch now**, and work commits to it directly.
 §209 — **a `.session` with no `.json` is rebuilt and
@@ -425,6 +425,97 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## 🔵 A schedule page — asked for by hand, 2026-09-11 · **a note, nothing decided**
+
+*Asked: "in sidebar i need a new page like schedule or task this type — from page user set the
+time and amount of number then our system automatically start selling that time. also user can
+set conditions type like the selected country price is more then price or equal, then our system
+automatically start selling." The operator's own words, and their own framing: **"i just share
+with you my thought, now explore, research and analyze"** — so this is research, kept for a
+decision that has not been made. **Nothing here is agreed and nothing is built.***
+
+### What decides the whole design, before any of the rest matters
+
+Every live run passes three deliberate acts (**D48**): the buyer's `live_runs_enabled` switch,
+a **confirm token** — an HMAC over the exact account set, `CONFIRM_TTL` **5 minutes**, single
+use, verified inside `run_offers` against the set `eligible()` actually takes (**B15**) — and
+the buyer's name typed into the modal. They exist because a sale is irreversible: the account
+is signed out and handed to somebody else.
+
+A schedule removes the person from the moment of the sale, so the design question is not *where
+to store a time*. It is **what stands in for the person at that moment.**
+
+The shape that does not weaken anything: **consent moves earlier and becomes bounded.** Not
+"I confirm these eight numbers now" but "for the next fourteen days, up to twenty a day, to
+TG GET, never below $1.00." The server then **mints the confirm token at fire time, against the
+plan's own bounds, and spends it through the same code path** — nothing is bypassed, and
+`run_offers` is not touched. The plan *is* the confirmation, so it has to carry what the modal
+carries: a named buyer, a bounded set, and one deliberate act to arm it. A token cannot simply
+be minted in advance; five minutes is the whole of its life, and the eligible set will have
+moved by the time any schedule fires.
+
+### What this installation's own data says (read 2026-09-11)
+
+* **The strongest trigger is not time or price — it is capacity.** TG-LioN has **25 countries
+  full right now**, every one of them reopening at **07:08Z on the 12th**, and *nothing in the
+  app acts on that*: `reopen_after_at` is read as a filter by `eligible`, `readiness` and
+  `pricing` and by nothing else. When it lapses the country quietly becomes sellable again and
+  waits to be noticed. There is no job for it — the fourteen scheduled kinds are listed in
+  `jobs.py` and none of them is about capacity.
+* **Selling only happens while the operator is awake.** All 32 app-made sales landed between
+  **07:00 and 13:00Z** — 13:00 to 19:00 local. The value of a schedule is the other eighteen
+  hours.
+* **Prices move constantly**: 1,228 `buyer_price_history` rows on the 10th, 3,457 on the 7th. A
+  bare *price ≥ X* condition fires far more often than anyone wants it to. It needs a floor and
+  a cooldown, not a threshold.
+* **Runs serialise.** One connected Telegram account, and `sellers_running` refuses a second
+  live run on the same one, so plans must **queue** rather than fail.
+
+### The shape, if it is built
+
+**One object, three triggers.** The operator asked for two things; they are the same object.
+Do not build two features, and do not build a condition language — `ROADMAP.md`'s *What should
+NOT be built* is right about this kind of machinery.
+
+| Trigger | Reads |
+|---|---|
+| **At a time** — daily, or on chosen days | the clock |
+| **When a country reopens** — a buyer's capacity lapses | `country_capacity.reopen_after_at` |
+| **When the price is at or above X** | `buyer_country_prices` |
+
+All three then do one thing: pick stock → offer to the buyer → stop at a cap.
+
+**A plan carries:** buyer · countries (optional) · **a floor price, mandatory** · how many per
+fire · a total cap · an expiry · which connected account talks.
+
+**Arming is the deliberate act** — the buyer's name typed once, as the run modal asks for it.
+
+**At fire time** the server re-checks every guard a manual run checks and refuses on any of:
+a price older than `DEFAULT_MAX_AGE` (6h — the limit routing already enforces), an
+unacknowledged `price_drop` alert standing for that country, the proxy breaker open, the seller
+account busy, `live_runs_enabled` off.
+
+**The page has to say why a plan will or will not fire**, one line each, the way Inventory's
+*Ready* column names its blocker — otherwise it is a black box holding the one irreversible
+action in the app. Plus a visible kill switch, sold-today against cap, and the last fire linked
+to its run.
+
+### Three objections to settle before any of this is built
+
+1. **There is nothing to sell.** 1 sellable account, 5 live, 2,225 set aside. A scheduler built
+   today would sit idle. The bottleneck is stock quality — the 09 Sept delivery came back 1,484
+   dead of 1,533 — and a schedule does not touch it.
+2. **A floor price cannot be optional.** The entire premise is that nobody is watching. Without
+   one, a price fall at 03:00 sells the shelf at $0.10.
+3. **The operator is asleep when it fails.** `services/notifications` is an in-app feed. A plan
+   that stalls at 03:00 is found at 13:00. Either plans stay small and conservative, or reaching
+   a sleeping person is a separate problem to solve first.
+
+**If it is built, the order is: reopen first** — it has a concrete job waiting tomorrow morning
+— then time, then price-threshold last, because that one needs the most tuning not to be noise.
 
 ---
 

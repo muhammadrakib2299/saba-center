@@ -194,6 +194,14 @@ const ALIGN: Record<Align, string> = {
 const CHECK_W = 38;
 const NUMBER_W = 46;
 
+/** How long the box waits, once typing stops, before a **server** search is actually asked.
+ *
+ *  Long enough that a number typed at speed is one request rather than twelve; short enough
+ *  that a pause reads as an answer arriving rather than as a lag. Only tables whose parent
+ *  handles the search (`onSearchChange`) wait at all — one the browser answers is free, and
+ *  delaying a free answer is the only way to make it feel slow. */
+const SEARCH_DEBOUNCE_MS = 220;
+
 /** Per-table preferences, remembered. */
 type Prefs = { dense: boolean; striped: boolean; numbers: boolean; hidden: string[]; shown: string[] };
 
@@ -377,6 +385,39 @@ export function DataTable<T>({
   const setFilters = (next: Record<string, string>) =>
     onFiltersChange ? onFiltersChange(next) : setOwnFilters(next);
   const setSearch = (next: string) => (onSearchChange ? onSearchChange(next) : setOwnSearch(next));
+
+  /* What is in the box, which is not always what has been asked for.
+   *
+   * A search the **browser** answers is instant and free, so the box and the filter are one
+   * value. A search that reaches the **server** is neither, and this was wired straight
+   * through to it: on Inventory every keystroke rewrote the URL, which re-ran the query —
+   * so typing a twelve-digit number fired twelve full requests, each one a `LIKE '%…%'` over
+   * every account in the database (a leading wildcard, so no index can help), a `COUNT` of
+   * the same, a readiness pass over the page it returned and a sales join on top. Eleven of
+   * the twelve were thrown away before they landed. Each also cleared the row selection,
+   * because Inventory drops it whenever the URL changes.
+   *
+   * The box keeps up with the typing; the request waits for a pause. **Clearing does not
+   * wait** — the ✕ and *Clear all* are deliberate acts with one obvious result, and a fifth
+   * of a second before the whole list comes back is the one case where the delay would be
+   * felt rather than hidden. */
+  const [typed, setTyped] = useState(search);
+  const searchTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    // The committed value changed — by the timer below, or by something else entirely (the
+    // empty state's *Clear filters*, a chip, a link pasted in). Either way the box shows it
+    // and anything still pending is stale.
+    window.clearTimeout(searchTimer.current);
+    setTyped(search);
+  }, [search]);
+  useEffect(() => () => window.clearTimeout(searchTimer.current), []);
+  const onTypeSearch = (next: string) => {
+    if (!serverSearched) return setSearch(next);
+    setTyped(next);
+    window.clearTimeout(searchTimer.current);
+    if (!next) return setSearch("");
+    searchTimer.current = window.setTimeout(() => setSearch(next), SEARCH_DEBOUNCE_MS);
+  };
 
   /* Which tiers the window is wide enough for. Declared here, not beside the width sum
      below, because whether a column is *on screen* is the same question the View menu asks
@@ -639,7 +680,9 @@ export function DataTable<T>({
 
   const clearEverything = () => {
     setFilters({});
-    setSearch("");
+    // Through the typed path, so a keystroke still waiting on the debounce cannot land
+    // after the clear and put the search back.
+    onTypeSearch("");
     onClearAll?.();
   };
 
@@ -678,8 +721,8 @@ export function DataTable<T>({
         <div className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
           {searchable && (
             <SearchInput
-              value={search}
-              onChange={setSearch}
+              value={typed}
+              onChange={onTypeSearch}
               placeholder={searchPlaceholder}
               className="w-[220px]"
               shortcut="/"

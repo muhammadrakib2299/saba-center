@@ -2279,3 +2279,64 @@ the live record before it ran there (two sales moved, none un-verified). **Recon
 buyer ever legitimately mentions a number it did not receive, or the drawer stops letting a
 person pick the buyer — then the rule has nothing to correct and should be retired rather than
 kept.
+
+### D78 — Startup closes the runs a dead process left standing, and closes them honestly
+
+*2026-09-11, from `/runs`: the operator reported a run *"from yesterday started 19h ago running
+maybe it stuck"*. `sell_runs` 25 had sat in `stopping` since 12:47 on the 10th; its last offer
+settled at 12:49:59 and all four of its accounts were long since resolved.*
+
+**What happened.** A run's ending — state, `stop_reason`, final counters, `ended_at` — is
+written by the run's **own task**, in the block after its loop. A process that dies mid-run
+never reaches it, so the row keeps whatever live state it held and nothing ever looks at it
+again. §211 gave back the leases such a death leaves behind and §212 the half-finished
+settlements; the run row was the one artefact with no owner.
+
+It is not cosmetic. Four things read a live run state and every one went on believing it: the
+runs board and the run console poll it every 1.5s for ever, Inventory badges a pulsing *Live
+runs · 1* that never goes out, and `sellers.delete` refuses to remove the connected Telegram
+account while one stands. Neither escape works — *Stop* asks a process that is gone, and
+`request_stop` on a run already `stopping` simply sets it to `stopping` again.
+
+Run 25 died in `stopping`, which is the *mild* version. `sellers_running` asks for
+`RunState.RUNNING` alone — the rule that stops two runs interleaving in one buyer chat — so a
+process that died a few seconds earlier, while the run was still `running`, would have left the
+connected Telegram account unable to start any run at all, for ever, with no way to release it.
+The same sweep covers both.
+
+**The choice.** A third startup recovery beside the two that exist, `recover_abandoned_runs()`,
+called from `main.py` next to `worker.recover_stale_leases()` and `settlement.recover()`. It is
+safe there for exactly the reason account leases are: **one app, one data directory, one port**
+(ARCHITECTURE §1, enforced by `_single_instance`), so a run in a live state when *this* process
+starts belonged to a process that no longer exists. There is no case where it is closing a run
+that is still going.
+
+Closing it *honestly* is the part with the detail in it, and both halves were deliberate:
+
+1. **The counters are recomputed from the offers**, not left as they stand.
+   `_publish_progress` writes them after each account and the *final* tally is the closing
+   block's job, so an abandoned run under-reports itself — run 25 read **0 sold · 4 unknown**
+   over three settled sales. The offers carry the verdicts, so the arithmetic the closing block
+   does is done here instead.
+2. **`ended_at` is the last thing the run actually did** — its newest offer — and not
+   `utcnow()`. Stamping the restart would have drawn a nineteen-hour run on the board, which is
+   a fact the screen would have invented. A run that died before making an offer falls back to
+   its start.
+
+`stop_reason` becomes **`interrupted`** even where the row already said `stop_requested`: a run
+the operator asks to stop finishes the account it is on and then ends itself, and this one did
+neither. The audit keeps `run.stop_requested` where it happened and gains `run.interrupted` for
+the close, so saying what occurred costs nothing about what was asked.
+
+`{queued, running, paused, stopping}` had been written out four times — the runs route,
+`sellers.delete`, the web, and now this. It is `selling.LIVE_RUN_STATES` once, and the two
+server copies read it: a recovery that disagreed with any of them would leave a run live on a
+screen it had just closed.
+
+**Cost:** a run genuinely in flight at the instant of a *second* start would be closed under it
+— which the single-instance lock exists to make impossible, and which would already be fatal
+for the SQLite database long before this row mattered. And a `stopped · interrupted` row is
+less specific than the ending the run would have written for itself; the offers keep the
+detail. **Reconsider if:** this app ever runs as more than one process against one data
+directory, in which case a run needs a heartbeat or an owning pid and this becomes a check
+against it rather than a sweep.

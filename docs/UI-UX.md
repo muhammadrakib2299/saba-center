@@ -182,9 +182,9 @@ country · offerable-to-buyer · has 2FA · stale · import · search.
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
 parameter would show a subset of a subset that no control on screen describes.
 
-Columns: select · # · **Registered & imported** (both in one cell) · **Number** (in full, with
-copy, the flag as its mark and the country under it) · Status · Ready · Health · **Worth** ·
-**Note** · actions.
+Columns: select · # · **Registered** (the date, and how the number became an account) ·
+**Number** (in full, with copy, the flag as its mark and the country under it) · Status · Ready ·
+Health · **Worth** · **Imported** · **Note** · actions.
 
 **Number and Country are one cell** (2026-09-07, §185, at the operator's request). They were
 two columns and 420px between them for one answer — *which number is this* — and a number is
@@ -214,6 +214,13 @@ nobody here, and it is not how a number is identified, matched against a buyer's
 — it simply took the line under every number in the table. It is still in the row's drawer and
 still searchable: `?q=` looks at it server-side.
 
+**That last sentence was untrue for six days.** The `q` filter matched `phone` and `username`
+and nothing else, so from §185 until §214 the holder's name was on no column and findable by no
+search — and those are the wrong two fields for this stock: **158 accounts here carry a first or
+last name and 13 carry a username**. Both names are in the clause now, matched case-insensitively
+because a name is typed the way it is remembered, and the box says **Number, name or username**.
+A promise in a document is not a feature; this one is now both.
+
 The country **filter** survived the merge because a column can now name the key its filter is
 stored under (`filterKey`). Without it the filter would be written under `phone` while the page
 reads it back under `country`, and choosing a country would have done nothing at all.
@@ -227,16 +234,53 @@ it for them means every visit begins by undoing it. Ticking nineteen rows is one
 header checkbox; unticking nineteen you did not ask for is a decision you have to notice you
 need to make.
 
-**Registered & imported carries both halves of a date** (2026-09-05, §153), one line each
-since §182:
+**Each stamp is the day and the age, not the clock** (2026-09-05, §153; one line each since
+§182). It had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched
+against a delivery folder, a line in a buyer's chat or another screen, and an absolute stamp
+alone makes the reader do the arithmetic this table exists to save them. The exact minute is on
+the hover, where asking for it is the only reason to hover.
 
-    REG 05 Sep 2026  2h ago
-    IMP 05 Sep 2026  4h ago #4
+**Registered and Imported are two columns** (2026-09-11, §214, at the operator's request). They
+were one, `dates`, headed *Registered & imported* — two stamps stacked in a 150px cell, merged
+on the reasoning that neither is read alone and only the gap between them matters. That was
+wrong in the one way that counts: they answer different questions asked at different moments.
+*Registered* is the number's age, which is what a buyer pays for; *Imported* is our own
+logistics — which delivery this came in on, how long it has sat here unsold. Stacked, neither
+could be sorted on (the column ordered by the import while its heading led with the
+registration) and neither could be put away without losing the other.
 
-It had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against
-a delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
-the reader do the arithmetic this table exists to save them. `#4` is the import the account
-arrived in, so a whole batch traces back to its folder.
+    Registered            Imported
+    10 Sep 2026  1d ago   10 Sep 2026  22h ago
+    adopted
+
+**The `REG`/`IMP` prefixes went with the split.** They existed to tell two stamps apart inside
+one cell; with a heading over each column they were the same word printed twice on every row.
+They and the `#N` are still on the hover. `#N` stays out of the cell for the reason it left in
+§185: it is under the country in **Number**, which is `required` and therefore never off screen.
+
+**The row says how the number became an account.** `reg_outcome` — **adopted** (the number
+already had a Telegram account and the registrator took it over) · **registered** (signed up
+fresh) · **2fa** / **2fa_workable** (delivered with a cloud password already set) — has been on
+the account drawer since P1 and on no list, which is the wrong way round for a fact about
+stock: stock is chosen from a table. It draws as a small stamp under the registration date, and
+nothing at all where the delivery never said, which on this installation is most rows.
+
+It is a distinction worth a line rather than a label. An adopted number carries its first
+owner's history and often their device still signed in — ten of the adopted here last verified
+as *shared* against two of the registered — and the books say buyers pay for the difference:
+**58 adopted sales averaged $0.73 against 17 registered at $0.47**.
+
+**Where Imported sits, and why it is not beside Registered.** After *Worth*, before *Note*, at
+the operator's choice. The left of this table is what a number *is* — how old, which country,
+what state, can it go — and that is the run of columns read while deciding what to sell. When
+it arrived is asked afterwards, and usually about a batch rather than a row ("that whole
+delivery is dead"). On the **Sold** tab it rides in the slot *Worth* vacates, so the reading
+order is the same on both: the number, then the sale.
+
+**What the split costs.** The table's scroll threshold goes from 1,290px to 1,400px. Column
+widths here are floors and not caps — `border-collapse` with no `table-fixed` — so nothing
+clips; the table starts scrolling sideways sooner, which is the trade §208 settled in favour of
+scrolling over dropping columns.
 
 **The clock to the minute went to the hover** (§182). It had a line of its own under each date,
 so two stamps became **four lines**, and four lines set the height of every row in the table.
@@ -1886,10 +1930,34 @@ hand to somebody else.
 ## 6. Tables
 
 Server-side pagination, sorting and filtering; the client only virtualises. Curated column
-sets, no column builder. Multi-select persists across pages. Row click opens the drawer;
-explicit actions live in a right-aligned menu so nothing fires on a mis-click. Below 1100px
-tables collapse to stacked cards with the primary three fields — this is a workstation tool
-and it is honest about that.
+sets, no column builder. Row click opens the drawer; explicit actions live in a right-aligned
+menu so nothing fires on a mis-click. Below 1100px tables collapse to stacked cards with the
+primary three fields — this is a workstation tool and it is honest about that.
+
+**Multi-select does *not* persist across pages**, and this paragraph said it did until §214.
+Inventory clears the selection whenever the URL moves — page, filter, tab, sort or search — and
+deliberately: the floating bar acts immediately on whatever is ticked, so a selection made under
+a filter that has since changed, or on a page that has been left, is a set the operator can no
+longer see. What that costs is real and worth naming: a bulk action reaches one page at a time,
+so the 2,225 set-aside accounts on this installation are twelve rounds at 200 rows a page, and
+`BulkAction.phones` caps at 500 in any case. **A *"select all N matching this view"* is the one
+change here that would remove clicking rather than move it** — it would page the phones the way
+the CSV export already does. Not built.
+
+**A search that reaches the server waits for a pause; one the browser answers does not**
+(§214). Nothing debounced the box before: on Inventory every keystroke rewrote the URL and
+re-ran the query, so a twelve-digit number was twelve full requests — each a `LIKE '%…%'` over
+every account, a `COUNT` of the same, a readiness pass and a sales join — and eleven were thrown
+away before they landed. 220ms after the typing stops, once. Clearing is never delayed: the ✕
+is a deliberate act with one obvious result.
+
+**A page number past the end walks itself back** (§214). `page` lives in the URL and the page
+count comes from the answer, so they part company whenever the answer shrinks — stock sells, a
+fate is applied, a link from yesterday is opened today. Everything about the screen then lied at
+once: the empty state blamed the filters, the range read `101–20 of 20 accounts`, and the
+stepper was *gone*, because it draws nothing at one page — leaving no control to get back with.
+It now moves to the last page that exists, and only when the answer is the current query's own;
+a genuinely empty result still belongs to the empty state.
 
 **A column can be off the screen for three reasons, and *View* names all three** (2026-09-07,
 §183). The operator hid it; the column is `defaultHidden` and they have not asked for it; or

@@ -60,6 +60,7 @@ import {
   problemOf,
   useTicker,
   type FilterChip,
+  type Tone,
 } from "../../components/ui";
 import {
   NotStated,
@@ -167,7 +168,10 @@ const SERVER_SORT: Record<string, string> = {
   country: "country_iso",
   availability: "availability",
   verified: "last_verified_at",
-  dates: "imported_at",
+  // Two dates, two columns, two orders (§213). They were one key sorting on the import,
+  // which meant the heading said *Registered* first and the arrow ordered by the other one.
+  registered: "register_time",
+  imported: "imported_at",
   sold_when: "sold_at",
 };
 
@@ -604,6 +608,31 @@ export function InventoryPage() {
   const unreachable = stats.data?.unreachable ?? 0;
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
+
+  /* A page number the results no longer reach — walked back to the last one that exists.
+   *
+   * `page` is in the URL and `pages` comes from the answer, so the two part company whenever
+   * the answer shrinks under a page number that was fine when it was written: stock sells, a
+   * fate is applied to a batch, the twenty-second poll returns fewer, or a link from
+   * yesterday is opened today. The server then returns an empty page and **every part of the
+   * screen misreports it**: the empty state blames the filters and offers to clear them,
+   * which does not help because the filters are not the problem; `PageRange` reads
+   * `101–20 of 20 accounts`; and the stepper is not merely wrong but *gone*, because it draws
+   * nothing at one page — so there was no control left on screen to get back with. The only
+   * ways out were *Clear filters*, which also throws away the tab and every filter, and
+   * editing the address bar.
+   *
+   * Only once the answer is this query's own (`isPlaceholderData` is the previous query's
+   * rows still on screen), and never at `total === 0` — that is a genuinely empty result and
+   * it belongs to the empty state. */
+  useEffect(() => {
+    if (accounts.isPlaceholderData || total === 0 || page <= pages) return;
+    const next = new URLSearchParams(params);
+    if (pages <= 1) next.delete("page");
+    else next.set("page", String(pages));
+    setParams(next, { replace: true });
+  }, [accounts.isPlaceholderData, total, page, pages, params, setParams]);
+
   // The Window column counts the buyer's clock down; the page's ticker re-renders it.
   const nowMs = Date.now();
   const activeDisposition = params.getAll("disposition");
@@ -638,15 +667,13 @@ export function InventoryPage() {
     } else if (value && value !== "multi") next.append("availability", value);
     setParams(next, { replace: true });
   };
-  /* ---- what can actually be sold, and what the page ticks ---------------------
-     The operator opens `/inventory?availability=sellable` to answer one question, and used
-     to have to answer it row by row and then tick the answers by hand. The rows the server
-     already calls `ready` are ticked on arrival; everything else is left alone with its
-     reason in the Ready column beside it.
-
-     Ticking is **not** a decision. Nothing on the selection bar acts without a further click,
-     and the one action that matters — Sell — still goes through the buyer's live-runs switch,
-     a server-issued token over this exact set, and the buyer's name typed out (D48). */
+  /* ---- what can actually be sold ----------------------------------------------
+     Which rows the server calls ready. Read by the banner below (ready stock and nothing
+     connected to sell it) and by the selection bar's note — **not** by anything that ticks a
+     box. This block used to describe the opposite in its own heading and first paragraph
+     ("what the page ticks … are ticked on arrival"), eight lines above the note recording
+     that the operator had that taken out on 2026-09-07, so the file told a reader the one
+     thing about this page the operator had explicitly reversed. */
   const readyRows = rows.filter((row) => row.ready);
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
@@ -664,7 +691,15 @@ export function InventoryPage() {
      the header checkbox; unselecting nineteen you did not ask for is a decision you have to
      notice you need to make. */
 
-  const hasFilters = [...params.keys()].some((key) => !["page", "sort", "size"].includes(key));
+  /* Is anything actually narrowing this list — which decides what the empty state says and
+     whether it offers to clear anything.
+     `col.sort` and `run` were missing from the exceptions, and neither narrows a thing: the
+     first is a sort the server cannot do (*Worth*, *Ready*), the second is the run console
+     being open over the table. Either one present on a tab that is legitimately empty turned
+     "No accounts yet" into "No accounts match these filters · Try clearing a filter", with a
+     button that clears the whole view and changes nothing about why the table is empty. */
+  const NOT_A_FILTER = ["page", "sort", "size", CLIENT_SORT_KEY, "run"];
+  const hasFilters = [...params.keys()].some((key) => !NOT_A_FILTER.includes(key));
   const mix = stats.data?.by_availability ?? {};
   const dispo = stats.data?.by_disposition ?? {};
   // *Set aside* is generic quarantine: everything quarantined that carries no fate. The
@@ -845,33 +880,42 @@ export function InventoryPage() {
   /* ---- columns --------------------------------------------------------------- */
   const baseColumns: Column<AccountSummary>[] = [
     {
-      // Two columns of one kind of fact, joined. They were never read apart: *registered* is
-      // how old the account is, *imported* is how long we have had it, and the gap between them
-      // is the only interesting thing either says. Sorted on the import — the one the server
-      // can order by.
-      //
-      // Not `defaultHidden`: the key changed with the merge, the view menu remembers columns by
-      // key, and a preference saved against `imported` says nothing about `dates`. Left hidden
-      // by default it would have vanished for the operator who asked for it to lead.
-      key: "dates",
-      header: "Registered & imported",
-      // No `title`. The menu carried "When the account was created, and when it reached this
-      // inventory", which is what the heading already says in three words — a sentence at the
-      // top of every filter menu is a sentence people stop reading.
-      // Back to 150px. Holding the date and the clock on **one** line cost 90px of a table
-      // that has no spare width; stacked, the same two facts fit the column this always was.
-      width: "150px",
+      /* **How old the number is** — and how it came to be an account at all.
+       *
+       * This and *Imported* were one column, `dates`, two stamps stacked in a 150px cell. They
+       * were merged on the reasoning that neither is read alone and only the gap between them
+       * matters. That was wrong in the one way that counts: they answer different questions,
+       * and the questions are asked at different moments. *Registered* is the number's age,
+       * which is what a buyer pays for and what decides whether a country is worth offering;
+       * *Imported* is our own logistics — which delivery this came in on, how long it has sat
+       * here unsold. Stacked, neither could be sorted on (the merged column ordered by the
+       * import while its heading led with the registration) and neither could be put away
+       * without losing the other.
+       *
+       * Split at the operator's request, 2026-09-11 (§213). The old `dates` key is left behind
+       * in whatever the View menu saved against it; both new keys are unknown to that store,
+       * so both default to shown, which is the right answer for a column just asked for.
+       */
+      key: "registered",
+      header: "Registered",
+      /* A floor, not a cap — the table is `border-collapse` with no `table-fixed`, so a cell
+         whose content needs more takes it. 138px holds `10 Sep 2026` + the longest relative
+         span this app prints (`11mo ago`, `1.5y ago`) with the outcome stamp under them. */
+      width: "138px",
       sortable: true,
       serverSort: true,
-      value: (row) => row.imported_at,
+      /* The value the browser's search and chips read. Empty rather than the import date —
+         this column stopped being about the import when it split, and a row whose
+         registration is unknown should match nothing here rather than match on a date it is
+         not showing. */
+      value: (row) => row.register_time ?? "",
       render: (row) => (
-        /* Two lines, each: the moment it happened, then how long ago that was.
-           `2h ago` alone cannot be matched against a delivery folder, a buyer's message or
-           another screen — and an absolute stamp alone makes the reader do the arithmetic
-           this table exists to save them. Both, in the operator's own order. */
-        <span className="flex flex-col leading-tight">
-          <StampLine label="reg" at={row.register_time} />
-          <StampLine label="imp" at={row.imported_at} batch={row.import_id} />
+        /* The day, then how long ago that was — `2h ago` alone cannot be matched against a
+           delivery folder or a buyer's chat, and an absolute stamp alone makes the reader do
+           the arithmetic this table exists to save them. Then what the registrator did. */
+        <span className="flex flex-col items-start gap-0.5 leading-tight">
+          <StampLine what="Registered" at={row.register_time} />
+          <OutcomeMark value={row.reg_outcome} />
         </span>
       ),
     },
@@ -1200,6 +1244,28 @@ export function InventoryPage() {
   ];
 
 
+  /* **When this number reached us**, and on which delivery.
+   *
+   * The other half of the old `dates` column, and the operator put it here rather than beside
+   * *Registered*: the left of this table is what a number *is* — how old, which country, what
+   * state, can it go — and that is the run of columns read while deciding what to sell. When
+   * it arrived is a question asked afterwards, and usually about a batch rather than a row
+   * ("that whole delivery is dead"), so it sits after the money with the note beside it.
+   *
+   * The import number is on the hover rather than in the cell. It is already printed under the
+   * country in the **Number** column, which is `required` and therefore never off screen
+   * (§185), and printing `#12` twice on one row buys nothing. */
+  const importedColumn: Column<AccountSummary> = {
+    key: "imported",
+    header: "Imported",
+    /* 122px: the same line without a stamp under it, and these dates are the recent ones. */
+    width: "122px",
+    sortable: true,
+    serverSort: true,
+    value: (row) => row.imported_at,
+    render: (row) => <StampLine what="Imported" at={row.imported_at} batch={row.import_id} />,
+  };
+
   /* A short note, written where the operator is looking.
    *
    * `PATCH /accounts/{phone}` has taken `notes` since P0 and the column has always existed;
@@ -1370,12 +1436,16 @@ export function InventoryPage() {
      and the buyer's own word, and on the operator's own screen every one of them was a dash.
      Nothing is lost: `notes` is still on the row, still editable from the account drawer, and
      still in the CSV. */
+  /* *Imported* rides in the slot *Worth* vacates on the Sold tab, so it keeps the same place
+     in the reading order on both: everything about the number, then everything about the
+     sale. */
   const columns = viewingSold
     ? [
         ...baseColumns.filter((column) => !["ready", "health", "worth"].includes(column.key)),
+        importedColumn,
         ...soldColumns,
       ]
-    : [...baseColumns, noteColumn];
+    : [...baseColumns, importedColumn, noteColumn];
 
   /* An account is sellable by hand unless selling it again would be a mistake.
      `offered` was missing from this list: an account already in flight through a run could
@@ -1645,7 +1715,13 @@ export function InventoryPage() {
             keyboard
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
-            searchPlaceholder="Number or username"
+            /* The name is named here because the search now looks at it (§214). It read
+               *Number or username* while the server read those two fields and not the name —
+               the one the row stopped showing in §185, and the one most of this stock
+               actually has. A placeholder naming a field the query ignores is a search box
+               that reads as broken; one that omits a field the query does search is a search
+               nobody tries. */
+            searchPlaceholder="Number, name or username"
             /* A count that matches what clicking it shows.
 
                Two of these used to lie. "Held" counted `held + locked_2fa` but filtered on
@@ -1666,11 +1742,13 @@ export function InventoryPage() {
             quick={quickTabs}
             extraChips={extraChips}
             onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
-            /* What the ticks have in common, beside the count that states them. The page
-               ticks the ready rows on arrival, so the bar can appear without the operator
-               having touched anything — and a count with no reason behind it is the screen
-               asserting something it has not said. It also stops being a claim the moment it
-               stops being true: tick a blocked row and the note counts it instead. */
+            /* What the ticks have in common, beside the count that states them — so the bar
+               says what is about to be acted on rather than only how much of it there is.
+               It stops being a claim the moment it stops being true: tick a blocked row and
+               the note counts that instead.
+               (This used to open by explaining that the page ticks the ready rows on arrival
+               and that the bar therefore appears untouched. It does not, and has not since
+               2026-09-07 — the second copy of the same stale claim, both fixed in §214.) */
             selectionNote={(chosen) => {
               const notReady = rows.filter((row) => chosen.has(row.phone) && !row.ready).length;
               if (notReady > 0)
@@ -2478,22 +2556,17 @@ function MinimizedRun({
  *  another screen; it is only ever a feel for freshness. The stamp is the one you compare, so
  *  it leads, and the clock follows it in the faint type the eye skips unless it wants it. */
 function StampLine({
-  label,
+  what,
   at,
   batch,
 }: {
-  label: string;
+  /** Which date this is. For the hover only — the column heading says it on screen. */
+  what: string;
   at: string | null;
   /** The import this account arrived in, so a whole batch can be traced back to its folder. */
   batch?: number | null;
 }) {
-  if (!at) {
-    return (
-      <span className="flex items-baseline gap-1 text-[11px] text-faint">
-        <span className="text-[9.5px] uppercase tracking-[0.04em]">{label}</span>—
-      </span>
-    );
-  }
+  if (!at) return <span className="text-[11px] text-faint">—</span>;
   /* One line per stamp, not two.
      It was the date over the clock-and-age — so two stamps became four lines, and four lines
      set the height of every row in the table. The date and the age are the two the operator
@@ -2502,18 +2575,66 @@ function StampLine({
      hover, where the exact moment is the only thing being asked. */
   return (
     <span
-      /* No `#N` here any more. The import moved into the **Number** cell (§185), which is a
-         required column and therefore always on screen, while this one can be hidden — and
-         the operator's own screen has it hidden. One fact, the place it is always visible. */
-      className="flex items-baseline gap-1 whitespace-nowrap leading-[1.35]"
-      title={`${label === "reg" ? "Registered" : "Imported"} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}
+      /* No `reg`/`imp` prefix any more (§213). It existed to tell two stamps apart inside one
+         cell; with a heading over each column it was the same word printed twice on every
+         row, for twenty-four pixels a table this wide does not have. No `#N` either — the
+         import is under the country in the **Number** cell, which is `required` and therefore
+         never off screen (§185). Both are still on the hover. */
+      className="flex items-baseline gap-1.5 whitespace-nowrap leading-[1.35]"
+      title={`${what} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}
     >
-      <span className="text-[9.5px] uppercase tracking-[0.04em] text-faint">{label}</span>
       <span className="text-[11px] tabular-nums text-muted">{stampDate(at)}</span>
       <span className="text-[10.5px] text-faint">
         <RelativeTime value={at} />
       </span>
     </span>
+  );
+}
+
+/** What the registrator did to turn this number into an account, in their own word.
+ *
+ *  `reg_outcome` has been on the account drawer since P1 and on no list, which is the wrong
+ *  way round: it is a fact about *stock*, and stock is chosen from a table. The operator asked
+ *  for it beside the registration date (2026-09-11), which is exactly where it belongs — on
+ *  this installation it is set on 225 accounts and every one of them also has a
+ *  `register_time`, so the two are present and absent together.
+ *
+ *  Why it is worth a line: **adopted** is an account that already existed and was taken over,
+ *  **registered** is a fresh signup on a fresh number. They are not the same goods. An adopted
+ *  number carries its first owner's history and, often, their device still signed in — ten of
+ *  the adopted accounts here last verified as shared, against two of the registered — and the
+ *  books say buyers pay for the difference: 58 adopted sales averaged $0.73 against 17
+ *  registered at $0.47.
+ *
+ *  Drawn only when the delivery said so. Most of this inventory arrived with no registration
+ *  date and no outcome, and a row printing *unknown* for a claim nobody ever made is noise on
+ *  two thousand rows. */
+const OUTCOME_SENTENCE: Record<string, string> = {
+  adopted:
+    "Adopted — this number already had a Telegram account and the registrator took it over. It carries its own history, and often the first owner's device is still signed in.",
+  registered: "Registered — signed up fresh for us on this number.",
+  "2fa": "Delivered with a cloud password already set.",
+  "2fa_workable":
+    "Delivered with a cloud password already set, which the registrator says is usable.",
+};
+
+const OUTCOME_TONE: Record<string, Tone> = {
+  adopted: "info",
+  registered: "neutral",
+  "2fa": "warn",
+  "2fa_workable": "warn",
+};
+
+function OutcomeMark({ value }: { value: string | null }) {
+  if (!value) return null;
+  return (
+    <Pill
+      value={value}
+      kind="plain"
+      size="sm"
+      tone={OUTCOME_TONE[value] ?? "neutral"}
+      title={OUTCOME_SENTENCE[value] ?? `The registrator recorded this number as ${value}.`}
+    />
   );
 }
 

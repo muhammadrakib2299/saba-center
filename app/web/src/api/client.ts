@@ -1207,6 +1207,11 @@ export type AccountSummary = {
   import_id: number | null;
   imported_at: string;
   register_time: string | null;
+  /** How the number became an account, in the registrator's own word — `registered` (signed
+   *  up fresh) · `adopted` (an account that already existed, taken over) · `2fa` ·
+   *  `2fa_workable` · null where the delivery never said. Present on exactly the rows that
+   *  carry a `register_time`. */
+  reg_outcome: string | null;
   last_verified_at: string | null;
   verify_result: string | null;
   held_reason: string | null;

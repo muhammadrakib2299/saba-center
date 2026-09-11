@@ -1530,6 +1530,99 @@ def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> S
     return run
 
 
+#: Run states where work is still believed to be happening. The same set the board, the
+#: console, Inventory's *Live runs* badge and ``sellers.delete`` read — named once here so
+#: startup recovery below cannot drift from the thing it is recovering.
+LIVE_RUN_STATES = (RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING)
+
+
+def recover_abandoned_runs() -> list[int]:
+    """Startup recovery: close the runs a dead process left standing.
+
+    A run's ending is written by the run's **own task**, in the block after its loop. A process
+    that dies mid-run never reaches it — a power cut here (the reason `TODO-NOW.md` exists), or
+    the window closed — so the row keeps whatever live state it held and nothing ever looks at
+    it again. §211 gave back the leases such a death leaves behind and §212 the half-finished
+    settlements; the run row itself was the one thing with no owner.
+
+    **It is not cosmetic.** A live run state is read in four places, and every one of them goes
+    on believing it: the board and the console poll it every 1.5s for ever, Inventory badges a
+    pulsing *Live runs · 1* that never goes out, and ``sellers.delete`` refuses to remove the
+    connected Telegram account while one stands — *"A sale (run 25) is still using …. Let it
+    finish, or stop it, then delete the account."* Neither is possible. *Stop* asks a process
+    that is gone, and ``request_stop`` on a run already `stopping` sets it to `stopping` again.
+    On this installation run 25 stood for **nineteen hours** after its last offer settled, with
+    all four of its accounts long since resolved.
+
+    Safe to do at startup for exactly the reason account leases are (**worker.recover_stale_leases**):
+    one app, one data directory, one port — a run in flight when *this* process starts belonged
+    to a process that no longer exists.
+
+    Two details, both of which are the difference between closing the row and closing it
+    honestly:
+
+    * **The counters are recomputed from the offers.** ``_publish_progress`` writes them after
+      each account and the closing block writes the final tally, so an abandoned run
+      under-reports itself: run 25's row read `0 sold · 4 unknown` over three settled sales.
+      The offers carry the verdicts, so the same arithmetic the closing block does is done here.
+    * **``ended_at`` is the last thing the run actually did**, not now. Stamping ``utcnow()``
+      would draw a nineteen-hour run on the board. Its newest offer is the last moment the run
+      is known to have been alive; a run that died before making one falls back to its start.
+
+    Returns the ids closed, for the startup line.
+    """
+    with session_scope() as session:
+        runs = session.scalars(select(SellRun).where(SellRun.state.in_(LIVE_RUN_STATES))).all()
+        closed: list[int] = []
+        for run in runs:
+            offers = session.scalars(select(Offer).where(Offer.run_id == run.id)).all()
+            counts: dict[str, int] = {}
+            for offer in offers:
+                if offer.verdict is not None:
+                    counts[offer.verdict.value] = counts.get(offer.verdict.value, 0) + 1
+            last = [
+                stamp
+                for offer in offers
+                for stamp in (offer.settled_at, offer.stage_at, offer.replied_at, offer.queued_at)
+                if stamp is not None
+            ]
+            was = str(run.state)
+            run.state = RunState.STOPPED
+            # Not `stop_requested`, even where that is what the row already said: a run the
+            # operator asked to stop is one that finishes the account it is on and then ends
+            # itself, and this one did neither. The audit keeps `run.stop_requested` where it
+            # happened, so nothing about what was asked is lost by saying what occurred.
+            run.stop_reason = "interrupted"
+            run.offered = len(offers)
+            run.sold = counts.get("sold", 0)
+            run.duplicate = counts.get("duplicate", 0)
+            run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
+            run.unknown = counts.get("unknown", 0)
+            # `is Verdict.SOLD`, the same identity test the closing block's `earned_cents`
+            # uses — one arithmetic, written twice only because the outcome object this would
+            # have read is gone with the process.
+            run.earned_cents = sum(
+                offer.price_cents or 0 for offer in offers if offer.verdict is Verdict.SOLD
+            )
+            run.ended_at = max(last) if last else run.started_at
+            audit.record(
+                session,
+                action="run.interrupted",
+                actor="system",
+                entity_type="run",
+                entity_id=run.id,
+                after={
+                    "was": was,
+                    "counts": counts,
+                    "ended_at": run.ended_at.isoformat() if run.ended_at else None,
+                },
+            )
+            closed.append(run.id)
+        if closed:
+            log.warning("startup.runs_interrupted", ids=",".join(str(i) for i in closed))
+        return closed
+
+
 def _publish_progress(run_id: int, outcome) -> None:
     """Write what the run has done **so far** onto its own row.
 

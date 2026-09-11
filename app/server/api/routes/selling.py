@@ -13,7 +13,6 @@ from ...domain.states import (
     TERMINAL_OFFER_STATES,
     Availability,
     OfferState,
-    RunState,
     TaskState,
     Verdict,
 )
@@ -668,7 +667,13 @@ def _newest_first():
 
 #: Run states where "what is it doing now" is still a live question. A completed run's last
 #: account is history; printing it as *current* is the board claiming work that finished.
-_LIVE_RUN_STATES = {RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING}
+#:
+#: The set itself lives in `services.selling`, which is where startup recovery reads it to
+#: decide which rows a dead process left standing. It was written out here, in
+#: `sellers.delete` and in the web's `LIVE_RUN_STATES` — four copies of one list, and a
+#: recovery that disagreed with any of them would leave a run live on a screen it had just
+#: closed.
+_LIVE_RUN_STATES = set(selling.LIVE_RUN_STATES)
 
 
 def _sellers_map(session: Session) -> dict[int, tuple[str, str | None]]:

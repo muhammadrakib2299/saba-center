@@ -50,6 +50,12 @@ _SOLD_AT = (
 SORTABLE = {
     "phone": Account.phone,
     "imported_at": Account.imported_at,
+    #: *Registered* is its own column since §213, and a column the server pages cannot be
+    #: ordered in the browser — sorting fifty rows the server already chose is the wrong
+    #: fifty. NULL sorts smallest in SQLite, so ``-register_time`` puts the 2,054 accounts
+    #: that arrived without a registration date last rather than first, which is where an
+    #: absent fact belongs.
+    "register_time": Account.register_time,
     "last_verified_at": Account.last_verified_at,
     "country_iso": Account.country_iso,
     "availability": Account.availability,
@@ -113,7 +119,26 @@ def _apply(stmt: Select, flt: AccountFilter) -> Select:
         stmt = stmt.where(Account.last_verified_at >= _stale_before())
     if flt.q:
         needle = f"%{flt.q.strip()}%"
-        stmt = stmt.where(or_(Account.phone.like(needle), Account.username.like(needle)))
+        #: **The holder's name is searched too**, and until §214 it was not.
+        #:
+        #: §185 took the name off the Inventory row on the reasoning that it is not how a
+        #: number is identified — and on the explicit promise, written into the column's own
+        #: comment, that it stayed findable because "`?q=` looks at it server-side". It did
+        #: not: this clause read `phone` and `username` only. On this installation that is the
+        #: wrong two fields to have chosen — **158 accounts carry a first or last name and 13
+        #: carry a username** — so the fact the operator was told to search for was the one
+        #: fact the search could not see, and it is on no list column either. Searched with
+        #: `ilike`, because a name is typed the way it is remembered rather than the way it
+        #: was stored: `phone` and `username` keep `like` (they are already lowercase, and a
+        #: digit has no case to fold).
+        stmt = stmt.where(
+            or_(
+                Account.phone.like(needle),
+                Account.username.like(needle),
+                Account.first_name.ilike(needle),
+                Account.last_name.ilike(needle),
+            )
+        )
     return stmt
 
 

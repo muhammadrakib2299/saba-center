@@ -43,6 +43,10 @@ from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
 from .services import app_settings, audit, settlement
 from .services import auth as auth_service
+
+# Aliased: `selling` in this module is already the *router* imported above, and shadowing
+# it with the service silently broke `include_router` at import time.
+from .services import selling as selling_service
 from .services.buyers import seed_buyers
 
 log = get_logger("app")
@@ -241,6 +245,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     recovery = settlement.recover()
     if any(recovery.values()):
         log.warning("startup.recovery", **{k: len(v) for k, v in recovery.items()})
+
+    # A run whose process died never wrote its own ending, so the row stayed `running` or
+    # `stopping` for ever — badged as live on three screens and blocking the connected
+    # account's removal, with nothing able to stop it. The third of the three recoveries this
+    # block does, and the last one that had no owner.
+    interrupted = selling_service.recover_abandoned_runs()
+    if interrupted:
+        log.warning("startup.runs_interrupted", count=len(interrupted))
 
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):

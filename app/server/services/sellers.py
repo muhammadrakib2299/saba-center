@@ -946,7 +946,6 @@ def delete_account(session: Session, phone: str, *, actor: str = "operator") -> 
     from sqlalchemy import delete, update
 
     from ..domain.phones import mask
-    from ..domain.states import RunState
     from ..infra.models import (
         AccountConversation,
         BuyerBalanceRow,
@@ -958,6 +957,10 @@ def delete_account(session: Session, phone: str, *, actor: str = "operator") -> 
         SyncRun,
     )
 
+    # Local, like everything else in this block: `selling` reaches back here for `open_seller`,
+    # so the two modules only ever see each other inside a call.
+    from . import selling
+
     row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
     if row is None:
         raise NotFoundError(f"No connected account {phone}.")
@@ -965,9 +968,9 @@ def delete_account(session: Session, phone: str, *, actor: str = "operator") -> 
         select(SellRun.id)
         .where(
             SellRun.seller_account_id == row.id,
-            SellRun.state.in_(
-                [RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING]
-            ),
+            # `selling.LIVE_RUN_STATES` — the one list, so this refusal and the startup
+            # recovery that clears such a run cannot disagree about what "still using it" means.
+            SellRun.state.in_(list(selling.LIVE_RUN_STATES)),
         )
         .limit(1)
     )

@@ -100,6 +100,13 @@ class AccountSummary(BaseModel):
     import_id: int | None
     imported_at: Utc
     register_time: Utc | None = None
+    reg_outcome: str | None = None
+    """How this number came to be an account, in the registrator's own word — ``registered``
+    (signed up fresh for us) · ``adopted`` (an account that already existed, taken over) ·
+    ``2fa`` / ``2fa_workable``. It has been on the drawer since P1 and nowhere on the list,
+    which is where the question is actually asked: the two kinds age differently, carry
+    different histories, and do not fetch the same price. It belongs beside
+    ``register_time``, which is present on exactly the rows that have it."""
     last_verified_at: Utc | None
     verify_result: str | None
     held_reason: str | None
@@ -250,6 +257,7 @@ class AccountSummary(BaseModel):
             import_id=account.import_id,
             imported_at=account.imported_at,
             register_time=account.register_time,
+            reg_outcome=account.reg_outcome,
             last_verified_at=account.last_verified_at,
             verify_result=account.verify_result,
             held_reason=account.held_reason,
@@ -310,11 +318,15 @@ class AccountDetail(AccountSummary):
     scrubbed_at: Utc | None = None
     """When this account was last cleared back to what a fresh signup looks like. An empty
     username on a cleared account is a fact about the clear, not a gap in the sidecar."""
-    reg_outcome: str | None = None
     reg_provider: str | None = None
     sidecar_country: str | None = None
     cost_cents: int | None = None
     # `notes` is inherited from `AccountSummary`, which carries it for the table's Note column.
+    # So is `reg_outcome` since §213, for the Inventory table's **Registered** column. Both were
+    # declared here once; a field that moves up to the summary has to leave here and leave the
+    # route's keyword list with it, or `AccountDetail(**base.model_dump(), reg_outcome=…)` is
+    # the same name twice and Python refuses the call outright. The good failure — the whole
+    # drawer 500s the moment it is forgotten, rather than quietly shadowing the parent.
     vault_path: str
     proxy: ProxyOut | None = None
     other_sessions_detail: list[dict] = Field(default_factory=list)

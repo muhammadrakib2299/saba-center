@@ -58,8 +58,14 @@ def test_the_note_column_is_off_the_sold_tab() -> None:
     assert block is not None, "the Sold tab's column list is not where it was"
     assert "noteColumn" not in block.group(1)
     # …and it is still on every other tab, which is the half this must not break.
-    tail = source[block.end() :]
-    assert re.match(r"\s*\[\.\.\.baseColumns, noteColumn\]", tail), tail[:80]
+    #
+    # Asserted by membership rather than by matching the branch letter for letter. It used to
+    # pin `[...baseColumns, noteColumn]` exactly, which made every later column an edit to this
+    # test: §213 split *Registered & imported* in two and put `importedColumn` in that list,
+    # and a test that fails for a column arriving is testing the line, not the rule.
+    other = re.match(r"\s*\[([^\]]*)\]", source[block.end() :])
+    assert other is not None, "the other tabs' column list is not where it was"
+    assert "noteColumn" in other.group(1), other.group(1)
 
 
 def test_a_sale_nobody_has_answered_yet_reads_waiting() -> None:

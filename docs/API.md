@@ -431,8 +431,16 @@ GET    /accounts/{phone}/conversations/export.csv   ?scan_id=  the same rows as 
                                      phone masked, formula-injection guarded
 ```
 
-Every account row carries `country_name`, `dial_code`, `proxy_health` and `register_time`
-beside the ISO code, so a screen never has to look them up.
+Every account row carries `country_name`, `dial_code`, `proxy_health`, `register_time` and
+`reg_outcome` beside the ISO code, so a screen never has to look them up. `reg_outcome` is how
+the number became an account in the registrator's own word — `registered` · `adopted` · `2fa` ·
+`2fa_workable` · null — and it moved up from `AccountDetail` in §214, because it is a fact about
+stock and stock is chosen from a list. `?sort=register_time` orders by it.
+
+`?q=` matches the **number, the username and the holder's first and last name** — substring,
+and case-insensitively for the two names. The names were missing until §214, which mattered
+more than it sounds: §185 had taken the holder's name off the Inventory row on the stated
+grounds that the search still found it.
 
 A manual sale writes the same rows an automated one does (a run, an offer with
 `source=manual`, a sale in integer cents) and marks the account sold through its own audited

@@ -16,35 +16,40 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 from `hostname` — not from memory. Replace this block each session rather than appending to it;
 the dated entries below are the history.*
 
-> **This is DESKTOP-IPQ2GLC**, at `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`. §194's rule
-> still holds: **code travels between the two machines, data and `.env` do not.**
+> **This is DESKTOP-1USL5GS**, at `D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation` — the
+> *other* machine from the one that wrote this block on the 10th. §194's rule still holds: **code
+> travels between the two machines, data and `.env` do not**, which is why every figure in the
+> second table below differs from the one it replaced.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
 | **Branch** | **`main`, and only `main`.** `dev` was deleted on 2026-09-11, locally and on `origin`, after `git diff main dev` came back empty — every PR through #24 is merged. Work commits to `main` directly now |
-| **Tests** | **The full chunked suite completed over the pulled tree**: **1,856 passed, 5 skipped, all six groups green** — the run §210 and §211 were owed. Plus 3 new this session, run alone. **1,859 tests across 168 files** |
-| **Gates** | `ruff check` and `ruff format --check` clean; `scan_secrets.py --tracked` clean; `npm run build` (`tsc -b && vite build`) clean |
-| **Schema** | **55 revisions, one root `83dddbc1496f`, one head `b7c5e91a04d2`** — no `down_revision` appears twice. This database is at the head |
+| **Tests** | **1,894 across 171 files**, by collection. The 1,859 this block claimed on the 10th was short by 14 before §214 added anything: it was reached by adding new tests to a chunked run's *passed* line, which excludes the 5 skipped. Counted with `--collect-only` from here on |
+| **Gates** | `ruff check` and `ruff format --check` clean; `tsc -b --force` and `npm run build` clean |
+| **Schema** | **55 revisions, one root `83dddbc1496f`, one head `b7c5e91a04d2`** — no `down_revision` appears twice. This database is at the head. §214 and §215 added none: both are reads of columns that already existed |
 | **Secrets** | `.env` and the logs untracked and gitignored; the purge of the two leaked strings from history is **still owed** and is the operator's to run |
 
 **This machine's data, 2026-09-11.**
 
 | | |
 |---|---|
-| **Stock** | **388 accounts** — **2 sellable**, 50 sold, 2 unverified, 334 quarantined. From **9 imports** |
-| **The books** | **976 sales / $596.22** — 974 verified, 2 refused, 0 blocked. TG-LioN **473 / $329.65**, TG GET **358 / $266.22**, BOT - STAR **145 / $0.35**. By source: `buyer_history` 971, `app` 5. **0 sales without a sentence, 0 sold accounts naming no offer** — §210's two migrations have run here |
-| **Connected** | **1 account**, `+880 1611 345818`, default, authorised |
-| **Refused by Telegram** | **396 open quarantine items** — 394 `dead_session`, 2 `bad_sidecar`, **0 `orphan_session`** |
-| **Exits** | **398 proxy rows** |
-| **The record** | **2,946 buyer messages**, 715 incoming ones the parser still cannot read (price lists, mostly — §207's `reread_unparsed` looks at them every pass) |
-| **The worker** | 2,295 done, 5 dead, 1 pending, **2 leased** — and **1 account lease still held** with nothing running: the power-cut shape. §211's `recover_stale_leases` gives both back at the next startup |
-| **The machine** | 8 GB. One suite at a time, not beside the app, not beside a `vite build`: group 1 took 5:49 here against 3:16 on the 10th with the other project's app open |
+| **Stock** | **2,292 accounts** — **1 sellable**, 60 sold, 5 `locked_2fa`, 2,226 set aside (2,225 of them `dead`). From **12 imports**. The page is 97% graveyard: the live working set is five numbers |
+| **Provenance** | **225 accounts say how they were made** — 100 `adopted`, 57 `registered`, 67 `2fa`, 1 `2fa_workable` — and each of those is exactly a row with a `register_time`. 158 carry a holder's name; **13** carry a username |
+| **The books** | **957 sales / $581.32** — 946 verified, 5 refused, 0 blocked. TG-LioN **458 / $315.55**, TG GET **353 / $264.22**, BOT - STAR **145 / $0.35**, NewOne **1 / $1.20**. By source: `buyer_history` 922, `app` 32, `manual` 3 |
+| **Connected** | **1 account**, `+880 1611 345818`, default |
+| **Quarantine items** | **4,936 open** — 4,514 `dead_session`, 297 `orphan_session`, 68 `legacy_marker`, 53 `orphan_sidecar`, 4 `bad_sidecar` |
+| **Exits** | **2,625 proxy rows** |
+| **The record** | **3,100 buyer messages**, 750 incoming ones the parser still cannot read (price lists, mostly — §207's `reread_unparsed` looks at them every pass) |
+| **The worker** | 5,377 done, 6 dead, **0 pending, 0 leased, 0 account leases held**. Clean: §211's recovery did its job on the last start |
+| **Runs** | 28, of which **run 25 has stood in `stopping` since 12:47 on the 10th** — the fault §215 fixes. It closes itself at the next startup |
+| **The machine** | 8 GB. One suite at a time, not beside the app and not beside a `vite build` |
 
-**Next, in order:** start the app (§211 and the scrub fix are in the tree, not in a running
-process), then *Sales → Reconcile* for §210's rebooking; the two items still open in
-[`TODO-NOW.md`](TODO-NOW.md) — no sellable stock, and the lanes under a real import.
+**Next, in order:** **start the app** — §214's column work and §213's hand-sale drawer have never
+been seen on screen, and starting is also what closes run 25 (§215). Then *Sales → Reconcile* for
+§210's rebooking, and the two items still open in [`TODO-NOW.md`](TODO-NOW.md): no sellable stock,
+and the lanes under a real import.
 
 ---
 
@@ -18828,3 +18833,185 @@ what `InventoryPage` imports.
 
 **Left open.** The app is not running, so this has been verified by the compiler and by reading,
 **not seen on screen**. It wants one hand sale run through it.
+
+## §214 — *Registered* and *imported* are two facts · 2026-09-11
+
+**Asked.** From Inventory → sellable, on the running app: split the joined first column; keep
+**Registered** leading; put **Imported** after *Worth* and before *Note*; show on the row whether
+the account is **adopted** or **registered**. Then read the whole page end to end — every table,
+the spacing, the search box, the filter bar, the paging, the drawers, *Sell by hand* — find the
+bugs and the gaps, and say what could be made automatic so there is less to click.
+
+**The column.** `dates` — *Registered & imported*, 150px, two stamps stacked in one cell,
+`sortable` on the import while its own heading led with the registration — is now `registered`
+(138px, first) and `imported` (122px, after *Worth*, before *Note*). On the **Sold** tab *Imported*
+rides in the slot *Worth* vacates, so the reading order is the same on both: everything about the
+number, then everything about the sale. The old `dates` key is left behind in whatever the View
+menu saved against it; both new keys are unknown to that store, so both default to shown — which
+is the right answer for a column just asked for.
+
+The `reg`/`imp` prefixes went with the split. They existed to tell two stamps apart inside one
+cell; with a heading over each column they were the same word printed twice on every row, for
+twenty-four pixels this table does not have. They and the import `#N` are still on the hover.
+
+**Adopted or registered was already in the database, and on no list.** `reg_outcome` has been on
+the account *drawer* since P1 — the wrong way round for a fact about stock, because stock is
+chosen from a table. It joins `AccountSummary` and draws as a small stamp under the registration
+date: **adopted** (info) · **registered** (neutral) · **2fa** / **2fa_workable** (warn) · nothing at
+all where the delivery never said.
+
+It is a real distinction rather than a label. On this machine: **100 adopted, 57 registered, 67
+`2fa`, 1 `2fa_workable`**, and `reg_outcome` is set on *exactly* the rows that carry a
+`register_time` — the two are present and absent together, which is what puts them in one cell.
+Ten of the adopted last verified as *shared* against two of the registered, and the books say
+buyers pay for the difference: **58 adopted sales averaged $0.73 against 17 registered at $0.47**.
+
+`register_time` also joins `SORTABLE`. The list is server-paged, so ordering it in the browser
+reorders the fifty rows the server already chose — the wrong fifty. NULL sorts smallest in SQLite,
+so `-register_time` puts the 2,054 rows with no registration date last, which is where an absent
+fact belongs. The CSV export carries `reg_outcome` beside `registered_at`: a column the table shows
+and the export drops is a spreadsheet that cannot answer what the screen has just taught the
+operator to ask.
+
+**One fault introduced, and caught by the tests rather than by reading.** `reg_outcome` moving up
+to `AccountSummary` made `AccountDetail(**base.model_dump(), reg_outcome=…)` the same keyword
+twice, and Python refuses that call outright — **every account drawer 500s**. The identical note
+was already in that call about `notes`; it now names both, and the field is declared once, on the
+summary. `test_api.py::TestInventory` and the three drawer tests went red the moment it happened.
+
+### Five faults found while reading the page, all fixed
+
+1. **The holder's name was searchable nowhere.** §185 took it off the Inventory row on the
+   reasoning that it is not how a number is identified — and on the explicit promise, written into
+   the column's own comment, that it stayed findable because *"`?q=` looks at it server-side."* It
+   did not: `_apply` matched `phone` and `username` and nothing else. Those are the wrong two
+   fields for this stock — **158 accounts carry a first or last name, 13 carry a username** — so
+   from §185 the fact the operator was told to search for was the one fact the search could not
+   see, and it is on no column either. `first_name`/`last_name` join the clause, matched `ilike`
+   because a name is typed as it is remembered; `phone` and `username` keep `like`, being already
+   lowercase with no case to fold. The placeholder said *Number or username* and now names all
+   three.
+2. **Every keystroke in the search box was a full server query.** Nothing debounced it: typing a
+   twelve-digit number fired twelve requests, each one a `LIKE '%…%'` over all 2,292 accounts (a
+   leading wildcard, so no index can help), a `COUNT` of the same, a readiness pass over the page
+   it returned and a sales join on top — and eleven of the twelve were thrown away before they
+   landed. Each also cleared the row selection, because this page drops it whenever the URL moves.
+   The box keeps up with the typing and the **request waits 220ms for a pause**; clearing is never
+   delayed, because the ✕ is a deliberate act with one obvious result. In `components/table.tsx`
+   and only for tables whose parent handles the search — one the browser answers is free, and
+   delaying a free answer is the only way to make it feel slow.
+3. **A page number past the end was a dead end.** `page` lives in the URL and `pages` comes from
+   the answer, so the two part company whenever the answer shrinks under a page number that was
+   fine when it was written: stock sells, a fate is applied to a batch, the twenty-second poll
+   returns fewer, a link from yesterday is opened today. The table then went empty and *every*
+   part of the screen misreported it — the empty state blamed the filters and offered to clear
+   them, `PageRange` read `101–20 of 20 accounts`, and the stepper was not merely wrong but
+   **gone**, because it draws nothing at one page. There was no control left on screen to get back
+   with; the ways out were *Clear filters*, which throws away the tab and every filter, and the
+   address bar. It now walks back to the last page that exists — once the answer is this query's
+   own, and never at `total === 0`, which is a genuinely empty result and belongs to the empty
+   state.
+4. **A sort was being counted as a filter.** `hasFilters` excluded `page`/`sort`/`size` but not
+   `col.sort` — the sorts the server cannot do, *Worth* and *Ready* — or `run`, the console open
+   over the table. Either one present on a tab that is legitimately empty turned *"No accounts
+   yet"* into *"No accounts match these filters · Try clearing a filter"*, with a button that
+   clears the whole view and changes nothing about why the table is empty.
+5. **A run whose process died stood live for ever** — reported by the operator mid-session and
+   written up on its own below.
+
+**And two stale comments, which in a file this heavily annotated is a fault rather than
+untidiness.** The block above `readyRows` was headed *"what the page ticks"* and said the ready
+rows *"are ticked on arrival"* — eight lines above the note recording that the operator had exactly
+that taken out on 2026-09-07 — and `selectionNote`'s comment opened with the same claim. The file
+told a reader the opposite of what it does, about the one behaviour the operator had reversed by
+name.
+
+**What the split costs, measured.** The table's scroll threshold goes from **1,290px to 1,400px**.
+Widths are floors and not caps — `border-collapse` with no `table-fixed` — so nothing clips; the
+table starts scrolling sideways sooner, which is the trade §208 settled in favour of scrolling over
+dropping columns. *Registered* is 138px and *Imported* 122px, down from the 146/132 first drafted.
+
+**Left open.** **None of the column work has been seen on screen.** The operator started the app
+before the change and stopped it after, so the server that was running was the old Python and
+`reg_outcome` was never on the wire. It wants a start and one look at Inventory → sellable — and
+with it §213's hand-sale drawer, which has never been seen either.
+
+**Not built, and worth having.** Bulk actions are capped at one page: the selection is cleared
+whenever the page changes, by design — the floating bar must not act on rows nobody can see — so
+setting aside the 2,225 dead accounts here is twelve rounds at 200 a page, and `BulkAction.phones`
+caps at 500 anyway. A *"select all N matching this view"*, paging the phones the way the CSV export
+already does and sending them in batches, is the one change on this page that would remove real
+clicking rather than shuffle it.
+
+---
+
+## §215 — The run that stood live for nineteen hours · 2026-09-11
+
+**Asked.** Mid-session, while §214 was being written up: *"http://127.0.0.1:8765/runs from
+yesterday started 19h ago running maybe it stuck hangable fix this also"*.
+
+**It was stuck, and the row was the only thing left.** `sell_runs` 25, state `stopping`,
+`stop_reason` `stop_requested`, `ended_at` NULL, started 2026-09-10T12:47:44Z. Its four offers had
+all finished — three `sold`, one `needs_attention`/`unknown` — the last of them settling at
+**12:49:59Z**, and all four accounts were long since resolved (three `sold`, one set aside as
+`dead`). No task was pending or leased. Nothing was hanging: the work was done and the bookkeeping
+was not.
+
+**Why it could never end.** A run's ending is written by the run's **own task**, in the block after
+its loop. A process that dies mid-run never reaches it — a power cut here, or the window closed —
+so the row keeps whatever live state it held and nothing ever looks at it again. §211 gave back the
+leases such a death leaves behind and §212 the half-finished settlements; the run row was the one
+thing with no owner.
+
+**It was not cosmetic.** A live run state is read in four places and every one went on believing
+it: the board and the console poll it every 1.5s for ever, Inventory badges a pulsing *Live runs ·
+1* that never goes out, and `sellers.delete` **refuses to remove the connected Telegram account**
+while one stands — *"A sale (run 25) is still using …. Let it finish, or stop it, then delete the
+account."* Neither was possible. *Stop* asks a process that is gone, and `request_stop` on a run
+already `stopping` sets it to `stopping` again.
+
+**And 25 died in the mild state.** `sellers_running` — the rule that keeps two runs out of one
+buyer chat — asks for `RunState.RUNNING` alone. A process that had died a few seconds earlier,
+with the run still `running`, would have left the connected Telegram account unable to start any
+run at all, for ever, with nothing able to release it. The same sweep covers both.
+
+**The fix is a third startup recovery, beside the two that already exist.**
+`selling.recover_abandoned_runs()` runs from `main.py` next to `worker.recover_stale_leases()` and
+`settlement.recover()`. Safe there for exactly the reason account leases are: one app, one data
+directory, one port — a run in flight when *this* process starts belonged to a process that no
+longer exists.
+
+Two details, each the difference between closing the row and closing it honestly:
+
+* **The counters are recomputed from the offers.** `_publish_progress` writes them after each
+  account and the *final* tally is the closing block's job, so an abandoned run under-reports
+  itself — run 25's row read **0 sold · 4 unknown over three settled sales**. The offers carry the
+  verdicts, so the arithmetic the closing block does is done here instead.
+* **`ended_at` is the last thing the run actually did**, not `utcnow()`. Stamping the restart would
+  draw a nineteen-hour run on the board. Its newest offer is the last moment the run is known to
+  have been alive; a run that died before making one falls back to its start.
+
+`stop_reason` becomes **`interrupted`** even where the row already said `stop_requested`: a run the
+operator asks to stop finishes the account it is on and then ends itself, and this one did neither.
+The audit keeps `run.stop_requested` where it happened, and a new `run.interrupted` entry records
+the close, so nothing about what was asked is lost by saying what occurred. `STOP_REASON_WORDS`
+gains the sentence — *"stopped — the app closed while it was running"* — because without it the
+board falls through to `reason.replace(/_/g, " ")` and prints the bare column name.
+
+**One list, not four.** `{QUEUED, RUNNING, PAUSED, STOPPING}` was written out in
+`api/routes/selling.py`, in `sellers.delete` and in the web's `LIVE_RUN_STATES`. A recovery that
+disagreed with any of them would leave a run live on a screen it had just closed, so the set is
+`selling.LIVE_RUN_STATES` now and the two server copies read it.
+
+**One trap, hit and fixed.** `main.py` already imports a `selling` — the *router*. Adding the
+service under the same name shadowed it and broke `include_router` at import time, so the whole app
+failed to build. It is `selling_service` there.
+
+**Checked.** 8 new tests, **7 verified red first** — the eighth is the control that states the
+fault (the row stands open until something closes it). They cover the close, the reason, the
+recomputed counters, the honest `ended_at`, that a completed run is left alone, that a second pass
+finds nothing, and that the connected account can be deleted again.
+
+**What the operator will see.** Nothing to do by hand: the next time the app starts, run 25 closes
+itself and the board reads *stopped — the app closed while it was running*, ended 12:49 on the
+10th, **3 sold** rather than 0.

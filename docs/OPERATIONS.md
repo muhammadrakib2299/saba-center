@@ -92,6 +92,19 @@ console (`/inventory?run=<id>`), or `POST /sell/runs/{id}/stop`. It finishes the
 settlement, and halts: a run is never abandoned half-way through the one-way door. Read the last three transcripts. If a verdict was wrong, check whether it
 caused a sign-out (`offers.signed_out`), disable the marker that matched, then resume.
 
+**A run says it is still going and nothing is happening.** Look at when it last did anything
+rather than at its state: if the newest offer on that run settled long ago, its **process is
+gone** — the app was closed, or the power went — and the row was left standing because a run's
+ending is written by the run's own task. There is nothing to stop and nothing to wait for.
+**Restart the app**: `selling.recover_abandoned_runs()` closes every such row at startup
+(§215), recomputes its counters from its offers and stamps `ended_at` with the last thing the
+run actually did. It reads *stopped — the app closed while it was running* afterwards.
+
+Until it is restarted, a standing run is not merely untidy: the board and the console poll it,
+Inventory badges it as live, and **the connected Telegram account cannot be deleted** while one
+is open (*"A sale (run N) is still using …"*). Pressing **Stop** does not help — that asks a
+process that no longer exists.
+
 **A buyer's column is empty, or its freshness says `never`.** Open Prices and read the
 per-buyer pill first — `never` means nothing has ever parsed for that buyer, which is a
 different problem from a stale number. Then hit its own refresh and check the log for

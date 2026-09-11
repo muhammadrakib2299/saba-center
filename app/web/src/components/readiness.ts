@@ -79,6 +79,11 @@ export const STOP_REASON_WORDS: Record<string, string> = {
   // the run stops on the first one rather than spending the rest of the selection (D70).
   buyer_unavailable: "stopped — the buyer is under maintenance",
   manual: "recorded by hand",
+  // Written by startup recovery, never by a run: the app was closed (or the power went) while
+  // this one was going, so it never wrote its own ending and the next start closed it. Without
+  // a word here the board would fall through to `reason.replace(/_/g, " ")` and print the bare
+  // column name at the operator, which is the thing `STOP_REASON_WORDS` exists to stop.
+  interrupted: "stopped — the app closed while it was running",
 };
 
 export function stopReasonWords(reason: string | null | undefined): string | null {

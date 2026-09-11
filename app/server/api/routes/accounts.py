@@ -299,6 +299,11 @@ def export_csv(
             "proxy_health",
             "imported_at",
             "registered_at",
+            # How the number became an account — `registered` · `adopted` · `2fa` · blank.
+            # On the row since §213; a column the table shows and the export drops is a
+            # spreadsheet that cannot answer a question the screen just taught the operator
+            # to ask.
+            "reg_outcome",
             "import_id",
         ]
     )
@@ -320,6 +325,7 @@ def export_csv(
                 health.get(account.proxy_id, "") if account.proxy_id else "",
                 account.imported_at.isoformat(),
                 account.register_time.isoformat() if account.register_time else "",
+                account.reg_outcome or "",
                 account.import_id or "",
             ]
         )
@@ -454,13 +460,13 @@ def get_account(
         dialogs=account.dialogs or {},
         dialogs_at=account.dialogs_at,
         scrubbed_at=account.scrubbed_at,
-        reg_outcome=account.reg_outcome,
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
         cost_cents=account.cost_cents,
         # `notes` arrives in `**base.model_dump()` now that the row model carries it for the
-        # table's Note column. Passing it again here is the same value twice, which Python
-        # rejects outright — the good failure, caught the moment the field moved up.
+        # table's Note column — and `reg_outcome` does too since §213, for Inventory's
+        # **Registered** column. Passing either again here is the same value twice, which
+        # Python rejects outright — the good failure, caught the moment the field moved up.
         # Derived, not the stored column. `accounts.vault_path` is absolute and was written
         # by whichever machine imported the account -- on this installation all 226 rows still
         # name a path that does not exist here (§189). Nothing ever *opens* it; every real

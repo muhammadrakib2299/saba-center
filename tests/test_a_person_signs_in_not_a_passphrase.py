@@ -281,13 +281,10 @@ def test_the_lockout_survives_a_restart_of_the_in_memory_counters(client) -> Non
 
 
 def test_a_locked_vault_asks_for_the_passphrase_as_well(client) -> None:
+    """The one-call shape still works: both secrets together, in at once."""
     _unlock(client)
     _claim(client)
     auth.lock()
-
-    without = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
-    assert without.status_code == 401
-    assert without.json()["code"] == "auth.vault_locked"
 
     wrong = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase="not-the-passphrase")
     assert wrong.status_code == 401
@@ -298,6 +295,187 @@ def test_a_locked_vault_asks_for_the_passphrase_as_well(client) -> None:
     assert right.json()["unlocked"] is True
     assert right.json()["authenticated"] is True
     assert client.get("/api/v1/accounts").status_code == 200
+
+
+# --------------------------------------------------- two steps, one secret each (§216)
+
+
+def _vault_step(client: TestClient, passphrase: str, pending_id: str | None = None):
+    body: dict = {"passphrase": passphrase}
+    if pending_id is not None:
+        body["pending_id"] = pending_id
+    return client.post("/api/v1/auth/vault", json=body, headers=CSRF)
+
+
+def test_the_password_alone_opens_the_passphrase_step_and_finishes_it(client) -> None:
+    """Username and password first; the passphrase on a screen of its own, and then in."""
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+
+    first = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["vault_required"] is True
+    assert body["vault_pending_id"]
+    assert body["authenticated"] is False
+    assert body["unlocked"] is False
+    assert body["login_required"] is False, "the form must not redraw itself behind the step"
+    assert body["twofa_required"] is False
+    # The step survives a refetch of /session: the pending cookie carries it, as 2FA's does.
+    assert client.get("/api/v1/auth/session").json()["vault_required"] is True
+
+    wrong = _vault_step(client, "not-the-passphrase")
+    assert wrong.status_code == 401
+    assert wrong.json()["code"] == "auth.locked"
+    # Still on the step, not thrown back to the password.
+    assert client.get("/api/v1/auth/session").json()["vault_required"] is True
+
+    right = _vault_step(client, TEST_PASSPHRASE)
+    assert right.status_code == 200, right.text
+    assert right.json()["authenticated"] is True
+    assert right.json()["unlocked"] is True
+    assert client.get("/api/v1/accounts").status_code == 200
+
+
+def test_the_first_step_of_a_good_sign_in_is_not_written_down_as_a_failure(client) -> None:
+    """The whole reason the step is server-side.
+
+    Reading the old 401 `vault_locked` as "now ask for the passphrase" would have stamped a
+    FAILED row, an `auth.login_failed` audit row and a tick on `failed_login_count` onto
+    *every* successful sign-in. Nothing failed here, so nothing is written down.
+    """
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+    before = len(_events())
+
+    _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
+    assert len(_events()) == before, "a step is not an attempt"
+
+    _vault_step(client, TEST_PASSPHRASE)
+    after = _events()
+    assert len(after) == before + 1
+    assert after[-1].status == "success"
+    with session_scope() as session:
+        owner = session.query(User).filter_by(username_key="rakib").one()
+        assert (owner.failed_login_count or 0) == 0
+
+
+def test_a_wrong_passphrase_on_the_step_is_counted_against_the_name(client) -> None:
+    """What the single form did, the step still does: the person behind it is known."""
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+
+    _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
+    assert _vault_step(client, "not-the-passphrase").status_code == 401
+
+    events = _events()
+    assert events[-1].status == "failed"
+    assert events[-1].reason == "bad_passphrase"
+    with session_scope() as session:
+        owner = session.query(User).filter_by(username_key="rakib").one()
+        assert owner.failed_login_count == 1
+
+
+def test_the_passphrase_step_cannot_be_reached_without_the_password(client) -> None:
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+    refused = _vault_step(client, TEST_PASSPHRASE, pending_id="not-a-real-pending-id")
+    assert refused.status_code == 409
+    assert client.get("/api/v1/auth/session").json()["unlocked"] is False
+
+
+def test_the_code_step_refuses_a_sign_in_that_still_owes_the_passphrase(client) -> None:
+    """Skipping a door is not a wrong code, and must not cost one of the five."""
+    _unlock(client)
+    _claim(client)
+    secret, _codes = _enrol(client)
+    client.post("/api/v1/auth/logout", headers=CSRF)
+    auth.lock()
+
+    first = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
+    assert first.json()["vault_required"] is True
+    early = client.post("/api/v1/auth/2fa/verify", json={"code": twofa.totp(secret)}, headers=CSRF)
+    assert early.status_code == 409
+
+    stepped = _vault_step(client, TEST_PASSPHRASE)
+    assert stepped.status_code == 200, stepped.text
+    assert stepped.json()["vault_required"] is False
+    assert stepped.json()["twofa_required"] is True
+    assert stepped.json()["twofa_pending_id"], "the code step gets an id of its own"
+    verified = client.post(
+        "/api/v1/auth/2fa/verify", json={"code": twofa.totp(secret)}, headers=CSRF
+    )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["authenticated"] is True
+
+
+def test_a_pending_id_is_spent_by_the_step_it_belongs_to(client) -> None:
+    """The id handed out after the password does not survive the passphrase that used it."""
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+    pending_id = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None).json()[
+        "vault_pending_id"
+    ]
+    assert _vault_step(client, TEST_PASSPHRASE, pending_id).status_code == 200
+    assert auth.pending_stage(pending_id) is None
+    replayed = _vault_step(client, TEST_PASSPHRASE, pending_id)
+    assert replayed.status_code == 409
+
+
+def test_starting_over_throws_the_half_finished_sign_in_away(client) -> None:
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+    pending_id = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None).json()[
+        "vault_pending_id"
+    ]
+    assert client.post("/api/v1/auth/logout", headers=CSRF).status_code == 200
+    assert auth.pending_stage(pending_id) is None
+    assert client.get("/api/v1/auth/session").json()["login_required"] is True
+
+
+def test_the_vault_screen_checks_the_key_even_once_the_vault_is_open(client) -> None:
+    """Another browser opened it between the two screens. The field still means something.
+
+    The process already holds the data key, so there is nothing left to unwrap — and the
+    shape this replaced simply signed the person in. A screen that asks for a secret and
+    accepts anything is a screen that lies, so the key is verified against the stored
+    wrapped key without disturbing what the process holds.
+    """
+    _unlock(client)
+    _claim(client)
+    auth.lock()
+
+    _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
+    # Somebody else opens the vault while this browser sits on the key screen.
+    with session_scope() as session:
+        auth.unlock(session, TEST_PASSPHRASE)
+    assert client.get("/api/v1/auth/session").json()["unlocked"] is True
+
+    wrong = _vault_step(client, "not-the-passphrase")
+    assert wrong.status_code == 401
+    assert wrong.json()["code"] == "auth.locked"
+    assert client.get("/api/v1/auth/session").json()["unlocked"] is True, "still open for everyone"
+    assert client.get("/api/v1/me").status_code == 401, "and this browser is still outside"
+
+    right = _vault_step(client, TEST_PASSPHRASE)
+    assert right.status_code == 200, right.text
+    assert right.json()["authenticated"] is True
+
+
+def test_an_open_vault_skips_the_step_entirely(client) -> None:
+    """One person's passphrase opens it for everyone: the second browser is asked once."""
+    _unlock(client)
+    _claim(client)
+    straight = _login(client, "rakib", TEST_OWNER_PASSWORD, passphrase=None)
+    assert straight.status_code == 200, straight.text
+    assert straight.json()["authenticated"] is True
+    assert straight.json()["vault_required"] is False
 
 
 def test_locking_the_vault_ends_every_session(client) -> None:

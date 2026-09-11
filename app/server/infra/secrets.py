@@ -196,7 +196,7 @@ def unwrap_key(wrapped: WrappedKey, passphrase: str) -> bytes:
         dek = _open(wrapped.recovery, passphrase, pepper=b"")
     if dek is None:
         raise LockedError(
-            "That passphrase does not unlock the vault. Check for a stray character — "
+            "That vault key does not unlock the vault. Check for a stray character — "
             "surrounding spaces are ignored, but anything else counts."
         )
     return dek

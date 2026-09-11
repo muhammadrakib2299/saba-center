@@ -27,7 +27,32 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 Two credentials, two jobs. The **vault passphrase** unwraps the data key for the process —
 it is the access key to the machine's secrets and it stays exactly that
 ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)). A **person** signs in with their username
-or email and their own password, and that is what a session names. A session is still an
+or email and their own password, and that is what a session names.
+
+> **On screen it is called the vault key.** The operator asked for that word, and every
+> string a browser renders uses it. The wire does not: the field is `passphrase`, the
+> `login_events` reason is `bad_passphrase`, the environment variable is `TGSELL_PASSPHRASE`
+> and the CLI flag is unchanged. One word for the person, one for the protocol — renaming a
+> field across forty tests and a CLI would buy nothing anyone can see (**§216**).
+
+**A sign-in ends on the lock screen** for anyone who has a PIN (**§217**): `/auth/login`
+and `/auth/vault` hand back a session with `screen_locked` already true, and the PIN is what
+opens it. Somebody with no PIN signs straight in — a locked screen with no key to it is a
+bricked session, not a secure one.
+
+**A locked screen may reach exactly three routes** — `/auth/session`, `/auth/screen/unlock`
+and `/auth/logout` — and everything else answers `403 auth.screen_locked` (**D80**). A 403 and
+never a 401: the session is perfectly valid and a browser that threw its cookie away over this
+would turn a curtain into a sign-out. The check is one line in `require_operator`, because a
+lock the browser is trusted to draw is a lock devtools steps round.
+
+**The browser is asked for one secret per screen** (**§216**). `/auth/login` takes the
+username and password alone; a shut vault comes back as `vault_required` with a pending id,
+and `/auth/vault` takes the key on a screen of its own. That split is a server step rather
+than a client trick for one reason: answering a passphrase-less login with `401
+auth.vault_locked` — which is what it did — wrote a `FAILED / vault_locked` row, an
+`auth.login_failed` audit row and a tick on `failed_login_count` for what is now the
+ordinary first half of *every* sign-in. Nothing fails there, so nothing is written down. A session is still an
 `HttpOnly`, `SameSite=Strict` cookie held in memory; mutating requests also require
 `X-Requested-With: tg-sell` and a localhost `Host` — together these defeat classic CSRF and
 DNS rebinding, the realistic browser-borne attacks on a localhost service. The server binds to
@@ -77,29 +102,47 @@ surface is described at `/api/openapi.json` and browsable at `/api/docs`.
 ```
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
-                                   users_exist, login_required, claim_required, user,
+                                   vault_required, vault_pending_id, screen_locked,
+                                   screen_pin_set, users_exist,
+                                   login_required, claim_required, user,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
                                    (never an invented city), `device` a coarse "Chrome on
                                    Windows" from the User-Agent
-POST /auth/setup   {passphrase, username?, email?, phone?, password?, full_name?}
+POST /auth/setup   {passphrase, username?, email?, phone?, password?, full_name?, pin?}
                                    → first run only: the passphrase that protects the vault
-                                   and, given the owner fields, the owner in the same call.
-                                   The older passphrase-only shape still works; the screen
-                                   then invites a claim
+                                   and, given the owner fields, the owner in the same call —
+                                   with their screen PIN, which the first-run screen always
+                                   sends (§217). The session it hands back is **not** locked:
+                                   a first run that ends on its own lock screen is a joke at
+                                   the operator's expense; every sign-in after it is. The
+                                   older passphrase-only shape still works; the screen then
+                                   invites a claim
 POST /auth/unlock  {passphrase}   → opens the vault for the process. With no people yet this
                                    is the whole sign-in and a session comes back; with people
                                    it issues nothing and the response says `login_required`
 POST /auth/login   {identifier, password, passphrase?}
                                    → cookie. `identifier` is a username or an email, either
-                                   case; `passphrase` is needed only while the vault is
-                                   locked (401 `auth.vault_locked` says so). A wrong pair is
-                                   401 `auth.invalid_credentials` and says nothing more; too
-                                   many of them are 429 `auth.rate_limited` for the lockout
-                                   window. Every attempt is written to `login_events`. A
-                                   person with a second factor gets `twofa_required` and a
-                                   `twofa_pending_id` back and finishes at /2fa/verify
+                                   case. A wrong pair is 401 `auth.invalid_credentials` and
+                                   says nothing more; too many of them are 429
+                                   `auth.rate_limited` for the lockout window. Every attempt
+                                   is written to `login_events`. When the password is right,
+                                   one of three endings, and the pending cookie carries
+                                   whichever it is: a session · `vault_required` with a
+                                   `vault_pending_id` (the vault is shut and no `passphrase`
+                                   was sent — /auth/vault next) · `twofa_required` with a
+                                   `twofa_pending_id` (/2fa/verify next). Sending
+                                   `passphrase` here still does the whole thing in one call
+                                   (the CLI and the tests do); the gate never does (§216)
+POST /auth/vault   {passphrase, pending_id?}
+                                   → the second step, for a password proven a moment ago.
+                                   Needs a `vault`-stage pending id — its own or the pending
+                                   cookie's — or 409. Ends where /auth/login ends: a cookie,
+                                   or `twofa_required`. A wrong passphrase is 401
+                                   `auth.locked`, counted against that name as a
+                                   `bad_passphrase` row, and leaves the step standing so it
+                                   can be retyped
 POST /auth/claim   {username, email, phone, password, full_name?}
                                    → the first person becomes the owner of an installation
                                    that has a vault and nobody. Once: 409 afterwards. Every
@@ -109,7 +152,31 @@ POST /auth/logout                  → ends this browser's session and stamps `l
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has
 POST /auth/lock                    → drops the key from memory and ends **every** session.
-                                   Needs `vault.lock` (owners and admins); audited
+                                   Needs `vault.lock` (owners and admins); audited. Lives in
+                                   the account menu, not on the rail: the rail's padlock is
+                                   the *screen* lock below (**§217**)
+POST /auth/screen/lock             → covers **this** session's screen. Instant and asks
+                                   nothing; 409 `auth.no_screen_pin` until a PIN exists.
+                                   Not the vault lock: the process keeps the data key, the
+                                   worker keeps running, other sessions never notice
+POST /auth/screen/unlock  {pin} | {password}
+                                   → the PIN, or the account password when the PIN is
+                                   forgotten — not a weaker door, since whoever holds the
+                                   password can open a session of their own at /auth/login,
+                                   and from §217 a sign-in *ends* on this screen, so signing
+                                   out is a loop rather than an escape. Five wrong tries of
+                                   either kind end the session; the account is untouched. One
+                                   of the three routes a covered screen may reach, so it needs
+                                   no authenticated principal, only the cookie
+GET  /auth/screen/pin              → {pin_set, pin_set_at, locked}
+PUT  /auth/screen/pin  {password, pin}
+                                   → choose or change it. Exactly five digits, not one digit
+                                   repeated and not a run; the account password is asked for
+                                   the same reason `/2fa/setup` asks for it
+DELETE /auth/screen/pin  {password}
+                                   → give it up. Any locked session of that person is let
+                                   back in, so removing it from one window cannot strand
+                                   another
 POST /auth/2fa/verify              {code, pending_id?} → the second step. With `pending_id`
                                    (or the pending cookie) it finishes a person's sign-in
                                    against *their* sealed factor — a TOTP code or one of

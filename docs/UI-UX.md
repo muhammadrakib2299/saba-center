@@ -1840,8 +1840,8 @@ device), from (the address, *this machine* for loopback, or the lockout if there
 them the last twenty attempts in the shared `LoginEventsTable` and the devices seen in thirty
 days with a copyable address. All of it the person's own, by construction.
 
-**A passphrase-only session gets the same card with an empty seat**: a dashed ring where the
-picture goes, *Nobody yet* stamped *passphrase session*, three sentences on what claiming
+**A vault-key-only session gets the same card with an empty seat**: a dashed ring where the
+picture goes, *Nobody yet* stamped *vault-key session*, three sentences on what claiming
 changes and what it does not, and the one button that fills the seat. This is the page a person
 goes to when they wonder who the app thinks they are; the answer belongs here with its remedy,
 not in a grey box.
@@ -1908,14 +1908,80 @@ Each of those replaced something that did not work on the operator's own log:
   it. A key with no value says less than no key at all.
 * **A `Run` column that was an em dash fifty times.**
 
+### 4.13 The gate — set up, sign in, the vault key, the code
+
+*Everything in front of the shell. `features/account/Gate.tsx`, §216.*
+
+**One secret per screen.** The old form asked for a username, a password *and* the vault key at
+once, and a refusal never said which of the three was wrong. Now the password says who you are;
+if that lands and the vault is shut, a screen of its own asks for the key. That split is a real
+server step, not a client trick — see **D79** for why, and what it would otherwise have written
+into `login_events`.
+
+**Two columns, not a card adrift.** 840px wide with a **482px floor**, so the code step — one
+field and a button — is the same shape as the owner step's six fields rather than a letterbox.
+The left column is the rail's own dark paper in both themes, carrying the mark, one sentence on
+what the screen is for, the step rail, and the only two facts worth printing at a door:
+`127.0.0.1 only · Chrome 152 on Windows`, read from `/auth/session` and never invented. Below
+`md` the dark column becomes a brand strip and the step rail becomes a dot row.
+
+**The step rail grows honestly.** It draws the doors this browser is being asked to open, as it
+learns them: *Your account · The vault* while the vault is shut, and *Your code* appended when
+the server says a factor is owed. A one-step sign-in draws no rail at all.
+
+**First run is three steps** — the owner and their PIN · the vault key, **typed twice**, with a
+length-and-variety strength read · a review, where the one irreversible button sits behind *I
+have written the vault key down somewhere safe*. The owner comes first because "create your
+account" is the least alarming way to start, and it puts *there is no recovery* immediately
+before the button that cannot be taken back. The old single form had no confirm box at all.
+
+**The word on screen is the vault key.** The wire, the database and the CLI still say
+`passphrase`; renaming a field across forty tests and a CLI flag buys nothing a person can see.
+
+### 4.14 The screen lock
+
+*A curtain over your own session. `features/account/ScreenLock.tsx`, §217, **D80**.*
+
+**Two locks, and they are not the same lock.** The rail's padlock covers *this* screen —
+instantly, on a click or `Ctrl+Shift+L`, with no dialog, because a lock you have to agree to is
+a lock nobody uses. The *vault* lock drops the data key and ends everyone's session; it lives in
+the account menu beside *Sign out*, where an action with that reach belongs, and it kept its
+confirmation.
+
+**What it draws:** the mark, `SCREEN LOCKED`, the time and the date, the PIN field, *Unlock*,
+and two ways out — *Forgotten it? Use your password* and *Sign out*. Nothing else. **No name**:
+a locked screen that says whose desk it is has told a passer-by something for nothing. **No
+reassurance paragraph** either; the app is still running and nobody was asking.
+
+**The address bar goes with it.** Locking on `/inventory?availability=sellable` left that
+address standing over a lock screen — contradicting what was drawn and naming what the last
+person was doing. It reads `/locked` now; the page is remembered in `sessionStorage` and
+unlocking lands back on it, filters and all. Signing out clears it to `/`.
+
+**And the shell is not built behind it.** The gate draws the lock *instead of* the shell, so
+nothing of the session's data is left in the DOM, and the polls and the live stream stop on
+their own.
+
+**Every sign-in ends here** for anyone holding a PIN: password → vault key → lock screen → PIN →
+the portal. Somebody with no PIN signs straight in, and the first run's own session is never
+locked.
+
 ## 5. Forms
 
-**Every password and passphrase field carries an eye** (`SecretInput`, 2026-09-05, §157) —
-show me what I typed, then hide it again. The sign-in form asks for two long secrets when the
-vault is shut, and a passphrase entered blind and wrong costs one of the vault's five
-attempts. The eye is a real button, named and `aria-pressed`, and a mouse click on it keeps
-the caret in the field. The one field that starts revealed is the password an owner types to
-hand to somebody else.
+**Every password and vault-key field carries an eye** (`SecretInput`, 2026-09-05, §157) —
+show me what I typed, then hide it again. A key entered blind and wrong costs one of the
+vault's five attempts, and since §216 the gate never asks for two long secrets on one screen,
+so the eye is about the one field in front of you rather than about telling two apart. The eye
+is a real button, named and `aria-pressed`, and a mouse click on it keeps the caret in the
+field. The one field that starts revealed is the password an owner types to hand to somebody
+else. It also **says when Caps Lock is on** (§216, opt-in and only the gate asks): two long
+secrets typed blind is how a wrong key costs an attempt that was never a guess.
+
+**The PIN fields mask with asterisks** (§217). `type="password"` draws whatever dot the browser
+fancies and `-webkit-text-security` offers disc, circle and square and nothing else, so the
+field holds the mask and the digits live in React state beside it. Five characters, so the
+field is either full or not — which is the whole reason the PIN has one length rather than a
+range.
 
 
 - Labels above inputs, one column, grouped, help text under the field.

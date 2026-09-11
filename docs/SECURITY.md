@@ -218,6 +218,26 @@ Limits exist to protect *us*:
   not a backoff. Stronger than a delay against a local process that cannot restart the app,
   and worth stating precisely because the difference matters to anyone reasoning about one
   that can. Two-factor, when enrolled, has the same 5-attempt ceiling.
+- **The screen lock is a session state, not a screen state** (**D80**, **§217**). A PIN kept
+  in `localStorage` is defeated by a reload; this one lives on the session, so `require_operator`
+  refuses every route but the three that undo it, the curtain survives F5 and a second tab, and
+  the shell is not even built behind it — nothing of the session's data is left in the DOM. The
+  PIN is five digits, argon2id-hashed on the user row, and **never touches the vault key**: the
+  process holds the data key throughout, exactly as a desktop lock leaves a decrypted disk
+  alone, which is what makes five digits a defensible length. Five wrong ones end the session
+  rather than the account — and, being the last session, take the vault's key with them.
+  Since §217 a sign-in *ends* on that screen for anyone holding a PIN, so the account password
+  is accepted there as well: whoever has it can open a session of their own at the sign-in form
+  anyway, and without it a forgotten PIN would have no door at all.
+- **The two-step sign-in gives nothing away** (**§216**). `/auth/login` with no passphrase
+  answers `vault_required` when the password was right and `401 auth.invalid_credentials`
+  when it was not — the same pair the old single form drew with `auth.vault_locked` against
+  `auth.invalid_credentials`, so the split tells an attacker nothing new. The pending id it
+  hands out lives five minutes in memory, is `HttpOnly` and `SameSite=Strict`, is spent by
+  the step that uses it, and opens nothing on its own: `/auth/vault` still wants the key.
+  A wrong key there is counted against that name exactly as it always was. `/auth/vault`
+  **verifies the key even when the vault is already open** — the KDF runs and its result is
+  dropped — so a screen that asks for a secret never accepts one it did not check.
 
 ## 8. Audit
 

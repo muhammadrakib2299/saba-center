@@ -31,7 +31,7 @@ export const REASON_LABEL: Record<string, string> = {
   twofa_failed: "wrong code",
   rate_limited: "too many attempts",
   vault_locked: "vault was locked",
-  bad_passphrase: "wrong passphrase",
+  bad_passphrase: "wrong vault key",
 };
 
 export const LOGOUT_LABEL: Record<string, string> = {

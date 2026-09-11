@@ -49,7 +49,7 @@ person*, *account deactivated*, *wrong code* or *too many attempts*. A lockout c
 after `login_lockout_minutes`; an owner clears it sooner with a password reset (Users → the
 person → *Reset password*), which mints a temporary password shown once and makes them choose
 their own. *Vault was locked* means the last session had ended and the vault locked with it:
-the sign-in form then asks for the passphrase as well, and a member who does not hold it
+the gate then asks for the vault key on a screen of its own (§216), and a member who does not hold it
 needs an owner to sign in first. **The owner is locked out** — forgotten password, lost
 phone: from the machine itself, `tgsell users reset-password <username>` or
 `tgsell users disable-2fa <username>`; neither needs the vault open. An installation with no

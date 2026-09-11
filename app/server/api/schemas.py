@@ -966,6 +966,14 @@ class SessionOut(BaseModel):
     """The vault is open but this browser has not passed the code step yet."""
     twofa_pending_id: str | None = None
     """The sign-in waiting for its code, when there is one. Sent back with the code."""
+    vault_required: bool = False
+    """The password was right and the vault is shut: the passphrase screen is what is next."""
+    vault_pending_id: str | None = None
+    """The sign-in waiting for its passphrase. Sent back with it to ``/auth/vault``."""
+    screen_locked: bool = False
+    """This session's screen is covered and only its PIN takes it back (**D80**)."""
+    screen_pin_set: bool = False
+    """This person has a screen-lock PIN, so the rail's lock button can actually lock."""
     users_exist: bool = False
     """Somebody has claimed this installation. Until then the passphrase alone signs in."""
     login_required: bool = False
@@ -2519,6 +2527,55 @@ class LoginRequest(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class PinRequest(BaseModel):
+    """Unlock a covered screen: the PIN, or the account password when it is forgotten."""
+
+    pin: str = Field(default="", max_length=32)
+    password: str = Field(default="", max_length=256)
+
+    @model_validator(mode="after")
+    def _one_of(self) -> PinRequest:
+        if not self.pin and not self.password:
+            raise ValueError("Enter your PIN, or your password.")
+        return self
+
+
+class SetPinRequest(BaseModel):
+    """Choose or change the screen-lock PIN, with the account password in hand.
+
+    The password is asked for the same reason enrolling a second factor asks for it: a
+    session found unattended must not be able to mint the secret that guards it."""
+
+    password: str = Field(min_length=1, max_length=256)
+    pin: str = Field(min_length=1, max_length=32)
+
+
+class ProvePasswordRequest(BaseModel):
+    """Give up the screen-lock PIN. The password again, for the same reason."""
+
+    password: str = Field(min_length=1, max_length=256)
+
+
+class ScreenLockOut(BaseModel):
+    pin_set: bool
+    pin_set_at: Utc | None = None
+    locked: bool = False
+
+
+class VaultStepRequest(BaseModel):
+    """The second half of a two-step sign-in: the passphrase, for a password already proven."""
+
+    passphrase: str = Field(min_length=8, max_length=256)
+    pending_id: str | None = None
+    """The sign-in this passphrase belongs to. Falls back to the pending cookie."""
+
+    @field_validator("passphrase", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        # Same reason as UnlockRequest: a passphrase pasted from a note carries a space.
+        return value.strip() if isinstance(value, str) else value
+
+
 class ClaimRequest(BaseModel):
     """Become the owner of an installation that has a vault and nobody yet."""
 
@@ -2542,6 +2599,9 @@ class SetupRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=32)
     password: str | None = Field(default=None, max_length=256)
     full_name: str | None = Field(default=None, max_length=120)
+    pin: str | None = Field(default=None, max_length=32)
+    """The owner's screen-lock PIN, chosen in the same breath (§217). Optional so the older
+    shapes still work; the first-run screen always sends one."""
 
     @field_validator("passphrase", mode="before")
     @classmethod

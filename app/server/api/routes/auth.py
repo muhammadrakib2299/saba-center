@@ -30,9 +30,13 @@ from ..deps import (
 from ..schemas import (
     ClaimRequest,
     LoginRequest,
+    PinRequest,
+    ProvePasswordRequest,
     RevokedOut,
+    ScreenLockOut,
     SessionInfoOut,
     SessionOut,
+    SetPinRequest,
     SetupRequest,
     TwoFactorConfirmRequest,
     TwoFactorGateRequest,
@@ -40,6 +44,7 @@ from ..schemas import (
     TwoFactorStatusOut,
     TwoFactorVerifyRequest,
     UnlockRequest,
+    VaultStepRequest,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -62,9 +67,12 @@ def _set_cookie(response: Response, token: str) -> None:
 
 
 def _prove_password(
-    session: Session, request: Request, payload: TwoFactorGateRequest | None
+    session: Session,
+    request: Request,
+    payload: TwoFactorGateRequest | SetPinRequest | ProvePasswordRequest | None,
 ) -> User | None:
-    """A person's second factor changes only with their password in hand.
+    """A person's second factor — and, since D80, their screen PIN — changes only with
+    their password in hand.
 
     Setting up a factor on a hijacked session locks the owner out of their own sign-in;
     turning one off strips the protection silently. Both used to need nothing but the
@@ -151,7 +159,7 @@ def setup(
         session, payload.passphrase, client_ip=client_ip(request), user_agent=user_agent(request)
     )
     if payload.username and payload.email and payload.password:
-        _user, token = auth.claim_installation(
+        user, token = auth.claim_installation(
             session,
             username=payload.username,
             email=payload.email,
@@ -161,6 +169,11 @@ def setup(
             client_ip=client_ip(request),
             user_agent=user_agent(request),
         )
+        # After the claim, deliberately: the session it just issued is meant to be usable,
+        # and a first run that ends on its own lock screen is a joke at the operator's
+        # expense. Every sign-in after this one starts locked (§217).
+        if payload.pin:
+            auth.set_screen_pin(session, user, payload.pin)
     if token:
         _set_cookie(response, token)
     return _state(session, request, token=token)
@@ -193,12 +206,13 @@ def login(
     response: Response,
     session: Session = Depends(db_session),
 ) -> SessionOut:
-    """Username or email, the password, and the passphrase while the vault is locked.
+    """Username or email, and the password. The passphrase may ride along, or follow.
 
     Every attempt is written to ``login_events`` with the address and the device it came
     from; a wrong password counts toward the lockout and says only that the pair did not
-    match. A person with a second factor gets a ``twofa_pending_id`` back and finishes at
-    ``/auth/2fa/verify``.
+    match. What comes back when the password is right is one of three things, and the
+    pending cookie carries whichever it is: a session, ``vault_required`` (the vault is shut
+    — ``/auth/vault`` next), or ``twofa_required`` (``/auth/2fa/verify`` next).
     """
     _guard_csrf(request)
     result = auth.login(
@@ -209,6 +223,37 @@ def login(
         client_ip=client_ip(request),
         user_agent=user_agent(request),
     )
+    return _finish(session, request, response, result)
+
+
+@router.post("/vault", response_model=SessionOut)
+def vault_step(
+    request: Request,
+    payload: VaultStepRequest,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """The passphrase, for a password already proven a moment ago (§216).
+
+    The gate asks for one secret per screen: the password says who you are, and this opens
+    the machine's secrets. Reached only with a ``vault``-stage pending id — its own or the
+    cookie's — so a wrong passphrase is counted against the name behind it, as it always was.
+    """
+    _guard_csrf(request)
+    result = auth.open_vault_for_login(
+        session,
+        payload.passphrase,
+        pending_id=payload.pending_id or request.cookies.get(PENDING_COOKIE),
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
+    )
+    return _finish(session, request, response, result)
+
+
+def _finish(
+    session: Session, request: Request, response: Response, result: auth.LoginResult
+) -> SessionOut:
+    """A sign-in that got somewhere: in, or one step further along."""
     if result.token:
         _set_cookie(response, result.token)
         return _state(session, request, token=result.token)
@@ -272,6 +317,11 @@ def logout(
     """End this browser's session. The vault locks with the last session, as it always has."""
     _guard_csrf(request)
     auth.logout(session, request.cookies.get(SESSION_COOKIE))
+    # *Start over* on the gate is a logout with no session to end: what it is actually
+    # throwing away is the half-finished sign-in behind the pending cookie. Deleting the
+    # cookie alone left the proven-password record standing in memory for its full five
+    # minutes.
+    auth.discard_pending_login(request.cookies.get(PENDING_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/api")
     response.delete_cookie(PENDING_COOKIE, path="/api")
     return _state(session, request)
@@ -302,6 +352,98 @@ def lock(
     auth.lock_vault(session, actor=principal.username)
     response.delete_cookie(SESSION_COOKIE, path="/api")
     return _state(session, request)
+
+
+# -------------------------------------------------------------- the screen lock
+
+
+@router.post("/screen/lock", response_model=SessionOut)
+def lock_screen(
+    request: Request,
+    session: Session = Depends(db_session),
+    _principal: object = Depends(require_principal),
+) -> SessionOut:
+    """Cover this session's screen. Instant, and it asks nothing (**D80**).
+
+    Not the vault lock: the process keeps the data key, the worker keeps running, and nobody
+    else's session notices. Only this browser is shut out, and only until its PIN.
+    """
+    _guard_csrf(request)
+    auth.lock_screen(session, request.cookies.get(SESSION_COOKIE))
+    return _state(session, request, token=request.cookies.get(SESSION_COOKIE))
+
+
+@router.post("/screen/unlock", response_model=SessionOut)
+def unlock_screen(
+    request: Request,
+    payload: PinRequest,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """The PIN — or the account password, for a PIN nobody remembers.
+
+    No ``require_principal``: this is one of the three routes a covered screen may reach, and
+    the token in the cookie is what it acts on. Five wrong tries of either kind end it.
+    """
+    _guard_csrf(request)
+    auth.unlock_screen(
+        session,
+        request.cookies.get(SESSION_COOKIE),
+        pin=payload.pin,
+        password=payload.password,
+    )
+    return _state(session, request, token=request.cookies.get(SESSION_COOKIE))
+
+
+@router.get("/screen/pin", response_model=ScreenLockOut)
+def screen_pin_status(
+    request: Request,
+    session: Session = Depends(db_session),
+    _principal: object = Depends(require_principal),
+) -> ScreenLockOut:
+    user = _current_user(session, request)
+    return ScreenLockOut(
+        pin_set=bool(user and user.screen_pin_hash),
+        pin_set_at=user.screen_pin_set_at if user else None,
+        locked=auth.screen_locked(request.cookies.get(SESSION_COOKIE)),
+    )
+
+
+@router.put("/screen/pin", response_model=ScreenLockOut)
+def set_screen_pin(
+    request: Request,
+    payload: SetPinRequest,
+    session: Session = Depends(db_session),
+    _principal: object = Depends(require_principal),
+) -> ScreenLockOut:
+    """Choose or change the PIN, with the account password in hand — the same rule the second
+    factor has, and for the same reason: a session found unattended must not be able to mint
+    the secret that guards it."""
+    _guard_csrf(request)
+    user = _prove_password(session, request, payload)
+    if user is None:
+        from ..deps import ForbiddenError
+
+        raise ForbiddenError("A PIN belongs to a person, and this session is not one.")
+    auth.set_screen_pin(session, user, payload.pin)
+    return ScreenLockOut(pin_set=True, pin_set_at=user.screen_pin_set_at, locked=False)
+
+
+@router.delete("/screen/pin", response_model=ScreenLockOut)
+def clear_screen_pin(
+    request: Request,
+    payload: ProvePasswordRequest,
+    session: Session = Depends(db_session),
+    _principal: object = Depends(require_principal),
+) -> ScreenLockOut:
+    """Give the PIN up. The rail's lock button goes back to offering to set one."""
+    _guard_csrf(request)
+    user = _prove_password(session, request, payload)
+    if user is None:
+        from ..deps import ForbiddenError
+
+        raise ForbiddenError("A PIN belongs to a person, and this session is not one.")
+    auth.clear_screen_pin(session, user)
+    return ScreenLockOut(pin_set=False, pin_set_at=None, locked=False)
 
 
 # ------------------------------------------------------------ the second factor

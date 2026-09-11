@@ -8,7 +8,7 @@
  * **Security** (the password, the second factor, where they are signed in) and **Login
  * activity** (the last thirty days as bars, the figures, the attempts, the devices).
  *
- * A passphrase-only session — an installation nobody has claimed — gets the same card with
+ * A vault-key-only session — an installation nobody has claimed — gets the same card with
  * an empty seat and the one action that fills it. This is the page a person goes to when
  * they wonder who the app thinks they are, so the answer "nobody yet" belongs here, with the
  * remedy, rather than in a grey box saying so.
@@ -51,6 +51,7 @@ import { Avatar } from "./Avatar";
 import { ClaimDialog } from "./Claim";
 import { LoginEventsTable, REASON_LABEL, deviceOf } from "./LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "./session";
+import { ScreenLockCard } from "./ScreenLock";
 import { TwoFactorCard } from "./TwoFactor";
 
 type Tab = "profile" | "security" | "activity";
@@ -271,16 +272,16 @@ function EmptySeat() {
             <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.01em] text-ink">
               Nobody yet
             </h2>
-            <Pill value="Passphrase session" kind="plain" tone="neutral" dot />
+            <Pill value="Vault-key session" kind="plain" tone="neutral" dot />
           </div>
           <p className="mt-1 font-mono text-[12.5px] text-muted">
             <span className="text-faint">№ —</span>
           </p>
           <p className="mt-2 max-w-[62ch] text-[12.5px] leading-relaxed text-muted">
-            You opened this installation with the vault passphrase alone, which is how it has
+            You opened this installation with the vault key alone, which is how it has
             always opened. It still can. Create the owner account and every sign-in from here
             names a person, every line in the activity log carries that name, and this page
-            becomes yours — the passphrase keeps unlocking the vault.
+            becomes yours — the vault key keeps unlocking the vault.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" onClick={() => setClaiming(true)}>
@@ -506,6 +507,7 @@ function SecurityTab({ user }: { user: User }) {
     <div className="grid gap-3 lg:grid-cols-2">
       <PasswordCard user={user} />
       <TwoFactorCard />
+      <ScreenLockCard />
       <SessionsCard />
     </div>
   );

@@ -1233,6 +1233,13 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
     """Set by a reset or a first sign-in with a temporary password. Until it is cleared the
     person can reach nothing but their own account page."""
+    screen_pin_hash: Mapped[str | None] = mapped_column(String(255))
+    """argon2id over this person's screen-lock PIN, or NULL for nobody who has set one.
+
+    It gates the *screen*, never the vault (**D80**): the process keeps the data key while a
+    session is locked, exactly as a desktop lock leaves an already-decrypted disk alone. Four
+    digits wrapping the key would be an offline brute force in seconds."""
+    screen_pin_set_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     twofa_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     """This person's sealed TOTP secret and recovery-code hashes, or NULL. Sealed with the
     vault key under AAD ``users:twofa:<id>`` — the installation-wide ``settings.twofa`` row it
@@ -1280,8 +1287,11 @@ class LoginEvent(Base):
     status: Mapped[LoginStatus] = mapped_column(_enum(LoginStatus, "login_status"), index=True)
     reason: Mapped[str | None] = mapped_column(String(40))
     """Why it failed — ``bad_password`` · ``unknown_user`` · ``inactive`` · ``twofa_failed``
-    · ``rate_limited`` · ``vault_locked`` — or NULL on success. Coarse on purpose: the
-    person who typed it is told less than this."""
+    · ``rate_limited`` · ``bad_passphrase`` — or NULL on success. Coarse on purpose: the
+    person who typed it is told less than this.
+
+    ``vault_locked`` appears on rows written before §216 and is never written again: a shut
+    vault stopped being a failed sign-in the day the key got a screen of its own."""
     ip: Mapped[str] = mapped_column(String(64), default="")
     user_agent: Mapped[str] = mapped_column(String(512), default="")
     browser: Mapped[str] = mapped_column(String(40), default="")

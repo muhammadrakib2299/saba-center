@@ -142,7 +142,7 @@ DEFINITIONS: tuple[Definition, ...] = (
         label="Sign out an idle session after",
         description=(
             "How long an unlocked browser session lasts. Every authenticated request renews "
-            "it; this is the idle limit, after which the passphrase is asked for again."
+            "it; this is the idle limit, after which the vault key is asked for again."
         ),
         env_var="TGSELL_SESSION_TTL_MINUTES",
         minimum=5,

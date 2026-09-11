@@ -20,7 +20,7 @@
  * Two rules the UI keeps because the backend cannot keep them alone:
  *
  * * **Nothing secret is here.** The server only defines non-secret keys, so the kookeey pair
- *   and the passphrase cannot appear even by accident. This page shows the *name* of the
+ *   and the vault key cannot appear even by accident. This page shows the *name* of the
  *   environment variable behind each setting, never a value it did not receive.
  * * **A switch that lies is worse than no switch.** Every control is saved before it settles:
  *   the toggle moves, says "Saving", and either says "Saved" or moves back and explains why.
@@ -692,10 +692,10 @@ function SecuritySection({
           <Divider />
           <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
             <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-            The passphrase and the kookeey credentials are not settings and never appear on
+            The vault key and the kookeey credentials are not settings and never appear on
             this page. They live in <code className="rounded bg-sunken px-1 font-mono">.env</code>{" "}
             and in this machine's keyring, where the app can read them and the browser cannot.
-            The vault locks with the last session, so the passphrase is asked for again at the
+            The vault locks with the last session, so the vault key is asked for again at the
             next sign-in.
           </p>
         </Panel>

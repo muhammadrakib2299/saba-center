@@ -520,3 +520,142 @@ preflight rebuilt the interface on the way up because `dist` predated §213. Tha
 that started, so `reg_outcome` is absent from the API until it is restarted. **Close the
 run.cmd window and click it again.** Then: Inventory → sellable for §214, *Sell by hand* on a
 sellable number for §213, and *Sales → Reconcile* for §210's rebooking.
+
+---
+
+## §216 — the front door: two steps, and a gate that uses the screen · **done, uncommitted**
+
+The operator opened `127.0.0.1:8765`, called the sign-in page basic, and asked for two things:
+a professional, modern, clean UI on **both** gate pages, and a **changed workflow** — username
+and password first, and only once those are verified a *new* screen for the vault passphrase
+(at least 8 characters), then the portal. The first-run setup page gets the same treatment.
+
+**What is wrong today**
+
+- The gate is a 400px card adrift in a 1568px window. Nothing else on it.
+- Sign-in asks for three secrets at once; a refusal never says which one was wrong.
+- First run asks for a passphrase **with no confirm field** beside six owner fields. A typo in
+  an unrecoverable key is unrecoverable, and nothing catches it.
+- The naive fix — post the password with no passphrase and read the 401 — writes a
+  `FAILED / vault_locked` row in `login_events`, an `auth.login_failed` audit row and bumps
+  `failed_login_count` **on every successful sign-in**. So the split has to be a real server
+  step, not a client trick.
+
+**What was built**
+
+- [x] **Server: a vault stage.** `_PendingLogin` gained `stage` (`vault` · `twofa`), a fresh
+      id per stage. `login()` with a shut vault and no key returns a **pending id**, not a
+      refusal. `POST /auth/vault {passphrase}` opens it and carries on to the code step or the
+      session. `status()` gained `vault_required` / `vault_pending_id`; `verify_2fa` refuses a
+      sign-in that still owes the key (409, costing none of the five codes); `/auth/logout`
+      discards the half-finished sign-in rather than only deleting its cookie. A wrong key is
+      still counted against that name. **`/auth/vault` checks the key even when the vault is
+      already open** — the KDF runs, its result is dropped — so the screen never accepts a
+      secret it did not look at.
+- [x] **Web: `features/account/Gate.tsx`** — the gate moved out of `App.tsx` whole. Two
+      columns: the rail's own dark paper carrying the mark, what the screen is for, the step
+      rail and the real connection facts (`Local · Chrome 152 on Windows`, which nothing had
+      ever drawn); the form on the page's paper. Below `md` the dark column becomes a strip
+      and the rail becomes a dot row. 840px wide with a **482px floor**, so the one-field code
+      step is the same shape as the six-field owner step rather than a letterbox.
+- [x] **Setup is three steps** — the owner · the vault key, **typed twice**, with a strength
+      read · review, where the one irreversible button sits behind *I have written the vault
+      key down somewhere safe*. The old single form had no confirm box at all.
+- [x] **It is called the vault key on screen** — the operator's word, asked for mid-build. 46
+      strings across ten web files plus the six server messages a browser renders. The wire
+      keeps `passphrase`: field name, `bad_passphrase` reason, `TGSELL_PASSPHRASE`, CLI flag.
+- [x] **`SecretInput` warns on Caps Lock** (opt-in; only the gate asks). `BrandMark` moved to
+      `components/ui.tsx`, shared by the rail and the gate.
+- [x] **9 new tests, all verified red first.** `docs/API.md`, `docs/SECURITY.md`,
+      `docs/WORKFLOWS.md`, `SESSION.md §216`, **D79**.
+- [x] **Walked end to end in the real browser** against a throwaway installation on :8766 —
+      first run, sign out, two-step sign-in, a wrong password and a wrong key at their own
+      steps, a second factor enrolled and the three-step rail walked, light and dark, and a
+      420px frame. The database afterwards: `success · failed/bad_password ·
+      failed/bad_passphrase · success`, `auth.login_failed` exactly twice, **no `vault_locked`
+      row anywhere** — which is the whole point of the server-side split.
+
+## `[!]` Two things the operator needs
+
+- [ ] **Restart the app.** `dist` is rebuilt and the server is not: the gate will draw the new
+      sign-in page against the old Python, whose `/auth/login` answers a key-less sign-in with
+      `401 auth.vault_locked` and has no `/auth/vault` to go to. Close the `run.cmd` window and
+      start it again. (It was not answering on :8765 as this was written.)
+- [ ] **`Saba-tg-sell-08` is not the vault key here.** Checked read-only against the real
+      `data/app.db`, in a process of its own, so it cost none of the five attempts the screen
+      allows and left no row. New tool for exactly this:
+      `python scripts/check_vault_key.py` — asks, hidden, and says yes or no for free. The
+      vault screen now points at it. **There is no reset**; the key is the only thing that
+      opens what this machine has stored.
+
+---
+
+## §217 — Screen lock: a curtain over your own session · **done, uncommitted**
+
+The operator asked for the rail's lock button to stop being a confirm dialog and start being a
+**screen lock** — instant, on a click or a keystroke, *"like our computer screen lock system"* —
+with a **PIN** to come back, set once beforehand. And the name: **Screen Lock**, not Vault Lock.
+
+**They are two different things, and both are worth having.**
+
+|            | Screen lock (new)              | Vault lock (kept)                  |
+| ---------- | ------------------------------ | ---------------------------------- |
+| Drops      | nothing                        | the data key, from memory          |
+| Affects    | this browser session           | **everyone**, every session        |
+| To return  | your PIN                       | the vault key                      |
+| Asks first | no — instant, that is the point | yes, it signs other people out     |
+| Lives      | rail button · `Ctrl+Shift+L`   | the account menu, with its dialog  |
+
+So the rail button becomes the screen lock and the vault lock moves into the account menu
+rather than being deleted: it is the real security boundary and still needs a home.
+
+**Decisions worth writing down**
+
+- **The lock is server-side, on the session.** A PIN held in `localStorage` is defeated by F5
+  and devtools, which makes the whole thing theatre. The server marks *this session* locked and
+  refuses every route but `/auth/session`, `/auth/screen/unlock` and `/auth/logout`.
+- **The shell unmounts behind it.** Nothing of the session's data stays in the DOM while the
+  curtain is drawn, the polls and the live stream stop on their own, and the URL survives —
+  every page here is already addressed by one, so unlocking lands where you left off.
+- **The PIN never touches the vault key.** A 4-digit secret wrapping the data key would be an
+  offline brute force in seconds. The process keeps the key; the PIN only gates the screen —
+  exactly how a desktop lock works over an already-decrypted disk.
+- **Five wrong PINs end the session** rather than locking the account. A phone's rule: you fall
+  back to the full sign-in, which is a door you still have.
+- Setting the PIN asks for the account password, the same rule `2FA` already has.
+
+- [x] Migration `c3f7a9d21b64` · `users.screen_pin_hash` (argon2id) · `screen_pin_set_at`
+- [x] `auth.py`: `locked_at` on the session token, the PIN, `MAX_FAILED_PIN = 5`
+- [x] `deps`: a locked session is refused everywhere but `/auth/session`,
+      `/auth/screen/unlock` and `/auth/logout` — not even its own PIN or its own 2FA
+- [x] `POST /auth/screen/lock` · `/unlock` · `GET|PUT|DELETE /auth/screen/pin`
+- [x] Web: `ScreenLock.tsx` (the curtain and the PIN dialog), the rail button,
+      `Ctrl+Shift+L`, the palette, the shortcut sheet, the vault lock moved into the account
+      menu, and a *Screen lock* card on *My account → Security*
+- [x] **The PIN is exactly 5 digits** — asked for mid-build; one length, not a range
+- [x] **14 tests** · `docs/API.md` · `SECURITY.md` · `WORKFLOWS.md` · `DATABASE.md` ·
+      `SESSION.md §217` · **D80**
+- [x] **Walked in the real browser end to end** on a throwaway installation: the padlock with
+      no PIN opened the dialog and locked the moment the server agreed; a wrong PIN read
+      *"4 tries left before this session ends"*; the right one landed back on `/inventory`,
+      the page it was locked on; `Ctrl+Shift+L` locked instantly; and from the locked page's
+      own console `accounts`, `me`, `sales` and `PUT /screen/pin` were all
+      `403 auth.screen_locked` with `domHasData: false`.
+
+**Two details worth remembering.** Clicking the padlock with no PIN yet sets one *and then
+locks*, so the click that meant "lock" still ends in a locked screen. And giving the PIN up
+from one window lets every locked session of that person back in — removing a key must not
+brick a door somebody is standing at.
+
+**Second round, from the operator reading the real screen.** The PIN is **exactly 5 digits**;
+**a sign-in now ends on the lock screen** for anyone who has one (password → vault key → PIN →
+portal), and the first run sets the PIN on the owner step while its *own* session stays open.
+That created a trap — signing out of a curtain lands on the same curtain — so **the account
+password unlocks it too**, which costs nothing since whoever holds it can sign in anyway. The
+address bar is `/locked` while locked (the page is remembered and returned to) and `/` when
+signed out. The lock screen lost the name and the reassurance line, the PIN masks with
+asterisks, and sign-out is instant. Sign-in copy trimmed: no *"Next: the vault key"*, a
+one-line footer, a one-sentence reset hint. **20 tests.**
+
+`[!]` **Restart the app to pick this up.** The migration adds two columns and there are four
+new routes; `dist` is rebuilt already.

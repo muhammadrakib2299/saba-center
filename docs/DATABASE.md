@@ -649,7 +649,9 @@ One person with a sign-in — never a Telegram account, which is `seller_account
 permission, no scope, **D60**; it replaced the `teams` / `team_members` tables on 2026-09-05)
 · `password_hash` (**argon2id**, `services/passwords`) · `role`
 (`owner · admin · member`, CHECK) · `extra_permissions` (JSON list of grantable keys from
-`services/permissions.PERMISSIONS`) · `active` · `must_change_password` · `twofa_enc` (the
+`services/permissions.PERMISSIONS`) · `active` · `must_change_password` ·
+`screen_pin_hash` (argon2id over the five-digit screen-lock PIN, NULL until one is chosen) ·
+`screen_pin_set_at` — that PIN gates the *screen*, never the vault (**D80**) · `twofa_enc` (the
 sealed TOTP secret and recovery-code hashes, AAD `users:twofa:<id>`, or NULL) · `avatar_at`
 (the file lives in `data/avatars/<id>.img`) · `login_count` · `failed_login_count` ·
 `first_login_at` · `last_login_at` · `last_login_ip` · `last_failed_at` · `locked_until` (a
@@ -670,7 +672,8 @@ request's own transaction rolls back on an error and the record of the failure *
 outcome. `id` · `user_id` (FK, SET NULL — NULL for a name that matched nobody) · `identifier`
 (what was typed, lower-cased) · `username` · `email` · `at` · `status` (`success · failed ·
 locked`, CHECK) · `reason` (`bad_password · unknown_user · inactive · twofa_failed ·
-rate_limited · vault_locked · bad_passphrase`, or NULL) · `ip` · `user_agent` (512 chars) ·
+rate_limited · bad_passphrase`, or NULL; `vault_locked` on rows written before **§216** and
+never again — a shut vault stopped being a failed sign-in when the key got its own screen) · `ip` · `user_agent` (512 chars) ·
 `browser` · `os` · `device` (`desktop · mobile · tablet · bot`, from
 `domain/user_agents.py`) · `session_id` (the opaque id of the session it opened — never the
 token) · `logout_at` · `logout_reason` (`logout · expired · revoked · vault_locked ·

@@ -245,6 +245,7 @@ const SHORTCUTS: { keys: string[]; what: string }[] = [
   { keys: ["Ctrl", "K"], what: "Command palette — go anywhere, find a number" },
   { keys: ["/"], what: "Focus the search box on the current screen" },
   { keys: ["Ctrl", "B"], what: "Collapse or expand the sidebar" },
+  { keys: ["Ctrl", "Shift", "L"], what: "Lock the screen — your PIN takes it back" },
   { keys: ["j", "k"], what: "Move down / up the table" },
   { keys: ["↵"], what: "Open the highlighted row" },
   { keys: ["Esc"], what: "Close a dialog, drawer or menu" },

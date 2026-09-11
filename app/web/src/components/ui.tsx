@@ -1613,8 +1613,8 @@ export const selectClass = cx(inputClass, "cursor-pointer pr-7");
 export const textareaClass = cx(inputClass, "h-auto min-h-[80px] resize-y py-2 leading-relaxed");
 
 /**
- * A password or passphrase field with the one control such a field needs: show me what I
- * typed. Two long secrets on the sign-in form, entered blind, is how a wrong passphrase
+ * A password or vault-key field with the one control such a field needs: show me what I
+ * typed. Two long secrets entered blind is how a wrong vault key
  * costs one of the five attempts the vault allows.
  *
  * The eye is a real button — focusable, named, `aria-pressed` — but a mouse click on it
@@ -1625,14 +1625,25 @@ export function SecretInput({
   onChange,
   className,
   defaultShown = false,
+  capsHint,
   ...props
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
   value: string;
   onChange: (next: string) => void;
   /** Start revealed — for a password an owner types to hand over, not one of their own. */
   defaultShown?: boolean;
+  /** Say so when Caps Lock is on. For the gate, where a wrong secret costs an attempt. */
+  capsHint?: boolean;
 }) {
   const [shown, setShown] = useState(defaultShown);
+  const [caps, setCaps] = useState(false);
+  const watchCaps = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!capsHint) return;
+    // `getModifierState` is the only honest read of the key: there is no event for the lamp
+    // itself, so it is sampled on every key that reaches the field, including the Caps Lock
+    // press that turned it on.
+    setCaps(event.getModifierState("CapsLock"));
+  };
   return (
     <div className="relative">
       <input
@@ -1640,8 +1651,22 @@ export function SecretInput({
         type={shown ? "text" : "password"}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={cx(inputClass, "pr-8", className)}
+        onKeyDown={watchCaps}
+        onKeyUp={watchCaps}
+        onBlur={(event) => {
+          setCaps(false);
+          props.onBlur?.(event);
+        }}
+        className={cx(inputClass, caps && !shown ? "pr-14" : "pr-8", className)}
       />
+      {caps && !shown && (
+        <span
+          title="Caps Lock is on"
+          className="stamp pointer-events-none absolute right-7 top-1/2 -translate-y-1/2 bg-warn-soft px-1 py-px text-[9px] text-warn"
+        >
+          Caps
+        </span>
+      )}
       <button
         type="button"
         aria-label={shown ? "Hide what you typed" : "Show what you typed"}
@@ -1654,6 +1679,24 @@ export function SecretInput({
         {shown ? <Icon.EyeOff size={13} {...ICON} /> : <Icon.Eye size={13} {...ICON} />}
       </button>
     </div>
+  );
+}
+
+/**
+ * The mark. A numero sign, because that is what this app is about: numbers, in a ledger.
+ *
+ * Shared by the rail's head and the gate, which is the whole reason it lives here rather
+ * than beside one of them.
+ */
+export function BrandMark({ size = 30 }: { size?: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 select-none items-center justify-center rounded-[6px] bg-accent font-mono font-semibold leading-none text-accent-ink shadow-sm"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.58) }}
+    >
+      №
+    </span>
   );
 }
 

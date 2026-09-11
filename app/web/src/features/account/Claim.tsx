@@ -2,7 +2,7 @@
  * Becoming the owner: the fields, the readiness rule, and the dialog.
  *
  * Shared by three places that must agree on what an owner is made of — the first-run screen,
- * the banner across the shell, and the account page of a passphrase-only session, which is
+ * the banner across the shell, and the account page of a vault-key-only session, which is
  * where a person most naturally goes looking for "my account" and finds there is none yet.
  */
 
@@ -162,7 +162,7 @@ export function ClaimDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <Callout tone="info" compact className="mb-4">
-        The passphrase keeps its job: it unlocks the vault. What changes is that every sign-in
+        The vault key keeps its job: it unlocks the vault. What changes is that every sign-in
         names a person, every action is written down under that name, and you can add others
         with less than full access. Any second factor you set up moves onto this account.
       </Callout>

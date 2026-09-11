@@ -853,22 +853,43 @@ person signs in as themselves. An installation nobody has claimed still opens wi
 passphrase alone.*
 
 ```
-First run          POST /auth/setup {passphrase, username, email, phone, password}
+First run          three screens, one POST: the owner **and their 5-digit screen PIN** ·
+                     the vault key (typed twice, with a strength read) · review, behind
+                     *I have written it down* (§216, §217)
+                   POST /auth/setup {passphrase, username, email, phone, password}
                      → the vault is created, unlocked, and the owner created and signed in
 Unclaimed vault    POST /auth/unlock {passphrase}  → a *legacy* session that may do everything
                      the shell shows a banner → POST /auth/claim {username, email, phone, password}
                      → owner created · any installation-wide 2FA moved onto them · every legacy
                        session ended · the owner signed in
-Every sign-in      POST /auth/login {identifier, password[, passphrase]}
+Every sign-in      one secret per screen (§216)
+                   POST /auth/login {identifier, password}
                      lockout check (name, address, the person's own locked_until)  → 429 `locked` row
                      argon2id verify (an unknown name costs the same)              → 401 `failed` row
                      active?                                                        → 401 `failed` row
-                     vault shut? passphrase opens it, or 401 auth.vault_locked
+                     vault shut?  → vault_required + vault_pending_id (+ cookie). **No row: the
+                                    password was right and nothing has failed.** The screen asks
+                                    for the passphrase, and POST /auth/vault {passphrase} opens it
+                                    — a wrong one is 401 `auth.locked` and a `bad_passphrase` row
                      twofa_enc?  → twofa_pending_id (+ cookie) → POST /auth/2fa/verify {code}
                      → `success` row · counters on the person · auth.login audit · cookie
+                   The passphrase may still ride along with the password in one call, and the
+                   CLI and the tests do; the browser never sends two secrets at once.
 Every request      ActorContext middleware names the person from the cookie (audit actor)
                      require_operator → the session, checked against the user row every time
                      require_permission(key) → 403 auth.forbidden without it
+Screen lock        the rail's padlock, or Ctrl+Shift+L — instant, no dialog (D80, §217)
+                   POST /auth/screen/lock   (409 until PUT /auth/screen/pin has set one)
+                     → this session only. The data key stays held, the worker carries on, the
+                       other browsers are not told, and the shell unmounts behind the curtain
+                   POST /auth/screen/unlock {pin} | {password}  → five digits, or the
+                     account password for a PIN nobody remembers; five wrong tries of either
+                     end the session
+Every sign-in      …ends here too, for anyone who has a PIN (§217): password → vault key →
+                     **lock screen** → PIN → the portal. No PIN, no curtain.
+Vault lock         the account menu, with its confirmation — POST /auth/lock
+                     → the data key dropped and **every** session ended. The heavy one, and
+                       the reason the two are not the same button any more
 Sign out           POST /auth/logout → logout_at stamped on the row; the vault locks with the
                      last session, as it always has
 People             Users page → POST /users (temporary password, handed over) · PATCH role /

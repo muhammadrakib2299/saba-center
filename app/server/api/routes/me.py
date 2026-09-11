@@ -35,7 +35,7 @@ router = APIRouter(prefix="/me", tags=["people"])
 def _me(session: Session, principal: Principal) -> User:
     if principal.user_id is None:
         raise ConflictError(
-            "This is a passphrase-only session with no account behind it. Claim the "
+            "This is a vault-key-only session with no account behind it. Claim the "
             "installation to create one."
         )
     user = session.get(User, principal.user_id)

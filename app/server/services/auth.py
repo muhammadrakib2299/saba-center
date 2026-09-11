@@ -35,7 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..domain.errors import AppError, ConflictError, LockedError
+from ..domain.errors import AppError, ConflictError, LockedError, ValidationError
 from ..domain.states import LoginStatus, UserRole
 from ..domain.user_agents import parse_user_agent
 from ..infra.db import session_scope, utcnow
@@ -45,6 +45,12 @@ from . import app_settings, audit, login_history, passwords, permissions, twofa,
 
 MAX_FAILED_UNLOCKS = 5
 MAX_FAILED_2FA = 5
+
+#: Wrong PINs a locked screen tolerates before the session ends and the full sign-in is the
+#: only way back. A phone's rule, and the right one: a four-digit secret cannot be allowed
+#: unlimited guesses, and locking the *account* over it would punish the person who owns the
+#: desk for the passer-by who sat at it.
+MAX_FAILED_PIN = 5
 
 #: The settings row that holds the installation-wide sealed second factor — the one that
 #: existed before people did. Its *presence* means enrolled; its contents are only readable
@@ -91,6 +97,8 @@ class Principal:
     session_id: str
     token: str
     must_change_password: bool = False
+    screen_locked: bool = False
+    """This session's screen is covered. Every route but the three that undo it is refused."""
 
     def allows(self, key: str) -> bool:
         return key in self.permissions
@@ -106,14 +114,30 @@ class _SessionToken:
     ip: str = ""
     device: str = ""
     user_agent: str = ""
+    locked_at: datetime | None = None
+    """When this session's screen was covered, or ``None`` while it is in use (**D80**).
+
+    On the token rather than in the browser, because a lock a reload defeats is not a lock.
+    In memory with the rest of the session: a restart signs everyone out anyway, so there is
+    nothing here worth persisting."""
+    pin_attempts: int = 0
 
 
 @dataclass
 class _PendingLogin:
+    """A sign-in that has passed the password and still owes something.
+
+    ``stage`` says what. ``vault`` — the password was right and the vault is shut, so the
+    passphrase is owed next (§216). ``twofa`` — everything but the code is done. The password
+    is *not* kept: proving it once is what this record stands for, and the step that follows
+    has its own secret to get right.
+    """
+
     user_id: int
     identifier: str
     ip: str
     user_agent: str
+    stage: str = "twofa"
     created_at: datetime = field(default_factory=utcnow)
     attempts: int = 0
 
@@ -123,6 +147,8 @@ class LoginResult:
     token: str | None
     pending_id: str | None
     user: User | None
+    #: What the pending id is waiting for — ``vault`` or ``twofa``. ``None`` with a token.
+    stage: str | None = None
 
 
 _tokens: dict[str, _SessionToken] = {}
@@ -281,6 +307,7 @@ def _principal_from_row(session: Session, entry: _SessionToken, token: str) -> P
         session_id=entry.session_id,
         token=token,
         must_change_password=bool(user.must_change_password),
+        screen_locked=entry.locked_at is not None,
     )
 
 
@@ -425,14 +452,27 @@ def users_exist(session: Session) -> bool:
 def setup(session: Session, passphrase: str) -> None:
     passphrase = (passphrase or "").strip()
     if is_initialised(session):
-        raise ConflictError("This vault already has a passphrase.")
+        raise ConflictError("This vault already has a key.")
     if len(passphrase) < 8:
-        raise LockedError("Choose a passphrase of at least 8 characters.")
+        raise LockedError("Choose a vault key of at least 8 characters.")
 
     wrapped, dek = create_wrapped_key(passphrase)
     session.add(SettingRow(key=SETTINGS_KEY, value=wrapped.to_dict(), updated_by="operator"))
     secret_box.unlock(dek)
     audit.record(session, action="vault.initialised", entity_type="vault", entity_id="local")
+
+
+def _verify_passphrase(session: Session, passphrase: str) -> None:
+    """Is this the key, without touching what the process holds?
+
+    Unwrapping is the only way to know, and it is pure: the derived key is dropped here. Used
+    by the vault screen when the vault turns out to be open already — see
+    :func:`open_vault_for_login`. Raises :class:`LockedError` exactly as opening it would.
+    """
+    row = session.get(SettingRow, SETTINGS_KEY)
+    if row is None:
+        raise LockedError("This vault has no key yet. Set one first.")
+    unwrap_key(WrappedKey.from_dict(row.value), (passphrase or "").strip())
 
 
 def _open_vault(session: Session, passphrase: str) -> None:
@@ -442,7 +482,7 @@ def _open_vault(session: Session, passphrase: str) -> None:
     passphrase = (passphrase or "").strip()
     row = session.get(SettingRow, SETTINGS_KEY)
     if row is None:
-        raise LockedError("This vault has no passphrase yet. Set one first.")
+        raise LockedError("This vault has no key yet. Set one first.")
     if _failed_attempts >= MAX_FAILED_UNLOCKS:
         raise LockedError("Too many failed attempts. Restart the app to try again.")
 
@@ -506,7 +546,14 @@ def unlock(
 def _complete_login(
     session: Session, user: User, *, identifier: str, ip: str, user_agent: str
 ) -> str:
-    """The password (and the code, if any) passed: write it down and hand back a session."""
+    """The password (and the code, if any) passed: write it down and hand back a session.
+
+    A person who has a PIN gets their session **already locked** (§217). The operator asked
+    for it and the shape is a phone's: the long credentials prove who you are once, and from
+    then on the short one is what stands between the desk and the screen — including the first
+    moment after signing in. Somebody with no PIN starts unlocked, because a locked screen
+    with no key to it is a bricked session, not a secure one.
+    """
     now = utcnow()
     session_id = _new_session_id()
     login_history.record(
@@ -533,7 +580,10 @@ def _complete_login(
         entity_id=user.id,
         after={"ip": ip, "device": parse_user_agent(user_agent).label},
     )
-    return _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
+    token = _issue_token(user=user, ip=ip, user_agent=user_agent, session_id=session_id)
+    if user.screen_pin_hash:
+        _tokens[token].locked_at = now
+    return token
 
 
 def _record_failure(
@@ -637,6 +687,12 @@ def login(
     checked before the vault, so a wrong password is a wrong password whatever state the
     vault is in, and every wrong one counts. The vault comes next: the passphrase is the
     machine's key and one person opening it is enough for everyone. Then the second factor.
+
+    Two ways to give the passphrase, and they end in the same place. Send it here and the
+    whole sign-in happens in one call, as it always could — the CLI and the tests do that.
+    Leave it out and a shut vault is answered with a ``vault``-stage ``pending_id`` instead:
+    the gate shows the passphrase on a screen of its own and finishes at
+    :func:`open_vault_for_login` (§216).
     """
     flush_closures(session)
     identifier = (identifier or "").strip()
@@ -645,7 +701,7 @@ def login(
         raise AuthError("Enter your username or email, and your password.")
     if not users_exist(session):
         raise ConflictError(
-            "Nobody has an account here yet. Unlock with the passphrase and claim the "
+            "Nobody has an account here yet. Unlock with the vault key and claim the "
             "installation as its owner."
         )
 
@@ -694,17 +750,23 @@ def login(
 
     if not secret_box.unlocked:
         if not (passphrase or "").strip():
-            _record_failure(
-                session,
+            # The password was right and the vault is shut: that is a *step*, not a failure.
+            # Answering it with 401 `vault_locked` — which is what this did — wrote a FAILED
+            # row to `login_events`, an `auth.login_failed` audit row and a tick on the
+            # person's `failed_login_count` for what became, from §216, the ordinary first
+            # half of every sign-in. Nothing has failed here, so nothing is written down;
+            # the passphrase is owed next, at `/auth/vault`.
+            return LoginResult(
+                token=None,
+                pending_id=_begin_pending(
+                    user,
+                    identifier=identifier,
+                    ip=client_ip,
+                    user_agent=user_agent,
+                    stage="vault",
+                ),
                 user=user,
-                identifier=identifier,
-                reason="vault_locked",
-                ip=client_ip,
-                user_agent=user_agent,
-                count=False,
-            )
-            raise VaultLockedError(
-                "The vault is locked. Enter the vault passphrase as well to open it."
+                stage="vault",
             )
         try:
             _open_vault(session, passphrase or "")
@@ -727,15 +789,116 @@ def login(
         )
 
     if user.twofa_enc is not None:
-        _expire_pending_logins()
-        pending_id = pysecrets.token_urlsafe(16)
-        _pending_logins[pending_id] = _PendingLogin(
-            user_id=user.id, identifier=identifier, ip=client_ip, user_agent=user_agent
+        return LoginResult(
+            token=None,
+            pending_id=_begin_pending(
+                user, identifier=identifier, ip=client_ip, user_agent=user_agent, stage="twofa"
+            ),
+            user=user,
+            stage="twofa",
         )
-        return LoginResult(token=None, pending_id=pending_id, user=user)
 
     token = _complete_login(
         session, user, identifier=identifier, ip=client_ip, user_agent=user_agent
+    )
+    return LoginResult(token=token, pending_id=None, user=user)
+
+
+def _begin_pending(user: User, *, identifier: str, ip: str, user_agent: str, stage: str) -> str:
+    """Park a proven sign-in under a fresh opaque id and return it.
+
+    A new id per stage, deliberately: the one handed out after the password is spent the
+    moment the passphrase opens the vault, so it cannot be replayed at the code step.
+    """
+    _expire_pending_logins()
+    pending_id = pysecrets.token_urlsafe(16)
+    _pending_logins[pending_id] = _PendingLogin(
+        user_id=user.id, identifier=identifier, ip=ip, user_agent=user_agent, stage=stage
+    )
+    return pending_id
+
+
+def pending_stage(pending_id: str | None) -> str | None:
+    """What a waiting sign-in still owes — ``vault``, ``twofa``, or ``None`` if there is none."""
+    _expire_pending_logins()
+    pending = _pending_logins.get(pending_id or "")
+    return pending.stage if pending is not None else None
+
+
+def discard_pending_login(pending_id: str | None) -> None:
+    """Throw away a half-finished sign-in. *Start over* on the gate, and every sign-out."""
+    if pending_id:
+        _pending_logins.pop(pending_id, None)
+
+
+def open_vault_for_login(
+    session: Session,
+    passphrase: str,
+    *,
+    pending_id: str | None,
+    client_ip: str = "",
+    user_agent: str = "",
+) -> LoginResult:
+    """The second step of a two-step sign-in: the passphrase, for a password already proven.
+
+    Reached only with a ``vault``-stage pending id, so the person behind it is known and the
+    attempt is counted against *their* name, exactly as a one-shot login's wrong passphrase
+    always was. Ends where :func:`login` ends — a session, or the code step.
+    """
+    _expire_pending_logins()
+    pending = _pending_logins.get(pending_id or "")
+    if pending is None or pending.stage != "vault":
+        raise ConflictError("That sign-in has expired. Enter your password again.")
+    user = session.get(User, pending.user_id)
+    if user is None or user.deleted_at is not None or not user.active:
+        _pending_logins.pop(pending_id or "", None)
+        raise AuthError("This account is no longer available.")
+
+    try:
+        if secret_box.unlocked:
+            # Somebody else opened it between the two screens. The key is still checked —
+            # this screen asked for it, and a form that accepts anything because the answer
+            # stopped mattering is a form that lies. Verified without side effects: the KDF
+            # runs, the result is dropped, and the process keeps the key it already holds.
+            _verify_passphrase(session, passphrase)
+        else:
+            _open_vault(session, passphrase)
+            audit.record(
+                session,
+                action="vault.unlocked",
+                actor=user.username,
+                entity_type="vault",
+                entity_id="local",
+            )
+    except LockedError:
+        # Counted against the name, as a wrong key on the old single form was. The pending
+        # stays: the person is on the vault screen and retypes it there.
+        _record_failure(
+            session,
+            user=user,
+            identifier=pending.identifier,
+            reason="bad_passphrase",
+            ip=client_ip,
+            user_agent=user_agent,
+        )
+        raise
+
+    _pending_logins.pop(pending_id or "", None)
+    if user.twofa_enc is not None:
+        return LoginResult(
+            token=None,
+            pending_id=_begin_pending(
+                user,
+                identifier=pending.identifier,
+                ip=client_ip,
+                user_agent=user_agent,
+                stage="twofa",
+            ),
+            user=user,
+            stage="twofa",
+        )
+    token = _complete_login(
+        session, user, identifier=pending.identifier, ip=client_ip, user_agent=user_agent
     )
     return LoginResult(token=token, pending_id=None, user=user)
 
@@ -744,11 +907,6 @@ def _expire_pending_logins() -> None:
     cutoff = utcnow() - PENDING_LOGIN_TTL
     for pending_id in [k for k, v in _pending_logins.items() if v.created_at < cutoff]:
         _pending_logins.pop(pending_id, None)
-
-
-def pending_login_valid(pending_id: str | None) -> bool:
-    _expire_pending_logins()
-    return bool(pending_id) and pending_id in _pending_logins
 
 
 def verify_2fa(
@@ -775,6 +933,10 @@ def verify_2fa(
         pending = _pending_logins.get(pending_id)
         if pending is None:
             raise ConflictError("That sign-in has expired. Enter your password again.")
+        if pending.stage != "twofa":
+            # Still owes the passphrase. Arriving here means the browser skipped a step, not
+            # that the code is wrong, so it costs nothing and says which door is next.
+            raise ConflictError("Enter the vault passphrase first.")
         user = session.get(User, pending.user_id)
         if user is None or user.deleted_at is not None or not user.active:
             _pending_logins.pop(pending_id, None)
@@ -992,6 +1154,180 @@ def lock(token: str | None = None) -> None:
         secret_box.lock()
 
 
+# ------------------------------------------------------- the screen lock (D80)
+#
+# Two locks, and they are not the same lock. ``lock_vault`` drops the data key and ends
+# *everyone's* session — the security boundary, and a heavy thing to do to other people. The
+# screen lock covers **this** session's screen while its owner is away from the desk: the
+# process keeps its key, the worker keeps running, the other browsers never notice, and a
+# short PIN draws the curtain back. A desktop lock over an already-decrypted disk, and the
+# reason the PIN is allowed to be short is exactly that it opens nothing at rest.
+
+
+class ScreenLockError(AppError):
+    code = "auth.screen_locked"
+    http_status = 403
+    title = "The screen is locked"
+
+
+class NoPinError(AppError):
+    code = "auth.no_screen_pin"
+    http_status = 409
+    title = "No PIN yet"
+
+
+#: How long a PIN is. One length rather than a range, chosen by the operator: a field that
+#: is either full or not is quicker to read than one that might be finished, and it lets the
+#: screen say the rule in three words instead of a sentence.
+PIN_LENGTH = 5
+
+
+def check_pin(pin: str) -> str:
+    """The PIN rules, in one place. Returns it stripped, or raises.
+
+    Five digits, which is what a person will actually type one-handed on the way out of the
+    room. Two shapes are refused and no more: one digit repeated and a straight run. They are
+    the first things anybody tries, and rejecting them costs the honest user nothing; going
+    further — dictionaries, birthdays — would be guarding a screen with the manners of a bank.
+    """
+    pin = (pin or "").strip()
+    if not pin.isdigit():
+        raise ValidationError("A PIN is digits only.")
+    if len(pin) != PIN_LENGTH:
+        raise ValidationError(f"A PIN is exactly {PIN_LENGTH} digits.")
+    if len(set(pin)) == 1:
+        raise ValidationError("That is one digit repeated. Choose something else.")
+    runs = "0123456789"
+    if pin in runs or pin in runs[::-1]:
+        raise ValidationError("That is a straight run of digits. Choose something else.")
+    return pin
+
+
+def set_screen_pin(session: Session, user: User, pin: str) -> None:
+    """Choose or change the PIN. The caller has already proved the account password."""
+    user.screen_pin_hash = passwords.hash_password(check_pin(pin))
+    user.screen_pin_set_at = utcnow()
+    audit.record(
+        session,
+        action="auth.screen_pin_set",
+        actor=user.username,
+        entity_type="user",
+        entity_id=user.id,
+    )
+
+
+def clear_screen_pin(session: Session, user: User) -> None:
+    """Give the PIN up. Any session of this person that is locked is let back in: the way
+    out of a locked screen must not be a door that was just bricked up."""
+    user.screen_pin_hash = None
+    user.screen_pin_set_at = None
+    for entry in _tokens.values():
+        if entry.user_id == user.id:
+            entry.locked_at = None
+            entry.pin_attempts = 0
+    audit.record(
+        session,
+        action="auth.screen_pin_cleared",
+        actor=user.username,
+        entity_type="user",
+        entity_id=user.id,
+    )
+
+
+def has_screen_pin(session: Session, user_id: int | None) -> bool:
+    if user_id is None:
+        return False
+    user = session.get(User, user_id)
+    return bool(user is not None and user.screen_pin_hash)
+
+
+def screen_locked(token: str | None) -> bool:
+    entry = _tokens.get(token or "")
+    return entry is not None and entry.locked_at is not None
+
+
+def lock_screen(session: Session, token: str | None) -> None:
+    """Draw the curtain on this session. Instant, and asks nothing: the whole value of a
+    screen lock is that it happens in the time it takes to stand up."""
+    entry = _tokens.get(token or "")
+    if entry is None or entry.user_id is None:
+        raise AuthError("Sign in first.")
+    if not has_screen_pin(session, entry.user_id):
+        raise NoPinError("Choose a PIN first — it is the only way back to this screen.")
+    if entry.locked_at is not None:
+        return  # already drawn; locking twice is not an error
+    entry.locked_at = utcnow()
+    entry.pin_attempts = 0
+    audit.record(
+        session,
+        action="auth.screen_locked",
+        actor=entry.username,
+        entity_type="user",
+        entity_id=entry.user_id,
+    )
+
+
+def unlock_screen(session: Session, token: str | None, pin: str = "", password: str = "") -> None:
+    """The PIN — or the account password, which is the way back when the PIN is forgotten.
+
+    The password is **not** a weaker door. Anyone holding it can open a session of their own
+    at ``/auth/login``; refusing it here would only strand the person who owns the desk, and
+    from §217 a sign-in ends on this screen, so "sign out and try again" is a loop rather than
+    an escape. Wrong tries of either kind share one ceiling.
+
+    Nothing here touches the vault: the process held its key throughout, which is the whole
+    difference between this and ``lock_vault``.
+    """
+    entry = _tokens.get(token or "")
+    if entry is None or entry.user_id is None:
+        raise AuthError("That session has ended. Sign in again.")
+    if entry.locked_at is None:
+        return  # nothing to undo
+    user = session.get(User, entry.user_id)
+    if user is None or not user.screen_pin_hash:
+        # The PIN was given up from another window while this one sat locked. Let it in
+        # rather than strand a session with no key to its own door.
+        entry.locked_at = None
+        entry.pin_attempts = 0
+        return
+
+    given_pin = (pin or "").strip()
+    given_password = password or ""
+    matched = bool(given_pin) and passwords.verify_password(user.screen_pin_hash, given_pin)
+    if not matched and given_password:
+        matched = passwords.verify_password(user.password_hash, given_password)
+    if matched:
+        entry.locked_at = None
+        entry.pin_attempts = 0
+        audit.record(
+            session,
+            action="auth.screen_unlocked",
+            actor=user.username,
+            entity_type="user",
+            entity_id=user.id,
+            after={"with": "password" if not given_pin else "pin"},
+        )
+        return
+
+    entry.pin_attempts += 1
+    left = MAX_FAILED_PIN - entry.pin_attempts
+    audit.record(
+        session,
+        action="auth.screen_pin_failed",
+        actor=user.username,
+        entity_type="user",
+        entity_id=user.id,
+        after={"attempt": entry.pin_attempts},
+    )
+    if left <= 0:
+        logout(session, token, reason="screen_pin_exhausted")
+        raise AuthError("Too many wrong tries. Sign in again.")
+    what = "That password did not match." if given_password else "That PIN did not match."
+    raise AuthError(
+        f"{what} {left} {'try' if left == 1 else 'tries'} left before this session ends."
+    )
+
+
 # --- enrolment (all require an authenticated, unlocked principal) ------------
 
 
@@ -1141,10 +1477,11 @@ def status(
     principal = principal_for(token, session, slide=False)
     authenticated = principal is not None
     have_users = users_exist(session)
-    pending = pending_login_valid(pending_id)
+    stage = pending_stage(pending_id)
+    vault_required = have_users and stage == "vault" and not authenticated
 
     if have_users:
-        twofa_required = pending and not authenticated
+        twofa_required = stage == "twofa" and not authenticated
     else:
         enrolled = twofa_enrolled(session)
         # The vault is open, a second factor is set, and this browser has not passed it yet:
@@ -1163,9 +1500,15 @@ def status(
             else bool(principal and _user_has_twofa(session, principal))
         ),
         "twofa_required": twofa_required,
-        "twofa_pending_id": pending_id if pending and not authenticated else None,
+        "twofa_pending_id": pending_id if twofa_required and have_users else None,
+        "vault_required": vault_required,
+        "vault_pending_id": pending_id if vault_required else None,
+        "screen_locked": bool(principal and principal.screen_locked),
+        "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),
         "users_exist": have_users,
-        "login_required": have_users and not authenticated and not twofa_required,
+        "login_required": (
+            have_users and not authenticated and not twofa_required and not vault_required
+        ),
         "claim_required": not have_users,
         "user": _principal_summary(session, principal) if principal else None,
         "client_ip": client_ip,

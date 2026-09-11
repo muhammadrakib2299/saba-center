@@ -568,7 +568,7 @@ asserts each one exists in the OpenAPI document. A renamed route fails the build
 | Queue | Tasks table with leases | Same table, or swap the `queue` port |
 | Buyers | 3 active + 1 dormant | *n* — they are rows |
 | Transports | bot chat, mini app (read), HTTP API, channel | A sell-side buyer API is a fourth adapter |
-| Auth | People: username/email + argon2id password, three roles and named grants, per-person TOTP; the passphrase stays the vault key (**D55**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
+| Auth | People: username/email + argon2id password, three roles and named grants, per-person TOTP, a per-person screen PIN (**D80**); the `passphrase` — the **vault key** on screen — keeps its one job, unwrapping the data key (**D55**), and is asked for on a screen of its own (**§216**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
 | Concurrency | 1 selling conversation | Per-buyer concurrency; the account lease already prevents the dangerous case |
 
 Nothing in the right-hand column touches `domain/`. That is the test of whether the layering

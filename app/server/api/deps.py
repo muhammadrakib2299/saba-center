@@ -42,6 +42,19 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 #: 403 until the password is new.
 _PASSWORD_CHANGE_ALLOWED = ("/api/v1/auth/", "/api/v1/me", "/api/v1/health")
 
+#: The only three things a covered screen may do (**D80**): read the session so the browser
+#: knows it is locked, give the PIN, and give up and sign out. Deliberately an exact list
+#: rather than a prefix — ``/api/v1/auth/`` would have let a locked screen change its own
+#: PIN's second factor, and the point of the lock is that a stranger at the desk can do
+#: nothing at all.
+_SCREEN_LOCK_ALLOWED = frozenset(
+    {
+        "/api/v1/auth/session",
+        "/api/v1/auth/screen/unlock",
+        "/api/v1/auth/logout",
+    }
+)
+
 
 def db_session() -> Iterator[Session]:
     session = get_session_factory()()
@@ -79,6 +92,18 @@ class PasswordChangeRequired(AppError):
     code = "auth.password_change_required"
     http_status = 403
     title = "Change your password first"
+
+
+class ScreenLocked(AppError):
+    """Refused because the curtain is drawn on this session.
+
+    A 403 with a code of its own, not a 401: the session is perfectly valid and the browser
+    must **not** throw its cookie away and show the sign-in form. The PIN is the way back.
+    """
+
+    code = "auth.screen_locked"
+    http_status = 403
+    title = "The screen is locked"
 
 
 class ApiKeyError(AppError):
@@ -235,6 +260,11 @@ def require_operator(request: Request) -> str:
             "You are signed in with a temporary password. Choose a new one on your account "
             "page before doing anything else."
         )
+    # One check, and the whole API is behind the curtain. Anything narrower — trusting the
+    # browser to draw an overlay — is defeated by devtools, and a lock that a curious visitor
+    # can step round is not a lock (**D80**).
+    if principal.screen_locked and request.url.path not in _SCREEN_LOCK_ALLOWED:
+        raise ScreenLocked("This screen is locked. Enter your PIN to carry on.")
     request.state.principal = principal
     return principal.username
 

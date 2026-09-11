@@ -3,7 +3,7 @@
  *
  * The browser reads permissions only to decide what to *draw*: a rail item, a button, a
  * tab. Every route that matters checks again on the server, so a hidden control is a
- * courtesy and a shown one is not a grant. A passphrase-only session (an installation nobody
+ * courtesy and a shown one is not a grant. A vault-key-only session (an installation nobody
  * has claimed yet) reports no user and may do everything, exactly as it always could.
  */
 
@@ -21,7 +21,7 @@ export type Can = (key: string) => boolean;
 export function permissionsOf(session: Session | undefined): Can {
   if (!session?.authenticated) return () => false;
   const user = session.user;
-  if (!user) return () => true; // the passphrase-only session may do everything
+  if (!user) return () => true; // the vault-key-only session may do everything
   const held = new Set(user.permissions);
   return (key: string) => held.has(key);
 }

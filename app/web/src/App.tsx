@@ -11,20 +11,22 @@
  * hairline and the tools that follow you everywhere — search, help, the bell, the theme,
  * the lock — on the right of it.
  *
- * Since 2026-09-05 a session names a person. The gate in front of the shell has four faces
- * — first run, the passphrase alone (an installation nobody has claimed), the sign-in form,
- * and the code step — and the rail carries who is signed in. What each person may *see* is
- * decided here from the permissions the session reports; what they may *do* is decided on
- * the server for every request, whatever this file draws.
+ * Since 2026-09-05 a session names a person, and the rail carries who. What each person may
+ * *see* is decided here from the permissions the session reports; what they may *do* is
+ * decided on the server for every request, whatever this file draws.
+ *
+ * The gate in front of all of it — set up, sign in, the vault, the code — is
+ * `features/account/Gate.tsx`, and the shell is its children: nothing below is built until
+ * the session says this browser may act.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, ApiError } from "./api/client";
+import { api } from "./api/client";
 import { useLiveEvents } from "./api/live";
-import type { Session, User } from "./api/client";
+import type { User } from "./api/client";
 import { ErrorBoundary } from "./components/boundary";
 import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
 import * as Icon from "./components/icons";
@@ -35,10 +37,10 @@ import { ToastProvider } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
 import {
   Banner,
+  BrandMark,
   Button,
   ConfirmDialog,
   Dropdown,
-  Field,
   Footer,
   HeaderToolsContext,
   IconButton,
@@ -46,15 +48,14 @@ import {
   MenuDivider,
   MenuItem,
   MenuLabel,
-  SecretInput,
   cx,
-  inputClass,
-  problemOf,
   useHotkey,
 } from "./components/ui";
 import { AccountPage } from "./features/account/AccountPage";
 import { Avatar } from "./features/account/Avatar";
-import { ClaimDialog, EMPTY_OWNER, OwnerFields, ownerReady } from "./features/account/Claim";
+import { ClaimDialog } from "./features/account/Claim";
+import { Gate } from "./features/account/Gate";
+import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { BuyersPage } from "./features/buyers/BuyersPage";
@@ -135,55 +136,14 @@ export function App() {
       <ToastProvider>
         <ErrorBoundary where="The app">
           <TourProvider>
-            <Gate />
+            <Gate>
+              <Shell />
+            </Gate>
           </TourProvider>
         </ErrorBoundary>
       </ToastProvider>
     </ThemeProvider>
   );
-}
-
-function Gate() {
-  const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
-
-  if (session.isLoading) {
-    return (
-      <div className="flex h-full items-center justify-center gap-2 bg-app text-[12.5px] text-muted">
-        <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-        Starting
-      </div>
-    );
-  }
-  // An *error* is not the same as "not authenticated". Falling through to the Shell here
-  // rendered the whole application with every panel failing, which reads as the app being
-  // broken rather than the backend being down.
-  if (session.isError || !session.data) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-app px-6 text-center">
-        <Icon.Alert size={20} {...ICON} className="text-bad" />
-        <p className="text-[13px] font-medium text-ink">The app is not answering</p>
-        <p className="max-w-xs text-[12px] leading-relaxed text-muted">
-          {problemOf(session.error)?.detail ??
-            "The server did not respond. It may still be starting, or it may have stopped."}
-        </p>
-        <button
-          type="button"
-          onClick={() => void session.refetch()}
-          className="rounded-[6px] bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-ink"
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-  const state = session.data;
-  if (!state.authenticated) {
-    if (!state.initialised) return <RegisterScreen />;
-    if (state.twofa_required) return <CodeScreen pendingId={state.twofa_pending_id} />;
-    if (state.users_exist) return <SignInScreen unlocked={state.unlocked} />;
-    return <UnlockScreen />;
-  }
-  return <Shell />;
 }
 
 /**
@@ -213,12 +173,15 @@ function Shell() {
   // One live feed per signed-in shell: prices, alerts, sales and runs invalidate their
   // queries the moment the server writes them (D58). Every timer below it stays.
   useLiveEvents();
+  // Coming back from a locked screen, land on the page it was drawn over (D80).
+  useReturnAfterUnlock();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
   const tour = useTour();
   const { theme, setTheme } = useTheme();
   const { can, user } = useCan();
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session }).data;
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -231,6 +194,10 @@ function Shell() {
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
+  // `after` is what the PIN dialog does once the server agrees. Opened by the rail's lock
+  // button when there is no PIN yet, it locks the moment there is one — so the click that
+  // meant "lock" still ends in a locked screen rather than in a settings page.
+  const [pinDialog, setPinDialog] = useState<null | { after: "lock" | "nothing" }>(null);
 
   const toggle = useCallback(() => {
     setCollapsed((current) => {
@@ -251,11 +218,33 @@ function Shell() {
       queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
+  /**
+   * The screen lock (**D80**). Instant, and deliberately without a confirmation: a lock you
+   * have to agree to is one you stop using, and this one costs nothing to undo. The vault
+   * lock keeps its dialog, because that one signs other people out.
+   */
+  const lockScreen = useMutation({
+    mutationFn: api.lockScreen,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session"] }),
+  });
+  const lockNow = useCallback(() => {
+    // A PIN belongs to a person. The passphrase-only session of an unclaimed installation
+    // has no account to hang one on, so the padlock is dead there rather than offering a
+    // dialog the server would refuse.
+    if (!user) return;
+    if (!session?.screen_pin_set) setPinDialog({ after: "lock" });
+    else lockScreen.mutate();
+  }, [user, session?.screen_pin_set, lockScreen]);
+
   const signOut = useMutation({
     mutationFn: api.logout,
-    onSuccess: () => {
+    onSuccess: (result) => {
+      // The logout answer *is* the new session state. Seeding it draws the sign-in form in
+      // the same frame; `clear()` then `invalidateQueries()` made the browser ask for the
+      // session it had just been told about, and the wait was visible.
+      navigate("/", { replace: true });
       queryClient.clear();
-      queryClient.invalidateQueries({ queryKey: ["session"] });
+      queryClient.setQueryData(["session"], result);
     },
   });
 
@@ -283,6 +272,16 @@ function Shell() {
     toggle();
   });
   useHotkey("?", () => setShortcuts(true));
+  // Ctrl+Shift+L. Win+L belongs to Windows and cannot be intercepted, and Ctrl+L is the
+  // address bar in every browser — this is the nearest thing a web page is allowed to have.
+  useHotkey(
+    "ctrl+shift+l",
+    (event) => {
+      event.preventDefault();
+      lockNow();
+    },
+    { always: true },
+  );
   useCommandHotkey(useCallback(() => setPalette(true), []));
 
   // "g then i" — two keystrokes, the way GitHub and Linear do it.
@@ -394,19 +393,31 @@ function Shell() {
             },
           ]
         : []),
+      ...(user
+        ? [
+            {
+              id: "screen-lock",
+              label: "Lock the screen",
+              icon: <Icon.Lock size={14} {...ICON} />,
+              group: "Actions" as const,
+              keywords: "pin away afk curtain",
+              run: () => lockNow(),
+            },
+          ]
+        : []),
       ...(can("vault.lock")
         ? [
             {
               id: "lock",
-              label: "Lock the vault",
-              icon: <Icon.Lock size={14} {...ICON} />,
+              label: "Lock the vault (signs everyone out)",
+              icon: <Icon.Vault size={14} {...ICON} />,
               group: "Actions" as const,
               run: () => setConfirmLock(true),
             },
           ]
         : []),
     ],
-    [navigate, tour, theme, setTheme, nav, user, can, signOut],
+    [navigate, tour, theme, setTheme, nav, user, can, signOut, lockNow],
   );
 
   /* The search box is drawn on the Dashboard and nowhere else.
@@ -456,8 +467,10 @@ function Shell() {
           collapsed={railCollapsed}
           onToggle={toggle}
           canToggle={!cramped}
-          canLock={can("vault.lock")}
-          onLock={() => setConfirmLock(true)}
+          onLockScreen={lockNow}
+          lockingScreen={lockScreen.isPending}
+          canLockVault={can("vault.lock")}
+          onLockVault={() => setConfirmLock(true)}
           user={user}
           onSignOut={() => signOut.mutate()}
           signingOut={signOut.isPending}
@@ -506,6 +519,16 @@ function Shell() {
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
       <WelcomeDialog />
 
+      {pinDialog && (
+        <ScreenPinDialog
+          mode="set"
+          onClose={() => setPinDialog(null)}
+          onDone={() => {
+            if (pinDialog.after === "lock") lockScreen.mutate();
+          }}
+        />
+      )}
+
       {confirmLock && (
         <ConfirmDialog
           title="Lock the vault?"
@@ -513,7 +536,7 @@ function Shell() {
           body={
             <>
               The data key is dropped from memory and <strong>everyone</strong> is signed out —
-              every screen goes blank until someone enters the passphrase again.
+              every screen goes blank until someone enters the vault key again.
               <span className="mt-2 block text-muted">
                 Anything already running in the worker keeps running.
               </span>
@@ -536,7 +559,7 @@ function Shell() {
  * Only four things qualify. Safe mode off means a run can destroy an account. A stopped
  * worker means nothing scheduled is happening. A development instance on the fake Telegram
  * means nothing on screen is real. And an installation nobody has claimed is one where the
- * passphrase alone still opens everything — a state worth ending. Anything narrower belongs
+ * vault key alone still opens everything — a state worth ending. Anything narrower belongs
  * on the screen it affects, or in the bell — a banner for a local problem teaches people to
  * close banners.
  */
@@ -558,8 +581,8 @@ function SystemBanner() {
             </Button>
           }
         >
-          You are in with the passphrase alone. Create the owner account so that sign-ins name a
-          person — the passphrase keeps unlocking the vault.
+          You are in with the vault key alone. Create the owner account so that sign-ins name a
+          person — the vault key keeps unlocking the vault.
         </Banner>
         {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
       </>
@@ -646,8 +669,10 @@ function Sidebar({
   collapsed,
   onToggle,
   canToggle = true,
-  canLock,
-  onLock,
+  onLockScreen,
+  lockingScreen,
+  canLockVault,
+  onLockVault,
   user,
   onSignOut,
   signingOut,
@@ -657,10 +682,14 @@ function Sidebar({
   onToggle: () => void;
   /** False while the window is too narrow to expand into — the control would do nothing. */
   canToggle?: boolean;
-  /** Only an owner or admin may drop the key for everyone; a member sees a dead padlock. */
-  canLock: boolean;
-  /** Raises the shell's own confirm dialog, so the rail and the command palette share one. */
-  onLock: () => void;
+  /** Covers this screen at once, or offers to set the PIN first (**D80**). No confirmation:
+   *  a lock you have to agree to is a lock nobody uses. */
+  onLockScreen: () => void;
+  lockingScreen: boolean;
+  /** Only an owner or admin may drop the data key for everyone. */
+  canLockVault: boolean;
+  /** Raises the shell's own confirm dialog, so the menu and the palette share one. */
+  onLockVault: () => void;
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
@@ -744,8 +773,10 @@ function Sidebar({
       <RailFoot
         collapsed={collapsed}
         onToggle={canToggle ? onToggle : undefined}
-        onLock={onLock}
-        canLock={canLock}
+        onLockScreen={onLockScreen}
+        lockingScreen={lockingScreen}
+        canLockVault={canLockVault}
+        onLockVault={onLockVault}
         user={user}
         onSignOut={onSignOut}
         signingOut={signingOut}
@@ -768,14 +799,19 @@ function UserButton({
   user,
   onSignOut,
   signingOut,
+  canLockVault,
+  onLockVault,
 }: {
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
+  /** Only an owner or admin may drop the data key for everyone. */
+  canLockVault: boolean;
+  onLockVault: () => void;
 }) {
   const navigate = useNavigate();
   const name = user ? user.full_name || user.username : "Operator";
-  const role = user ? ROLE_LABEL[user.role] : "passphrase session";
+  const role = user ? ROLE_LABEL[user.role] : "vault-key session";
   return (
     <Dropdown
       align="left"
@@ -821,6 +857,17 @@ function UserButton({
             Login activity
           </MenuItem>
           <MenuDivider />
+          {canLockVault && (
+            <MenuItem
+              icon={<Icon.Vault size={14} {...ICON} />}
+              onClick={() => {
+                close();
+                onLockVault();
+              }}
+            >
+              Lock the vault
+            </MenuItem>
+          )}
           <MenuItem
             icon={<Icon.LogOut size={14} {...ICON} />}
             disabled={signingOut}
@@ -844,18 +891,6 @@ function UserButton({
  * the one glyph that says both, and the buyers this operator deals with write it on their
  * own receipts. Set in the mono, like every other figure on the screen.
  */
-function BrandMark({ size = 30 }: { size?: number }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="flex shrink-0 select-none items-center justify-center rounded-[6px] bg-accent font-mono font-semibold leading-none text-accent-ink shadow-sm"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.58) }}
-    >
-      №
-    </span>
-  );
-}
-
 /**
  * One row of the rail. The open page's row is a tab cut from the page: the page's own
  * paper, joined to it across the rail's edge — the thumb index of a ledger, where the open
@@ -944,14 +979,19 @@ function NavRow({
  * page's own headline. What is left is the two machine-level controls that had no home of
  * their own — they were duplicated into the topbar of every page — plus the collapse toggle.
  *
- * The vault state stays, but as the lock button's own appearance rather than as a sentence:
- * a locked vault shows a closed padlock and stops offering to lock again.
+ * Since §217 the padlock is the **screen lock** (**D80**) — one click or `Ctrl+Shift+L` and
+ * the curtain is drawn over this session, instantly and without a dialog, because a lock you
+ * have to agree to is a lock nobody uses. The *vault* lock is the heavy one — it drops the
+ * data key and signs everyone out — and it moved into the account menu beside *Sign out*,
+ * where an action with that reach belongs and where its confirmation still stands.
  */
 function RailFoot({
   collapsed,
   onToggle,
-  onLock,
-  canLock,
+  onLockScreen,
+  lockingScreen,
+  canLockVault,
+  onLockVault,
   user,
   onSignOut,
   signingOut,
@@ -959,29 +999,25 @@ function RailFoot({
   collapsed: boolean;
   /** Absent while the window is too narrow to expand into: no control rather than a dead one. */
   onToggle?: () => void;
-  onLock: () => void;
-  canLock: boolean;
+  onLockScreen: () => void;
+  lockingScreen: boolean;
+  canLockVault: boolean;
+  onLockVault: () => void;
   user: User | null;
   onSignOut: () => void;
   signingOut: boolean;
 }) {
-  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const unlocked = health.data?.vault_unlocked ?? false;
-
   const lockButton = (
     <IconButton
       label={
-        !unlocked
-          ? "The vault is already locked"
-          : canLock
-            ? "Lock the vault (signs everyone out)"
-            : "Only an owner or admin can lock the vault"
+        user
+          ? "Lock the screen (Ctrl+Shift+L)"
+          : "Locking the screen needs a person's account, not the vault key alone"
       }
-      disabled={!unlocked || !canLock}
-      tone={unlocked && canLock ? "danger" : undefined}
-      onClick={onLock}
+      disabled={!user || lockingScreen}
+      onClick={onLockScreen}
     >
-      {unlocked ? <Icon.Unlock size={15} {...ICON} /> : <Icon.Lock size={15} {...ICON} />}
+      <Icon.Lock size={15} {...ICON} />
     </IconButton>
   );
 
@@ -1002,7 +1038,13 @@ function RailFoot({
         collapsed ? "flex-col px-2" : "justify-center px-2.5",
       )}
     >
-      <UserButton user={user} onSignOut={onSignOut} signingOut={signingOut} />
+      <UserButton
+        user={user}
+        onSignOut={onSignOut}
+        signingOut={signingOut}
+        canLockVault={canLockVault}
+        onLockVault={onLockVault}
+      />
       {lockButton}
       <ThemeButton />
       {collapseButton}
@@ -1097,319 +1139,6 @@ function StatusBar() {
         ) : null
       }
     />
-  );
-}
-
-/* ================================================================ the gate */
-
-/** The frame every sign-in screen shares: the mark, the name, one panel, one footnote. */
-function GateFrame({
-  subtitle,
-  icon,
-  title,
-  children,
-  wide,
-}: {
-  subtitle: string;
-  icon: ReactNode;
-  title: string;
-  children: ReactNode;
-  wide?: boolean;
-}) {
-  return (
-    <div className="flex h-full items-center justify-center overflow-y-auto bg-app p-6">
-      <div className={cx("w-full", wide ? "max-w-[560px]" : "max-w-[400px]")}>
-        <div className="mb-5 flex items-center gap-3">
-          <BrandMark size={44} />
-          <div>
-            <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
-            <p className="text-[11.5px] text-muted">{subtitle}</p>
-          </div>
-        </div>
-        <div className="panel dialog-in p-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
-              {icon}
-            </span>
-            <h1 className="text-[15px] font-semibold leading-tight text-ink">{title}</h1>
-          </div>
-          {children}
-        </div>
-        <p className="mt-3 text-center text-[11px] text-faint">
-          Runs on 127.0.0.1 only. Nothing leaves this machine except what you send to a buyer.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function GateError({ error }: { error: string | null }) {
-  if (!error) return null;
-  return (
-    <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
-      <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-      {error}
-    </p>
-  );
-}
-
-/** First run: the passphrase that protects the vault, and the person who owns it. */
-function RegisterScreen() {
-  const queryClient = useQueryClient();
-  const [passphrase, setPassphrase] = useState("");
-  const [owner, setOwner] = useState(EMPTY_OWNER);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = useMutation({
-    mutationFn: () =>
-      api.setup(passphrase, {
-        username: owner.username,
-        email: owner.email,
-        phone: owner.phone,
-        password: owner.password,
-        full_name: owner.full_name,
-      }),
-    onSuccess: () => {
-      setError(null);
-      queryClient.invalidateQueries();
-    },
-    onError: (err) => setError((err as ApiError).problem?.detail ?? "That did not work."),
-  });
-
-  const ready = passphrase.trim().length >= 8 && ownerReady(owner);
-
-  return (
-    <GateFrame
-      subtitle="First run"
-      icon={<Icon.Vault size={16} {...ICON} />}
-      title="Set up this installation"
-      wide
-    >
-      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-        Two things, once. A <strong className="text-ink">passphrase</strong> encrypts every stored
-        secret on this machine — there is no recovery, so write it down. And{" "}
-        <strong className="text-ink">your own account</strong>: you become the owner, and every
-        sign-in from here names a person.
-      </p>
-      <form
-        className="mt-4 space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) submit.mutate();
-        }}
-      >
-        <Field label="Vault passphrase" hint="At least 8 characters. Asked for whenever the vault is locked.">
-          <SecretInput
-            autoFocus
-            autoComplete="new-password"
-            className="h-[38px] text-[14px]"
-            value={passphrase}
-            onChange={setPassphrase}
-          />
-        </Field>
-        <div className="border-t border-line pt-4">
-          <p className="mb-3 text-[12.5px] font-semibold text-ink">The owner</p>
-          <OwnerFields value={owner} onChange={setOwner} />
-        </div>
-        <GateError error={error} />
-        <Button variant="primary" size="lg" className="w-full" type="submit" loading={submit.isPending} disabled={!ready}>
-          Create vault and owner account
-        </Button>
-      </form>
-    </GateFrame>
-  );
-}
-
-/** A person signs in: username or email, the password, and the passphrase while the vault is shut. */
-function SignInScreen({ unlocked }: { unlocked: boolean }) {
-  const queryClient = useQueryClient();
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [passphrase, setPassphrase] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [needPassphrase, setNeedPassphrase] = useState(!unlocked);
-  useEffect(() => {
-    if (!unlocked) setNeedPassphrase(true);
-  }, [unlocked]);
-
-  const submit = useMutation({
-    mutationFn: () => api.login(identifier.trim(), password, needPassphrase ? passphrase : undefined),
-    onSuccess: (result: Session) => {
-      setError(null);
-      if (result.twofa_required) queryClient.setQueryData(["session"], result);
-      else queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      const problem = (err as ApiError).problem;
-      if (problem?.code === "auth.vault_locked") setNeedPassphrase(true);
-      setPassword("");
-      setError(problem?.detail ?? "That did not work.");
-    },
-  });
-
-  const ready = identifier.trim().length > 0 && password.length > 0 && (!needPassphrase || passphrase.trim().length >= 8);
-
-  return (
-    <GateFrame subtitle="Sign in" icon={<Icon.SignIn size={16} {...ICON} />} title="Sign in as yourself">
-      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-        {needPassphrase
-          ? "The vault is locked, so the passphrase is needed as well as your password: one opens the machine's secrets, the other says who you are."
-          : "Your username or email, and your password. Every attempt is written down."}
-      </p>
-      <form
-        className="mt-4 space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) submit.mutate();
-        }}
-      >
-        <Field label="Username or email">
-          <input
-            autoFocus
-            autoComplete="username"
-            className={cx(inputClass, "h-[38px] text-[14px]")}
-            value={identifier}
-            onChange={(event) => setIdentifier(event.target.value)}
-          />
-        </Field>
-        <Field label="Password">
-          <SecretInput
-            autoComplete="current-password"
-            className="h-[38px] text-[14px]"
-            value={password}
-            onChange={setPassword}
-          />
-        </Field>
-        {needPassphrase && (
-          <Field label="Vault passphrase" hint="The one chosen when this installation was set up.">
-            <SecretInput
-              autoComplete="off"
-              className="h-[38px] text-[14px]"
-              value={passphrase}
-              onChange={setPassphrase}
-            />
-          </Field>
-        )}
-        <GateError error={error} />
-        <Button variant="primary" size="lg" className="w-full" type="submit" loading={submit.isPending} disabled={!ready}>
-          Sign in
-        </Button>
-      </form>
-      <p className="mt-3 text-[11px] leading-relaxed text-faint">
-        Forgotten your password? An owner can reset it from the Users page, or from the machine
-        itself with <code className="font-mono">tgsell users reset-password</code>.
-      </p>
-    </GateFrame>
-  );
-}
-
-/** The code step — a person's own second factor, or the unclaimed installation's. */
-function CodeScreen({ pendingId }: { pendingId: string | null }) {
-  const queryClient = useQueryClient();
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const verify = useMutation({
-    mutationFn: () => api.verify2fa(code.trim(), pendingId),
-    onSuccess: () => {
-      setError(null);
-      queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      setCode("");
-      setError((err as ApiError).problem?.detail ?? "That code did not work.");
-    },
-  });
-
-  return (
-    <GateFrame subtitle="Two-factor authentication" icon={<Icon.Secure size={16} {...ICON} />} title="Enter your code">
-      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-        Open your authenticator app and enter the 6-digit code. Lost your phone? Enter one of your
-        recovery codes instead.
-      </p>
-      <form
-        className="mt-4 space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (code.trim()) verify.mutate();
-        }}
-      >
-        <Field label="Authentication code">
-          <input
-            autoFocus
-            inputMode="text"
-            autoComplete="one-time-code"
-            placeholder="123456"
-            className={cx(inputClass, "h-[38px] text-center font-mono text-[16px] tracking-[0.3em]")}
-            value={code}
-            onChange={(event) => {
-              setError(null);
-              setCode(event.target.value);
-            }}
-          />
-        </Field>
-        <GateError error={error} />
-        <Button variant="primary" size="lg" className="w-full" type="submit" loading={verify.isPending} disabled={code.trim().length < 6}>
-          Verify
-        </Button>
-        <button
-          type="button"
-          className="press w-full text-center text-[11.5px] text-muted hover:text-ink"
-          onClick={() => api.logout().finally(() => queryClient.invalidateQueries())}
-        >
-          Start over
-        </button>
-      </form>
-    </GateFrame>
-  );
-}
-
-/** An installation with a vault and no people: the passphrase alone, exactly as before. */
-function UnlockScreen() {
-  const queryClient = useQueryClient();
-  const [passphrase, setPassphrase] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = useMutation({
-    mutationFn: () => api.unlock(passphrase),
-    onSuccess: (result) => {
-      setError(null);
-      // Passphrase accepted. If a second factor is now required, stay on this screen — the
-      // session refetch flips it to the code step; otherwise we are in.
-      if (!result.twofa_required) queryClient.invalidateQueries();
-      else queryClient.setQueryData(["session"], result);
-    },
-    onError: (err) => setError((err as ApiError).problem?.detail ?? "That did not work."),
-  });
-
-  return (
-    <GateFrame subtitle="Inventory · prices · recorded sales" icon={<Icon.Lock size={16} {...ICON} />} title="Unlock the vault">
-      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-        The passphrase decrypts the stored secrets. Without it the app can read nothing sensitive.
-        Nobody has an account here yet, so it is also the whole sign-in — for now.
-      </p>
-      <form
-        className="mt-4 space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit.mutate();
-        }}
-      >
-        <Field label="Passphrase">
-          <SecretInput
-            autoFocus
-            autoComplete="current-password"
-            className="h-[38px] text-[14px]"
-            value={passphrase}
-            onChange={setPassphrase}
-          />
-        </Field>
-        <GateError error={error} />
-        <Button variant="primary" size="lg" className="w-full" type="submit" loading={submit.isPending} disabled={passphrase.trim().length < 8}>
-          Unlock
-        </Button>
-      </form>
-    </GateFrame>
   );
 }
 

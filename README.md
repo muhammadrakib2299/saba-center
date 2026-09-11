@@ -18,7 +18,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every five minutes, with every
 > screen following the record live. The engine is
-> exercised by **1,894 tests** across 171 files against an in-memory
+> exercised by **1,928 tests** across 172 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -154,13 +154,24 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] First-sync on connect queues the four tasks that make an account useful
 
 **Security**
-- [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
-- [x] **A person signs in, not a passphrase** (**D55**) — username or email and an argon2id
+- [x] Vault-key-sealed vault for every stored secret (no recovery — write it down). *The
+      screens call it the **vault key**; the wire, the database and the CLI still say
+      `passphrase`* (**§216**)
+- [x] **A person signs in, not a vault key** (**D55**) — username or email and an argon2id
       password; three roles (owner · admin · member) and named grants on top, enforced on the
       server for every consequential route; a team label; an account page with the picture, the
-      password, the second factor and *where you are signed in*. The passphrase keeps its one
-      job — unlocking the vault — and an installation nobody has claimed still opens with it
-      alone until an owner exists
+      password, the second factor, the screen PIN and *where you are signed in*. The vault key
+      keeps its one job — unlocking the vault — and an installation nobody has claimed still
+      opens with it alone until an owner exists
+- [x] **One secret per screen** (**§216**) — your username and password first; only once those
+      land does a screen of its own ask for the vault key. A real server step, not a client
+      trick: a good sign-in is never written down as a failed one
+- [x] **Screen lock** (**D80**) — the rail's padlock or `Ctrl+Shift+L` covers this session
+      instantly, and a five-digit PIN brings it back. Not the vault lock: the process keeps its
+      key, the worker keeps running and nobody else is signed out. Server-side on the session,
+      so a reload does not step round it, and the shell is not built behind the curtain. Every
+      sign-in ends there for anyone holding a PIN; five wrong tries end the session, not the
+      account, and the account password is the way back from a PIN nobody remembers
 - [x] **Every sign-in attempt is written down** — success, failure and lockout, with the
       address, the browser and the reason; per person on their own page, everyone's for an
       owner, and a lockout after five wrong passwords that survives a restart
@@ -196,8 +207,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Database | **SQLite (WAL)** | One machine, file-local, one writer + concurrent readers. |
 | Telegram | **Telethon 1.43** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
-| Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
-| 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
+| Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
+| 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
 | Tests | **pytest** — 1,806 | The whole engine against an in-memory Telegram. |
 
@@ -354,9 +365,15 @@ run.cmd
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
 and the browser used to arrive seconds early and show *connection refused*. On first run you
-choose a passphrase — it encrypts every stored secret and there is no recovery, so write it
-down — and create your owner account, which is what you sign in with from then on. Restarting
-applies any pending database migrations at startup.
+choose a **vault key** — it encrypts every stored secret and there is no recovery, so write
+it down — create your owner account, which is what you sign in with from then on, and pick a
+five-digit **screen PIN**. From then on a sign-in is: your password, the vault key while the
+vault is shut, then the PIN at the lock screen. Restarting applies any pending database
+migrations at startup.
+
+Lost the vault key? `python scripts/check_vault_key.py` tries a candidate against the stored
+key in a process of its own — it spends none of the five attempts the sign-in screen allows and
+writes nothing down.
 
 ### On a machine that has never run it
 
@@ -425,7 +442,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,894 tests
+.venv/Scripts/python.exe -m pytest                    # 1,928 tests
 python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -482,7 +499,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,894 tests, incl. acceptance against the real folders
+├── tests/                    # 1,928 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

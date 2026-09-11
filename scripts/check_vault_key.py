@@ -1,0 +1,81 @@
+"""Is this the vault key? Asked without going near the running app.
+
+Why this exists. The sign-in screen allows **five** wrong keys and then a hard stop until the
+process is restarted (`MAX_FAILED_UNLOCKS`), and every wrong one is written to `login_events`
+against the name that typed it. Trying to *remember* a key on that screen spends a budget
+meant for stopping an attacker. This reads `data/app.db` read-only in a process of its own,
+tries the candidate against the stored wrapped key, and prints yes or no. It unlocks nothing,
+writes nothing, and cannot lock anybody out.
+
+    .venv/Scripts/python.exe scripts/check_vault_key.py
+    .venv/Scripts/python.exe scripts/check_vault_key.py --key "the candidate"
+
+With no ``--key`` it asks, and the typing is hidden. Safe to run while the app is running.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.server.config import get_settings
+from app.server.domain.errors import LockedError
+from app.server.infra.secrets import SETTINGS_KEY, WrappedKey, unwrap_key
+
+
+def _wrapped(db_path: Path) -> WrappedKey:
+    """The stored wrapped key, read through a read-only connection.
+
+    `mode=ro` rather than the ORM on purpose: the app may be running and holding this file,
+    and nothing here should be able to write to it even by accident.
+    """
+    if not db_path.exists():
+        raise SystemExit(f"No database at {db_path}.")
+    connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        row = connection.execute(
+            "SELECT value FROM settings WHERE key = ?", (SETTINGS_KEY,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if row is None:
+        raise SystemExit("This installation has no vault key yet — it has never been set up.")
+    import json
+
+    value = row[0]
+    return WrappedKey.from_dict(json.loads(value) if isinstance(value, str) else value)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--key", help="the candidate. Omit it and you will be asked, hidden.")
+    args = parser.parse_args()
+
+    settings = get_settings()
+    wrapped = _wrapped(Path(settings.db_path))
+    candidate = args.key if args.key is not None else getpass.getpass("Vault key: ")
+
+    # The same strip the server does before the KDF, and the same reason: a key pasted from a
+    # note almost always carries a trailing space.
+    stripped = candidate.strip()
+    try:
+        unwrap_key(wrapped, stripped)
+    except LockedError:
+        print(f"\n  NO - that is not the vault key.  ({len(stripped)} characters)")
+        print("\n  Nothing was written down and no attempt was spent. Things worth trying:")
+        print("    - a different capitalisation, or a word joined by - instead of _")
+        print("    - whatever was typed on the first-run screen; it is not any account's password")
+        print("    - a password manager entry for this machine, not for Telegram")
+        return 1
+    print(f"\n  YES - that unlocks the vault.  ({len(stripped)} characters)")
+    print("\n  Nothing was unlocked here: this process opened the key and dropped it.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

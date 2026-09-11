@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-55 migrations, schema head `b7c5e91a04d2`; the test count is in `README.md`.
+56 migrations, schema head `c3f7a9d21b64`; the test count is in `README.md`.
 
 ---
 
@@ -2340,3 +2340,106 @@ less specific than the ending the run would have written for itself; the offers 
 detail. **Reconsider if:** this app ever runs as more than one process against one data
 directory, in which case a run needs a heartbeat or an owning pid and this becomes a check
 against it rather than a sweep.
+
+---
+
+### D79 — The gate asks for one secret per screen, and the split is a server step
+
+*2026-09-11, §216. The operator opened the sign-in page, called it basic, and asked for the
+username and password first and the vault key only once those are verified.*
+
+**The workflow.** `/auth/login` takes the username and password alone. A shut vault is
+answered with `vault_required` and a five-minute, `HttpOnly`, single-use `pending_id` — not a
+refusal — and `/auth/vault` takes the key on a screen of its own. The passphrase may still
+ride along with the password in one call, and the CLI and the tests do; the browser never
+sends two secrets at once.
+
+**Why the server and not the client.** The obvious version needs no backend work at all: post
+the password with no passphrase, read the `401 auth.vault_locked` the server already returns,
+and draw the key screen. That answer is a *failure*: it writes a `FAILED / vault_locked` row
+to `login_events`, an `auth.login_failed` audit row, and a tick on the person's
+`failed_login_count` — for what is now the ordinary first half of **every** sign-in. The
+Login activity table would have shown a failure beside each success and `failed_login_count`
+would have tracked `login_count`. Nothing fails at step one, so nothing is written down.
+
+**It gives nothing away.** The old form already distinguished `auth.vault_locked` from
+`auth.invalid_credentials`, so "the password was right" was always observable. The pending id
+opens nothing by itself, is spent by the step that uses it, and `/auth/vault` **checks the key
+even when the vault is already open** — the KDF runs, its result is dropped — because a screen
+that asks for a secret must not accept one it never looked at.
+
+**On screen it is the vault key.** The operator's word, and every string a browser renders
+uses it. `passphrase` stays the field name, the `bad_passphrase` reason, the env var and the
+CLI flag: one word for the person, one for the protocol.
+
+**Cost:** one more route, one more stage on `_PendingLogin`, two more fields on `SessionOut`,
+and a sign-in that is two round trips instead of one.
+**Reconsider if:** the vault is ever unlocked by something other than a person at a keyboard,
+or sign-in moves off this machine — at which point the pending id needs more than memory.
+
+---
+
+### D80 — The screen lock is a curtain over one session. The vault lock is still the vault lock.
+
+*2026-09-11, §217. The operator asked for the rail's padlock to stop raising a dialog and start
+being a screen lock — instant, on a click or a keystroke, "like our computer screen lock
+system" — with a PIN to come back.*
+
+**They are two different things and both are kept.**
+
+| | Screen lock | Vault lock |
+| --- | --- | --- |
+| Drops | nothing | the data key, from memory |
+| Reaches | this browser session | **everyone**, every session |
+| To return | a five-digit PIN | the vault key |
+| Asks first | no — instant, which is the point | yes, it signs other people out |
+| Lives | the rail's padlock · `Ctrl+Shift+L` | the account menu, beside *Sign out* |
+
+So the rail's button became the screen lock and the vault lock moved into the account menu
+rather than being deleted: it is the real security boundary and an action with that reach
+belongs next to *Sign out*, behind the confirmation it always had.
+
+**The PIN never touches the vault key.** Five digits wrapping the data encryption key would be
+an offline brute force in seconds — the wrapped key is in `settings`, and anyone who can read
+the screen can read the file. The process keeps the key it already holds and the PIN gates the
+*screen*, which is exactly how a desktop lock works over an already-decrypted disk. That is
+what makes five digits a defensible length rather than a downgrade.
+
+**The lock is on the session, server-side.** A PIN in `localStorage` is defeated by F5 and by
+devtools, which makes the whole feature theatre. `_SessionToken` carries `locked_at`, the
+`Principal` carries `screen_locked`, and one line in `require_operator` refuses every route but
+three: `/auth/session` so the browser can learn it is locked, `/auth/screen/unlock`, and
+`/auth/logout` so giving up is always possible. Not even its own PIN or its own second factor —
+a stranger at the desk changes nothing about the secret keeping them out. A **403 with a code
+of its own**, never a 401: the session is perfectly valid, and a browser that threw its cookie
+away over this would turn a curtain into a sign-out.
+
+**And the shell is not built behind it.** The `Gate` draws the lock *instead of* the shell, so
+nothing of the session's data is left in the DOM to be read over a shoulder or dumped from a
+console, and the polls and the live stream stop on their own. The URL survives — every page
+here is addressed by one — so unlocking lands where it left off.
+
+**Five wrong PINs end the session, not the account.** A phone's rule. The password is a door
+the person still has, and locking the *account* would punish the owner of the desk for whoever
+sat down at it. One consequence is worth stating: it was probably the last session, so the
+vault's key goes with it — somebody guessing PINs at an unattended machine dropping the data
+key is the right reaction to somebody guessing PINs at an unattended machine.
+
+**A sign-in ends on the lock screen**, asked for after the first build and folded in here: for
+anyone holding a PIN, `/auth/login` and `/auth/vault` hand back a session that is already
+locked. A phone's shape — the long credentials prove who you are, the short one gets you to the
+desk, every time. Somebody with no PIN signs straight in, because a locked screen with no key
+to it is a bricked session rather than a secure one, and the first run's own session is never
+locked: ending a setup on its own lock screen is a joke at the operator's expense.
+
+**That is what makes the password a second key to the curtain.** With the lock in front of
+every sign-in, "sign out and try again" is a loop rather than an escape, so `/auth/screen/unlock`
+takes the account password as well as the PIN. It costs nothing: whoever holds the password can
+open a session of their own at the sign-in form. Wrong tries of either kind share one ceiling.
+
+**Cost:** a migration, two columns, four routes, and a second meaning for the word *lock* that
+the UI now has to keep straight — which is why one is a padlock in the rail and the other is a
+key in a menu.
+**Reconsider if:** sessions ever outlive the process, at which point `locked_at` needs a home
+that is not memory; or if a second person shares a desk, where "lock my screen" and "lock this
+machine" stop being answerable by the same PIN.

@@ -133,22 +133,64 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ password: password || undefined }),
     }),
+  /**
+   * `passphrase`, everywhere below, is the secret the **screens call the vault key** (§216).
+   *
+   * The rename stopped at the glass on purpose: the field name, the `login_events` reason
+   * `bad_passphrase`, the `TGSELL_PASSPHRASE` variable and the CLI all still say passphrase,
+   * and renaming a wire field across forty tests buys nothing a person can see.
+   */
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
-  /** First run: the passphrase that protects the vault, and the owner who holds it. */
-  setup: (passphrase: string, owner?: OwnerPayload) =>
+  /** First run: the vault key, the owner who holds it, and that owner's screen PIN. */
+  setup: (passphrase: string, owner?: OwnerPayload, pin?: string) =>
     request<Session>("/auth/setup", {
       method: "POST",
-      body: JSON.stringify({ passphrase, ...(owner ?? {}) }),
+      body: JSON.stringify({ passphrase, ...(owner ?? {}), pin: pin || undefined }),
     }),
   lock: () => request<Session>("/auth/lock", { method: "POST" }),
 
+  // --- the screen lock: a curtain over this session, not the vault (D80) -------------
+  /** Cover this screen. Instant, and it asks nothing — that is the whole point of it. */
+  lockScreen: () => request<Session>("/auth/screen/lock", { method: "POST" }),
+  /** The PIN, or the account password when it is forgotten. Five wrong tries end it. */
+  unlockScreen: (secret: { pin?: string; password?: string }) =>
+    request<Session>("/auth/screen/unlock", {
+      method: "POST",
+      body: JSON.stringify({ pin: secret.pin ?? "", password: secret.password ?? "" }),
+    }),
+  screenPin: () => request<ScreenLock>("/auth/screen/pin"),
+  /** Choose or change it, with the account password — the rule the second factor has. */
+  setScreenPin: (password: string, pin: string) =>
+    request<ScreenLock>("/auth/screen/pin", {
+      method: "PUT",
+      body: JSON.stringify({ password, pin }),
+    }),
+  clearScreenPin: (password: string) =>
+    request<ScreenLock>("/auth/screen/pin", {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
+
   // --- people: sign in as yourself, claim the installation, your own sessions ---------
-  /** Username or email, the password, and the passphrase while the vault is shut. */
+  /**
+   * Step one: who you are. Username or email and the password, nothing else.
+   *
+   * A shut vault comes back as `vault_required` with a `vault_pending_id` rather than a
+   * refusal — the password was right, and `vaultStep` is what follows. The passphrase may
+   * still ride along in one call (the CLI and the tests do that), but the gate never sends
+   * two secrets at once.
+   */
   login: (identifier: string, password: string, passphrase?: string) =>
     request<Session>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ identifier, password, passphrase: passphrase || undefined }),
+    }),
+  /** Step two: the passphrase, for a password proven a moment ago. */
+  vaultStep: (passphrase: string, pending_id?: string | null) =>
+    request<Session>("/auth/vault", {
+      method: "POST",
+      body: JSON.stringify({ passphrase, pending_id: pending_id ?? undefined }),
     }),
   logout: () => request<Session>("/auth/logout", { method: "POST" }),
   /** Become the owner of an installation that has a vault and nobody yet. Once. */
@@ -828,6 +870,14 @@ export type Session = {
   twofa_required: boolean;
   /** the sign-in waiting for its code, sent back with the code */
   twofa_pending_id: string | null;
+  /** the password was right and the vault is shut: the passphrase screen is what is next */
+  vault_required: boolean;
+  /** the sign-in waiting for its passphrase, sent back with it to /auth/vault */
+  vault_pending_id: string | null;
+  /** this session's screen is covered; only its PIN takes it back (D80) */
+  screen_locked: boolean;
+  /** this person has a screen-lock PIN, so the rail's lock button can actually lock */
+  screen_pin_set: boolean;
   /** somebody has claimed this installation; until then the passphrase alone signs in */
   users_exist: boolean;
   /** people exist and this browser holds no session: the sign-in form, not the passphrase */
@@ -840,6 +890,12 @@ export type Session = {
   client_ip: string;
   client_label: string;
   device: string;
+};
+
+export type ScreenLock = {
+  pin_set: boolean;
+  pin_set_at: string | null;
+  locked: boolean;
 };
 
 // --- people ---------------------------------------------------------------------------

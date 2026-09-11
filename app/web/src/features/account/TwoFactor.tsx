@@ -39,7 +39,7 @@ export function TwoFactorCard() {
   const [confirmDisable, setConfirmDisable] = useState(false);
   // A person's factor is set up and turned off with their password in hand — a session alone
   // could otherwise enrol a phone they do not hold, or strip the protection silently. The
-  // passphrase-only session of an unclaimed installation has no password to give.
+  // vault-key-only session of an unclaimed installation has no password to give.
   const { user } = useCan();
   const needsPassword = user !== null;
   const [password, setPassword] = useState("");

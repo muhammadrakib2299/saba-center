@@ -11,15 +11,49 @@
  * Step 3 can also sign the account out — TG GET will not pay until that happens — and it
  * does so through settlement: the same confirmation, archive and single `log_out` call
  * site as an automated run. Nothing here has a quieter way to destroy a credential.
+ *
+ * ---- what the drawer is for, and what had got in front of it ---------------
+ *
+ * **The operator is not looking at this screen.** They are in a buyer's bot in another
+ * window, and they glance back here for two things: **the number** and **the code**.
+ * Everything else is preparation or bookkeeping, and the drawer had stopped saying so.
+ * Opening it you met a form field, up to three callouts and a seven-row readiness panel
+ * before the number — below the fold on this laptop — and under step 3 sat five more
+ * buttons for the outcome where nothing sells at all.
+ *
+ * Reported by the operator as *"lots of duplicate, like button same button multiple
+ * button"*, and it was all four of these at once:
+ *
+ *   * **One fact, one place.** *Never verified* was a warning callout **and** a failed
+ *     readiness row. *No cloud password stored* was a warning callout **and** a readiness
+ *     row **and** step 2's own panel — one fact, three wordings, all on screen together.
+ *     `SAID_ELSEWHERE` drops a preview warning wherever another part of this drawer
+ *     already says it nearer the button that fixes it.
+ *   * **One button, one name.** Reading the code was four buttons in four branches —
+ *     *Read the code now*, *It asked already — read it*, *Try again*, *The buyer asked
+ *     again — read a new code* — for one call. It is one button whose label follows the
+ *     state. Signing the other devices out was three identical *Try again* buttons in
+ *     three branches of the possession note; that note now returns a sentence and at most
+ *     one action, and is drawn once.
+ *   * **One way out.** The footer's *Close* was the header's ✕ a second time (Esc and the
+ *     scrim are two more). The footer keeps the one button that writes something, and the
+ *     space beside it says **why that button is disabled** — which nothing did.
+ *   * **The unlikely outcome stops shouting.** *Didn't sell?* is a line you open rather
+ *     than a third of the drawer, and its *It sold* shortcut is gone: it existed only to
+ *     point back at the primary button that is on screen the whole time.
+ *
+ * What is left, top to bottom, is the sale itself — who is buying, anything in the way,
+ * the number, the code, the price.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
   type AccountFate,
   type AccountSummary,
+  type BuyerSummary,
   type ManualSalePreview,
   type ManualSaleReservation,
   type ReadinessCheck,
@@ -47,7 +81,7 @@ import {
   selectClass,
   textareaClass,
 } from "../../components/ui";
-import { useLoginCode } from "./useLoginCode";
+import { useLoginCode, type LoginCodeReader } from "./useLoginCode";
 
 export function ManualSellDrawer({
   account,
@@ -146,7 +180,15 @@ export function ManualSellDrawer({
     mutationFn: () => api.handedOverManualSale(account.phone),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] }),
   });
-  const sentAt = watched.data?.stage === "submitting_number" ? watched.data.stage_at : null;
+  /* When the number actually went to the buyer.
+   *
+   * `stage_at` is stamped twice — once when the reservation opens, again when the number is
+   * copied — and the stage is `submitting_number` for both. Reading it alone therefore put
+   * *"Sent 2m ago — watching TG-Lion for the code request"* over a number nobody had touched
+   * and a watch nothing had started: `manual_sales.start` queues the possession task and
+   * *not* the watch, which is `handed_over`'s own job. The click is the only thing that
+   * proves a hand-over, so the click is what this waits for. */
+  const sentAt = handedOver.isSuccess ? (handedOver.data?.stage_at ?? null) : null;
 
   // D57 — the other devices are signed out before the number goes out. The reservation
   // queues it on its own; this is the button for a second try, or for the policy being off.
@@ -192,8 +234,7 @@ export function ManualSellDrawer({
    * that hands over a credential is not a thing to keep two copies of. What stays here is the
    * layout, and the one fact only this screen has — whether the buyer has actually asked. */
   const reader = useLoginCode(account.phone);
-  const { phase, code, note: codeNote, waitedSeconds, codeAgeSeconds, codeIsStale } = reader;
-  const fetchCode = { mutate: reader.request, isPending: reader.requesting };
+  const phase = reader.phase;
 
   // Resume where the sale actually got to. The reservation carries its stage, and asking for
   // the code is what moves it past `submitting_number` — so a reload that finds it further on
@@ -266,6 +307,31 @@ export function ManualSellDrawer({
 
   const blocked = !!shown?.blockers.length;
 
+  /* Whose turn it is, derived once for all three cards.
+   *
+   * Each card used to answer that for itself, and they disagreed: step 1 was never *active*,
+   * so nothing was highlighted at all until a code read began — and the moment the buyer
+   * asked, which is the one moment the operator has to act on, moved nothing, because
+   * `otpRequested` is the watcher's answer while the reader is still `idle`. One number, three
+   * cards, and no way for two of them to light up at once. */
+  const step = phase === "found" ? 3 : phase !== "idle" || otpRequested ? 2 : 1;
+
+  /* Why the one button in the footer is grey.
+   *
+   * It disabled itself on four different conditions and explained none of them, so an
+   * operator with the number handed over and the buyer waiting got a dead primary button and
+   * no sentence anywhere on the screen. The footer had the room: it was spending it on a
+   * second *Close*. */
+  const whyDisabled = blocked
+    ? (shown?.blockers[0] ?? null)
+    : !buyer
+      ? "Choose the buyer you are selling in."
+      : priceCents <= 0
+        ? "Type what the buyer paid, in step 3."
+        : willSignOut && shown && !shown.can_sign_out_now
+          ? (shown.sign_out_blockers[0] ?? "This account cannot be signed out right now.")
+          : null;
+
   return (
     <Drawer
       title="Sell by hand"
@@ -288,16 +354,17 @@ export function ManualSellDrawer({
       width="max-w-xl"
       footer={
         <>
-          <Button onClick={close}>Close</Button>
+          {/* The left of the footer is a sentence, not a button. The ✕ above, Esc and the
+              scrim are three ways out already; a fourth spelled *Close* is the one thing this
+              row could not afford, because the reason the button beside it is grey had
+              nowhere else to live. */}
+          <span className="mr-auto min-w-0 truncate text-[11px] text-muted" title={whyDisabled ?? undefined}>
+            {whyDisabled ?? "Closing gives the number back."}
+          </span>
           <Button
             variant={willSignOut ? "danger" : "primary"}
             loading={record.isPending}
-            disabled={
-              blocked ||
-              !buyer ||
-              priceCents <= 0 ||
-              (willSignOut && shown !== undefined && !shown.can_sign_out_now)
-            }
+            disabled={!!whyDisabled}
             onClick={() => (willSignOut ? setConfirming(true) : record.mutate())}
           >
             <Icon.Check size={12} {...ICON} />
@@ -306,83 +373,45 @@ export function ManualSellDrawer({
         </>
       }
     >
-      <div className="space-y-4">
-        {/* ------------------------------------------------------ the buyer */}
-        {/* Locked once the account is reserved, and this is not tidiness.
-            `manual_sales.start` returns the *existing* reservation whatever `buyer_key` says,
-            so changing this afterwards left the code watcher listening to buyer A while
-            `record` booked the sale against buyer B -- a sale on the wrong books, with the
-            login code being read from a chat nobody was selling in. The reservation is the
-            commitment; cancel the drawer to change your mind. */}
-        <Field
-          label="Sold to"
-          hint={
-            reserve.isSuccess
-              ? "Reserved with this buyer. Cancel and start again to sell it to another."
-              : "Which bot or app you are selling in. The entry method differs per buyer."
-          }
-        >
-          <select
-            className={selectClass}
-            value={buyer}
-            disabled={reserve.isSuccess || reserve.isPending}
-            onChange={(event) => setBuyer(event.target.value)}
-          >
-            {sellable.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.display_name} — {entry.bot_handle}
-              </option>
-            ))}
-          </select>
-        </Field>
+      <div className="space-y-3.5">
+        {/* ------------------------------------------------------- the deal */}
+        <DealStrip
+          buyers={sellable}
+          buyer={buyer}
+          onBuyer={setBuyer}
+          locked={reserve.isSuccess}
+          pending={reserve.isPending}
+          preview={shown ?? null}
+        />
 
-        {reserve.isError && (
-          <Callout tone="bad" compact>
-            {problemOf(reserve.error)?.detail ??
-              "This account could not be reserved for a hand-sale — something else is selling it."}
-          </Callout>
-        )}
-        {shown?.blockers.map((blocker) => (
-          <Callout key={blocker} tone="bad" compact>
-            {blocker}
-          </Callout>
-        ))}
-        {shown?.warnings.map((warning) => (
-          <Callout key={warning} tone="warn" compact>
-            {warning}
-          </Callout>
-        ))}
-
-        {/* Before step 1, because step 1 sends the number to a buyer.
-            This panel used to open with "copy the number and paste it to the buyer" and
-            reach Telegram only at step 2, so an account with a dead exit let the operator
-            hand over a number and *then* fail: "Could not connect as …: Connection to
-            Telegram failed 5 time(s)", with the number already sent (2026-08-31). The row
-            on Inventory knew; this panel never asked. It is a warning and not a blocker —
-            recording a sale never dials, and a sale agreed out of band is still a sale. */}
-        {shown && !shown.ready && shown.blockers.length === 0 && (
-          <NotReady checks={shown.readiness_checks} blocker={shown.readiness_blocker} />
-        )}
+        {/* ------------------------------------------- anything in the way */}
+        <SaleAlerts preview={shown ?? null} reserveError={reserve.isError ? reserve.error : null} />
 
         {/* --------------------------------------------------------- step 1 */}
         <StepCard
           number={1}
           title="Copy the number and paste it to the buyer"
-          done={phase !== "idle"}
+          done={step > 1}
+          active={step === 1}
+          aside={
+            sentAt ? (
+              <span className="text-[11px] text-muted">
+                sent <RelativeTime value={sentAt} />
+              </span>
+            ) : undefined
+          }
         >
-          <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
-            <span className="font-mono text-[18px] font-semibold tracking-wide text-ink">+{account.phone}</span>
+          {/* The one thing the operator came here for. It is the biggest thing in the drawer
+              on purpose, and the copy is a full-size button rather than the small one it
+              shared with four others. */}
+          <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line-strong bg-sunken px-3 py-3">
+            <span className="font-mono text-[19px] font-semibold tracking-wide text-ink">+{account.phone}</span>
             <span onClickCapture={() => handedOver.mutate()}>
-              <CopyButton value={`+${account.phone}`}>Copy number</CopyButton>
+              <CopyButton value={`+${account.phone}`} size="md">
+                Copy number
+              </CopyButton>
             </span>
           </div>
-          {sentAt && (
-            <p className="mt-2 flex items-center gap-1.5 text-[12px] text-muted">
-              <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
-              Sent <RelativeTime value={sentAt} /> — watching{" "}
-              {shown?.display_name ?? "the buyer"} for the code request.
-            </p>
-          )}
           {shown && (
             <p className="mt-2 flex items-start gap-2 text-[12px] leading-relaxed text-muted">
               <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
@@ -406,186 +435,59 @@ export function ManualSellDrawer({
         {/* --------------------------------------------------------- step 2 */}
         <StepCard
           number={2}
-          title="When the buyer asks for the code, get it here"
+          title="When the buyer asks for the code, read it here"
           done={phase === "found"}
-          active={phase !== "idle" && phase !== "found"}
+          active={step === 2}
         >
-          <div>
-            {phase === "idle" && otpRequested ? (
-              /* Detected, not asserted. The button below still exists for the case this
-                 cannot see — a sale made from a Telegram account the app does not hold — but
-                 it is no longer the way the workflow moves, and it no longer claims to be the
-                 thing that *makes* the code readable. */
-              <div className="space-y-2">
-                <Callout tone="good" compact>
-                  <span className="font-medium">Buyer asked for the code.</span> Seen in{" "}
-                  {shown?.display_name ?? "the buyer"}&apos;s chat.
-                </Callout>
-                <Button
-                  variant="primary"
-                  onClick={() => fetchCode.mutate()}
-                  loading={fetchCode.isPending}
-                >
-                  <Icon.Otp size={12} {...ICON} />
-                  Read the code now
-                </Button>
-              </div>
-            ) : phase === "idle" ? (
-              /* The buyer's turn comes first, and the button used to pretend otherwise.
-                 "Get the login code" invites a click the moment the drawer opens — but
-                 Telegram only sends a code once the *buyer* starts the sign-in, so a click
-                 before that dials the account, listens to silence and spends a rate-limited
-                 action for nothing. §77 is what learning this cost on the automated path: a
-                 run that read the OTP straight after submitting hunted for a code nobody had
-                 caused. The wording now states whose turn it is and makes the click an
-                 affirmation. It is not a lock — an operator who knows better can still press
-                 it — because the earlier lesson here is that friction without matching risk
-                 buys nothing (the typed-phrase gate, §4.2). */
-              <div className="space-y-2">
-                <p className="text-[12px] text-muted">
-                  Telegram sends the code once the buyer starts login. Reading early finds
-                  nothing.
-                </p>
-                {/* Secondary now. The primary path is the watcher above; this is the fallback
-                    for a sale the app cannot see, and it writes the same stage. */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
-                    <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
-                    Watching {shown?.display_name ?? "the buyer"}&apos;s chat…
-                  </span>
-                  <Button size="sm" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
-                    <Icon.Otp size={12} {...ICON} />
-                    It asked already — read it
-                  </Button>
-                </div>
-              </div>
-            ) : phase === "none" || phase === "failed" ? (
-              /* A miss gets a paragraph, not a caption. It used to read "Nothing arrived in
-                 122s" beside the button, which is a fact and not an answer: on 2026-08-31 ten
-                 reads on this laptop ended exactly there and every one of the numbers went
-                 unsold. The reader now reports what the account's own Telegram actually held —
-                 a code it called stale, traffic without codes (SMS delivery, from in here), or
-                 an empty chat — and those need different things from the operator, so they need
-                 the room to say so. */
-              <div className="space-y-2">
-                <Callout tone={phase === "failed" ? "bad" : "warn"} compact>
-                  {codeNote}
-                </Callout>
-                <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
-                  <Icon.Otp size={12} {...ICON} />
-                  Try again
-                </Button>
-              </div>
-            ) : phase === "waiting" ? (
-              <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
-                <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-                <span>
-                  Listening for the code… <span className="font-mono tabular-nums">{waitedSeconds}s</span>
-                </span>
-                <span className="ml-auto text-[11px] opacity-70">the account is dialled through its own exit</span>
-              </div>
-            ) : (
-              <div
-                className={cx(
-                  "rounded-[7px] border px-3 py-3",
-                  codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
-                )}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span
-                    className={cx(
-                      "font-mono text-[30px] font-semibold tracking-[0.25em]",
-                      codeIsStale ? "text-warn" : "text-good",
-                    )}
-                  >
-                    {code}
-                  </span>
-                  <div className="flex items-center gap-2.5">
-                    {/* How old this code is, counting up. It used to sit here looking as valid
-                        on minute six as on second one. */}
-                    <span
-                      className={cx(
-                        "font-mono tabular-nums text-[11.5px]",
-                        codeIsStale ? "text-warn" : "text-muted",
-                      )}
-                    >
-                      {codeAgeSeconds}s old
-                    </span>
-                    <CopyButton value={code ?? ""}>Copy code</CopyButton>
-                  </div>
-                </div>
-                <p className={cx("mt-1 text-[11.5px]", codeIsStale ? "text-warn" : "text-good")}>
-                  {codeIsStale
-                    ? "This code may have expired — Telegram's last minutes. Ask the buyer to request another and read a new one."
-                    : `${codeNote} Paste it to the buyer now — codes expire in minutes.`}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => fetchCode.mutate()}
-                  className="mt-1.5 text-[11.5px] text-muted hover:text-ink hover:underline"
-                >
-                  The buyer asked again — read a new code
-                </button>
-              </div>
-            )}
-          </div>
-
+          <CodeStep reader={reader} asked={otpRequested} buyerName={shown?.display_name ?? "the buyer"} />
           {shown?.twofa_present && (
             <CloudPassword phone={account.phone} stored={shown.twofa_password_stored} />
           )}
         </StepCard>
 
         {/* --------------------------------------------------------- step 3 */}
-        <StepCard
-          number={3}
-          title="Record what the buyer said"
-          active={phase === "found"}
-          id="hand-sale-record"
-        >
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field
-              label="Price paid (USD)"
-              hint={
-                shown?.suggested_price_cents !== null && shown?.suggested_price_cents !== undefined ? (
-                  <>
-                    Listed at {money(shown.suggested_price_cents)}
-                    {shown.price_age_seconds !== null && (
-                      <>
-                        {" "}
-                        (<Age seconds={shown.price_age_seconds} /> old)
-                      </>
-                    )}
-                  </>
-                ) : (
-                  "No listed price for this country"
-                )
-              }
-            >
-              <input
-                type="number"
-                step="0.01"
-                min={0}
-                className={cx(inputClass, "font-mono")}
-                value={price}
-                onChange={(event) => setPrice(event.target.value)}
-              />
-            </Field>
-            <Field label="Verification" hint="Money inside the window is not yours yet.">
-              <div className="flex h-[30px] items-center text-[12.5px] text-muted">
-                {shown?.verification_seconds
-                  ? `${humanWindow(shown.verification_seconds)} at this buyer`
-                  : "immediate"}
-              </div>
-            </Field>
-          </div>
-          <Field label="Note (optional)">
-            <textarea
-              className={cx(textareaClass, "min-h-[56px]")}
-              value={note}
-              placeholder="e.g. paste the buyer's confirmation line"
-              onChange={(event) => setNote(event.target.value)}
+        <StepCard number={3} title="Record what the buyer paid" active={step === 3}>
+          <Field
+            label="Price paid (USD)"
+            hint={
+              shown?.suggested_price_cents !== null && shown?.suggested_price_cents !== undefined ? (
+                <>
+                  Listed at {money(shown.suggested_price_cents)}
+                  {shown.price_age_seconds !== null && (
+                    <>
+                      {" "}
+                      (<Age seconds={shown.price_age_seconds} /> old)
+                    </>
+                  )}
+                </>
+              ) : (
+                "No listed price for this country"
+              )
+            }
+          >
+            {/* The verification window used to sit beside this as a second `Field` with no
+                input in it — a form control that could not be typed in, for a fact that
+                belongs to the buyer rather than to the price. It is on the deal strip at the
+                top, next to the buyer whose policy it is. */}
+            <input
+              type="number"
+              step="0.01"
+              min={0}
+              className={cx(inputClass, "max-w-[180px] font-mono")}
+              value={price}
+              onChange={(event) => setPrice(event.target.value)}
             />
           </Field>
+          <div className="mt-2.5">
+            <Field label="Note (optional)">
+              <textarea
+                className={cx(textareaClass, "min-h-[52px]")}
+                value={note}
+                placeholder="e.g. paste the buyer's confirmation line"
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </Field>
+          </div>
 
           <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
             <input
@@ -611,16 +513,13 @@ export function ManualSellDrawer({
 
         {/* Didn't sell? Record the fate. The buyer that refused +5356672616 with "frozen by
             the company" is exactly this path — not a sale, and no longer sellable, but frozen.
-            A reversible re-label: it makes no Telegram call and Release puts it back. */}
-        <FateSection
-          account={account}
-          note={note}
-          suggested={fateFromNote(note)}
-          onDone={close}
-          onRecordSale={() =>
-            document.getElementById("hand-sale-record")?.scrollIntoView({ behavior: "smooth", block: "center" })
-          }
-        />
+            A reversible re-label: it makes no Telegram call and Release puts it back.
+
+            Folded shut, because it is the outcome that does not happen: open, it was five
+            buttons, two headings and a paragraph — the tallest thing in a drawer whose whole
+            job is the three steps above it. The same five fates are also on the row's ⋯ menu
+            and over a ticked selection, so this is the third door to them, not the only one. */}
+        <FateSection account={account} note={note} suggested={fateFromNote(note)} onDone={close} />
       </div>
 
       {confirming && (
@@ -654,6 +553,179 @@ export function ManualSellDrawer({
   );
 }
 
+/* ============================================================== the deal strip */
+
+/**
+ * Who is buying it, and how long their word takes to become money.
+ *
+ * This was a full form field with a two-line hint, sitting at the top of the drawer for the
+ * whole sale — and a *disabled* one for all but the first second of it, because the
+ * reservation locks the buyer as soon as it lands. Prime space, spent on a control the
+ * operator cannot use.
+ *
+ * Locked, it is one line of fact. The verification window comes with it: it is the buyer's
+ * policy, not the price's, and it was drawn in step 3 as a `Field` with no input in it.
+ */
+function DealStrip({
+  buyers,
+  buyer,
+  onBuyer,
+  locked,
+  pending,
+  preview,
+}: {
+  buyers: BuyerSummary[];
+  buyer: string;
+  onBuyer: (key: string) => void;
+  locked: boolean;
+  pending: boolean;
+  preview: ManualSalePreview | null;
+}) {
+  /* Locked once the account is reserved, and this is not tidiness.
+     `manual_sales.start` returns the *existing* reservation whatever `buyer_key` says, so
+     changing this afterwards left the code watcher listening to buyer A while `record`
+     booked the sale against buyer B — a sale on the wrong books, with the login code being
+     read from a chat nobody was selling in. The reservation is the commitment; close the
+     drawer to change your mind. */
+  if (!locked) {
+    return (
+      <Field
+        label="Sell it to"
+        hint="Which bot or app you are selling in. The entry method differs per buyer."
+      >
+        <select
+          className={selectClass}
+          value={buyer}
+          disabled={pending}
+          onChange={(event) => onBuyer(event.target.value)}
+        >
+          {buyers.map((entry) => (
+            <option key={entry.key} value={entry.key}>
+              {entry.display_name} — {entry.bot_handle}
+            </option>
+          ))}
+        </select>
+      </Field>
+    );
+  }
+
+  // The list this drawer chose from answers both of these before the preview lands, so the
+  // strip never flashes a buyer *key* where its name goes.
+  const chosen = buyers.find((entry) => entry.key === buyer) ?? null;
+  const name = preview?.display_name ?? chosen?.display_name ?? buyer;
+  const handle = preview?.buyer_handle ?? chosen?.bot_handle ?? null;
+  // Not yet known is not the same as "immediate", which is what a bare `?.` said while the
+  // preview was in flight.
+  const seconds = preview?.verification_seconds ?? chosen?.verification_seconds ?? null;
+  const known = !!preview || !!chosen;
+  const windowLabel = seconds ? `${humanWindow(seconds)} to verify` : "verifies immediately";
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-3 rounded-[9px] border border-line bg-sunken px-3 py-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
+          <span className="truncate text-[12.5px] font-medium text-ink">{name}</span>
+          {handle && <span className="truncate font-mono text-[11px] text-faint">{handle}</span>}
+        </span>
+        {known && (
+          <span
+            className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted"
+            title="Money inside the window is not yours yet."
+          >
+            <Icon.Clock size={12} {...ICON} />
+            {windowLabel}
+          </span>
+        )}
+      </div>
+      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-faint">
+        <Icon.Lock size={11} {...ICON} />
+        Reserved with this buyer — close the drawer to sell it to another.
+      </p>
+    </div>
+  );
+}
+
+/* ================================================================== the alerts */
+
+/**
+ * Everything standing between this account and a sale, said once each.
+ *
+ * Three separate lists used to render here one after another: the preview's `blockers`, the
+ * readiness panel, and the preview's `warnings`. The first two disagree about nothing; the
+ * third repeated them. An account that had never been verified said so twice — once as an
+ * amber callout, once as a failed `Signs in` row — and an account with a cloud password we
+ * do not hold said so *three* times, counting step 2's own panel, in three different
+ * wordings. That is what makes a screen feel like it is shouting.
+ */
+function SaleAlerts({
+  preview,
+  reserveError,
+}: {
+  preview: ManualSalePreview | null;
+  reserveError: unknown;
+}) {
+  const warnings = preview ? preview.warnings.filter((text) => !saidElsewhere(text, preview)) : [];
+  const notReady = preview && !preview.ready && preview.blockers.length === 0;
+  if (!reserveError && !preview?.blockers.length && !notReady && !warnings.length) return null;
+
+  return (
+    <div className="space-y-2">
+      {reserveError !== null && reserveError !== undefined && (
+        <Callout tone="bad" compact>
+          {problemOf(reserveError)?.detail ??
+            "This account could not be reserved for a hand-sale — something else is selling it."}
+        </Callout>
+      )}
+      {preview?.blockers.map((blocker) => (
+        <Callout key={blocker} tone="bad" compact>
+          {blocker}
+        </Callout>
+      ))}
+      {/* Before step 1, because step 1 sends the number to a buyer.
+          This panel used to open with "copy the number and paste it to the buyer" and reach
+          Telegram only at step 2, so an account with a dead exit let the operator hand over a
+          number and *then* fail: "Could not connect as …: Connection to Telegram failed 5
+          time(s)", with the number already sent (2026-08-31). The row on Inventory knew; this
+          panel never asked. It is a warning and not a blocker — recording a sale never dials,
+          and a sale agreed out of band is still a sale. */}
+      {notReady && preview && (
+        <NotReady checks={preview.readiness_checks} blocker={preview.readiness_blocker} />
+      )}
+      {warnings.map((warning) => (
+        <Callout key={warning} tone="warn" compact>
+          {warning}
+        </Callout>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Is this preview warning something the drawer already says somewhere better?
+ *
+ * Matched on the server's own sentences (`manual_sales.preview`). Keyed to the place that
+ * wins, so a reader can check the claim: the readiness panel states a failed check *and*
+ * what to do about it, and step 2's cloud-password panel offers the password itself.
+ */
+const SAID_ELSEWHERE: { pattern: RegExp; alsoIn: (preview: ManualSalePreview) => boolean }[] = [
+  {
+    // "Never verified — the buyer may find it dead." = the `alive` check, with a fix beside it.
+    pattern: /never verified/i,
+    alsoIn: (preview) => preview.readiness_checks.some((check) => check.key === "alive" && !check.ok),
+  },
+  {
+    // "Two-step verification is set and no password is stored." = the `twofa` check above and
+    // step 2's own panel below, which is the only one of the three that can hand it over.
+    pattern: /two-step verification/i,
+    alsoIn: (preview) => preview.twofa_present,
+  },
+];
+
+function saidElsewhere(warning: string, preview: ManualSalePreview): boolean {
+  return SAID_ELSEWHERE.some((rule) => rule.pattern.test(warning) && rule.alsoIn(preview));
+}
+
 /** What stands between this account and a sale, before the number is handed to anyone.
  *
  *  The same seven checks, in the same words, as the readiness panel in the account drawer and
@@ -682,132 +754,6 @@ const WHAT_NOW: Record<string, string> = {
 
 const FALLBACK_WHAT_NOW = "You can still record a sale agreed another way.";
 
-/** Whether the account is ours alone, in the drawer's own words, with the one button it needs.
- *
- *  Six states, each a sentence: nothing to do; being done; done and alone; done and not alone;
- *  could not be done; and *not yet* — Telegram lets a session sign the others out only a day
- *  after it was created, and the date is the whole of what the operator needs then. The task
- *  is queued by the reservation itself (`manual_sales.start`), so most of the time this reads
- *  "done" before step 1 has been read. */
-function PossessionNote({
-  state,
-  preview,
-  fallback,
-  pending,
-  onEnd,
-}: {
-  state: ManualSaleReservation | null;
-  preview: ManualSalePreview | null;
-  fallback: number | null;
-  pending: boolean;
-  onEnd: () => void;
-}) {
-  const others = state?.other_sessions ?? fallback;
-  const taskState = state?.possession_task_state ?? null;
-  const result = state?.possession ?? null;
-  const endable = state?.sessions_endable_at ?? preview?.sessions_endable_at ?? null;
-  const policyOn = preview?.sole_possession_policy ?? true;
-  const sharedAllowed = preview?.shared_allowed ?? false;
-
-  if (taskState === "pending" || taskState === "leased") {
-    return (
-      <Callout tone="info" compact className="mt-2">
-        <span className="flex items-center gap-2">
-          <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
-          Signing {others ?? "the"} other device{others === 1 ? "" : "s"} out before you hand
-          it over…
-        </span>
-      </Callout>
-    );
-  }
-  if (taskState === "done" && result?.alone) {
-    return (
-      <Callout tone="good" compact className="mt-2">
-        {result.ended
-          ? `Signed ${result.ended} other device${result.ended === 1 ? "" : "s"} out — this account is yours alone.`
-          : "No other device is signed in — this account is yours alone."}
-      </Callout>
-    );
-  }
-  if (taskState === "done" && result && !result.alone && result.too_young_until) {
-    return (
-      <Callout
-        tone="warn"
-        compact
-        className="mt-2"
-        action={
-          <Button size="sm" onClick={onEnd} loading={pending}>
-            Try again
-          </Button>
-        }
-      >
-        Another device is signed in, and Telegram lets this session sign it out only from{" "}
-        {new Date(result.too_young_until).toLocaleString()}.{" "}
-        {sharedAllowed
-          ? "You can still hand it over; the buyer will wait a day before it verifies."
-          : "Hand it over after that, or the buyer will refuse and wait a day."}
-      </Callout>
-    );
-  }
-  if (taskState === "done" && result && !result.alone) {
-    return (
-      <Callout
-        tone="warn"
-        compact
-        className="mt-2"
-        action={
-          <Button size="sm" onClick={onEnd} loading={pending}>
-            Try again
-          </Button>
-        }
-      >
-        {result.others_after ?? "Some"} other device(s) are still signed in after the reset.
-      </Callout>
-    );
-  }
-  if (taskState === "failed" || taskState === "dead") {
-    return (
-      <Callout
-        tone="bad"
-        compact
-        className="mt-2"
-        action={
-          <Button size="sm" onClick={onEnd} loading={pending}>
-            Try again
-          </Button>
-        }
-      >
-        The other devices could not be signed out{result?.detail ? `: ${result.detail}` : ""}.
-      </Callout>
-    );
-  }
-  if (others === null || others === 0) return null;
-  /* Nothing to say here when the wait is the whole answer.
-     The panel at the top of this drawer already states it — *another device is still signed
-     in*, with the date the wait ends and what to do about it — so this repeated the fact a
-     second time inside step 1, in a second date format and a second timezone: "07 Sep 18:24
-     UTC" above and "9/8/2026, 12:24:53 AM" below, one instant written two ways. The branches
-     that stay are the ones with a button: a sign-out that can be tried now, and one that
-     failed and can be tried again. */
-  if (endable) return null;
-  return (
-    <Callout
-      tone="warn"
-      compact
-      className="mt-2"
-      action={
-        <Button size="sm" variant="primary" onClick={onEnd} loading={pending}>
-          Sign {others === 1 ? "it" : "them"} out
-        </Button>
-      }
-    >
-      {others === 1 ? "One other device is" : `${others} other devices are`} signed in to this
-      account. A buyer that checks will refuse it
-      {policyOn ? " — sign them out before you copy the number." : "."}
-    </Callout>
-  );
-}
-
 function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: string | null }) {
   const failed = checks.filter((check) => !check.ok);
   const passed = checks.filter((check) => check.ok);
@@ -820,11 +766,14 @@ function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: stri
           on a dead exit or on a session somebody forgot to close. The first failed check is
           already computed — `readiness_blocker` — and already has an English sentence in the
           shared vocabulary. It belongs here. */}
+      {/* "Can't sell" was the next wording, and in *this* drawer it was not true: recording a
+          sale never dials, and the panel's own comment says it is a warning rather than a
+          blocker. It is the readiness vocabulary's own word instead. */}
       {/* Heading, reason, what to do — three lines the eye takes in at once, rather than one
           sentence carrying all three. */}
       <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
-        Can&apos;t sell
+        Not ready to sell
       </h3>
       <p className="mt-1 text-[12.5px] font-medium text-warn">
         {(blocker && (BLOCKER_SENTENCE[blocker] ?? blocker)) ?? "a check has not passed"}
@@ -852,11 +801,301 @@ function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: stri
   );
 }
 
+/* =============================================================== the possession */
+
+/** A sentence about whose account this is, and at most one thing to do about it. */
+type PossessionState = {
+  tone: "info" | "good" | "warn" | "bad";
+  body: ReactNode;
+  /** The label for the one action this note can offer — running the sign-out. */
+  action?: string;
+  /** The first attempt, rather than another go at one that did not take. */
+  primary?: boolean;
+};
+
+/** Whether the account is ours alone, in the drawer's own words, with the one button it needs.
+ *
+ *  Six states, each a sentence: nothing to do; being done; done and alone; done and not alone;
+ *  could not be done; and *not yet* — Telegram lets a session sign the others out only a day
+ *  after it was created, and the date is the whole of what the operator needs then. The task
+ *  is queued by the reservation itself (`manual_sales.start`), so most of the time this reads
+ *  "done" before step 1 has been read.
+ *
+ *  It used to write its own `Callout` and its own `Button` in each of those branches, which
+ *  meant three separate *Try again* buttons — identical label, identical handler, identical
+ *  markup — plus a fourth that said *Sign them out*. The branches decide what is true; the
+ *  drawing happens once, below. */
+function possessionNote({
+  state,
+  preview,
+  fallback,
+}: {
+  state: ManualSaleReservation | null;
+  preview: ManualSalePreview | null;
+  fallback: number | null;
+}): PossessionState | null {
+  const others = state?.other_sessions ?? fallback;
+  const taskState = state?.possession_task_state ?? null;
+  const result = state?.possession ?? null;
+  const endable = state?.sessions_endable_at ?? preview?.sessions_endable_at ?? null;
+  const policyOn = preview?.sole_possession_policy ?? true;
+  const sharedAllowed = preview?.shared_allowed ?? false;
+
+  if (taskState === "pending" || taskState === "leased") {
+    return {
+      tone: "info",
+      body: (
+        <span className="flex items-center gap-2">
+          <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+          Signing {others ?? "the"} other device{others === 1 ? "" : "s"} out before you hand it
+          over…
+        </span>
+      ),
+    };
+  }
+  if (taskState === "done" && result?.alone) {
+    return {
+      tone: "good",
+      body: result.ended
+        ? `Signed ${result.ended} other device${result.ended === 1 ? "" : "s"} out — this account is yours alone.`
+        : "No other device is signed in — this account is yours alone.",
+    };
+  }
+  if (taskState === "done" && result && !result.alone && result.too_young_until) {
+    return {
+      tone: "warn",
+      action: "Try again",
+      body: (
+        <>
+          Another device is signed in, and Telegram lets this session sign it out only from{" "}
+          {new Date(result.too_young_until).toLocaleString()}.{" "}
+          {sharedAllowed
+            ? "You can still hand it over; the buyer will wait a day before it verifies."
+            : "Hand it over after that, or the buyer will refuse and wait a day."}
+        </>
+      ),
+    };
+  }
+  if (taskState === "done" && result && !result.alone) {
+    return {
+      tone: "warn",
+      action: "Try again",
+      body: `${result.others_after ?? "Some"} other device(s) are still signed in after the reset.`,
+    };
+  }
+  if (taskState === "failed" || taskState === "dead") {
+    return {
+      tone: "bad",
+      action: "Try again",
+      body: `The other devices could not be signed out${result?.detail ? `: ${result.detail}` : ""}.`,
+    };
+  }
+  if (others === null || others === 0) return null;
+  /* Nothing to say here when the wait is the whole answer.
+     The panel at the top of this drawer already states it — *another device is still signed
+     in*, with the date the wait ends and what to do about it — so this repeated the fact a
+     second time inside step 1, in a second date format and a second timezone: "07 Sep 18:24
+     UTC" above and "9/8/2026, 12:24:53 AM" below, one instant written two ways. The branches
+     that stay are the ones with a button: a sign-out that can be tried now, and one that
+     failed and can be tried again. */
+  if (endable) return null;
+  return {
+    tone: "warn",
+    action: others === 1 ? "Sign it out" : "Sign them out",
+    primary: true,
+    body: (
+      <>
+        {others === 1 ? "One other device is" : `${others} other devices are`} signed in to this
+        account. A buyer that checks will refuse it
+        {policyOn ? " — sign them out before you copy the number." : "."}
+      </>
+    ),
+  };
+}
+
+function PossessionNote(props: {
+  state: ManualSaleReservation | null;
+  preview: ManualSalePreview | null;
+  fallback: number | null;
+  pending: boolean;
+  onEnd: () => void;
+}) {
+  const note = possessionNote(props);
+  if (!note) return null;
+  return (
+    <Callout
+      tone={note.tone}
+      compact
+      className="mt-2"
+      action={
+        note.action ? (
+          <Button
+            size="sm"
+            variant={note.primary ? "primary" : "default"}
+            onClick={props.onEnd}
+            loading={props.pending}
+          >
+            {note.action}
+          </Button>
+        ) : undefined
+      }
+    >
+      {note.body}
+    </Callout>
+  );
+}
+
+/* ==================================================================== the code */
+
+/**
+ * Step 2's whole body: what the reader is doing, and the one button that drives it.
+ *
+ * There were four buttons here — *Read the code now*, *It asked already — read it*, *Try
+ * again*, and a bare link reading *The buyer asked again — read a new code* — in four
+ * branches of one `if`, all calling `reader.request()`. Only ever one on screen, and still
+ * four names for one act to learn. The state decides the sentence above the button and how
+ * loudly the button is drawn; the verb is always **read**.
+ */
+function CodeStep({
+  reader,
+  asked,
+  buyerName,
+}: {
+  reader: LoginCodeReader;
+  /** The buyer's own chat has been seen asking for it — the watcher, not a guess. */
+  asked: boolean;
+  buyerName: string;
+}) {
+  const { phase, code, note, waitedSeconds, codeAgeSeconds, codeIsStale } = reader;
+  const missed = phase === "none" || phase === "failed";
+
+  return (
+    <div className="space-y-2">
+      {phase === "idle" && asked && (
+        /* Detected, not asserted. The button below still exists for the case this cannot see —
+           a sale made from a Telegram account the app does not hold — but it is no longer the
+           way the workflow moves, and it no longer claims to be the thing that *makes* the
+           code readable. */
+        <Callout tone="good" compact>
+          <span className="font-medium">Buyer asked for the code.</span> Seen in {buyerName}
+          &apos;s chat.
+        </Callout>
+      )}
+
+      {phase === "idle" && !asked && (
+        /* The buyer's turn comes first, and the button used to pretend otherwise.
+           "Get the login code" invites a click the moment the drawer opens — but Telegram only
+           sends a code once the *buyer* starts the sign-in, so a click before that dials the
+           account, listens to silence and spends a rate-limited action for nothing. §77 is
+           what learning this cost on the automated path: a run that read the OTP straight
+           after submitting hunted for a code nobody had caused. The wording states whose turn
+           it is and makes the click an affirmation. It is not a lock — an operator who knows
+           better can still press it — because the earlier lesson here is that friction without
+           matching risk buys nothing (the typed-phrase gate, §4.2). */
+        <>
+          <p className="text-[12px] text-muted">
+            Telegram sends the code once the buyer starts login. Reading early finds nothing.
+          </p>
+          <p className="flex items-center gap-1.5 text-[12px] text-muted">
+            <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+            Watching {buyerName}&apos;s chat…
+          </p>
+        </>
+      )}
+
+      {missed && (
+        /* A miss gets a paragraph, not a caption. It used to read "Nothing arrived in 122s"
+           beside the button, which is a fact and not an answer: on 2026-08-31 ten reads on this
+           laptop ended exactly there and every one of the numbers went unsold. The reader now
+           reports what the account's own Telegram actually held — a code it called stale,
+           traffic without codes (SMS delivery, from in here), or an empty chat — and those need
+           different things from the operator, so they need the room to say so. */
+        <Callout tone={phase === "failed" ? "bad" : "warn"} compact>
+          {note}
+        </Callout>
+      )}
+
+      {phase === "waiting" && (
+        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
+          <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+          <span>
+            Listening for the code… <span className="font-mono tabular-nums">{waitedSeconds}s</span>
+          </span>
+          <span className="ml-auto text-[11px] opacity-70">the account is dialled through its own exit</span>
+        </div>
+      )}
+
+      {phase === "found" && (
+        <div
+          className={cx(
+            "rounded-[7px] border px-3 py-3",
+            codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
+          )}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span
+              className={cx(
+                "font-mono text-[30px] font-semibold tracking-[0.25em]",
+                codeIsStale ? "text-warn" : "text-good",
+              )}
+            >
+              {code}
+            </span>
+            <div className="flex items-center gap-2.5">
+              {/* How old this code is, counting up. It used to sit here looking as valid on
+                  minute six as on second one. */}
+              <span
+                className={cx(
+                  "font-mono tabular-nums text-[11.5px]",
+                  codeIsStale ? "text-warn" : "text-muted",
+                )}
+              >
+                {codeAgeSeconds}s old
+              </span>
+              <CopyButton value={code ?? ""} size="md">
+                Copy code
+              </CopyButton>
+            </div>
+          </div>
+          <p className={cx("mt-1 text-[11.5px]", codeIsStale ? "text-warn" : "text-good")}>
+            {codeIsStale
+              ? "This code may have expired — Telegram's last minutes. Ask the buyer to request another and read a new one."
+              : `${note} Paste it to the buyer now — codes expire in minutes.`}
+          </p>
+        </div>
+      )}
+
+      {/* One button. Its weight is the state's: loud when it is the operator's turn, quiet
+          when the buyer's has not come yet or a code is already in hand. */}
+      {phase !== "waiting" && (
+        <Button
+          variant={asked || missed ? "primary" : "default"}
+          size={phase === "found" || (phase === "idle" && !asked) ? "sm" : "md"}
+          onClick={reader.request}
+          loading={reader.requesting}
+        >
+          <Icon.Otp size={12} {...ICON} />
+          {phase === "found"
+            ? "Read a new code"
+            : missed
+              ? "Read the code again"
+              : asked
+                ? "Read the code"
+                : "It asked already — read it"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/* =================================================================== the steps */
+
 function StepCard({
   number,
   title,
   done,
   active,
+  aside,
   children,
   id,
 }: {
@@ -864,15 +1103,23 @@ function StepCard({
   title: string;
   done?: boolean;
   active?: boolean;
+  /** A fact about this step, on the heading's own line — where the sale has got to, rather
+   *  than a second paragraph inside the body. */
+  aside?: ReactNode;
   children: React.ReactNode;
   id?: string;
 }) {
   return (
     <section
       id={id}
-      className={cx("rounded-[9px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}
+      className={cx(
+        "rounded-[9px] border bg-surface p-3.5",
+        // The step whose turn it is, said with a ring rather than only a border colour: at one
+        // pixel of a near-neutral line, "which step am I on" was invisible on this monitor.
+        active ? "border-accent-line ring-1 ring-accent-line" : "border-line",
+      )}
     >
-      <h3 className="mb-2.5 flex items-center gap-2.5 text-[13px] font-semibold text-ink">
+      <div className="mb-2.5 flex items-center gap-2.5">
         <span
           className={cx(
             "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
@@ -881,12 +1128,15 @@ function StepCard({
         >
           {done ? <Icon.Check size={12} {...ICON} /> : number}
         </span>
-        {title}
-      </h3>
+        <h3 className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{title}</h3>
+        {aside && <span className="shrink-0">{aside}</span>}
+      </div>
       {children}
     </section>
   );
 }
+
+/* =================================================================== the fates */
 
 /** Where an account can go when this sale does not end in a sale. Reversible to the last one:
  *  each moves it out of Sellable into a set-aside bucket with a disposition, makes no Telegram
@@ -953,16 +1203,70 @@ function fateFromNote(note: string): AccountFate | null {
  *  tab has always had and this panel could not reach. */
 export type FateChoice = AccountFate | "quarantine";
 
+/** One heading and one grid, given a list.
+ *
+ *  The two groups were written out twice: the same twenty lines of button markup under two
+ *  headings, differing by a single `.filter()`. Two copies of a button is two buttons to keep
+ *  in step, and they had already drifted apart once. */
+function FateGrid({
+  heading,
+  options,
+  suggested,
+  disabled,
+  onPick,
+}: {
+  heading: string;
+  options: typeof FATE_OPTIONS;
+  suggested: AccountFate | null;
+  disabled: boolean;
+  onPick: (key: FateChoice) => void;
+}) {
+  return (
+    <>
+      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+        {heading}
+      </p>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        {options.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(opt.key)}
+            className={cx(
+              "press flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
+              suggested === opt.key
+                ? "border-line-strong bg-warn-soft"
+                : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
+            )}
+          >
+            <span className="text-[12.5px] font-medium text-ink">
+              {opt.label}
+              {suggested === opt.key && (
+                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
+              )}
+            </span>
+            <span className="text-[11px] text-muted">{opt.blurb}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /** "Didn't sell? Set its fate." The alternative outcome to recording a sale: the buyer
- *  refused it (the ❄️ frozen reply that motivated this), or the account is otherwise gone. */
+ *  refused it (the ❄️ frozen reply that motivated this), or the account is otherwise gone.
+ *
+ *  Shut until asked for. Open, it is five buttons, two headings and two paragraphs — which
+ *  made the outcome that almost never happens the tallest thing in the drawer, pushing the
+ *  price field it sat under off the screen. The same five fates are on the row's ⋯ menu and
+ *  on the selection bar, so nothing is only reachable here. */
 function FateSection({
   account,
   note,
   suggested,
   onDone,
-  onRecordSale,
 }: {
-  onRecordSale: () => void;
   account: AccountSummary;
   /** Whatever the operator typed in step 3. It travels with the fate as its reason — for
    *  `waiting` especially, where *"timer ends 17 Aug 14:50"* is the whole point of the
@@ -971,6 +1275,7 @@ function FateSection({
   suggested: AccountFate | null;
   onDone: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const setFate = useMutation({
@@ -989,94 +1294,63 @@ function FateSection({
   });
 
   return (
-    <section className="rounded-[9px] border border-line bg-surface p-3.5">
-      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-        <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
-        Didn&apos;t sell? Set what happened to it
-      </h3>
-      <p className="mt-1 text-[12px] text-muted">
-        Moves it out of Sellable. Nothing is dialled, and you can put it back.{" "}
-        <span className="text-faint">If it sold, record it in step 3 instead.</span>
-      </p>
-      {note.trim() && (
-        <p className="mt-2 text-[11.5px] text-muted">
-          Your note in step 3 is kept with whichever you pick.
-        </p>
-      )}
-      {/* Sold, asked for twice and built the only way it can safely be built.
-          A sale is money: the price, the buyer and the verification window all belong on it,
-          and step 3 above is what writes them to the books. A second button that marked an
-          account sold without them would let inventory and the ledger disagree, which is the
-          one thing this schema exists to prevent. So it takes you there rather than doing it
-          here — one click, same place, nothing lost. */}
+    <section className="rounded-[9px] border border-line bg-surface">
       <button
         type="button"
-        onClick={onRecordSale}
-        className="press mt-2.5 flex w-full items-center gap-2 rounded-[7px] border border-good-line bg-good-soft px-3 py-2 text-left hover:border-good"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className={cx(
+          "press flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-sunken",
+          // Open, the bottom corners meet the divider below; rounding them there leaves a
+          // sliver of surface showing through the hover fill.
+          open ? "rounded-t-[9px]" : "rounded-[9px]",
+        )}
       >
-        <Icon.Money size={14} {...ICON} className="shrink-0 text-good" />
-        <span>
-          <span className="block text-[12.5px] font-medium text-ink">It sold</span>
+        <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[12.5px] font-medium text-ink">
+            Didn&apos;t sell? Set what happened to it
+          </span>
           <span className="block text-[11px] text-muted">
-            Record the price in step 3 — that is what books it
+            Frozen, dead, waiting… — moves it out of Sellable. Nothing is dialled, and you can
+            put it back.
           </span>
         </span>
+        {open ? (
+          <Icon.ChevronUp size={14} {...ICON} className="shrink-0 text-faint" />
+        ) : (
+          <Icon.ChevronDown size={14} {...ICON} className="shrink-0 text-faint" />
+        )}
       </button>
 
-      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
-        it will not be sold
-      </p>
-      <div className="mt-1.5 grid grid-cols-2 gap-2">
-        {FATE_OPTIONS.filter((opt) => opt.gone).map((opt) => (
-          <button
-            key={opt.key}
-            type="button"
+      {open && (
+        <div className="border-t border-line px-3.5 pb-3.5">
+          {/* Sold is money: the price, the buyer and the verification window all belong on it,
+              and step 3 is what writes them to the books. This used to be a whole green button
+              here that scrolled back up to that field — a second door to a primary button that
+              never leaves the screen. A sentence does the same job. */}
+          <p className="mt-2.5 text-[11.5px] text-muted">
+            If it <span className="font-medium text-ink">sold</span>, use{" "}
+            <span className="font-medium text-ink">Record sale</span> below instead — the price
+            is what books it.
+            {note.trim() && " Your note in step 3 is kept with whichever you pick here."}
+          </p>
+          <FateGrid
+            heading="it will not be sold"
+            options={FATE_OPTIONS.filter((opt) => opt.gone)}
+            suggested={suggested}
             disabled={setFate.isPending}
-            onClick={() => setFate.mutate(opt.key)}
-            className={cx(
-              "flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
-              suggested === opt.key
-                ? "border-line-strong bg-warn-soft"
-                : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
-            )}
-          >
-            <span className="text-[12.5px] font-medium text-ink">
-              {opt.label}
-              {suggested === opt.key && (
-                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
-              )}
-            </span>
-            <span className="text-[11px] text-muted">{opt.blurb}</span>
-          </button>
-        ))}
-      </div>
-      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
-        not yet, or not its fault
-      </p>
-      <div className="mt-1.5 grid grid-cols-2 gap-2">
-        {FATE_OPTIONS.filter((opt) => !opt.gone).map((opt) => (
-          <button
-            key={opt.key}
-            type="button"
+            onPick={(key) => setFate.mutate(key)}
+          />
+          <FateGrid
+            heading="not yet, or not its fault"
+            options={FATE_OPTIONS.filter((opt) => !opt.gone)}
+            suggested={suggested}
             disabled={setFate.isPending}
-            onClick={() => setFate.mutate(opt.key)}
-            className={cx(
-              "flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
-              suggested === opt.key
-                ? "border-line-strong bg-warn-soft"
-                : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
-            )}
-          >
-            <span className="text-[12.5px] font-medium text-ink">
-              {opt.label}
-              {suggested === opt.key && (
-                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
-              )}
-            </span>
-            <span className="text-[11px] text-muted">{opt.blurb}</span>
-          </button>
-        ))}
-      </div>
+            onPick={(key) => setFate.mutate(key)}
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -1093,6 +1367,9 @@ function FateSection({
  * Same endpoint, same audit line, same deliberate click as the drawer. Hidden until asked for:
  * a password that is never requested is never sent, never logged in between, and never sitting
  * in a response the browser cached.
+ *
+ * It is also the one of the three places that said "no password is stored" which can do
+ * something about it, which is why `SAID_ELSEWHERE` keeps this one and drops the other two.
  */
 function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
   const [value, setValue] = useState<string | null>(null);

@@ -18755,3 +18755,76 @@ commit was on `main` and pushed. The default branch on GitHub was already `main`
 process, and §210's rebooking still needs a reconcile pass under a process that carries the
 fix. One account lease and two task leases are standing in the database with nothing running —
 the power-cut shape — and startup gives them back.
+## §213 — The hand-sale drawer said everything twice · 2026-09-11
+
+**Asked.** The operator went to Inventory → *Sell by hand* and reported the drawer as *"lots of
+duplicate, like button same button multiple button"*, asked for it to be organised, and asked
+what it should be showing the operator in the first place.
+
+**All three were the same fault.** The drawer had grown one addition at a time — the readiness
+panel, the possession note, the watcher, the fates, the cloud password — and each arrival wrote
+its own callout and its own button rather than asking what was already on screen. Counted in the
+source: **17 button elements, 9 now**, and at the moment the drawer opens the operator sees
+**five** controls where they used to see about twelve.
+
+**What was actually duplicated.**
+
+* **One fact, three renderings.** An account with two-step verification and no stored password
+  said so in a `warnings` callout at the top, in the readiness panel's **2FA** row under it, and
+  in step 2's own cloud-password panel — three wordings of one sentence, all visible together.
+  *Never verified* said it twice, as a callout and as the failed **Signs in** row. `SAID_ELSEWHERE`
+  drops a preview warning where another part of the drawer carries the same fact nearer the thing
+  that fixes it; the two rules are keyed to the place that wins so a reader can check the claim.
+* **One call, four buttons.** *Read the code now* · *It asked already — read it* · *Try again* ·
+  *The buyer asked again — read a new code*, in four branches of one `if`, all calling
+  `reader.request()`. One button now, label and weight from the state, verb always **read**.
+* **One action, three buttons.** `PossessionNote` wrote its own `Callout` **and** its own
+  `Button` in each branch, so *Try again* existed three times over. It returns a sentence and at
+  most one action; the drawing happens once.
+* **Twenty lines of markup, twice.** The two fate grids were the same button written out under
+  two headings, differing by a single `.filter()`. One `FateGrid`, given a list.
+* **One exit, twice.** The footer's *Close* was the header's ✕ again (Esc and the scrim make
+  four). The footer keeps the one button that writes something and spends the space on **why it
+  is grey** — four disabling conditions that had never had a sentence anywhere on screen.
+* **One primary, twice.** *It sold — record the price in step 3* was a green button whose whole
+  job was to scroll up to a primary button that never leaves the screen. It is a sentence now.
+
+**What it should be showing.** The operator is not looking at this screen — they are in a buyer's
+bot in another window and glance back for **the number** and **the code**. Opening the drawer they
+met a form field, up to three callouts and a seven-row readiness panel before either, and under
+step 3 five more buttons for the outcome where nothing sells. So: the buyer became a one-line
+strip (it locks to the reservation within a second of opening, so a full `Field` with a two-line
+hint was prime space spent on a control that cannot be used) carrying the **verification window**
+with it, which step 3 had been drawing as a `Field` with no input in it; the number is bigger and
+its *Copy number* is a full-size button; and *Didn't sell?* folded shut — the same five fates are
+on the row's `…` menu and over a ticked selection, so nothing is only reachable there. Roughly
+**400px** came back above the fold.
+
+**Two faults found while reading it, and fixed.**
+
+* **The drawer claimed a hand-over it had not seen.** *"Sent 2m ago — watching TG-Lion for the
+  code request"* was read off the reservation's `stage_at`, which `manual_sales.start` stamps when
+  the reservation **opens** and `handed_over` stamps again when the number is copied — stage
+  `submitting_number` for both. So the line appeared the instant the drawer opened, over a number
+  nobody had touched and a watch nothing had started (`start` queues the possession task; the
+  watch is `handed_over`'s own job). The copy is what proves the hand-over, so the copy is what
+  the line waits for.
+* **No step was ever lit when it mattered.** Each card decided its own state and they disagreed:
+  step 1 was never `active`, so nothing was highlighted until a code read began — and the one
+  moment the operator has to act on, the buyer asking, moved nothing, because `otpRequested` is
+  the watcher's answer while the reader is still `idle`. One `step` is derived for all three.
+
+**Two wordings.** The readiness panel's heading read **Can't sell**, which is not true in this
+drawer — recording a sale never dials, the panel's own comment calls it a warning rather than a
+blocker, and a sale agreed out of band is still worth booking. It is **Not ready to sell**, the
+readiness vocabulary's own word. Step 2's title says *read it here* rather than *get it here*, to
+match the one verb its button now uses.
+
+**Checked.** `tsc --noEmit` clean, `npm run build` clean. One file changed
+(`app/web/src/features/inventory/ManualSell.tsx`, +704/−453); no server code, no API, no schema,
+no behaviour on the wire — every mutation, query key, idempotency key and confirm-token path is
+the one that was there. `FATE_OPTIONS` and `ManualSellDrawer` keep their signatures, which is
+what `InventoryPage` imports.
+
+**Left open.** The app is not running, so this has been verified by the compiler and by reading,
+**not seen on screen**. It wants one hand sale run through it.

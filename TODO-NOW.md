@@ -306,6 +306,43 @@ it**, which loses the account. A lock was the lucky outcome.
 effect on the next app restart. Until then a run can still collide — so if a hand sale's code
 read is in flight, wait for it before starting a run.
 
+## §213 — the hand-sale drawer said everything twice · **in the tree, not yet seen**
+
+**Asked**, 2026-09-11, from Inventory → *Sell by hand*: *"in that drawer have lots of duplicate,
+like button same button multiple button"*, organise it, and think about what it should be
+showing the operator at all.
+
+- [x] **17 button elements → 9**, and about twelve controls on opening → **five**. The four
+      duplicates were: the login code read (four buttons, four names, one call → one button,
+      verb always *read*); *Sign the other devices out* (three identical *Try again* buttons in
+      three branches of the possession note → one note, one action); the two fate grids (the
+      same twenty lines of markup under two headings → one `FateGrid`); and the footer's *Close*,
+      which was the header's ✕ again (→ gone; the space says **why the primary is grey**, which
+      four disabling conditions never had).
+- [x] **One fact, one place.** *No cloud password stored* was on screen **three** times — a
+      preview warning, the readiness panel's **2FA** row, and step 2's own panel — in three
+      wordings. *Never verified* twice. A preview warning is dropped where the drawer already
+      carries the fact nearer the control that fixes it.
+- [x] **The number and the code come first.** The buyer is a one-line strip (it locks to the
+      reservation a second after opening, so a form field with a two-line hint was prime space
+      spent on a control that cannot be used) and it carries the **verification window**, which
+      step 3 had been drawing as a `Field` with no input in it. *Didn't sell?* is folded shut —
+      the same five fates are on the row's `…` menu and over a ticked selection. Roughly
+      **400px** back above the fold.
+- [x] **Two faults found while reading it.** *"Sent 2m ago — watching TG-Lion for the code
+      request"* was read off `stage_at`, which is stamped when the reservation **opens** as well
+      as when the number is copied — so it appeared over a number nobody had touched and a watch
+      nothing had started. It waits for the copy now. And **no step was ever lit when it
+      mattered**: each card judged itself, step 1 was never `active`, and the buyer asking — the
+      one moment to act on — moved nothing, because `otpRequested` is the watcher's answer while
+      the reader is still `idle`. One `step` for all three.
+- [x] `tsc --noEmit` clean · `npm run build` clean. **One file**
+      (`app/web/src/features/inventory/ManualSell.tsx`), no server code, no API, no schema, no
+      behaviour on the wire. `SESSION.md` §213 and `docs/UI-UX.md` written.
+- [ ] `[!]` **Not seen on screen.** The app is not running, so this is verified by the compiler
+      and by reading only. **Run one hand sale through it** — open the drawer on a sellable
+      number, watch the step highlight move when the buyer asks, read a code, record it.
+
 ## Next, when the work resumes
 
 - [x] **1 · §209 is on `main`** — PR #24 merged 2026-09-10; the full suite over it came back
@@ -338,6 +375,7 @@ against 63 sold.
 every scope off for a read-only one. Shown once, stored as a hash. Nothing on the network can
 reach it; the loopback guard applies to keys as it does to the browser.
 
-**Last saved** 2026-09-11. §212 is committed on `main` and pushed; `dev` is gone. The app is
-**not running** — nothing is on :8765 — so **start it** to pick §211 and the scrub fix up, then
-*Sales → Reconcile* for §210's rebooking.
+**Last saved** 2026-09-11. §212 is committed on `main` and pushed; `dev` is gone. §213 is in
+the tree and **not committed**. The app is **not running** — nothing is on :8765 — so **start
+it** to pick §211 and the scrub fix up, then *Sales → Reconcile* for §210's rebooking, and open
+*Sell by hand* on a sellable number to see §213.

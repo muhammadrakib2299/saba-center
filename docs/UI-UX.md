@@ -770,13 +770,53 @@ confirmation, for the one attempt they just confirmed.
 
 **Not every hand-sale is a sale.** Below the three steps sits *"Didn't sell? Set what happened
 to it"* — the alternative outcome, added the day TG GET answered a number with *"❄️ - The account
-… is frozen by the company."* Four buttons — **Frozen · Banned · Dead · Deleted** — move the
-account out of *Sellable* into the matching bucket (**D42**): a reversible re-label that makes no
-Telegram call and no sign-out, so *Release* puts it back. If the operator pastes the buyer's line
-into the note, the matching fate is pre-highlighted *suggested* (a hint, never auto-applied). The
-two explanatory paragraphs the drawer used to carry — the step-2 blurb about how the code is read,
-and the sign-out's "one-way door / archived first / safe mode released" — were cut: step 2 is now
-just its button, and the sign-out is a single line (*"deletes the session, permanent"*).
+… is frozen by the company."* Five buttons in two groups — **Frozen or banned · Dead or deleted**
+under *it will not be sold*, and **Waiting · Duplicate · Set aside** under *not yet, or not its
+fault* — move the account out of *Sellable* into the matching bucket (**D42**): a reversible
+re-label that makes no Telegram call and no sign-out, so *Release* puts it back. If the operator
+pastes the buyer's line into the note, the matching fate is pre-highlighted *suggested* (a hint,
+never auto-applied). The two explanatory paragraphs the drawer used to carry — the step-2 blurb
+about how the code is read, and the sign-out's "one-way door / archived first / safe mode
+released" — were cut: step 2 is now just its button, and the sign-out is a single line
+(*"deletes the session, permanent"*). **Since §213 the whole block is folded shut** behind that
+one line: it is the outcome that mostly does not happen, and the same five fates are on the
+row's `…` menu and over a ticked selection, so nothing is only reachable here.
+
+**The drawer says each thing once (§213).** Reported by the operator as *"lots of duplicate,
+like button same button multiple button"*, and it was four separate habits at once
+(`app/web/src/features/inventory/ManualSell.tsx`):
+
+* **One fact, one place.** An account that had never been verified said so twice — an amber
+  callout from the preview's `warnings`, and a failed *Signs in* row in the readiness panel
+  directly above it. One with a cloud password we do not hold said so **three** times, counting
+  step 2's own panel, in three wordings. A preview warning is now dropped wherever another part
+  of the drawer already carries the same fact nearer the control that fixes it — the readiness
+  row, which comes with *what now*, or step 2's panel, which is the only one of the three that
+  can hand the password over.
+* **One button, one name.** Reading the login code was four buttons in four branches — *Read
+  the code now*, *It asked already — read it*, *Try again*, *The buyer asked again — read a new
+  code* — for one call. It is one button whose label and weight follow the state, and the verb
+  is always **read**. *Sign the other devices out* was three identical *Try again* buttons in
+  three branches of the possession note; the branches now decide what is true and the note is
+  drawn once.
+* **One way out.** The footer's *Close* was the header's ✕ a second time, with Esc and the scrim
+  behind it. The footer keeps the one button that writes something — and spends the space it
+  gets back on **why that button is grey**, which four disabling conditions had never explained.
+* **What the operator came for, first.** They are in the buyer's bot in another window and glance
+  back here for the number and the code. Opening the drawer you met a form field, up to three
+  callouts and a seven-row readiness panel before either. The buyer is now a one-line strip — it
+  locks to the reservation within a second of opening, so a full form field with a two-line hint
+  was prime space spent on a control that cannot be used — carrying the buyer's verification
+  window with it, which step 3 had been drawing as a `Field` with no input in it. Exactly one
+  step is lit at a time, derived once rather than by each card for itself: the moment the
+  watcher sees the buyer ask, the highlight moves to step 2, which it never used to do.
+
+**And the drawer stopped claiming a hand-over it had not seen (§213).** *"Sent 2m ago — watching
+TG-Lion for the code request"* was read off the reservation's `stage_at`, which is stamped when
+the reservation opens **and** again when the number is copied, with the stage `submitting_number`
+for both. So it appeared over a number nobody had touched, and over a watch nothing had started:
+`manual_sales.start` queues the possession task, and the watch is `handed_over`'s own job. The
+copy is what proves the hand-over, so the copy is what the line waits for.
 
 On screen, `availability = quarantined` reads **set aside**. Since **D41** the *quarantine
 table* holds pairs Telegram refused (which have no account row at all) while this availability

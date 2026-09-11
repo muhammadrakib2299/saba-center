@@ -19229,3 +19229,15 @@ separate decision.
   because it is the one change here that removes a way to *find* something.
 
 Four tiles now fill the row where five were cramped.
+
+**And three more on the same top bar, a moment later.**
+
+* **The picker is a name's width** — 150px, not 190. It was sized for
+  `Md. Rakib · 88016…81 · 17`; the widest thing in it now is *All Accounts*.
+* **Export CSV came off.** `GET /sales/export.csv` is untouched and still answers, so this is
+  the button and not the feature — but it was the **only** way to reach it from the interface,
+  which is worth saying rather than leaving to be discovered.
+* **Reconcile is the glyph alone**, and a different glyph: `Refresh` is the circular arrow this
+  app already spends on *reload this panel*, and reconciling is not a reload — it is reading a
+  buyer's chat and ticking the books against it, which is what `ListChecks` draws. The dialog
+  behind it is unchanged; the `aria-label` carries the sentence the word never did.

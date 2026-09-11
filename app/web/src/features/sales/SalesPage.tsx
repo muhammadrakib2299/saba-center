@@ -533,21 +533,20 @@ export function SalesPage() {
       {reconciling && <ReconcileModal onClose={() => setReconciling(false)} />}
       <PageHeader
         title="Sales"
+        /* One control, and it is the glyph (§218).
+           *Export CSV* came off on the operator's instruction — `GET /sales/export.csv` is
+           untouched and still answers, so this is the button and not the feature.
+           *Reconcile* keeps its dialog and loses its word and its old mark: `Refresh` is the
+           circular arrow this app already spends on *reload this panel*, and reconciling is
+           not a reload — it is reading a buyer's chat and ticking the books against it, which
+           is what `ListChecks` draws. */
         actions={
-          <>
-            <Button onClick={() => setReconciling(true)}>
-              <Icon.Refresh size={12} {...ICON} />
-              Reconcile
-            </Button>
-            <Button
-              onClick={() =>
-                window.open(`/api/v1/sales/export.csv?from_=${from}&seller=${seller}`, "_blank")
-              }
-            >
-              <Icon.Download size={12} {...ICON} />
-              Export CSV
-            </Button>
-          </>
+          <IconButton
+            label="Reconcile against a buyer — read their chat and make the books agree"
+            onClick={() => setReconciling(true)}
+          >
+            <Icon.ListChecks size={15} {...ICON} />
+          </IconButton>
         }
         tools={
           <>
@@ -568,8 +567,9 @@ export function SalesPage() {
                  cluttered one. That reason survives without the clutter — `accountName` falls
                  back to the username and then to the masked number, so an account with no
                  usable label still names itself, and every account that *has* one now reads as
-                 the one word it is. The count was never part of the name. */
-              <span className="w-[190px] shrink-0">
+                 the one word it is. The count was never part of the name.
+                 150px rather than 190 to match: the widest thing in it is *All Accounts*. */
+              <span className="w-[150px] shrink-0">
                 <select
                   className={selectClass}
                   aria-label="Show sales through"

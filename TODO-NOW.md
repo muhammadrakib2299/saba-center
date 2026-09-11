@@ -685,6 +685,13 @@ And three on **Sales**, asked in the same session:
       still narrows to those rows. What went is the two summaries — say the word if the chip
       should come back.
 
-Checked on :8765: both inventory tabs, the View menu's page size, and Sales. Users, Activity and
+- [x] **The picker is a name's width** (150px, was 190) and **Reconcile is the glyph alone** —
+      `ListChecks`, not `Refresh`, which this app already spends on *reload this panel*.
+- [x] **Export CSV came off the Sales top bar.** `[!]` It was the only way to reach
+      `GET /sales/export.csv` from the interface. The route still answers; say the word and
+      the button comes back.
+
+Checked on :8765: both inventory tabs, the View menu's page size, and Sales — including that
+the Reconcile dialog still opens. Users, Activity and
 an account's own tabs still use the older footer strip — **not** part of the instruction; say
 the word and they can match.

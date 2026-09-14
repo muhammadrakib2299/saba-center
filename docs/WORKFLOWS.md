@@ -1011,6 +1011,46 @@ wants a root-cause pass.
 
 ---
 
+## 12c. Workflow J — a cloud password clears itself (D59, §222)
+
+**Nobody clicks anything.** The whole path, end to end:
+
+```
+verification asks Telegram has_cloud_password
+        │  yes, and we hold no password
+        ▼
+  availability = locked_2fa                         ← the 2FA Waiting tab
+        │
+        │  twofa_sweep (hourly, switchable)
+        ▼
+  reset_cloud_password  ──►  Telegram
+        │                      │
+        │  "wait, until X"     │  "ok"          │  frozen
+        ▼                      ▼                ▼
+  quarantined · waiting   twofa_present=False   quarantined · frozen
+  · twofa_reset · until X  availability=sellable  + Telegram's sentence
+        │                  + verify_account        in the note
+        │  possession_sweep (hourly) on the day        (D69's argument)
+        └──► asks Telegram again ──────────────┘
+```
+
+Three properties worth keeping:
+
+* **It cannot spin.** An account leaves `locked_2fa` the moment its reset is parked, completed or
+  filed, so the sweep can pick it up once per outcome. There is no retry counter.
+* **Only Telegram's *ok* returns it.** A date passing is not an answer; the sweep asks again.
+* **A refusal with a date waits for that date** (§222). Before, it wrote an audit line and left
+  the account where the sweep would ask again inside the hour, against the date Telegram had
+  just named.
+
+## 12d. Workflow K — work that died (§224)
+
+A dead task is one of three things, and they get three answers: a **Telegram verdict** is filed
+as a fate (with Telegram's own sentence in the note); a **transient failure** is re-queued once
+— ever, keyed on the dead task's own id, and only for idempotent non-destructive kinds; and
+**anything unfamiliar** is left for a person. Runs hourly and at startup. `settle_offer` is
+never retried: its dead rows are safe mode refusing, which is the guard working.
+
 ## 13. Crash recovery
 
 What the process does at startup, before accepting requests (**N3**).

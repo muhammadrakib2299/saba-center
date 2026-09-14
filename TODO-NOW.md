@@ -9,45 +9,52 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-15
+## Where this stands — 2026-09-15 (end of session)
 
-**Everything below §206 is committed on `main`, and `main` is level with `origin/main`.** The
-working tree was clean at the start of today. **The labels further down this file lag the
-repository**: §216–§219 are marked *"done, uncommitted"* and they are committed
-(`10f3de9`, `c25aea0`, `70f7b6f`, `5559a99`), and the stack of `[!] restart the app` items they
-carry **has already happened** — the database is at the screen-lock migration, `rakib06` has a
-PIN set (11 Sep 15:51Z), and the audit log shows `auth.login` → `vault.unlocked` →
-`auth.screen_unlocked` on 12 Sep 09:36Z. Read those sections as history, not as a to-do list.
+**Nine sections landed today: §220 – §228, plus the whole-project assessment.** All committed on
+`main`. Everything below §219 in this file is history — the labels there lag the repository and
+their `[!] restart the app` items were done days ago.
 
-**Health, checked today:** `ruff check` · `ruff format --check` · `scan_secrets.py --tracked`
-all clean; `tsc -b --force` and `npm run build` clean; **57 migrations, one head
-`d4e9b3a71c58`**, and the live database is at the head before it.
+**Health:** `ruff check` · `ruff format --check` · `scan_secrets.py --tracked` clean.
+**1,994 tests across 181 files** (was 1,859 / 168). **57 migrations, one head `d4e9b3a71c58`.**
+`tsc -b --force` and `npm run build` clean.
 
-**Live data, read read-only from a copy of `data/app.db` on 2026-09-15 (the app is stopped):**
-**1,157 accounts — 0 sellable**, 63 sold, 3 held, 1,091 quarantined (1,064 `dead` · 15
-`waiting` · 7 `duplicate` · 5 `frozen`). **991 sales / $610.42**, 983 verified, 3 refused, 5
-pending. 21 sell runs, all finished — **nothing live, nothing stuck**. Queue: 11 jobs parked
-because the app is stopped. **0 API keys.** `data/serve.lock` holds pid 3392, which is dead —
-harmless, `cli._single_instance` takes over a stale lock.
+### What today changed, in one line each
 
-`[!]` **There is no sellable stock at all.** Nothing can be sold today. 11 accounts read
-`disposition=dead` while `liveness=alive`, and 126 have never been verified — worth a sweep
-before concluding the stock is gone.
+* **§220** — a *Waiting* fate with no date was permanent; it gets seven days, and the one
+  stranded row was repaired by migration. **2FA and Waiting are now one tab, *2FA Waiting*.**
+* **Imports** — the history table names the delivery: a **Batch** column, `#11`.
+* **§221** — the hand-sale drawer stops reserving on open. 20 of 25 reservations were wasted
+  looks, each writing an offer and queueing a Telegram sign-out.
+* **§222** — the cloud-password path **runs itself**: `locked_2fa` → swept → Telegram's seven
+  days → *2FA Waiting* → asked again on the day → **Active Stock**, re-verified, no clicks.
+* **§223** — a bad number no longer stops a run (**D82**). §223b — the row stops naming a buyer
+  that already has the number.
+* **§224** — work that died gets an answer: a Telegram verdict is filed, a transient failure is
+  retried once, anything else is left for a person.
+* **§225** — a nightly pass asks whether the database still agrees with itself.
+* **§226** — security headers, log rotation, hourly backups, a rate limit on API keys.
+* **§227** — a run signs out **our** device and nobody else's (**D83**).
+* **§228** — `GET /state`: one machine-readable snapshot of the whole installation.
 
-`[!]` **`config.offer_shared_accounts` is now `true`.** The 11 Sep checkpoint deliberately left
-it off (a buyer requiring sole possession refuses a shared number and waits a day). Someone
-turned it on since. Worth confirming that was meant.
+### Live data, read from a copy of `data/app.db` on 2026-09-15
 
-`[!]` **Fourteen accounts come due 2026-09-17, 18:45–22:23 UTC** — the cloud-password resets
-started on 10–11 Sep. **The app has to be running after that** for the hourly `possession_sweep`
-to ask Telegram again. It picks up anything `waiting_until <= now`, so a late start still
-catches them; a stopped app means nothing happens.
+1,157 accounts — **0 sellable**, 63 sold, 3 held, 1,091 quarantined. 991 sales / **$610.42**
+(983 verified, 3 refused, 5 pending). 21 runs, none live. 45 dead tasks. 0 API keys.
 
-**Settled today, and it was an open question in this file:** the re-ask *does* exist and it
-*is* wired up. It is `possession.sweep()` (`services/possession.py:378`), run by the hourly
-`possession_sweep` job — **not** in `cloud_password.py`, where the module docstring points. Due
-rows with `waiting_kind == "twofa_reset"` hand off to `cloud_password.queue_reset()`, and only
-Telegram's answer releases the account.
+`[!]` **Still no sellable stock.** The nightly consistency pass now queues re-verification for
+the **11 accounts set aside as dead whose own last check says the session is alive** — eight of
+them with `verify_result = alive`. They are the only candidates on this machine. **Start the app
+and let it run**; Telegram's answer decides.
+
+`[!]` **Fourteen accounts come due 2026-09-17, 18:45–22:23 UTC.** The hourly sweep asks Telegram
+again then. It picks up anything overdue, so a late start still catches them — a stopped app
+does not.
+
+`[!]` **The app must be restarted** to pick up §220–§228: one migration, four new jobs
+(`twofa_sweep`, `triage_dead_tasks`, `consistency_sweep`, and the backup's new hourly pace),
+three new settings, and the startup triage that files the frozen verdicts. On the first start
+expect **~8 accounts to move to Frozen** and **11 verifications** to be queued.
 
 ---
 

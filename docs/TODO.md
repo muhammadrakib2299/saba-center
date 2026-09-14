@@ -7,7 +7,28 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-11.** §218 — **the Inventory table's two corners and three things off
+Last updated: **2026-09-15.** **1,994 tests across 181 files · 57 migrations, head
+`d4e9b3a71c58`.**
+
+**Today, §220–§228 — the workflows close their own loops.**
+§220 — a *Waiting* fate with **no date was permanent**: `possession.sweep` selects on
+`waiting_until IS NOT NULL`, and the fate grid's one-click *Waiting* button sent no date, so
+every hand-applied one was stranded. It gets seven days (**D81**), migration `d4e9b3a71c58`
+repaired the one existing row, and **2FA and Waiting became one tab, *2FA Waiting***.
+§221 — the hand-sale drawer **stopped reserving on open**: 25 reservations, 20 cancelled inside
+two seconds, 19 of 25 `manual` offers never became a sale, and each look queued a Telegram
+sign-out. §222 — **the cloud-password path runs itself** end to end, `locked_2fa` → 2FA Waiting →
+Active Stock, with the frozen verdict filed rather than retried. §223 — **a bad number no longer
+stops a batch** (**D82**): the breaker asks whose failure it was. §223b — the row stops naming a
+buyer that already has the number (**B6** was ignored by readiness). §224 — **work that died gets
+an answer**: a verdict is filed, a transient failure retried once, the rest left for a person.
+§225 — a **nightly consistency pass** asks whether the database still agrees with itself.
+§226 — **security headers, log rotation, hourly backups, a per-key rate limit**. §227 — **a run
+signs out our device and nobody else's** (**D83**). §228 — **`GET /state`**, one machine-readable
+snapshot. Plus [`docs/ASSESSMENT.md`](ASSESSMENT.md), a whole-project review that classifies what
+**not** to build as carefully as what to.
+
+§218 — **the Inventory table's two corners and three things off
 Sales**: the Worth sum moved from a Σ row that landed wherever the last row ended into the
 footer, labelled; the page stepper stopped vanishing on single-page tabs; `1–50 of 61 accounts`
 and the *Rows* select came off the bottom, with rows-per-page moving into **View** (now the

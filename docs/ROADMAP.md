@@ -369,6 +369,31 @@ git-history purge and the passphrase rotation — are unchanged. See [`TODO.md`]
 because the batch fixed the throughput and left the thing that was actually costing the
 operator: an import and a selling run could not overlap in either direction.*
 
+## Since the phases — the workflows close their own loops · 2026-09-15
+
+Nine sections (§220–§228) with one theme: **work that used to stop and wait for a person now
+finishes on its own**, and the things that cannot safely be automated are the only things that
+ask. Every one was found by measuring this installation rather than by reading a checklist — the
+audit log said where the operator's 647 actions actually went.
+
+* **The cloud-password path runs end to end** (§222). `twofa_sweep` is the step that was
+  missing: `locked_2fa` → Telegram's seven days → **2FA Waiting** → asked again on the day →
+  **Active Stock**, re-verified. Five accounts here had never been started down it, and then
+  collected 32 clicks across 19 accounts once they were.
+* **A *Waiting* fate always carries a date** (§220, **D81**). Without one it was invisible to the
+  only job that releases it — the most permanent fate in the system, reachable from a one-click
+  button. *2FA* and *Waiting* became one tab.
+* **A bad number does not stop a batch** (§223, **D82**). The breaker now asks *whose* failure it
+  was; a run over 500 numbers finishes.
+* **A run signs out our device and nobody else's** (§227, **D83**).
+* **Work that dies gets an answer** (§224) and **the database is asked nightly whether it still
+  agrees with itself** (§225).
+* **The edges are harder** (§226) and **`GET /state`** says how the installation is in one
+  document (§228).
+
+The reasoning for all of it, and for what was deliberately *not* built, is in
+[`ASSESSMENT.md`](ASSESSMENT.md).
+
 ## Later, only when a real need appears
 
 | Trigger | Then build |

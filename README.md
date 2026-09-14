@@ -8,40 +8,45 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-09-03): the automated path sells.** **Seventeen accounts** have been offered,
-> handed over, signed out and settled by **live automated runs** — not by hand — worth **$8.20**
-> at the buyers' own quoted prices, and every one of them is on the books. (None is confirmed
-> paid yet: TG-Lion credits eighteen hours later and no account has been connected since, so
-> reconciliation has not been able to look. The count is read from `data/app.db`, which is what
-> the earlier "twenty-three · $15.30" was not.) Real operator accounts sign in; prices
-> and each buyer's own books are read live — **near-real-time from buyer channels (every
-> minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
-> channel posts are kept per connected account**, topped up every five minutes, with every
-> screen following the record live. The engine is
-> exercised by **1,928 tests** across 172 files against an in-memory
+> **Status (2026-09-15): the automated path sells, and it now runs itself.** Accounts are
+> offered, handed over, signed out and settled by **live automated runs** — not by hand — and
+> every one is on the books. This installation's ledger holds **991 sales / $610.42**, 983 of
+> them verified against the buyer's own chat. Real operator accounts sign in; prices and each
+> buyer's own books are read live — **near-real-time from buyer channels (every minute), hourly
+> from the bots** — and **ninety days of every buyer's bot conversation and channel posts are
+> kept per connected account**, topped up every five minutes, with every screen following the
+> record live. The engine is exercised by **1,994 tests across 181 files** against an in-memory
 > Telegram.
 >
-> **What made the automated path work** (§115–§117). The run was reading the login code with a
-> weaker reader than the button beside it: a live update listener alone, three times, while the
-> hand-sale had always asked the account's own Telegram **service chat first**. With an exit
-> resetting the connection every few seconds the push never arrived, so a run reported *"no
-> login code arrived"* about a code that was sitting in the chat the whole time. The run now
-> reads the chat first and after every miss, and says *which* of three things happened when
-> there genuinely is no code. Starting a run became **one dialog** instead of three, the buyer's
-> **`/start` reset runs once per conversation** rather than once per number, and the code is
-> held at least **half a second** before it goes over — long enough to stop, and long enough to
-> read as a person.
+> **The workflows close their own loops** (§220–§228, 2026-09-15). Work that used to stop and
+> wait for a person now finishes on its own, and the things that cannot be automated safely are
+> the only things that ask:
+>
+> * **The cloud-password path runs end to end.** An account Telegram wants a two-step password
+>   for is picked up by an hourly sweep, parked in **2FA Waiting** with Telegram's own date,
+>   asked again on the day, and comes back to **Active Stock** re-verified — with nobody
+>   clicking anything (**D59**, §222).
+> * **A bad number no longer stops a batch.** A run's circuit breaker now asks *whose* failure
+>   it was: a dead session is skipped, a broken machine still stops the run (**D82**, §223).
+> * **Work that dies gets an answer.** Telegram's verdict is filed as a fate, a transient
+>   failure is retried once, and anything unfamiliar is left for a person (§224).
+> * **A nightly pass asks whether the database still agrees with itself** — sales without their
+>   offer, stock set aside as dead that still signs in, waiting rows with no date (§225).
+> * **A run signs out our device and nobody else's** (**D83**, §227).
+> * **`GET /state`** answers *how is this installation doing* in one machine-readable document
+>   (§228).
 >
 > **Safe mode is a switch, not a file edit** (§106, **D48**). It lives on a Site Settings page
-> with six other runtime settings, and the database's answer outranks `.env`. The one
+> with the other runtime settings, and the database's answer outranks `.env`. The one
 > destructive step — signing an account out, which deletes the credential — opens only for a
 > sale the operator confirmed, only for those accounts, one at a time, and shuts after each.
 >
-> **The bell tells the truth** (§111–§113). Every notice is now about this installation and
-> every one of them can be acted on: a sale reconstructed from a buyer's own chat is no longer
-> reported as work owed, quarantine is counted in numbers everywhere it is shown, an exit no
-> account dials through leaves service instead of inflating a denominator, and both the
-> quarantine and a dead background task can finally be cleared without deleting anything.
+> **A whole-project assessment** of security, networking, reliability, scalability, performance,
+> caching, observability, data and AI readiness lives in
+> [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md). It classifies every recommendation — including
+> what **not** to build, and why Kubernetes, Kafka, Redis, a CDN, PostgreSQL, microservices and
+> mTLS are all the wrong answer for a single-operator app whose ceiling is Telegram's rate
+> limiter rather than any machine's.
 
 ---
 
@@ -442,7 +447,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,928 tests
+.venv/Scripts/python.exe -m pytest                    # 1,994 tests
 python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -499,7 +504,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,928 tests, incl. acceptance against the real folders
+├── tests/                    # 1,994 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

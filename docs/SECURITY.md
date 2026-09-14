@@ -316,3 +316,47 @@ to include rows that no screen shows any more.
 | A generic CRUD permission grid | Fifteen keys named after this application's own verbs — sell, import, reveal, turn the guard off — three roles that bundle them, and grants on top. A matrix of nouns × verbs would protect nothing this one does not |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
 | Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |
+
+
+## What §226 added, and what it deliberately did not
+
+**Security headers on every response.** The loopback guard stops another *origin* reaching this
+API. It cannot stop a script already running **inside** the page — a compromised dependency in
+the bundle — from doing whatever the page can do, and this page can see decrypted account data.
+The policy is as tight as an app with no third-party anything can be:
+
+```
+default-src 'self'; connect-src 'self'; img-src 'self' data:;
+style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self';
+object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+`connect-src 'self'` is the half that matters for exfiltration: an injected script cannot
+*send* anywhere. `style-src` allows inline because Vite emits inline styles; `script-src` does
+not get the same licence. Sent alongside `nosniff`, `no-referrer`, `X-Frame-Options: DENY` and
+the two cross-origin isolation headers.
+
+The middleware is registered **last**, so it is outermost and decorates the `403` the loopback
+guard short-circuits with — a refusal is still a response a browser renders. The first draft had
+it inside the guard, and a test caught it.
+
+**No HSTS, on purpose.** This app is HTTP on `127.0.0.1` by design. An HSTS header would pin a
+hostname the operator may also use for something else, for no threat it reduces here. It becomes
+mandatory the moment any of this is reachable off-box — see `docs/ASSESSMENT.md` §1, S6.
+
+**A rate limit on API keys, not on the browser.** A token bucket — 120 requests a minute, burst
+40, per key, in process. It is not a defence against a person: there is no remote caller, and
+nobody types that fast. It guards the one credential that belongs to a **program**, because a
+buggy or hostile script holding even a read-only key can run Inventory's leading-wildcard scan
+in a loop against a single-writer SQLite file and starve the worker mid-sale. A bucket rather
+than a fixed window, because a fixed window lets a client spend its whole minute in the first
+second and then sit refused for fifty-nine — which looks broken rather than throttled.
+
+**Logs are rolled, and were already scrubbed.** `app.jsonl` and `run.logs` rotate at 32 MB × 5.
+Neither was rotated at all before, and both had passed 6 MB in eight days. The scrubbing was
+already right and is worth restating: `infra/logging.scrub` redacts a named set of secret keys
+and masks phone numbers in every string it writes.
+
+**Backups are hourly and encrypted.** The recovery point was 24 hours, on a database that is a
+money ledger; the WAL is no help because it is on the same disk. `backup_keep` rose to 72 so the
+shorter interval did not buy recency at the cost of depth.

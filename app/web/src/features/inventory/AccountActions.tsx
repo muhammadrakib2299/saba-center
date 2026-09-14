@@ -43,11 +43,9 @@ import {
   Field,
   RelativeTime,
   cx,
-  dayLabel,
   inputClass,
   problemOf,
   selectClass,
-  timeLabel,
 } from "../../components/ui";
 
 export function ActionsTab({
@@ -78,7 +76,6 @@ export function ActionsTab({
 
   const sold = account.availability === "sold";
   const offered = account.availability === "offered";
-  const others = account.other_sessions ?? 0;
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -87,15 +84,6 @@ export function ActionsTab({
     );
     queryClient.invalidateQueries({ queryKey: ["account-stats"] });
   };
-
-  const endSessions = useMutation({
-    mutationFn: () => api.endOtherSessions(phone),
-    onSuccess: () => {
-      invalidate();
-      toast.success("Signing the other devices out", "The list is re-read when it is done.");
-    },
-    onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
-  });
 
   const clearExit = useMutation({
     mutationFn: () => api.clearAccountExit(phone),
@@ -145,40 +133,13 @@ export function ActionsTab({
         </p>
       </Section>
 
-      <Section title="Other devices" icon={<Icon.Users size={13} {...ICON} />}>
-        <Row label="At the last check">
-          {account.other_sessions === null ? (
-            <span className="text-faint">not checked — verify to find out</span>
-          ) : others === 0 ? (
-            "none"
-          ) : (
-            <span className="text-warn">{others} signed in besides ours</span>
-          )}
-        </Row>
-        <div className="mt-2">
-          <Button
-            size="sm"
-            onClick={() => endSessions.mutate()}
-            loading={endSessions.isPending}
-            disabled={sold || !others || !!account.sessions_endable_at}
-            title={
-              account.sessions_endable_at
-                ? `Telegram lets this session do it from ${dayLabel(account.sessions_endable_at)} ${timeLabel(account.sessions_endable_at)}`
-                : "Every other device signed into this account is logged out. Ours keeps working."
-            }
-          >
-            <Icon.LogOut size={12} {...ICON} />
-            Sign out other devices
-          </Button>
-        </div>
-        <p className="mt-1.5 text-[11.5px] text-faint">
-          It is the session we do <em>not</em> own that stops a buyer paying, and it is done
-          before the hand-over rather than after — after a sale the buyer&apos;s own login is one
-          of the &ldquo;others&rdquo; (D57). Telegram refuses the reset for a day after signup;
-          the hourly sweep does it the moment that day is up, so this button is a way of asking
-          sooner rather than the only way it happens.
-        </p>
-      </Section>
+      {/* *Other devices* was a second section here until §232, saying `N signed in besides
+          ours` above its own sign-out button — while **Signed in elsewhere**, now rendered
+          directly above this component, said the same count and then named each device, the
+          day it signed in, when Telegram will allow the reset, and that the hourly sweep does
+          it anyway (D57). Two sections, two buttons, one fact, and the thin one was the one
+          with the button an operator found first. The rich one stayed and moved here, beside
+          the other three things this tab does to an account. */}
 
       {/* ---- the two that are not the same thing --------------------------- */}
       <Callout tone="warn">

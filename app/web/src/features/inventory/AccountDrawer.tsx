@@ -1,13 +1,22 @@
 /**
  * One account, in detail: face, identity, chats, provenance, fingerprint, exit, history.
  *
- * **Five tabs, not thirteen stacked sections** (2026-09-10). It had grown to thirteen, and an
+ * **Tabs, not thirteen stacked sections** (2026-09-10). It had grown to thirteen, and an
  * operator looking for the exit scrolled past the sale, the readiness list and the fingerprint
  * to find it. The registrator's own console — the tool these accounts arrive from — has always
  * answered the same question in three tabs, *Session · Sidecar · Actions*, and an operator who
  * works in both should not have to learn two shapes for one account. Those three are here in
  * that order and by those names; *Chats* and *Activity* are the two of ours that do not belong
- * inside them.
+ * inside them, and *Overview* is the one §232 added when *Session* turned out to have become
+ * all of them again — see :data:`DrawerTab`.
+ *
+ * **One fact, one home** (§232). Three things were being drawn twice. *Other devices* had a
+ * five-row section under Session and a one-row section with its own button under Actions;
+ * the exit was a read-only line under *Health* and a line with Change and Clear beside it
+ * under Actions; and the cloud password's *state* sat five sections away from the reveal of
+ * its *value*. Each is now in exactly one place — the one that can act on it — and readiness
+ * still raises all three (`exit`, `other_sessions`, `twofa` are its own blocker keys), so
+ * nothing stopped being visible on the tab you land on.
  *
  * The **Actions** tab is the four things that console does per account — change the exit, sign
  * the other devices out, clear all data, sign out — with one difference that is not cosmetic:
@@ -58,10 +67,22 @@ import { ActionsTab } from "./AccountActions";
 import { useLoginCode } from "./useLoginCode";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 
-/** The five tabs. The first three are the registrator console's own, by its own names and in
- *  its order, because an operator who works in both tools should not learn two shapes for one
- *  account; the last two are ours and do not fit inside them. */
-type DrawerTab = "session" | "sidecar" | "actions" | "chats" | "activity";
+/** Six tabs. *Session · Sidecar · Actions* are the registrator console's own, by its own
+ *  names, because an operator who works in both tools should not learn two shapes for one
+ *  account; *Chats* and *Activity* are ours and do not fit inside them.
+ *
+ *  **Overview is the sixth, and it exists because *Session* had become all of them** (§232).
+ *  Ten of the drawer's fourteen sections were under that one tab — readiness, the login code,
+ *  the sale, the account, its health, the fingerprint and both files — while three of the
+ *  other tabs held one section each. The tab named after the credential was answering every
+ *  question the drawer is opened with, which is the same fault as a column called *Ready* that
+ *  draws a dash: the label had stopped describing the contents.
+ *
+ *  Now each one answers one question. **Overview**: can this be sold today, and what happened
+ *  to it? **Session**: the credential — what we present to Telegram and what the two files
+ *  say. **Sidecar**: the registrator's own file and where the number came from. **Actions**:
+ *  the four things you can do to it. */
+type DrawerTab = "overview" | "session" | "sidecar" | "actions" | "chats" | "activity";
 
 export function AccountDrawer({
   phone,
@@ -78,9 +99,9 @@ export function AccountDrawer({
   const data = account.data;
   /* Which tab. Not in the URL: the drawer is a look at one row, and a tab is where you are
      standing inside that look — the filters behind it are the thing worth being able to
-     paste to someone else. Session first, because *does this account sign in* is the
-     question the drawer is opened to answer. */
-  const [tab, setTab] = useState<DrawerTab>("session");
+     paste to someone else. Overview first, because *can I sell this today* is the question
+     the drawer is opened to answer, and readiness is the section that answers it. */
+  const [tab, setTab] = useState<DrawerTab>("overview");
 
   const verify = useMutation({
     mutationFn: () => api.verifyAccount(phone),
@@ -215,6 +236,7 @@ export function AccountDrawer({
           <div className="sticky top-0 z-10 border-b border-line bg-surface px-2 pt-1">
             <Tabs
               tabs={[
+                { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
                 { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
                 { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
                 { value: "actions", label: "Actions", icon: <Icon.Settings size={12} {...ICON} /> },
@@ -250,7 +272,7 @@ export function AccountDrawer({
           {/* Above the tabs' content, because it is the account rather than one view of it. */}
           <IdentityCard account={data} phone={phone} />
 
-          {tab === "session" && (
+          {tab === "overview" && (
             <>
           <ReadinessSection phone={phone} />
 
@@ -338,6 +360,17 @@ export function AccountDrawer({
                 "not set"
               )}
             </Row>
+            {/* Beside the state it belongs to, rather than under the device fingerprint where
+                it sat until §232. One section owns 2FA now: is there one, do we hold it, and
+                the button that has Telegram take it away. */}
+            {data.twofa_present && (
+              <SecretRow
+                label="Password"
+                phone={phone}
+                field="twofa_password"
+                present={data.twofa_password_stored}
+              />
+            )}
           </Section>
 
           <Section title="Health" icon={<Icon.Verify size={13} {...ICON} />}>
@@ -346,13 +379,58 @@ export function AccountDrawer({
               {data.is_stale && data.last_verified_at && <span className="ml-2 text-warn">stale</span>}
             </Row>
             <Row label="Result">{data.verify_result ?? "—"}</Row>
-            <Row label="Exit">
-              {data.proxy
-                ? `${data.proxy.kind} ${data.proxy.host}:${data.proxy.port}${data.proxy.has_credentials ? " (with credentials)" : ""} · ${data.proxy.health}`
-                : "—"}
-            </Row>
+            {/* *Exit* was here too, drawing the same `kind host:port · health` line that
+                **Actions → The exit it dials through** draws above its Change and Clear
+                buttons. One fact, two tabs, and only one of them could do anything about it.
+                It leaves the tab that can only look: readiness already says *exit not working*
+                when it matters, which is the part Health exists to raise. */}
           </Section>
 
+          <NoteSection phone={phone} note={data.notes ?? null} />
+            </>
+          )}
+
+          {tab === "sidecar" && (
+            <>
+
+          <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
+            <Row label="Imported">
+              <RelativeTime value={data.imported_at} />
+              {data.import_id && <span className="ml-2 text-faint">#{data.import_id}</span>}
+            </Row>
+            <Row label="Registered">
+              <RelativeTime value={data.register_time} />
+            </Row>
+            <Row label="Provider">{data.reg_provider ?? "—"}</Row>
+            <Row label="Outcome">{data.reg_outcome ?? "—"}</Row>
+            <Row label="Country source">
+              {data.country_source}
+              {data.sidecar_country && <span className="ml-2 text-faint">sidecar said “{data.sidecar_country}”</span>}
+            </Row>
+            <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
+          </Section>
+
+          {/* One section, not three.
+              *Your notes* is gone at the operator's request — with it goes the only UI door
+              to `PATCH /accounts/{phone}`'s `notes`, `held_reason` and `cost_cents`. The
+              endpoint and the columns are untouched on the server; **[Q1]** (cost to produce)
+              is once again unanswerable from the app, which is worth writing down rather than
+              leaving to be rediscovered.
+
+              *Chat counts* and *Conversation scan* were the same six numbers twice — one
+              counted during verification (`account.dialogs`), one classified by the scan — and
+              they disagreed by a row, because the scan splits groups from supergroups and the
+              dialog count does not. Two panels answering "what is in this account?" with
+              different arithmetic is worse than either. Merged, with the scan's own
+              classification preferred when it has run. */}
+          <FilesSection phone={phone} only="sidecar" />
+            </>
+          )}
+
+          {tab === "chats" && <ConversationScanSection phone={phone} account={data} />}
+
+          {tab === "actions" && (
+            <>
           {/* The devices, not the count. "1 other session" was the whole of what the app could
               say about the thing a buyer refuses to pay for; the list Telegram returns names
               the device, the app, the address and the day it signed in — which is how a
@@ -447,71 +525,24 @@ export function AccountDrawer({
             )}
           </Section>
 
+              <ActionsTab
+                account={data}
+                phone={phone}
+                onSell={onSell}
+                Section={Section}
+                Row={Row}
+              />
             </>
-          )}
-
-          {tab === "sidecar" && (
-            <>
-          <NoteSection phone={phone} note={data.notes ?? null} />
-
-          <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
-            <Row label="Imported">
-              <RelativeTime value={data.imported_at} />
-              {data.import_id && <span className="ml-2 text-faint">#{data.import_id}</span>}
-            </Row>
-            <Row label="Registered">
-              <RelativeTime value={data.register_time} />
-            </Row>
-            <Row label="Provider">{data.reg_provider ?? "—"}</Row>
-            <Row label="Outcome">{data.reg_outcome ?? "—"}</Row>
-            <Row label="Country source">
-              {data.country_source}
-              {data.sidecar_country && <span className="ml-2 text-faint">sidecar said “{data.sidecar_country}”</span>}
-            </Row>
-            <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
-          </Section>
-
-          {/* One section, not three.
-              *Your notes* is gone at the operator's request — with it goes the only UI door
-              to `PATCH /accounts/{phone}`'s `notes`, `held_reason` and `cost_cents`. The
-              endpoint and the columns are untouched on the server; **[Q1]** (cost to produce)
-              is once again unanswerable from the app, which is worth writing down rather than
-              leaving to be rediscovered.
-
-              *Chat counts* and *Conversation scan* were the same six numbers twice — one
-              counted during verification (`account.dialogs`), one classified by the scan — and
-              they disagreed by a row, because the scan splits groups from supergroups and the
-              dialog count does not. Two panels answering "what is in this account?" with
-              different arithmetic is worse than either. Merged, with the scan's own
-              classification preferred when it has run. */}
-          <FilesSection phone={phone} only="sidecar" />
-            </>
-          )}
-
-          {tab === "chats" && <ConversationScanSection phone={phone} account={data} />}
-
-          {tab === "actions" && (
-            <ActionsTab
-              account={data}
-              phone={phone}
-              onSell={onSell}
-              Section={Section}
-              Row={Row}
-            />
           )}
 
           {tab === "session" && (
           <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
             <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
-            {data.twofa_present && (
-              <SecretRow
-                label="2FA password"
-                phone={phone}
-                field="twofa_password"
-                present={data.twofa_password_stored}
-              />
-            )}
+            {/* The cloud password used to be revealed here, five sections away from the *2FA*
+                row that says whether there is one and carries the button that removes it. It
+                is not part of the device we present — it is the account's own secret — so it
+                has gone to live beside its own state. */}
             {/* Every key, not a chosen four. This is what Telegram is told the machine is,
                 and a re-dial that differs anywhere looks like a new device — so when a
                 sign-in starts failing, the whole fingerprint is what you need to compare. */}

@@ -28,6 +28,19 @@ from ..infra.db import utcnow
 from ..infra.models import Account, ImportRun, Sale
 from . import app_settings, audit
 
+#: How long a *Waiting* fate lasts when whoever applied it named no date.
+#:
+#: The fate grid's *Waiting* button is one click and sends nothing else — its own blurb reads
+#: "A 2FA timer or SMS recovery that has not finished", and both of those are Telegram
+#: seven-day procedures, so seven days is what the unqualified word already meant.
+#:
+#: It exists because a dateless *Waiting* was not a softer fate, it was a permanent one:
+#: :func:`possession.sweep` — the only thing that releases a Waiting account — selects on
+#: ``waiting_until IS NOT NULL``, so a row with no date was invisible to it for ever. The two
+#: services that park an account here pass Telegram's own date (``cloud_password.DEFAULT_WAIT``
+#: is seven days, ``possession.DEFAULT_WAIT`` a day) and never reach this.
+HAND_WAIT = timedelta(days=7)
+
 #: When a number left, for the Sold tab to order itself by.
 #:
 #: The sale lives on another table and is joined *after* the accounts are chosen and paged, so
@@ -74,6 +87,22 @@ class AccountFilter:
     undispositioned: bool | None = None
     """``True`` narrows to accounts with **no** disposition — the generic *Set aside* bucket,
     kept distinct from the fated ones that also read ``quarantined``."""
+    twofa_waiting: bool | None = None
+    """``True`` gathers the cloud-password problem and its waiting room into one set.
+
+    The only filter here that is an **or**: ``locked_2fa`` is an availability and ``waiting`` a
+    disposition, so no combination of the two fields above can express it — they are ``and``ed,
+    and a ``locked_2fa`` account carries no disposition at all, so asking for both returns
+    nothing.
+
+    They are two halves of one mechanism (**D59**). *2FA* is the problem — Telegram wants a
+    cloud password nobody here holds, and the account cannot be sold. *Waiting* is the way out
+    — ``account.resetPassword`` is running its seven days. Two tabs made the operator read one
+    worklist in two places and learn which half a number was in; one tab is the worklist.
+
+    It takes every *Waiting* row, not only ``twofa_reset``: a sessions reset (**D57**) and a
+    date the operator typed both wait here too, and splitting the fate by ``waiting_kind``
+    would leave those rows with no tab at all."""
     country: Sequence[str] = ()
     q: str | None = None
     stale: bool | None = None
@@ -103,6 +132,13 @@ def _apply(stmt: Select, flt: AccountFilter) -> Select:
         stmt = stmt.where(Account.disposition.in_(list(flt.disposition)))
     if flt.undispositioned:
         stmt = stmt.where(Account.disposition.is_(None))
+    if flt.twofa_waiting:
+        stmt = stmt.where(
+            or_(
+                Account.availability == Availability.LOCKED_2FA,
+                Account.disposition == AccountDisposition.WAITING,
+            )
+        )
     if flt.country:
         stmt = stmt.where(Account.country_iso.in_([c.lower() for c in flt.country]))
     if flt.import_id is not None:
@@ -347,7 +383,11 @@ def set_availability(
     account.held_reason = reason if target is Availability.HELD else None
     account.disposition = disposition if target is Availability.QUARANTINED else None
     waiting = target is Availability.QUARANTINED and disposition is AccountDisposition.WAITING
-    account.waiting_until = until if waiting else None
+    # A *Waiting* row with no date is not a fate, it is a disappearance: `possession.sweep`
+    # selects on `waiting_until IS NOT NULL`, so nothing would ever have released it. The
+    # operator's own button sends no date (`BulkAction.until` defaults to null), which made
+    # every hand-applied Waiting permanent — the opposite of the one fate that is meant to end.
+    account.waiting_until = (until or utcnow() + HAND_WAIT) if waiting else None
     account.waiting_kind = kind if waiting else None
     account.updated_at = utcnow()
 

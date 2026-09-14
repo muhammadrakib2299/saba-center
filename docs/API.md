@@ -219,12 +219,18 @@ asserts that no response schema contains a field named in the secret list (**I7*
 
 ```
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
-                                 &country=&q=&stale=&has_2fa=&buyer_offerable=<key>
+                                 &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>
                                  &import_id=&ready=&sort=&page=
                                  `disposition=frozen|banned|dead|deleted|waiting|duplicate` filters the fate a
                                  set-aside account carries (**D42**); `undispositioned=true`
                                  narrows `availability=quarantined` to the generic *Set aside*
                                  (no fate), so the two never double-count.
+                                 `twofa_waiting=true` is the **2FA Waiting** tab (**D81**) and
+                                 the only *or* here: `availability=locked_2fa` **or**
+                                 `disposition=waiting`, the problem and its way out as one set
+                                 (**D59**). It cannot be said with the two filters above — they
+                                 are ANDed, and a `locked_2fa` row carries no disposition, so
+                                 asking for both returns nothing. Honoured by `export.csv` too.
                                  `ready=true|false` is *can it be sold right now* — today's
                                  prices, the exit's health, a buyer that still wants the
                                  country — not the stored `availability`. It cannot be a

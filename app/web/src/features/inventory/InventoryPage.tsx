@@ -105,11 +105,23 @@ function soldTone(row: AccountSummary): "good" | "bad" | "warn" | "info" {
 /** The fates a hand-sale that did not sell can record. Each is a `quarantined` account with
  *  a `disposition`, so its tab filters on `disposition`, not `availability`. */
 const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplicate"] as const;
+/** The fates that get a tab of their own.
+ *
+ *  `waiting` is missing on purpose, and is still very much a fate: it rides in the **2FA
+ *  Waiting** tab instead, beside the `locked_2fa` accounts it is the way out of (**D59**).
+ *  It stays in `FATES` above because that list is what `setAsideGeneric` subtracts to find
+ *  quarantine with no fate at all — drop it there and every waiting account would be counted
+ *  a second time under *Set aside*. */
+const FATE_TABS = FATES.filter((fate) => fate !== "waiting");
+/** The one tab that is neither an availability nor a disposition but an `or` over both. */
+const TWOFA_WAITING = "twofa_waiting";
 const FATE_LABEL: Record<string, string> = {
   banned: "Banned",
   frozen: "Frozen",
   dead: "Dead",
   deleted: "Deleted",
+  // Kept although `FATE_TABS` never asks for it: `waiting` is still a fate everywhere else,
+  // and a label that vanishes with its tab is a trap for whoever restores one.
   waiting: "Waiting",
   duplicate: "Duplicate",
 };
@@ -297,6 +309,7 @@ export function InventoryPage() {
       liveness: params.getAll("liveness"),
       disposition: params.getAll("disposition"),
       undispositioned: params.get("undispositioned") === "true" ? true : undefined,
+      twofa_waiting: params.get(TWOFA_WAITING) === "true" ? true : undefined,
       country: params.getAll("country"),
       q: params.get("q") ?? undefined,
       has_2fa: params.get("has_2fa") === "true" ? true : params.get("has_2fa") === "false" ? false : undefined,
@@ -636,6 +649,7 @@ export function InventoryPage() {
   const activeDisposition = params.getAll("disposition");
   const undispositioned = params.get("undispositioned") === "true";
   const readyOnly = params.get("ready") === "true";
+  const twofaWaiting = params.get(TWOFA_WAITING) === "true";
 
   /** One tab, one URL state. `ready` and `availability` are different axes, so selecting
    *  either must clear the other — otherwise "Ready" would silently keep whatever
@@ -645,6 +659,7 @@ export function InventoryPage() {
     next.delete("availability");
     next.delete("disposition");
     next.delete("undispositioned");
+    next.delete(TWOFA_WAITING);
     next.delete("ready");
     next.delete("page");
     /* And the sort, so each tab opens on its own default.
@@ -656,6 +671,7 @@ export function InventoryPage() {
     next.delete("sort");
     next.delete(CLIENT_SORT_KEY);
     if (value === "ready") next.set("ready", "true");
+    else if (value === TWOFA_WAITING) next.set(TWOFA_WAITING, "true");
     else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
     else if (value === "quarantined") {
       // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
@@ -1504,7 +1520,9 @@ export function InventoryPage() {
   const quickTabs = {
             value: readyOnly
               ? "ready"
-              : activeDisposition.length === 1
+              : twofaWaiting
+                ? TWOFA_WAITING
+                : activeDisposition.length === 1
                 ? activeDisposition[0]
                 : undispositioned
                   ? "quarantined"
@@ -1559,8 +1577,28 @@ export function InventoryPage() {
               ...((mix.unverified ?? 0) > 0
                 ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
                 : []),
-              ...((mix.locked_2fa ?? 0) > 0
-                ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
+              // **2FA Waiting** — one tab over two halves of one mechanism (**D59**), at the
+              // operator's request on 2026-09-15.
+              //
+              // *2FA* (`locked_2fa`) is the problem: Telegram wants a cloud password nobody
+              // here holds, so the number cannot be sold. *Waiting* (`disposition=waiting`) is
+              // the way out: `account.resetPassword` running its seven days. One click in the
+              // drawer moves a number from the first to the second — and with two tabs that
+              // click made it disappear from the one being read and turn up under another,
+              // further along the bar, which is the worklist splitting itself in half.
+              //
+              // The count is a sum because the two sets cannot overlap: `waiting` implies
+              // `quarantined`, and `locked_2fa` is a different availability entirely. The
+              // filter behind it has to be a server-side `or` for the same reason —
+              // `?availability=locked_2fa&disposition=waiting` is an `and`, and matches nothing.
+              ...((mix.locked_2fa ?? 0) + (dispo.waiting ?? 0) > 0
+                ? [
+                    {
+                      value: TWOFA_WAITING,
+                      label: "2FA Waiting",
+                      count: (mix.locked_2fa ?? 0) + (dispo.waiting ?? 0),
+                    },
+                  ]
                 : []),
               // Held is reachable only from a tab now that the Status column's duplicate
               // filter is gone (§71 removed the standing Held tab and leaned on that filter;
@@ -1577,7 +1615,7 @@ export function InventoryPage() {
               // Each is a `quarantined` account carrying a `disposition`, so the tab filters
               // on that. Conditional like the niche states above: a bucket with nothing in
               // it is not a tab (§71). Ordered after Sold, as asked.
-              ...FATES.flatMap((fate) =>
+              ...FATE_TABS.flatMap((fate) =>
                 (dispo[fate] ?? 0) > 0
                   ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
                   : [],

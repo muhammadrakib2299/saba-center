@@ -554,11 +554,27 @@ twice.
 
 State quick-tabs sit above the table with live counts, and they read **left to right as the
 life of a number** (2026-09-10, §203c, at the operator's request):
-**Active Stock · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] · [Frozen] ·
-[Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside] · All**.
+**Active Stock · [Unverified] · [2FA Waiting] · [Held] · [Offered] · Sold · [Banned] ·
+[Frozen] · [Dead] · [Deleted] · [Duplicate] · [Set aside] · All**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
+
+**2FA Waiting is one tab over two halves of one mechanism** (2026-09-15, §220, **D81**, at the
+operator's request). *2FA* (`availability=locked_2fa`) is the problem — Telegram wants a cloud
+password nobody here holds, so the number cannot be sold. *Waiting* (`disposition=waiting`) is
+the way out — `account.resetPassword` running its seven days (**D59**). They were two tabs, and
+the one click in the drawer that moves a number from the first to the second made it **vanish
+from the tab being read and reappear under another one further along the bar**: the worklist
+splitting itself in half at the moment the operator acted on it.
+
+The count is a sum of the two, which is safe because they cannot overlap — `waiting` implies
+`quarantined`, `locked_2fa` is a different availability. The filter behind it
+(`?twofa_waiting=true`) is a server-side **or**, because the availability and disposition
+filters are ANDed and a `locked_2fa` row has no disposition at all: asking for both returns
+nothing. It gathers *every* Waiting row, including a sessions reset (**D57**) and a date typed
+by hand — narrowing it to `waiting_kind=twofa_reset` would be more literally accurate and would
+leave those rows with no tab anywhere.
 
 **Two changes came with that order.** *All* moved from the head of the bar to the end: every
 other tab answers *where is this number in its life* and that one answers nothing, so it had the

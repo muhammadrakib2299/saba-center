@@ -19275,3 +19275,68 @@ right in both files and 25 UI-facing tests pass — but the browser tooling went
 partway through (navigations reporting success while the tab stayed on `chrome://newtab`), so
 the three things only an eye can confirm are unconfirmed: that the tab bar looks right on
 Activity, that the redirect lands, and that Settings reads correctly with four tabs.
+
+## §220 — A *Waiting* fate that never ends, and the tab it now shares · 2026-09-15
+
+**Found**, reading the live database at the start of the session: `+584247813563` sat
+`quarantined · waiting` with **`waiting_until` and `waiting_kind` both NULL**, and nothing in
+the app would ever have moved it.
+
+**Why it was permanent.** `possession.sweep` — the hourly pass whose whole job is putting a
+Waiting account back — selects on `waiting_until IS NOT NULL`. A row with no date is invisible
+to the one thing that exists to release it. The fate's own docstring calls it *"the one fate
+that is expected to end: the note carries the date, and Release puts it back"*; the note carried
+no date, and nothing put it back.
+
+**It was not one unlucky row, it was the whole hand path.** The fate grid's *Waiting* button is
+a single click that sends no date (`FATE_OPTIONS` → `client.bulk`, and `BulkAction.until`
+defaults to null), so **every** hand-applied Waiting was stranded. It survived unnoticed because
+the two *service* parkers each pass Telegram's own date — `cloud_password.park` its seven days,
+`possession.park_until_alone` its day — so the fourteen rows waiting on a real cloud-password
+reset all swept correctly and the mechanism looked sound from every angle but this one.
+
+**Fixed in `inventory.set_availability`**, the single place an account changes availability, so
+it covers the route, both services and anything written later: a *Waiting* fate with no date
+gets `inventory.HAND_WAIT`, seven days. Not an invention — the button's own blurb reads *"A 2FA
+timer or SMS recovery that has not finished"*, and both are Telegram seven-day procedures, so
+seven days is what the unqualified word already meant.
+
+**Migration `d4e9b3a71c58`** repairs the rows already through the hole, dating each from
+**when it was parked rather than from now**: the operator's click meant seven days, and a row
+parked five days ago is two days from coming back, not nine. Rehearsed on a copy of the live
+database — **one row touched, zero stranded after**, and `+584247813563` comes due
+2026-09-17 23:34Z, the same night as its fourteen neighbours. Its six `reset_cloud_password`
+tasks all died against `ResetPasswordRequest` on a frozen account, so release-and-re-verify is
+the honest ending: Telegram gets the last word rather than a guess made here.
+
+**8 new tests**, 4 watched fail first — including the invariant stated over the population
+(*no Waiting row is invisible to the sweep*), which failed naming `584247813563` exactly, the
+live row reproduced from nothing but the button.
+
+### The second half: *2FA* and *Waiting* are one tab
+
+**Asked:** *"also 2Fa + waiting - combine make one give me the name 2Fa Waiting"*.
+
+They were two tabs answering one question (**D59**). **2FA** (`locked_2fa`) is the problem —
+Telegram wants a cloud password nobody here holds, and the number cannot be sold. **Waiting**
+(`disposition=waiting`) is the way out — `account.resetPassword` running its seven days. One
+click in the drawer moves a number from the first to the second, and with two tabs that click
+made it **vanish from the tab being read and reappear under another one further along the bar**.
+
+- **`AccountFilter.twofa_waiting`** — the only **or** in `_apply`, and it has to be: `locked_2fa`
+  is an availability, `waiting` a disposition, the two are `and`ed, and a `locked_2fa` account
+  carries no disposition at all, so `?availability=locked_2fa&disposition=waiting` matches
+  nothing. On the list route, the count and the CSV export, which share one filter builder.
+- It takes **every** Waiting row, not only `twofa_reset`: a sessions reset (**D57**) and a date
+  typed by hand both wait here too, and splitting the fate by `waiting_kind` would leave those
+  rows with no tab at all.
+- **The count is a sum** (`locked_2fa + waiting`) because the two sets cannot overlap — there is
+  a test that says so rather than a comment claiming it.
+- `FATE_TABS` is `FATES` minus `waiting`. `FATES` keeps it: that list is what `setAsideGeneric`
+  subtracts to find quarantine carrying no fate, and dropping it there would count every waiting
+  account a second time under *Set aside*.
+
+**6 new tests.** `ruff`, `ruff format`, `tsc -b --force` and `npm run build` all clean.
+
+`[!]` **Not seen on screen.** The app is not running; this is verified by the compiler, by the
+tests and by the rehearsal against a copy of the real database. Worth one look at the tab bar.

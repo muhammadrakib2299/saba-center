@@ -9,48 +9,45 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-11
+## Where this stands — 2026-09-15
 
-**Everything is on `main`, and `main` is the only branch.** PR #24 (§207–§211) was merged on
-the 10th; the operator pulled it here on the 11th and asked for the pulled code to be verified
-end to end, anything wrong fixed, and `dev` deleted. That is §212, and it is done:
+**Everything below §206 is committed on `main`, and `main` is level with `origin/main`.** The
+working tree was clean at the start of today. **The labels further down this file lag the
+repository**: §216–§219 are marked *"done, uncommitted"* and they are committed
+(`10f3de9`, `c25aea0`, `70f7b6f`, `5559a99`), and the stack of `[!] restart the app` items they
+carry **has already happened** — the database is at the screen-lock migration, `rakib06` has a
+PIN set (11 Sep 15:51Z), and the audit log shows `auth.login` → `vault.unlocked` →
+`auth.screen_unlocked` on 12 Sep 09:36Z. Read those sections as history, not as a to-do list.
 
-* **The full suite completed over the pulled tree** — the check §210 and §211 were owed.
-  `run_suite_chunked.py`: **1,856 passed, 5 skipped, all six groups green**,
-  including the twenty-four files whose two batches were killed for memory on the 10th. Plus
-  **3 new** this session, run on their own. **1,859 tests across 168 files.**
-* `ruff check`, `ruff format --check`, `scan_secrets.py --tracked` clean; `npm run build`
-  (`tsc -b && vite build`) clean. Alembic: **55 revisions, one head `b7c5e91a04d2`**,
-  no forked `down_revision`.
-* **PR #24's code was read line by line** — `reconciliation`, `settlement`, `selling`,
-  `worker`, `verification`, `importing`, `manual_sales`, `sellers`, `hand_sale_watch`,
-  `inventory`, both migrations, and the six web files. **No functional fault found.** What was
-  checked and held: `EventKind` is a `StrEnum`, so the reopen query's `str(kind)` filter
-  matches the stored value; `PRAGMA foreign_keys=ON`, so folding a stray reconstructed offer
-  cascades its transcript; `Importer()` is built per task, so the borrowed credentials are per
-  delivery; `data/inbox` is created at startup and scanned by nothing; `recover_stale_leases`
-  runs once, at startup, before the worker; `claim_one` leaves tasks with no `account_id`
-  alone; a run's `settle` renews the hold and never releases it.
-* **Fixed:** the scrub's username step (`[!]` item 2 below — done); `SESSION.md`'s two §201s
-  (item 4 — done, the second series is **§203a–§203d**); **§210 had no entry in `SESSION.md`**
-  at all — the session that built it committed the code and this checkpoint and never
-  appended the record — written now, from the commit and this file; **D77** records §210's
-  rebooking rule, which had no decision; stale test counts in `README.md` and
-  `docs/TECHNOLOGY.md`; `docs/DECISIONS.md`'s head line said 41 migrations.
-* **`dev` is deleted**, locally and on `origin`. It was level with `main` (`git diff main dev`
-  empty). From here, commit to `main`.
+**Health, checked today:** `ruff check` · `ruff format --check` · `scan_secrets.py --tracked`
+all clean; `tsc -b --force` and `npm run build` clean; **57 migrations, one head
+`d4e9b3a71c58`**, and the live database is at the head before it.
 
-**Live data on this machine, read read-only from `data/app.db` on 2026-09-11 (app not
-running):** 388 accounts — **2 sellable**, 50 sold, 2 unverified, 334 quarantined. **976 sales /
-$596.22**, 974 verified, 2 refused; TG-LioN 473 / $329.65, TG GET 358 / $266.22, BOT - STAR 145
-/ $0.35; `app` 5, `buyer_history` 971. **No sale without a sentence, no sold account without
-its offer** — §210's migrations ran. One connected account (`+880 1611 345818`, default).
-Quarantine: 394 `dead_session`, 2 `bad_sidecar`, **0 `orphan_session`**. 398 exits, 9 imports.
-Queue: 2,295 done, 5 dead, 1 pending, **2 leased and 1 account lease left standing** — the
-power-cut shape §211 guards; both are given back at the next startup.
+**Live data, read read-only from a copy of `data/app.db` on 2026-09-15 (the app is stopped):**
+**1,157 accounts — 0 sellable**, 63 sold, 3 held, 1,091 quarantined (1,064 `dead` · 15
+`waiting` · 7 `duplicate` · 5 `frozen`). **991 sales / $610.42**, 983 verified, 3 refused, 5
+pending. 21 sell runs, all finished — **nothing live, nothing stuck**. Queue: 11 jobs parked
+because the app is stopped. **0 API keys.** `data/serve.lock` holds pid 3392, which is dead —
+harmless, `cli._single_instance` takes over a stale lock.
 
-`[!]` **The app is not running.** Start it to pick up §211 and the scrub fix; then *Sales →
-Reconcile* runs §210's rebooking (it needs a process that carries the fix).
+`[!]` **There is no sellable stock at all.** Nothing can be sold today. 11 accounts read
+`disposition=dead` while `liveness=alive`, and 126 have never been verified — worth a sweep
+before concluding the stock is gone.
+
+`[!]` **`config.offer_shared_accounts` is now `true`.** The 11 Sep checkpoint deliberately left
+it off (a buyer requiring sole possession refuses a shared number and waits a day). Someone
+turned it on since. Worth confirming that was meant.
+
+`[!]` **Fourteen accounts come due 2026-09-17, 18:45–22:23 UTC** — the cloud-password resets
+started on 10–11 Sep. **The app has to be running after that** for the hourly `possession_sweep`
+to ask Telegram again. It picks up anything `waiting_until <= now`, so a late start still
+catches them; a stopped app means nothing happens.
+
+**Settled today, and it was an open question in this file:** the re-ask *does* exist and it
+*is* wired up. It is `possession.sweep()` (`services/possession.py:378`), run by the hourly
+`possession_sweep` job — **not** in `cloud_password.py`, where the module docstring points. Due
+rows with `waiting_kind == "twofa_reset"` hand off to `cloud_password.queue_reset()`, and only
+Telegram's answer releases the account.
 
 ---
 
@@ -743,3 +740,38 @@ number is read as "29 accounts to fix".
 on the day"*, but nothing in `jobs.py` mentions `waiting` or `twofa_reset`. Either the re-ask
 lives somewhere I did not find, or a parked reset never completes by itself. **Nothing here is
 parked, so nothing is at risk today** — but it is worth settling before the first one is.
+
+---
+
+## §220 — a *Waiting* fate that never ends, and the tab it now shares · **committed**
+
+**Found** reading the live database: `+584247813563`, `quarantined · waiting`, with
+`waiting_until` **and** `waiting_kind` NULL. `possession.sweep` selects on
+`waiting_until IS NOT NULL`, so nothing would ever have released it.
+
+- [x] **The hole, not the row.** The fate grid's *Waiting* button sends no date, so **every**
+      hand-applied Waiting was permanent. The two service parkers pass Telegram's own date,
+      which is why it never showed.
+- [x] **`inventory.set_availability` gives `HAND_WAIT` (7 days)** when no date is named — one
+      place, covering the route and both services.
+- [x] **Migration `d4e9b3a71c58`** dates the existing rows from **when they were parked**, not
+      from now. Rehearsed on a copy of the live database: **1 touched, 0 stranded after**,
+      `+584247813563` due 2026-09-17 23:34Z with its fourteen neighbours.
+- [x] **8 tests, 4 red first** — including the population invariant, which failed naming
+      `584247813563` exactly.
+- [x] **2FA + Waiting are one tab, *2FA Waiting***, as asked. `AccountFilter.twofa_waiting` —
+      the only `or` in `_apply`, on the list, the count and the CSV. **6 tests.**
+- [x] `ruff` · `ruff format` · `tsc -b --force` · `npm run build` clean. **D81** records both.
+- [ ] `[!]` **Not seen on screen.** The app is not running. Worth one look at the tab bar.
+
+## Next — the operator's standing brief, asked 2026-09-15
+
+**"Minimise the manual work; automate what can be safely determined; the user should only make
+decisions that genuinely require human input."** Full text in `docs/TODO.md`. Nothing is to be
+automated for its own sake: every automatic behaviour needs a purpose, predictable behaviour,
+validation, safe failure and an obvious UI state.
+
+- [ ] **1 · Audit first**, as the brief asks: where manual work, repeated clicks, confusing
+      decisions and possible mistakes actually occur — measured against the running app and the
+      real data, not guessed.
+- [ ] **2 · Then propose, then implement**, highest value first.

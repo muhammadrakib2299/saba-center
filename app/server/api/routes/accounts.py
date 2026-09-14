@@ -143,12 +143,14 @@ def _filter(
     ready: bool | None = None,
     disposition: list[str] | None = None,
     undispositioned: bool | None = None,
+    twofa_waiting: bool | None = None,
 ) -> AccountFilter:
     return AccountFilter(
         availability=availability or (),
         liveness=liveness or (),
         disposition=disposition or (),
         undispositioned=undispositioned,
+        twofa_waiting=twofa_waiting,
         country=country or (),
         q=q,
         stale=stale,
@@ -165,6 +167,8 @@ def list_accounts(
     liveness: Annotated[list[str] | None, Query()] = None,
     disposition: Annotated[list[str] | None, Query()] = None,
     undispositioned: bool | None = None,
+    #: The **2FA Waiting** tab: the cloud-password problem and its waiting room, one set.
+    twofa_waiting: bool | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
@@ -190,6 +194,7 @@ def list_accounts(
         ready,
         disposition,
         undispositioned,
+        twofa_waiting,
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
@@ -229,6 +234,8 @@ def export_csv(
     liveness: Annotated[list[str] | None, Query()] = None,
     disposition: Annotated[list[str] | None, Query()] = None,
     undispositioned: bool | None = None,
+    #: The **2FA Waiting** tab: the cloud-password problem and its waiting room, one set.
+    twofa_waiting: bool | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
@@ -263,6 +270,7 @@ def export_csv(
         ready,
         disposition,
         undispositioned,
+        twofa_waiting,
     )
     rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
     # Everything matching, not one page: 200 is the API's page cap, so walk the pages.

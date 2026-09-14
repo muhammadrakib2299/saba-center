@@ -545,6 +545,51 @@ to its run.
 
 ---
 
+## 🔵 Standing brief — minimise the manual work · asked 2026-09-15
+
+*The operator's words, kept because every automation decision below is measured against them.*
+
+> Redesign and optimize the UI/UX so that the **amount of manual work required from the user is
+> minimized as much as technically possible**. The system should **automate as much of the
+> complete workflow as reasonably possible**, while keeping the experience simple, clear,
+> reliable, and scalable.
+>
+> * Minimise unnecessary clicks, inputs, selections, confirmations and repetitive actions.
+> * Automatically handle tasks that can be safely determined or executed by the system.
+> * Use intelligent defaults; pre-fill or pre-select whenever the system has enough information.
+> * Validate inputs before allowing an action to proceed.
+> * Prevent invalid, conflicting, duplicate or potentially destructive actions wherever possible.
+> * Guide the user toward the correct action instead of relying on them to understand complex
+>   system logic.
+> * Clearly distinguish what is safe to automate from what genuinely requires confirmation.
+> * Eliminate repetitive workflows by reusing existing configuration, saved preferences,
+>   previous selections and available system data.
+> * Provide clear status, progress, warnings, confirmations and concise errors.
+> * Recover automatically from errors where possible instead of making the user troubleshoot.
+> * Make destructive or irreversible actions hard to trigger accidentally, and confirm only
+>   where the confirmation earns its friction.
+> * Avoid popups, dialogs, forms and confirmation steps that add friction without safety.
+> * Automation must never compromise security, permissions, data integrity or user control.
+>
+> **The user should only need to make decisions that genuinely require human input.**
+>
+> Inspect the existing architecture, workflows, UI components, backend logic and current user
+> interactions first; identify where manual work, unnecessary clicks, repetitive actions,
+> confusing decisions and potential mistakes occur. Then propose and implement the most
+> practical, scalable, secure and maintainable improvements without breaking what works.
+>
+> **Do not add automation simply for the sake of automation.** Every automated behaviour needs a
+> clear purpose, predictable behaviour, proper validation, safe failure handling and an obvious
+> UI state.
+
+**The first instance of it is already done** — §220's dateless *Waiting* fate (**D81**). A
+one-click button wrote a state the operator could not see, could not act on and could not undo,
+and the fix was an intelligent default rather than a new form to fill in. That is the shape the
+rest of this work should take.
+
+**Status:** audit not yet written. Nothing here is to be built before the audit names where the
+manual work actually is, measured against the running app and the real data.
+
 ## 🧭 The build sequence — what to do next, in order
 
 *Written 2026-09-07, 22:00 local, at the operator's request: "the rest of the task or phase

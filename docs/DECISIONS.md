@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-56 migrations, schema head `c3f7a9d21b64`; the test count is in `README.md`.
+57 migrations, schema head `d4e9b3a71c58`; the test count is in `README.md`.
 
 ---
 
@@ -2443,3 +2443,37 @@ key in a menu.
 **Reconsider if:** sessions ever outlive the process, at which point `locked_at` needs a home
 that is not memory; or if a second person shares a desk, where "lock my screen" and "lock this
 machine" stop being answerable by the same PIN.
+
+### D81 — A *Waiting* fate always carries a date, and 2FA shares its tab
+
+**Decided** 2026-09-15, from a stranded row on the operator's own machine.
+
+**The date.** `AccountDisposition.WAITING` is the one fate that is expected to end, and the only
+thing that ends it — `possession.sweep` — selects on `waiting_until IS NOT NULL`. So a Waiting
+row without a date is not a softer fate than *Dead*; it is a **harder** one, because *Dead* is at
+least reversible by a person who can see it in a tab, while a dateless Waiting is a row the
+system has silently agreed to ignore for ever.
+
+`inventory.set_availability` therefore gives one `HAND_WAIT` — seven days — when the caller
+names no date. Seven, because the two things the operator's *Waiting* button is for (its own
+blurb: *"A 2FA timer or SMS recovery that has not finished"*) are both Telegram seven-day
+procedures. The alternative, refusing to park without a date, was rejected: the button that
+produced every one of these rows sends no date, so refusing would turn a silent fault into a
+visible dead end with nothing behind it, and the operator would still have no way to say *wait*.
+
+**Why not let the sweep release dateless rows instead?** Because a row with no date has no *due*
+moment. Releasing it at the next pass would undo the operator's decision within the hour, which
+is the opposite of what clicking *Waiting* asked for.
+
+**The tab.** *2FA* and *Waiting* were two tabs over two halves of one mechanism (**D59**), and
+the click that moves a number between them made it disappear from one tab and reappear under
+another. They are now **2FA Waiting**, an `or` — `availability = locked_2fa` **or**
+`disposition = waiting`. It has to be server-side: the two existing filters are `and`ed and a
+`locked_2fa` account carries no disposition, so no combination of query parameters the browser
+could already send expresses it.
+
+It gathers **every** Waiting row rather than only `waiting_kind = twofa_reset`. Narrowing it to
+the 2FA half would be more literally accurate and would leave a sessions reset (**D57**) and a
+hand-typed wait with no tab anywhere — a filter that is right about its name and wrong about the
+stock. The tab is named for what fills it; the *Waiting until* column and the drawer both say
+which kind any individual row is.

@@ -1231,6 +1231,10 @@ export type AccountQuery = {
   disposition?: string[];
   /** Narrow to accounts with no disposition — the generic *Set aside* bucket. */
   undispositioned?: boolean;
+  /** The **2FA Waiting** tab: `locked_2fa` **or** a `waiting` fate, the two halves of the
+   *  cloud-password mechanism (**D59**). A server-side `or` — the two fields above are
+   *  ANDed, so no combination of them can express it. */
+  twofa_waiting?: boolean;
   country?: string[];
   q?: string;
   stale?: boolean;

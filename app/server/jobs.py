@@ -126,10 +126,13 @@ JOBS: tuple[Job, ...] = (
     ),
     Job(
         kind="backup",
-        every=timedelta(days=1),
+        every=timedelta(hours=1),
         payload={},
         needs_vault=True,
-        description="Encrypted database and vault snapshot.",
+        interval_setting="backup_interval_seconds",
+        description="Encrypted database and vault snapshot. Hourly since §226: this is a money "
+        "ledger, and a daily backup means a disk failure can cost a day of sales. The WAL is "
+        "no help — it is on the same disk.",
     ),
     Job(
         kind="prune_login_history",

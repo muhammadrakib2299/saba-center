@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import logging.handlers
 import re
 import sys
 from datetime import UTC, datetime
@@ -62,6 +63,31 @@ def scrub(_logger: Any, _name: str, event_dict: dict) -> dict:
     return event_dict
 
 
+#: How large a log file grows before it is rolled over, and how many rolls are kept.
+#:
+#: **Neither file was rotated at all** until §226. On the operator's machine `app.jsonl` had
+#: reached 6.5 MB and `run.logs` 6.4 MB in eight days, both unbounded — a slow disk-exhaustion
+#: outage, and a grep that gets worse every day on the one file an incident is read from.
+#:
+#: 32 MB × 5 is about six weeks of this installation's volume, which comfortably outlives the
+#: fortnight of backups beside it: a log is only useful if it reaches back further than the
+#: oldest database you might restore.
+LOG_MAX_BYTES = 32 * 1024 * 1024
+LOG_BACKUPS = 5
+
+
+def _rotating(path: Path) -> logging.Handler:
+    """A size-rolled file sink. ``delay=True`` so a path that cannot be opened costs nothing
+    until something is actually logged, which keeps the read-only-volume case above honest."""
+    return logging.handlers.RotatingFileHandler(
+        path,
+        maxBytes=LOG_MAX_BYTES,
+        backupCount=LOG_BACKUPS,
+        encoding="utf-8",
+        delay=True,
+    )
+
+
 def configure_logging(settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     settings.ensure_dirs()
@@ -69,7 +95,7 @@ def configure_logging(settings: Settings | None = None) -> None:
     level = getattr(logging, settings.log_level.upper(), logging.INFO)
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
     with contextlib.suppress(OSError):  # a read-only volume must not stop the app
-        handlers.append(logging.FileHandler(settings.logs_dir / "app.jsonl", encoding="utf-8"))
+        handlers.append(_rotating(settings.logs_dir / "app.jsonl"))
 
     # A second, persistent sink at the project root. `run.logs` accumulates across *every*
     # run (append), separated by a banner, so the operator has one growing file to read after
@@ -84,7 +110,7 @@ def configure_logging(settings: Settings | None = None) -> None:
                 banner.write(
                     f"\n===== run started {datetime.now(UTC).isoformat(timespec='seconds')} =====\n"
                 )
-            handlers.append(logging.FileHandler(run_log, encoding="utf-8"))
+            handlers.append(_rotating(run_log))
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
 

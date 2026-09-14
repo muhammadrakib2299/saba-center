@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     #: sale needs, it is reversible until the seventh day (`cancel_cloud_password_reset`),
     #: and the alternative is stock sitting in a worklist nobody gets to.
     clear_cloud_passwords_automatically: bool = True
+    #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
+    #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
+    backup_interval_seconds: int = 3600
     """Sign the other devices out of an account before its number goes to a buyer (**D57**).
     Initial value only; Site Settings changes it at runtime."""
 
@@ -212,7 +215,12 @@ class Settings(BaseSettings):
     retention_days: int = 30
     """How long a revoked session copy is kept after a sale (**B22**)."""
 
-    backup_keep: int = 14
+    #: Raised with the hourly cadence (§226). Fourteen was two weeks of daily backups; at one
+    #: an hour it would have been fourteen *hours* of history, which is a worse position to
+    #: restore from than the daily one it replaced. Seventy-two is three days, ~430 MB at this
+    #: installation's ~6 MB a snapshot — and the prune is per artefact, so it is the newest 72
+    #: of each.
+    backup_keep: int = 72
     """How many of each backup artefact — database and vault — survive a prune.
 
     Was a bare default on ``services.backup.run_backup`` that nothing could reach: the

@@ -184,6 +184,54 @@ def _presented_key(request: Request) -> str:
     return request.headers.get(API_KEY_HEADER, "").strip()
 
 
+#: How many requests one API key may make per minute, and the burst it may spend at once.
+#:
+#: Not a defence against the browser — a person cannot type fast enough to matter, and the
+#: loopback guard means there is no remote caller. It is a guard on the one credential that
+#: belongs to a **program**: a buggy or hostile script holding a read key can run Inventory's
+#: `LIKE '%…%'` scan in a loop against a single-writer SQLite file and starve the worker that
+#: is mid-sale. 120/min is roughly twice what the UI's own polling would produce if a key were
+#: driving every panel, so an honest integration never meets it.
+KEY_RATE_PER_MINUTE = 120
+KEY_BURST = 40
+
+#: prefix → (tokens, last refill). Process-local on purpose: there is one process (**D74**),
+#: and a network round trip to share a counter with nobody would be the wrong trade.
+_key_buckets: dict[str, tuple[float, float]] = {}
+
+
+class RateLimited(AppError):
+    """A program asked too often. Never reachable from the browser — only keys are counted."""
+
+    code = "request.rate_limited"
+    http_status = 429
+    title = "Too many requests"
+
+
+def _spend_token(prefix: str, *, now: float | None = None) -> bool:
+    """One token from this key's bucket. False when it is empty.
+
+    A token bucket rather than a fixed window: a fixed window lets a client spend its whole
+    minute in the first second and then sit refused for fifty-nine, which is the shape that
+    makes an integration look broken rather than throttled.
+    """
+    import time
+
+    now = time.monotonic() if now is None else now
+    tokens, last = _key_buckets.get(prefix, (float(KEY_BURST), now))
+    tokens = min(float(KEY_BURST), tokens + (now - last) * (KEY_RATE_PER_MINUTE / 60.0))
+    if tokens < 1.0:
+        _key_buckets[prefix] = (tokens, now)
+        return False
+    _key_buckets[prefix] = (tokens - 1.0, now)
+    return True
+
+
+def reset_rate_limits() -> None:
+    """Between tests, and after a key is revoked."""
+    _key_buckets.clear()
+
+
 def _principal_for_key(request: Request, token: str) -> Principal | None:
     """A :class:`Principal` for a program (**D75**), or None when the token is not ours.
 
@@ -201,6 +249,11 @@ def _principal_for_key(request: Request, token: str) -> Principal | None:
         row = api_keys.resolve(session, token, ip=client_ip(request))
         if row is None:
             return None
+        if not _spend_token(row.prefix):
+            raise RateLimited(
+                f"This key is limited to {KEY_RATE_PER_MINUTE} requests a minute. "
+                "Slow down and try again."
+            )
         return Principal(
             kind="key",
             user_id=None,

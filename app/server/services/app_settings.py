@@ -212,11 +212,12 @@ DEFINITIONS: tuple[Definition, ...] = (
         label="Keep the newest",
         description=(
             "How many of each artefact — database and vault — survive a prune. Older ones are "
-            "deleted after each successful backup."
+            "deleted after each successful backup. Read together with the interval: this many "
+            "hourly snapshots is how far back you can restore."
         ),
         env_var="TGSELL_BACKUP_KEEP",
         minimum=1,
-        maximum=365,
+        maximum=2000,
         unit="of each",
     ),
     Definition(
@@ -247,6 +248,21 @@ DEFINITIONS: tuple[Definition, ...] = (
             "accounts are only reported, never cleared."
         ),
         env_var="TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER",
+    ),
+    Definition(
+        key="backup_interval_seconds",
+        kind="int",
+        section="backup",
+        label="Back up every",
+        description=(
+            "How often the encrypted database and vault snapshot is taken. This is the app's "
+            "recovery point: a disk failure loses at most this much. Hourly by default, because "
+            "the sales ledger is the one thing here that cannot be reconstructed."
+        ),
+        env_var="TGSELL_BACKUP_INTERVAL_SECONDS",
+        minimum=300,
+        maximum=604800,
+        unit="seconds",
     ),
     Definition(
         key="clear_cloud_passwords_automatically",

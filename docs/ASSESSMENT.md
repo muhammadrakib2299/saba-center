@@ -300,7 +300,7 @@ Domain-level observability here is better than most production services.
 | O3 | **No metrics endpoint.** Every number in §5's table would have to be computed by hand today. A `/metrics` (Prometheus text format) is ~40 lines and needs no server — the UI can scrape it. | **Prepare the architecture** |
 | O4 | **No alerting outside the app.** Notifications live in a UI nobody is looking at overnight. A desktop notification or a Telegram message to the operator's own account on `run stopped`, `dead task`, `vault locked` would close the five-day gap R1 measured. | **Implement soon** |
 | O5 | **Distributed tracing — do not implement.** One process; the correlation id already threads a request. | **Do not implement** |
-| O6 | **Log privacy.** Phone numbers appear unmasked in `app.jsonl` while the CSV export masks them by default. Inconsistent; the log is the weaker link. | **Implement soon** |
+| O6 | ~~Log privacy.~~ **Withdrawn — this was wrong.** `infra/logging.scrub` has redacted a named set of secret keys and masked phone numbers (`_PHONE_RE`) since it was written; the masked form is what `app.jsonl` actually holds. Checked 2026-09-15 against the file. | **Nothing to do** |
 
 ---
 

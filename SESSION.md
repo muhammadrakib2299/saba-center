@@ -19601,3 +19601,48 @@ row, no dangling offer.
 
 **8 new tests**, including the two that pin the rules: the sweep leaves the account exactly where
 it found it, and a frozen fate is not re-verified.
+
+## §226 — The app hardens its own edges · 2026-09-15
+
+Four changes from the whole-project assessment, each answering a gap named with a number off
+this installation rather than off a checklist.
+
+**Security headers, on every response.** The loopback guard stops another *origin* reaching the
+API. It cannot stop a script already **inside** the page — a compromised dependency in the
+bundle — from doing what the page can do, and this page can see decrypted account data. The
+policy is as tight as an app with no third-party anything can be: `default-src 'self'`,
+**`connect-src 'self'`** (the half that stops exfiltration), `frame-ancestors 'none'`,
+`object-src 'none'`, plus `nosniff`, `no-referrer` and the two cross-origin isolation headers.
+**No HSTS**: this app is http on loopback by design, and an HSTS header on a hostname the
+operator also uses elsewhere is a footgun with no upside.
+
+The middleware is added **last**, so it is outermost and decorates the 403 the loopback guard
+short-circuits with — a refusal is still a response a browser renders. The first draft had it
+inside the guard and a test caught it.
+
+**The logs are rolled.** Neither file was rotated at all: `app.jsonl` had reached **6.5 MB** and
+`run.logs` **6.4 MB** in eight days. 32 MB × 5, which is about six weeks here — deliberately
+longer than the backups beside it, because a log is only useful if it reaches back further than
+the oldest database you might restore.
+
+*(The assessment also claimed logs carried unmasked numbers. **That was wrong** — `infra/logging`
+has masked phones and redacted secret keys since it was written. The claim is corrected in
+`docs/ASSESSMENT.md`.)*
+
+**Backups are hourly, and still reach back.** A daily backup of a money ledger means a disk
+failure can cost a day of sales, and the WAL is no help — it is on the same disk. The interval is
+now an operator setting (`backup_interval_seconds`, default 3600). `backup_keep` rose from 14 to
+**72**: fourteen hourly snapshots would have been fourteen *hours* of history, a worse position
+to restore from than the daily cadence it replaced. Seventy-two is three days, ~430 MB at this
+installation's ~6 MB a snapshot.
+
+**A rate limit on API keys.** Not a defence against the browser — there is no remote caller and a
+person cannot type fast enough. It guards the one credential that belongs to a **program**: a
+buggy script holding a read key can run Inventory's leading-wildcard scan in a loop against a
+single-writer SQLite file and starve the worker mid-sale. A token bucket rather than a fixed
+window, because a fixed window lets a client spend its whole minute in the first second and then
+sit refused for fifty-nine, which looks broken rather than throttled. 120/min, burst 40,
+per key, in process — there is one process (**D74**).
+
+**9 new tests**, including the three that pin the reasoning rather than the values: the policy
+rides on a refusal, there is no HSTS, and one key cannot spend another's budget.

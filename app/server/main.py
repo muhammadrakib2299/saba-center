@@ -151,6 +151,67 @@ def _actor_for(scope, cookie_token: str | None) -> str | None:
         return None
 
 
+class SecurityHeaders:
+    """The headers a browser needs to be told, on every response (§226).
+
+    The loopback guard below stops another *origin* reaching this API. It cannot stop a script
+    that is already running **inside** the page — a compromised npm dependency in the bundle —
+    from doing whatever the page can do, and this page can see decrypted account data. A
+    content-security policy is the control for that, and it was the one missing piece of the
+    browser-side story.
+
+    The policy is as tight as this app can actually be, because it has no third-party anything:
+
+    * ``default-src 'self'`` — nothing loads from another origin, so an injected
+      ``<script src="https://…">`` fails before it fetches.
+    * ``connect-src 'self'`` — and nothing *sends* to another origin either, which is the half
+      that matters for exfiltration.
+    * ``style-src 'self' 'unsafe-inline'`` — Vite emits inline styles; scripts do not get the
+      same licence.
+    * ``frame-ancestors 'none'`` — the modern spelling of `X-Frame-Options: DENY`; both are
+      sent because both are still read.
+    * ``object-src 'none'``, ``base-uri 'self'``, ``form-action 'self'`` — the three that close
+      the usual dangling-markup tricks.
+
+    No HSTS: this app is http on loopback by design (see docs/ASSESSMENT.md §1), and an HSTS
+    header on a hostname the operator also uses elsewhere would be a footgun with no upside.
+    """
+
+    #: Kept as a dict so the test can read the policy rather than a rendered string.
+    HEADERS = {
+        "content-security-policy": (
+            "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; "
+            "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        ),
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "referrer-policy": "no-referrer",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-resource-policy": "same-origin",
+        "permissions-policy": "geolocation=(), microphone=(), camera=(), payment=()",
+    }
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                present = {key.lower() for key, _ in headers}
+                for name, value in self.HEADERS.items():
+                    if name.encode() not in present:
+                        headers.append((name.encode(), value.encode()))
+            await send(message)
+
+        await self.app(scope, receive, with_headers)
+
+
 class LoopbackOnly:
     """Refuse a request addressed to any host but this machine — on **every** route.
 
@@ -331,8 +392,13 @@ def create_app() -> FastAPI:
 
     errors.install(app)
     app.add_middleware(ActorContext)
-    # Added last, so it runs first: the host is checked before anyone is named.
+    # Added before the headers, so it still runs before anyone is named: the host is checked
+    # ahead of routing, as it has been since it was written.
     app.add_middleware(LoopbackOnly)
+    # Added last, so it is the **outermost** wrapper and sees every response on its way out —
+    # including the 403 the guard above short-circuits with, which is still a response a
+    # browser renders and still wants a policy on it.
+    app.add_middleware(SecurityHeaders)
 
     api_prefix = "/api/v1"
     app.include_router(health.router, prefix=api_prefix)

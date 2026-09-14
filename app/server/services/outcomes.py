@@ -81,6 +81,9 @@ _DELETED = Outcome("the account is deleted", Availability.QUARANTINED, AccountDi
 #: way, and clearing it (the drawer's seven-day reset, **D59**) puts the number straight back.
 _TWO_FA = Outcome("a cloud password is in the way", Availability.LOCKED_2FA)
 
+#: How much of a buyer's own sentence a note carries. See :func:`note_line` for why 56.
+_SAID_MAX = 56
+
 #: Nothing about the number: it stays sellable and the note says what was said.
 _NOT_THE_NUMBER = {
     EventKind.FULL: Outcome("the buyer has stopped taking this country for now"),
@@ -204,13 +207,31 @@ def note_line(
 ) -> str:
     """One dated line for the account's note, in the operator's words and then the buyer's.
 
-    The buyer's sentence is quoted rather than paraphrased and clipped to a line: it is the
-    evidence, it is what a marker would be written against, and a paraphrase of a bot's own
-    wording is the thing this app exists not to do. Newlines inside it are flattened so one
-    reply stays one line in a column that draws two.
+    The buyer's sentence is quoted rather than paraphrased: it is the evidence, it is what a
+    marker would be written against, and a paraphrase of a bot's own wording is the thing this
+    app exists not to do. Newlines inside it are flattened so one reply stays one line.
+
+    **The quote has to earn its place** (2026-09-15, at the operator's request: the notes were
+    "too much big"). Measured on this installation first — 1,011 note lines, median **55**
+    characters, and only **39** over eighty. The median was never the problem; the tail was,
+    and the tail is one buyer: TG GET answers a cloud password with a hundred characters of
+    apology, *"❕- Sorry, you must cancel two-step verification before adding the account due
+    to tight restrictions."*, while `outcome.words` immediately before it already says *a cloud
+    password is in the way*. That note was 163 characters to say one thing twice.
+
+    So a reply is quoted **whole or not at all**, and only when it fits in 56. Not truncated:
+    a half-sentence ending in an ellipsis is the worst of both — still long, no longer exact,
+    and no longer the thing a marker could be written against. The verdicts that *are* the
+    whole message stay untouched, because they are short by nature — TG-Lion's *"👎 Number
+    already exists"* (23) and *"🔴 Deleted +… No Add"* (30). The ones that go were boilerplate
+    restating the verdict beside them.
+
+    Nothing is lost. The reply is in `buyer_messages` in full and in the offer's transcript,
+    which is where reconciliation reads it from (**§207**) and where evidence belongs; the note
+    names the buyer, which is the pointer to the chat it was said in.
     """
-    said = " ".join((event.raw if event else "").split())[:120]
-    quoted = f' — "{said}"' if said else ""
+    said = " ".join((event.raw if event else "").split())
+    quoted = f' — "{said}"' if said and len(said) <= _SAID_MAX else ""
     return f"{when:%Y-%m-%d %H:%M}Z — {buyer_name}: {outcome.words}{quoted}"
 
 
@@ -238,7 +259,16 @@ def file_telegram_freeze(
         and account.disposition is AccountDisposition.FROZEN
     ):
         return False
-    said = " ".join(str(sentence).split())[:160]
+    # 160 was the widest note this app wrote. Telethon's exception text is a sentence and a
+    # half — "You tried to use a method that is not available for frozen accounts (caused by
+    # ResetPasswordRequest)" — of which only the first clause is the fact.
+    #
+    # Truncated rather than dropped, unlike a buyer's reply in `note_line`: there is no
+    # `outcome.words` beside this one saying the same thing in our vocabulary, so the sentence
+    # *is* the note. The whole string stays on the task row's `last_error`.
+    said = " ".join(str(sentence).split())
+    if len(said) > _SAID_MAX:
+        said = f"{said[:_SAID_MAX].rstrip()}…"
     line = f"{utcnow():%Y-%m-%d %H:%M}Z — Telegram: {said}"
     account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
     inventory.set_availability(

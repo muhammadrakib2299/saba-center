@@ -28,7 +28,7 @@ import inspect
 import os
 import socket
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -889,7 +889,42 @@ INTERACTIVE_KINDS = (
     # A clear is asked for from an open drawer, with the operator watching the row: the same
     # standing-over-it work as the four above, and just as wrong to queue behind an import.
     "scrub_account",
+    # And the reset, for the opposite reason: **nobody is watching it, and that is why it has
+    # to be here.** §222 made it automatic, so it is queued by an hourly sweep rather than by a
+    # click — and it landed in the one lane whose other members are all clicked. On 2026-09-15
+    # the only live account on this installation was refused by TG GET for a cloud password,
+    # the sweep queued the reset within the minute, and it then sat `pending` for fifty minutes
+    # while four `scrub_account` clears went through ahead of it.
+    "reset_cloud_password",
 )
+
+#: How the interactive kinds rank **against each other**, which membership alone cannot say.
+#:
+#: Adding `reset_cloud_password` to the set above was not enough, and the test that says so is
+#: worth keeping: among equals the oldest wins, so a reset queued after eight clears still went
+#: ninth. Sorting is what the operator actually needed — the reset had been pending fifty
+#: minutes while the clears went through.
+#:
+#: Three ranks, and the reasoning is about **what is waiting on the other end**:
+#:
+#: * **0 — somebody is on the line.** A login code expires, a buyer is mid-sentence, a
+#:   settlement is money already in flight. Nothing outranks these and nothing should.
+#: * **1 — the number cannot be sold until this runs.** Only the cloud-password reset. It is
+#:   the one kind in this lane whose output is sellable stock rather than a tidier account.
+#: * **2 — housekeeping on a number we already hold.** A clear and a sign-out are both worth
+#:   doing promptly, which is why they are in this lane at all; neither is worth doing *before*
+#:   the thing that ends a stock-out.
+#:
+#: Anything outside the set ranks below all three, exactly as before.
+CLAIM_RANK: dict[str, int] = {
+    "read_login_code": 0,
+    "settle_offer": 0,
+    "sell_run": 0,
+    "reset_cloud_password": 1,
+    "end_other_sessions": 2,
+    "scrub_account": 2,
+}
+_RANK_FLOOR = max(CLAIM_RANK.values()) + 1
 
 
 def claim_one(
@@ -898,8 +933,23 @@ def claim_one(
     *,
     kinds: frozenset[str] | None = None,
     exclude_proxies: set[int] | None = None,
+    exclude_ids: Collection[int] | None = None,
 ) -> Task | None:
     """Claim the oldest due task whose account is not already leased (B23).
+
+    ``exclude_ids`` is **the task ids this process is already running**, and leaving it out is
+    how a slow task came to be claimed twice. ``LEASE_SECONDS`` is 300; a ``scrub_account``
+    that cleared 950 chats ran about nine minutes, and the skip below only passes over a
+    ``LEASED`` row while its lease is still in the future. So the worker re-took its own
+    in-flight task, spent an attempt the work had not failed, and held a second slot in a lane
+    two wide. Task 3996 was seen at ``attempts 4/3`` — past its own ceiling, which is what a
+    running task being filed as dead looks like on the way there.
+
+    An *exclusion*, deliberately, rather than a rule that a leased row is never re-claimed: the
+    lease exists so that work belonging to a process that **died** comes back, and refusing
+    every leased row would strand it for ever. One process is guaranteed here — `cli.py`'s PID
+    lock refuses a second — so this process's own in-flight set is the whole of the difference
+    between "still working" and "gone".
 
     Interactive kinds go first; among equals, the oldest wins. ``kinds`` narrows the claim to
     those task kinds — what the loop passes for each lane, so that work is only ever put
@@ -913,7 +963,9 @@ def claim_one(
     from sqlalchemy import case
 
     now = utcnow()
-    priority = case((Task.kind.in_(INTERACTIVE_KINDS), 0), else_=1)
+    priority = case(
+        *((Task.kind == kind, rank) for kind, rank in CLAIM_RANK.items()), else_=_RANK_FLOOR
+    )
     stmt = select(Task).where(
         Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
         Task.next_run_at <= now,
@@ -961,6 +1013,8 @@ def claim_one(
         )
 
     for task in candidates:
+        if exclude_ids and task.id in exclude_ids:
+            continue  # this process is running it right now, whatever its lease says
         if task.state is TaskState.LEASED and task.lease_until and task.lease_until > now:
             continue  # still held by a live worker
         if task.account_id and task.account_id in busy_accounts:
@@ -1228,6 +1282,9 @@ class _InFlight(NamedTuple):
     by_lane: dict[str, dict[str, int]]
     proxies: dict[str, list[int | None]]
     total: int
+    ids: frozenset[int]
+    """The task ids this process is running. ``_claim`` must not hand any of them out again —
+    see :func:`claim_one`."""
 
 
 def _snapshot(running: Mapping[Any, Claimed]) -> _InFlight:
@@ -1237,7 +1294,12 @@ def _snapshot(running: Mapping[Any, Claimed]) -> _InFlight:
         counts = by_lane.setdefault(claimed.lane, {})
         counts[claimed.kind] = counts.get(claimed.kind, 0) + 1
         proxies.setdefault(claimed.lane, []).append(claimed.proxy_id)
-    return _InFlight(by_lane=by_lane, proxies=proxies, total=len(running))
+    return _InFlight(
+        by_lane=by_lane,
+        proxies=proxies,
+        total=len(running),
+        ids=frozenset(claimed.id for claimed in running.values()),
+    )
 
 
 def _exclusive_waiting(session: Session) -> bool:
@@ -1289,7 +1351,7 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
     with session_scope() as session:
         if in_flight.total == 0:
             # The machine is quiet. If something wants it to itself, this is its moment.
-            exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session)
+            exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session, exclude_ids=in_flight.ids)
             if exclusive is not None:
                 return [exclusive]
         elif _exclusive_waiting(session):
@@ -1311,7 +1373,13 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
                     if lane.name == "verify"
                     else set()
                 )
-                task = _claim(owner, kinds, exclude_proxies=crowded, session=session)
+                task = _claim(
+                    owner,
+                    kinds,
+                    exclude_proxies=crowded,
+                    exclude_ids=in_flight.ids,
+                    session=session,
+                )
                 if task is None:
                     break
                 claimed.append(task)

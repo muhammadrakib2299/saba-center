@@ -110,7 +110,19 @@ def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
 
 
 def request_reset(session: Session, phone: str, *, actor: str) -> Task:
-    """The drawer's button: ask Telegram to remove the password, now, as a task."""
+    """The drawer's button: ask Telegram to remove the password, now, as a task.
+
+    **One open reset per account, however many times the button is pressed.** `queue_reset`
+    beside it — the hourly sweep's door — has checked for an open task since §222; this one
+    did not, and on 2026-09-15 the operator pressed it a second time because the first had
+    given no sign of landing (it was queued behind four clears, which is a separate fault).
+    Two open resets on one number is not a harmless duplicate: each is a seven-day timer
+    started at Telegram, and the second would run against an account the first had already
+    cleared.
+
+    Scoped to **open** work only, the same distinction `scrubbing.queue` documents: a reset
+    that has finished or died is no longer in the way, so the button works again.
+    """
     from ..worker import enqueue
 
     account = inventory.get_account(session, phone)
@@ -118,6 +130,15 @@ def request_reset(session: Session, phone: str, *, actor: str) -> Task:
         raise ConflictError("A sold account is not ours to touch.")
     if not account.twofa_present:
         raise ConflictError("Telegram lists no cloud password on this account.")
+    open_task = session.scalar(
+        select(Task).where(
+            Task.kind == "reset_cloud_password",
+            Task.account_id == account.id,
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if open_task is not None:
+        return open_task
     audit.record(
         session,
         action="account.cloud_password_reset_requested",
@@ -240,11 +261,7 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
                 entity_id=phone,
                 after={"reason": reason, "clear_queued": cleared},
             )
-            _note(
-                account,
-                "Telegram removed it. The number is back in Active Stock, re-verified"
-                + (", and its data is being cleared." if cleared else "."),
-            )
+            _note(account, "removed; back in stock" + (", clearing data" if cleared else ""))
             log.info("twofa.reset_done", phone=phone, clear_queued=cleared)
         elif outcome.state == "wait":
             until = outcome.until or utcnow() + DEFAULT_WAIT
@@ -323,7 +340,7 @@ def park(session: Session, account: Account, until: datetime, *, actor: str) -> 
     seven-day timer and a refusal carrying its own retry date are the same answer to the
     operator reading the row: *it is waiting, and here is when it stops*.
     """
-    _note(account, f"reset requested; Telegram completes it at {until:%Y-%m-%d %H:%M} UTC.")
+    _note(account, f"reset asked; Telegram completes {until:%d %b %H:%M}Z")
     inventory.set_availability(
         session,
         account,

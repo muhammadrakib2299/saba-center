@@ -8,11 +8,29 @@ dated entries in `SESSION.md` are the record of what was done and why.
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
 Last updated: **2026-09-15.** The last **full** green run was **1,980 passed · 5 skipped · 0
-failed** across 181 files, at §228. §229 adds 3 tests in 1 file and **the suite has not been run
-end to end since** — the neighbourhoods were (2FA, cloud password, scrubbing, possession,
-inventory, `test_api.py`, the ledger: all green), `ruff`, the format check, the secret scan,
-`tsc -b --force` and `npm run build` are clean. 57 migrations, head `d4e9b3a71c58`; §229 and §230
-add none.
+failed** across 181 files, at §228. **§229–§234 add 24 tests across 5 files and the suite has
+not been run end to end since** — the neighbourhoods are green, and `ruff`, the format check,
+the secret scan, `tsc -b --force` and `npm run build` are clean. 57 migrations, head
+`d4e9b3a71c58`; **none of the six adds a migration.**
+
+**§231 — the queue stops lying about work it already has.** Three faults read off the running
+queue in four minutes: the cloud-password reset sorted *below* bulk clears and sat pending for
+fifty minutes while the installation had no sellable stock (`CLAIM_RANK` now ranks the
+interactive lane in three, and a test pins that a login code still outranks the reset); a task
+outrunning its five-minute lease was re-claimed by its own worker and seen at `attempts 4/3`;
+and the drawer's reset button had no dedupe where the sweep beside it has had one since §222.
+Plus the notes: worst line **163 → 58 characters**, by quoting a buyer whole or not at all.
+**§232 — one fact, one home.** Three things were drawn twice in the account drawer and in each
+case only one of the two could act on what it drew. *Overview* is a sixth tab, because *Session*
+held ten of fourteen sections while three tabs held one each. Four *apparent* duplicates across
+the bulk actions and the hand sale turned out to be correct design and are recorded as such.
+**§233 — the registrator already said it.** `parse_sidecar` maps 14 of the 63 keys this stock
+writes; `twofa_protected` is now believed at import (**283** accounts carried it and were
+ignored), and the sidecar's *still owed* keys — a 2FA flood wait and the note that produced it,
+a sessions-reset date — are on Overview instead of behind a collapsed section. It buys knowing
+before dialling, **not** stock: Telegram has since answered `dead` for 274 of those 283.
+**§234 — the Imports *Source* cell opens its delivery folder**, and names the path when the
+drive is gone. The path is never taken from the request.
 
 **§229 — the cloud-password path clears the number and says so on the row.** Three of the six
 things the operator asked for already ran themselves since §220/§222 (a run files `locked_2fa`,
@@ -999,20 +1017,20 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
 
 ## 🔴 Now — security, then this machine's stock
 
-- [ ] **A task that outruns its lease is re-claimed while it is still running.** Found
-      2026-09-15 watching the operator's own queue after a restart, and it cost §229's own reset
-      forty minutes on the night it was built. `LEASE_SECONDS = 300`; a `scrub_account` that
-      clears 950 chats runs about **nine minutes**. `_claim` skips a `LEASED` row only while
-      `lease_until > now` (`app/server/worker.py:964`), and **nothing renews a task's lease
-      while its work runs** — `verification._acquire_lease` keeps the *account* lease alive, and
-      there is no equivalent for the task. So the worker re-claims its own in-flight task:
-      `#3996` was re-claimed at 22:16:22Z and its `attempts` went 1 → 2 → 3, one short of
-      `dead`, while still running; it also holds a slot in a lane that is two wide, so the eight
-      tasks behind it — including the `reset_cloud_password` for the last live account — waited.
-      **The fix is a heartbeat** that extends `lease_until` from inside `_execute`, not a longer
-      `LEASE_SECONDS`, which only moves the length at which it starts happening. Watch for a
-      second thing while fixing it: with one slot held, the lane's other slot was idle and eight
-      claimable tasks were passed over, which `_fill` alone does not explain.
+- [x] **A task that outruns its lease is re-claimed while it is still running** — closed
+      2026-09-15 (**§231**), the same night it was found. Not the heartbeat this entry first
+      proposed: `_InFlight` carries its task ids and `_claim` excludes them, because the fault
+      was that the worker could not tell its own work from an orphan, and a longer lease only
+      moves the length at which that starts happening. The lease stays what it was designed to
+      be — recovery for a process that died.
+
+- [ ] **One thing from that investigation is still unexplained.** With `#3996` holding one slot
+      of the interactive lane's two, **the other slot sat idle while eight claimable tasks were
+      passed over**. The re-claim accounts for the held slot and not for the idle one, and
+      `_fill` alone does not explain it. Reproduce by queueing nine `scrub_account` tasks
+      against a lane of two and watching `claim_one` over several passes. Possibly nothing —
+      the observation was made on a live queue with an import-era backlog beside it — but it
+      was real enough to write down.
 
 
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey

@@ -9,7 +9,46 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-15, 04:xx local (the session after §228)
+## Where this stands — 2026-09-15, ~05:30 local (the session after §228)
+
+**Six sections landed: §229 – §234**, all on `main`, all asked for by the operator while the
+app was running, and all read against the running installation before anything was built.
+
+| | |
+|---|---|
+| **§229** | the 2FA path clears the number on Telegram's *ok*, writes a note at both ends, and *Ready* counts down (`in 2d 4h`) instead of drawing a dash |
+| **§230** | the Note cell is a `<textarea>` — readable *and* editable, wrapped in 220px; *Rows* came back onto the toolbar with 50 · 100 · 200 · **All** |
+| **§231** | three queue faults found in the live queue: the reset sorted below bulk clears, a slow task was re-claimed mid-run, the drawer queued a second reset. Plus the note length — worst line 163 → **58** |
+| **§232** | three drawer duplicates collapsed to one home each; *Overview* is a sixth tab because *Session* had become all of them |
+| **§233** | `twofa_protected` is believed at import (**283** accounts said it and were ignored), and the sidecar's *still owed* keys are on Overview |
+| **§234** | the Imports Source cell opens the delivery folder, and names the path when it is gone |
+
+**Health:** `ruff` · `ruff format` · `scan_secrets.py` · `tsc -b --force` · `npm run build`
+clean. **No migration in any of the six** — head is still `d4e9b3a71c58`.
+
+`[!]` **The full suite is the gate still owed.** The last full green run was **1,980 passed ·
+5 skipped across 181 files at §228**. These six add **24 tests across 5 files** and the suite
+has not been run end to end since. A run was started and **stopped deliberately**: it was
+17 minutes into group 1 of 7 (against a 3-minute baseline, because the app is running beside
+it) and every later group would have tested code these commits then changed. Run it once,
+now, against what actually shipped — and **do not pipe `run_suite_chunked.py` through `tail`**,
+which is why that run reported no progress at all for seventeen minutes.
+
+`[!]` **The app needs restarting** to pick up §229–§234; unlock the vault afterwards or the
+2FA path stays parked.
+
+`[!]` **The lease fault from §231 is fixed but was never seen fixed on the live queue** — it
+was reproduced from the running installation and closed with tests. Worth one look at
+`tasks` after the restart to confirm nothing sits above its own `max_attempts` again.
+
+**Still open and deliberately not built:** the bulk-action and hand-sale pass found four
+*apparent* duplicates that turned out to be correct design (§232 records which and why);
+**[Q1]** cost-to-produce stays unanswerable — `reg_cost` is present on 79 sidecars and empty in
+every one.
+
+---
+
+## Where this stood — 2026-09-15, 04:xx local (the session after §228)
 
 **§229 and §230 are committed on `main`.** Both were asked for by the operator while the app was
 running, and both were read against the running installation before anything was built.

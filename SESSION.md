@@ -19892,3 +19892,194 @@ Not fixed tonight because it is a scheduler change and this session's commits ar
 own two requests. Filed in `docs/TODO.md` under *Now*. The shape of the fix is a heartbeat that
 extends `lease_until` from inside `_execute`, the same way the account lease is already kept
 alive — not a longer `LEASE_SECONDS`, which only moves the number at which it happens.
+
+## §231 — The queue stops lying about work it already has · 2026-09-15
+
+Three faults, all read off the operator's own running queue within four minutes, while §229
+was being watched. They are one shape: **the queue not being straight about work it already
+holds.**
+
+**The money path queued behind bulk clears.** The only live account on this installation had
+been refused by TG GET for a cloud password; §222's sweep queued the reset within the minute,
+and it then sat `pending` for **fifty minutes** while four `scrub_account` clears went through
+ahead of it.
+
+Adding `reset_cloud_password` to `INTERACTIVE_KINDS` was **not enough**, and the test that
+caught that is kept: among equals the oldest wins, so a reset queued ninth stayed ninth. What
+was needed was a *sort*, so `CLAIM_RANK` replaces the membership test with three ranks — and
+the ranking is about what is waiting on the other end. **0**: somebody is on the line (a login
+code expires, a buyer is mid-sentence, a settlement is money already in flight). **1**: the
+number cannot be sold until this runs — only the cloud-password reset, the one kind in that
+lane whose output is sellable stock rather than a tidier account. **2**: housekeeping on a
+number we already hold. A test pins the refusal as well as the promotion: a login code still
+outranks the reset, because a number a minute from being sold beats one seven days from it.
+
+**A long task was re-claimed while it was still running.** `LEASE_SECONDS` is 300; a clear that
+emptied 950 chats ran about nine minutes. `_claim` skips a `LEASED` row only while its lease is
+in the future, and **nothing renews a task's lease as it works** — the *account* lease is
+renewed, the task's is not. So the worker took its own in-flight task a second time, spent an
+attempt the work had not failed, and held a second slot in a lane two wide. Task `#3996` was
+observed at **`attempts 4/3`**, past its own ceiling, which is what a running task on its way
+to being filed dead looks like.
+
+`_InFlight` carries its task ids now and `_claim` excludes them. **An exclusion, not a rule
+that a leased row is never re-claimed**: the lease is how a dead process's work comes back, and
+refusing every leased row would strand it for ever. One process is guaranteed by `cli.py`'s PID
+lock, so this process's own in-flight set is the whole of the difference between *still
+working* and *gone*. A second test pins that half.
+
+*Not* a heartbeat, which was the first idea: a heartbeat makes the lease survive a slow task,
+but the bug is that the worker cannot tell its own work apart from an orphan, and a longer
+lease only moves the length at which it starts happening.
+
+**The drawer's reset button queued a second reset.** `queue_reset` — the sweep's door — has
+checked for an open task since §222. `request_reset`, the button beside it, did not, and the
+operator pressed it again when the first gave no sign of landing (it was behind the four
+clears). Two open resets on one number is two seven-day timers at Telegram, the second running
+against an account the first had already cleared.
+
+### And the notes it writes
+
+**Asked:** *"every table Note column automatically added notes, but too much big text make it
+short and meaning full note"*.
+
+Measured before changing anything: **1,011 note lines across 1,006 accounts, median 55
+characters, 39 over eighty.** The median was never the problem. The tail is one buyer — TG GET
+answers a cloud password with a hundred characters of apology while `outcome.words` immediately
+before it already says *a cloud password is in the way*. **163 characters to say one thing
+twice.**
+
+A reply is now quoted **whole or not at all**, and only when it fits in 56. Truncation was
+written first and rejected: a half-sentence ending in an ellipsis is still long, no longer
+exact, and no longer the thing a marker could be written against. The verdicts that *are* the
+whole message keep their exact words because they are short by nature — TG-Lion's
+*"👎 Number already exists"* (23) and *"🔴 Deleted +… No Add"* (30), both of which existing
+tests pin, which is itself the evidence that quoting was a deliberate design and not an
+accident. The worst line is **58 characters** now.
+
+Nothing is lost: the reply is in `buyer_messages` and the offer's transcript in full, which is
+where reconciliation reads it from (**§207**) and where evidence belongs. Telegram's own freeze
+sentence is *truncated* rather than dropped, because there is no `outcome.words` beside that one
+saying the same thing in our vocabulary — the sentence **is** the note there.
+
+**11 new tests across 2 files.**
+
+## §232 — One fact, one home, and a tab that describes itself · 2026-09-15
+
+**Asked:** *"in inventory think about every pages table, bulk actions, accounts view side
+drawer details, buttons, and also see the sell by hand side drawer details, end to end analyz
+everytings and find the duplicate things if found remove … and also show nicely and sequencely
+present in sidedrawer"*.
+
+**Three things were drawn twice, and in each case only one of the two could act.**
+
+* **Other devices.** A five-row section under *Session* — the count, each device by name, the
+  day it signed in, when Telegram allows the reset, and the note that the hourly sweep does it
+  anyway (**D57**) — and a one-row section under *Actions* saying `N signed in besides ours`
+  above its own sign-out button. Two sections, two buttons, one fact, and **the thin one was
+  the one with the button an operator finds first**. The rich one moved to *Actions*; deleting
+  the thin one left four bindings unused in `AccountActions`, which is what a duplicate looks
+  like from underneath.
+* **The exit.** A read-only `kind host:port · health` line under *Health*, and the same line
+  under *Actions* with **Change** and **Clear** beside it. It leaves the tab that could only
+  look at it.
+* **The cloud password.** Its *state* — is there one, and the button that has Telegram remove
+  it — sat five sections away from the reveal of its *value*, which was filed under the device
+  fingerprint. It is not part of the device we present; it is the account's own secret.
+
+Nothing stopped being visible on the tab you land on: `exit`, `other_sessions` and `twofa` are
+already readiness blocker keys, so the Overview checklist raises each of them when it matters.
+
+**And the sequence.** Ten of the drawer's fourteen sections were under the tab named *Session*
+while three other tabs held one section each — **the tab named after the credential was
+answering every question the drawer is opened with.** That is the same fault as a *Ready*
+column that draws a dash: the label had stopped describing the contents. *Overview* is the
+sixth tab and the new default — readiness, the login code, the sale, the account, its health
+and the note, in the order they are read. *Session* keeps the credential. *Sidecar* keeps the
+registrator's file and where the number came from. *Actions* keeps the four things you can do.
+The note came out of *Sidecar* on the way: it is the most-written field on the row and it was
+living under a tab named after somebody else's file.
+
+### Four more that turned out **not** to be duplicates
+
+Recorded because "I looked and it was fine" is worth as much as a fix, and stops the next
+session re-opening it.
+
+* **Two components draw the readiness checklist** — `ReadinessSection` in the drawer and
+  `NotReady` in the hand sale. They share the vocabulary (`BLOCKER_SENTENCE`) and differ in
+  everything else, because they are a compact reference list and an interruption before a sale.
+  Merging them would make both worse; only a three-line `failed`/`passed` split is common.
+* ***Sign other devices out* has several doors** — the row menu, the bulk menu, the Actions tab
+  and hand-sale step 3. After the drawer's two became one, the rest are reach rather than
+  duplication: the same act, offered where the operator already is.
+* **The 2FA password is revealed in both drawers.** The hand sale needs it to hand to a buyer.
+* **The hand sale files one account's fate through the *bulk* endpoint.** `bulk` loops
+  per-phone and audits per account, so a batch of one is a batch of one. No defect.
+
+## §233 — The registrator already said it, and now the app listens · 2026-09-15
+
+**Asked:** *"add if also importance details from jions and sessiono files"*.
+
+Read **all 964 sidecars** in this vault against the `accounts` rows they produced.
+`parse_sidecar` maps **14** fields; the registrator writes **63**. `account_files.PENDING_KEYS`
+has picked out the interesting ones since it was written and calls them *"what is still owed on
+this account … each one is a thing the operator has to wait for or act on"* — and then **nothing
+ever acted on any of them**, and the display sat behind a collapsed section on a tab named after
+somebody else's file.
+
+**`twofa_present` was derived from one thing**: whether the sidecar carried a `twoFA` *password
+string*. A registrator that knows a password stands but does not hold it writes
+`twofa_protected: true` and leaves `twoFA` empty — and **283 accounts here are exactly that
+shape**, every one imported as `twofa_present = 0`. The flag is believed now, in either
+spelling, with a deliberately strict reading of *yes*, because a wrong yes puts sellable stock
+behind a seven-day reset it never needed.
+
+**This is not stock recovery, and the tests say so.** I expected those 283 to be recoverable and
+they are not: Telegram has since answered `dead` for **274** of them, so their sessions are gone
+and the password is moot; only 9 were never checked. Telegram still decides (**D41**) — this
+only changes what the app believes *before* it has asked. What it buys is **knowing before
+dialling**. The alternative is what happened the same night: a buyer refusing an offer mid-sale
+to tell us something a file on disk already knew, at one spent offer per number. (The number it
+happened to carries neither key, so it would not have been caught either — this is about the
+population, not that one.)
+
+**The pending keys are on Overview now.** Across this vault: a 2FA flood wait with the timestamp
+it lifts (**152** accounts), the recovery note that produced it — *"FloodWait during 2FA
+recovery at 2026-08-14 16:12 (Telegram asked 3452s)"* — (155), a sessions-reset due date (481),
+and a hand-typed estimate of when the number can be signed into again (26). Silent when nothing
+is owed, which is the common case: a callout that is always there is furniture.
+
+`reg_cost` exists on 79 sidecars and is **empty in every one**, so **[Q1]** — cost to produce —
+stays unanswerable from the app. Worth writing down rather than rediscovering.
+
+**5 new tests**, two watched red first.
+
+## §234 — The Source cell opens the folder it names · 2026-09-15
+
+**Asked:** *"in that row, left have a button i need if user click that button direct open exact
+the locally path the imported folder and also if don't found any path or user remoeve the path
+also notify this"*.
+
+The glyph at the left of the Source cell was an `Icon.File` that did nothing — decoration in
+front of a path the operator could read but not reach. A browser cannot open a file manager;
+this app's server **is** on the operator's machine and is the process that read the folder in
+the first place, so the click goes there and `explorer` opens here.
+
+**The path is never taken from the request.** The caller names an import by id and the server
+reads that row's own `source_path`. That is the whole security argument for the endpoint: **it
+cannot be pointed at anything, because there is nothing to point.** A path in the body would be
+a file-manager-as-a-service on a machine holding a credential vault, which is not a trade worth
+one click. `shell=False` with an argv list, so a folder called `& del` is a folder called
+`& del` and not two commands.
+
+`explorer /select,` and `open -R` **reveal** rather than open: given a folder they show it
+selected in its parent, given a file they show the file. That is what the operator means either
+way, and it avoids the one genuinely wrong outcome — a file manager handing a `.session` to
+whatever application claims the extension.
+
+**A missing folder is the common answer, not a fault.** These deliveries arrive on removable
+drives and get tidied up after importing, and the row is history that outlives the files. So it
+is `import.folder_missing`, a named refusal the row renders as a toast naming the path it looked
+for — *which drive to plug back in* is the actual question — rather than a 500.
+
+**5 new tests**, all watched red first.

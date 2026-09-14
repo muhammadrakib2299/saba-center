@@ -19646,3 +19646,29 @@ per key, in process — there is one process (**D74**).
 
 **9 new tests**, including the three that pin the reasoning rather than the values: the policy
 rides on a refusal, there is no HSTS, and one key cannot spend another's budget.
+
+## §227 — A run signs out our device, and nobody else's · 2026-09-15
+
+**Asked:** *"if any accounts have multidevice login … when user sell the account with
+automatically selling workflows, that time our system logout from that account only from our
+device, don't be try from others device signout … but one things keep in mind must be signout and
+delete from our side."*
+
+A deliberate narrowing of **D57**, for the automated path only, recorded as **D83**.
+`sole_possession_before_handover` still governs the drawer and the hourly sweep — a person is
+watching one number there. The new `sign_out_other_devices_during_runs` governs the run, and is
+**off**.
+
+The trade, stated once: what D57 avoids is the buyer's refusal in **B7b**, which spends the offer,
+pays nothing and **leaves the number ours** — recoverable. Signing out somebody else's session is
+not recoverable, and a run does it unattended across as many as five hundred numbers. When one
+side is reversible and the other is not, the unattended path takes the reversible one. It also
+matches what this installation had already chosen: `offer_shared_accounts` is on.
+
+**The last clause is not optional and is tested on the same run**: our own session is signed out
+and our copy destroyed at settlement, through settlement's one door.
+
+**4 new tests** — the number still goes over, `end_other_sessions` is never called, our own
+sign-out still happens, and the operator can turn it back on. **Three existing tests described
+the old default** and now ask for the behaviour by name; the mechanism they cover is unchanged
+and still reachable.

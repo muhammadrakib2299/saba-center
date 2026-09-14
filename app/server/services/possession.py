@@ -95,6 +95,32 @@ def shared_allowed() -> bool:
     return bool(app_settings.value("offer_shared_accounts"))
 
 
+def clear_others_during_runs() -> bool:
+    """May an **automated run** sign the other devices out before it hands a number over?
+
+    Separate from :func:`policy_on` on the operator's instruction (2026-09-15): *"when user
+    sell the account with automatically selling workflows, that time our system logout from
+    that account only from our device, don't be try from others device signout"*.
+
+    **Off by default**, which is a deliberate reversal of **D57** for this one path and worth
+    reading twice:
+
+    * A run that signs another device out is doing something **irreversible to somebody
+      else's session**, unattended, in a loop, on up to 500 numbers. The hand-sale drawer does
+      the same thing with a person watching one number; those are not the same risk.
+    * The buyer's refusal it was written to avoid (**B7b** — *"you have an active session you
+      haven't logged out from"*) is a **recoverable** outcome: the offer is refused, nothing is
+      paid, and the number is still ours. The sign-out is not recoverable.
+    * This installation already sets ``offer_shared_accounts``, which says the operator would
+      rather hand a shared number over and take the refusal than wait.
+
+    What is **not** optional either way: our own session is signed out and our copy destroyed at
+    settlement. That is the sale (**B7**, **I3**), it runs through settlement's one door, and
+    nothing here touches it.
+    """
+    return bool(app_settings.value("sign_out_other_devices_during_runs"))
+
+
 def endable_at(account: Account, *, now: datetime | None = None) -> datetime | None:
     """When Telegram will let this account's session end the others.
 

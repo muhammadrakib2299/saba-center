@@ -152,6 +152,10 @@ async def test_a_needs_2fa_verdict_records_the_cloud_password(selling_world) -> 
 async def test_a_live_run_signs_the_other_devices_out_before_the_number_goes_out(
     selling_world, monkeypatch
 ) -> None:
+    # **§227**: a run no longer signs other devices out unless it is asked to. The mechanism
+    # under test here is unchanged and still reachable — it is the *default for runs* that
+    # moved, at the operator's instruction — so this asks for it by name.
+    _setting(monkeypatch, "TGSELL_SIGN_OUT_OTHER_DEVICES_DURING_RUNS", "true")
     script(selling_world, f"🎉 Congrats +{SELL_PHONE} Add 1$")
     selling_world.accounts[SELL_PHONE].other_authorizations = [DEVICE]
     _mark_shared(SELL_PHONE, created_ago=timedelta(days=2))
@@ -181,6 +185,10 @@ async def test_a_session_under_a_day_old_parks_the_account_instead_of_handing_it
     selling_world, monkeypatch
 ) -> None:
     """Telegram's rule, honoured: the number is not sent, the account waits for the day."""
+    # **§227**: a run no longer signs other devices out unless it is asked to. The mechanism
+    # under test here is unchanged and still reachable — it is the *default for runs* that
+    # moved, at the operator's instruction — so this asks for it by name.
+    _setting(monkeypatch, "TGSELL_SIGN_OUT_OTHER_DEVICES_DURING_RUNS", "true")
     script(selling_world, f"🎉 Congrats +{SELL_PHONE} Add 1$")
     created = utcnow() - timedelta(hours=2)
     state = selling_world.accounts[SELL_PHONE]
@@ -224,6 +232,10 @@ async def test_handing_over_shared_accounts_can_be_allowed_and_is_written_down(
     selling_world, monkeypatch
 ) -> None:
     _setting(monkeypatch, "TGSELL_OFFER_SHARED_ACCOUNTS", "true")
+    # **§227**: a run no longer signs other devices out unless it is asked to. The mechanism
+    # under test here is unchanged and still reachable — it is the *default for runs* that
+    # moved, at the operator's instruction — so this asks for it by name.
+    _setting(monkeypatch, "TGSELL_SIGN_OUT_OTHER_DEVICES_DURING_RUNS", "true")
     script(selling_world, f"🎉 Congrats +{SELL_PHONE} Add 1$")
     state = selling_world.accounts[SELL_PHONE]
     state.other_authorizations = [DEVICE]

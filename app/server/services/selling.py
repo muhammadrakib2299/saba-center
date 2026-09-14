@@ -2262,7 +2262,13 @@ async def _offer_one(
     if account_client is not None:
         from . import possession
 
-        if possession.policy_on():
+        # **A run does not sign other people's devices out** unless it is told to (§227).
+        #
+        # `policy_on()` still governs the hand-sale drawer and the hourly sweep, where a person
+        # is watching one number. Here it is unattended, in a loop, over as many as 500 — and
+        # what it avoids (a buyer refusing a shared number) costs nothing but the offer, while
+        # what it does cannot be undone.
+        if possession.policy_on() and possession.clear_others_during_runs():
             with session_scope() as session:
                 row = session.get(Offer, offer_id)
                 if row is not None:

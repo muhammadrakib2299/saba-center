@@ -279,6 +279,21 @@ DEFINITIONS: tuple[Definition, ...] = (
         env_var="TGSELL_CLEAR_CLOUD_PASSWORDS_AUTOMATICALLY",
     ),
     Definition(
+        key="sign_out_other_devices_during_runs",
+        kind="bool",
+        section="selling",
+        label="Let an automated run sign other devices out",
+        description=(
+            "Off: an automated run hands the number over as it is, and only our own session is "
+            "signed out — at settlement, as it always is. On: the run also signs out anyone "
+            "else logged into the account first, the way the sell-by-hand drawer does. Off by "
+            "default because a run does this unattended across hundreds of numbers, and a "
+            "buyer refusing a shared number costs only the offer while a sign-out cannot be "
+            "undone."
+        ),
+        env_var="TGSELL_SIGN_OUT_OTHER_DEVICES_DURING_RUNS",
+    ),
+    Definition(
         key="offer_shared_accounts",
         kind="bool",
         section="selling",

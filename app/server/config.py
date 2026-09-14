@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     """When true, any destructive Telegram call raises. P0 has none; it stays on."""
 
     sole_possession_before_handover: bool = True
+    #: Whether an **automated run** may sign other devices out before handing a number over.
+    #: Off at the operator's instruction (§227): unattended, in a loop, over hundreds of
+    #: numbers, doing something irreversible to somebody else's session to avoid a refusal
+    #: that costs nothing but the offer. The drawer and the hourly sweep are unaffected.
+    sign_out_other_devices_during_runs: bool = False
     #: Start Telegram's seven-day removal of a cloud password nobody here holds, unasked.
     #: On, for the same reason `sole_possession_before_handover` is: it is preparation a
     #: sale needs, it is reversible until the seventh day (`cancel_cloud_password_reset`),

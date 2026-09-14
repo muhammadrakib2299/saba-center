@@ -2506,3 +2506,34 @@ here ran eight dead numbers in a row — so reaching it means the machine, and t
 fires early on a short batch or late on a long one, and it cannot tell "the first twenty were
 bad" from "twenty of the last five hundred were". A streak answers the only question the run is
 actually asking — *is anything working right now* — and one success resets it.
+
+### D83 — A run signs out our device, and nobody else's
+
+**Decided** 2026-09-15, at the operator's instruction: *"when user sell the account with
+automatically selling workflows, that time our system logout from that account only from our
+device, don't be try from others device signout … but one things keep in mind must be signout
+and delete from our side."*
+
+**This narrows D57, and only for the automated path.** `sole_possession_before_handover` still
+governs the sell-by-hand drawer and the hourly possession sweep. A new setting,
+`sign_out_other_devices_during_runs`, governs the run — and it is **off** by default.
+
+**Why the two paths deserve different answers.** The drawer signs one account's other devices
+out with a person watching it. A run does the same thing **unattended, in a loop, across as many
+as five hundred numbers**, and every one of those is an irreversible act against a session that
+is not ours.
+
+**Why the cost of *not* doing it is small.** What D57 avoids is the buyer's refusal in **B7b** —
+*"you have an active session you haven't logged out from"*. That refusal spends the offer, pays
+nothing, and **leaves the number ours**. It is recoverable on the next run or the next buyer.
+Signing somebody out is not recoverable at all. When one side of a trade is reversible and the
+other is not, the unattended path takes the reversible one.
+
+It is also consistent with what this installation had already chosen: `offer_shared_accounts` is
+on, which is the operator saying they would rather hand a shared number over and take the
+refusal than wait a day for Telegram to allow the reset.
+
+**What is not optional, and is the last clause of the instruction.** Our own session is signed
+out and our copy destroyed **at settlement**, through settlement's one door (**B7**, **I3**,
+**B22**). Nothing in this decision touches that, and a test asserts it on the same run that
+proves the other devices were left alone.

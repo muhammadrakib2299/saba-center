@@ -91,10 +91,29 @@ class Sidecar:
     proxy: Proxy | None
     device_fingerprint: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
+    twofa_protected: bool = False
+    """The registrator's own word that a cloud password stands, without handing it over."""
 
     @property
     def twofa_present(self) -> bool:
-        return bool((self.twofa or "").strip())
+        """Is there a cloud password on this account, as far as the *file* knows?
+
+        Two ways to say yes, because the registrator has two things to say. A sidecar that
+        **holds** the password says so by carrying it in ``twoFA``; one that knows a password
+        stands but does not have it sets ``twofa_protected`` and leaves ``twoFA`` empty.
+
+        Only the first was read until §233, and **283 accounts in this vault are the second** —
+        every one imported as though it had no password at all. What that costs is not the
+        account: Telegram's own answer overrides this at the first verification (**D41**), and
+        for 274 of those 283 that answer was `dead` long ago. What it costs is *knowing before
+        dialling*, and the way this gets discovered instead is a buyer refusing an offer
+        mid-sale, which is one spent offer per number.
+
+        Believing the flag is not inventing a password: ``twofa`` stays empty, so `R2`'s gap —
+        *a password we do not hold* — reads exactly as it should, and the cloud-password reset
+        (**D59**) is the way out that the readiness check already points at.
+        """
+        return bool((self.twofa or "").strip()) or self.twofa_protected
 
     @property
     def missing_required(self) -> tuple[str, ...]:
@@ -151,6 +170,26 @@ def _text(value: Any) -> str | None:
         return None
     text = value.strip() if isinstance(value, str) else str(value).strip()
     return text or None
+
+
+#: What a registrator writes for "yes" in a flag. JSON says nothing about the type, and this
+#: stock carries both the boolean and the string — the same tolerance `_text` exists for.
+_TRUE = frozenset({"true", "yes", "1"})
+
+
+def _flag(value: Any) -> bool:
+    """A sidecar flag as a boolean, however the registrator spelled it.
+
+    Deliberately strict about what counts as *yes*: anything unrecognised is **no**. A flag
+    this one feeds — ``twofa_protected`` — decides whether a number is treated as having a
+    cloud password, and reading an unknown value as yes would put sellable stock behind a
+    seven-day reset it never needed.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value == 1
+    return str(value).strip().lower() in _TRUE
 
 
 def _parse_proxy(value: Any) -> Proxy | None:
@@ -250,4 +289,7 @@ def parse_sidecar(data: Any, *, fallback_phone: str | None = None) -> Sidecar:
         proxy=_parse_proxy(data.get("proxy")),
         device_fingerprint=fingerprint,
         raw=data,
+        # Both spellings: `twoFA` and `twofa` already have precedent above, and the same hand
+        # wrote both files.
+        twofa_protected=_flag(data.get("twofa_protected") or data.get("twoFA_protected")),
     )

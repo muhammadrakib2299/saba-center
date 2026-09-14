@@ -275,6 +275,7 @@ export function AccountDrawer({
           {tab === "overview" && (
             <>
           <ReadinessSection phone={phone} />
+          <PendingFromSidecar phone={phone} />
 
           {/* The login code, where the operator selling in a buyer's bot with this drawer open
               can reach it. Same reader as the hand-sale's step 2 (`useLoginCode`), same rule:
@@ -1438,6 +1439,49 @@ function bytes(size: number | null): string {
 }
 
 /**
+ * What the registrator left owing on this account, on the tab the drawer opens to.
+ *
+ * `account_files.PENDING_KEYS` has picked these out of the sidecar's tail since it was
+ * written — *"what is still owed on this account … each one is a thing the operator has to
+ * wait for or act on, and they were written by hand for exactly that purpose"* — and then put
+ * them behind a **collapsed** section on a tab named after somebody else's file. Nothing that
+ * describes unfinished business should need two clicks and the right tab.
+ *
+ * Read across this installation's 964 sidecars, the keys that actually appear: a 2FA flood
+ * wait with the timestamp it lifts (**152** accounts), the recovery note that produced it
+ * (*"FloodWait during 2FA recovery at 2026-08-14 16:12 (Telegram asked 3452s)"*, 155), a
+ * sessions-reset due date (481), and a hand-typed estimate of when the number can be signed
+ * into again (26). Every one of them is about the workflows this app runs, and none of them
+ * had ever been read by anything.
+ *
+ * Silent when there is nothing owed, which is the common case — a callout that is always there
+ * is furniture, and the operator stops seeing it.
+ */
+function PendingFromSidecar({ phone }: { phone: string }) {
+  const files = useQuery({
+    queryKey: ["account-files", phone],
+    queryFn: () => api.accountFiles(phone),
+  });
+  const pending = files.data?.sidecar.pending;
+  if (!pending || Object.keys(pending).length === 0) return null;
+  return (
+    <Callout tone="warn" compact>
+      <span className="font-medium">Still owed on this account</span>
+      <span className="ml-2 text-[11px] text-faint">
+        written by the registrator, into the sidecar
+      </span>
+      <dl className="mt-1">
+        {Object.entries(pending).map(([key, value]) => (
+          <Row key={key} label={key}>
+            {fileValue(key, value)}
+          </Row>
+        ))}
+      </dl>
+    </Callout>
+  );
+}
+
+/**
  * What the two files say, as opposed to what the import kept.
  *
  * The importer maps a sidecar onto columns and keeps the file; those are not the same thing.
@@ -1458,6 +1502,8 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
     enabled: open,
   });
   const data = files.data;
+  /* One query, three readers now — `PendingFromSidecar` on Overview shares this key, so the
+     tab you land on has already paid for the tab you open next. */
   /* One query, two halves. The tabs split what used to be one collapsible block — the sidecar
      keys belong beside the provenance, the session database beside the health — and both halves
      ask the same endpoint, so react-query serves the second from the first's cache. */

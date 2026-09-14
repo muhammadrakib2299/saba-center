@@ -19703,3 +19703,29 @@ of, and pinning it to a schema would mean editing two files every time a lane or
 **Rehearsed against a copy of the live database**: 1,157 accounts, 991 sales, 45 dead tasks,
 21 runs, no live run, and one consistency finding — the 11 accounts set aside as dead that still
 sign in. **6 new tests.**
+
+
+### §227a — and the read that had to survive it
+
+The full suite caught what the neighbourhood tests did not: **§227 took the revoked-session
+check out with the sign-out.** `test_a_revoked_session_at_pre_flight_queues_verification_and_says
+_why` failed, and it was right to.
+
+The detection lived *inside* the possession block, so a run that no longer takes possession never
+asked — and a number whose session Telegram no longer registers would have been filed as an
+ordinary dial failure instead of leaving inventory (**D41**).
+
+**Reading a device list is not signing anyone out**, which is the distinction the fix turns on.
+`possession.observe()` lists and records, ending nothing, and the run calls it on the branch
+where it used to take possession. Three things survive because of it:
+
+* `accounts.other_sessions` stays fresh on exactly the numbers being sold — the *Ready* column's
+  `shared` pill, the drawer's device list and the hourly sweep all read it.
+* `record_sessions` also learns **our own session's creation date**, which the day-old rule is
+  measured from everywhere else.
+* A **revoked session is caught**, and so is a **frozen account** (§224's verdict, filed here
+  too).
+
+An unreadable list is still **not a verdict** — the module's own first rule — so anything else
+is logged and the hand-over goes on with the fact unrefreshed. A note on the transcript says
+`N other device(s) signed in — left alone, and the number handed over as it is (D83)`.

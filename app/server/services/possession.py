@@ -168,6 +168,31 @@ def record_sessions(session: Session, account: Account, entries: list[Authorizat
 # ------------------------------------------------------------------ the act
 
 
+async def observe(client, phone: str, *, actor: str) -> int:
+    """List the other devices and **write them down, ending nothing** (§227).
+
+    Reading a device list is not signing anyone out, and a run still needs the answer for three
+    reasons that survive **D83**:
+
+    * The *Ready* column's `shared` pill, the drawer's device list and the possession sweep all
+      read `accounts.other_sessions`. A run that never looked would let that fact go stale on
+      exactly the numbers being sold.
+    * ``record_sessions`` also learns **our own session's creation date**, which is what the
+      day-old rule is measured from everywhere else.
+    * **It is the call that catches a revoked session.** Telegram answering *"the authorization
+      has been invalidated"* to the first thing a run asks is the number being gone (**D41**),
+      and that has to be caught whether or not the run would have ended anything.
+
+    Returns how many other devices are signed in. Raises whatever Telegram raised: the caller
+    decides what an unreadable list means, which is the rule the module opens with.
+    """
+    entries = await client.sessions()
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        record_sessions(session, account, entries)
+    return len([entry for entry in entries if not entry.current])
+
+
 async def take_sole_possession(
     client,
     phone: str,

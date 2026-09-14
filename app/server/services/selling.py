@@ -54,7 +54,7 @@ from ..infra.models import (
     SellRun,
     Transcript,
 )
-from ..infra.telegram import PinnedPeer, SessionTooYoung, get_gateway
+from ..infra.telegram import PinnedPeer, SessionTooYoung, account_frozen, get_gateway
 from . import app_settings, audit, verification
 from .inventory import get_account
 
@@ -2347,6 +2347,54 @@ async def _offer_one(
                     possession_notes.append(
                         _system_line(
                             f"signed {taken.ended} other device(s) out before the hand-over"
+                        )
+                    )
+        elif account_client is not None:
+            # **Read, end nothing** (§227). The run no longer signs other devices out, but it
+            # still has to ask who is on the account — and asking is what catches a session
+            # Telegram no longer registers, which is the number being gone (**D41**).
+            try:
+                others = await possession.observe(account_client, phone, actor=actor)
+            except Exception as exc:
+                with contextlib.suppress(Exception):
+                    await account_client.close()
+                if possession.session_revoked(exc):
+                    _verify_after_revoked(phone)
+                    return _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
+                        "queued; if Telegram confirms, the number leaves inventory",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
+                    )
+                if account_frozen(exc):
+                    from . import outcomes as outcomes_service
+
+                    with session_scope() as session:
+                        outcomes_service.file_telegram_freeze(
+                            session, get_account(session, phone), str(exc), actor=actor
+                        )
+                    return _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        f"Telegram says the account is frozen ({str(exc)[:160]}); filed",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
+                    )
+                # A device list that could not be read is **not** a verdict — the module's own
+                # first rule — so the hand-over goes on with the fact unrefreshed.
+                log.warning("run.sessions_unreadable", phone=phone, error=str(exc)[:160])
+            else:
+                if others:
+                    possession_notes.append(
+                        _system_line(
+                            f"{others} other device(s) signed in — left alone, and the number "
+                            "handed over as it is (D83)"
                         )
                     )
 

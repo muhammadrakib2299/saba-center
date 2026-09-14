@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..domain.states import Availability, Capacity, Liveness
-from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy
+from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Offer, Proxy
 from ..infra.telegram import VerifyOutcome
 
 #: The same window `domain.routing` refuses a price beyond. The two used to disagree, so a
@@ -83,12 +83,39 @@ def _full_pairs(session: Session, now) -> set[tuple[int, str]]:
     }
 
 
+def _spent_index(session: Session, account_ids: list[int]) -> dict[int, set[int]]:
+    """Which buyers have already been offered each of these numbers (**B6**).
+
+    One query for the page, in the shape of `_price_index` and `_full_pairs` beside it: the
+    whole point of those is that a readiness pass over fifty rows is a handful of queries, not
+    fifty times a handful.
+
+    ``country_full`` and ``stopped`` are excluded for the reason `outcomes.buyers_left_for`
+    excludes them: neither is the buyer having *seen* the number. A full country reopens, and a
+    run the operator stopped never got as far as asking.
+    """
+    if not account_ids:
+        return {}
+    out: dict[int, set[int]] = {}
+    rows = session.execute(
+        select(Offer.account_id, Offer.buyer_id).where(
+            Offer.account_id.in_(account_ids),
+            Offer.dry_run.is_(False),
+            Offer.verdict.notin_(["country_full", "stopped"]),
+        )
+    ).all()
+    for account_id, buyer_id in rows:
+        out.setdefault(account_id, set()).add(buyer_id)
+    return out
+
+
 def for_account(
     session: Session,
     account: Account,
     *,
     prices: dict[str, list[tuple[Buyer, BuyerCountryPrice]]] | None = None,
     full: set[tuple[int, str]] | None = None,
+    spent: dict[int, set[int]] | None = None,
     now=None,
 ) -> Readiness:
     """The seven checks for one account, in the order worth fixing them."""
@@ -97,6 +124,7 @@ def for_account(
     now = now or utcnow()
     prices = _price_index(session) if prices is None else prices
     full = _full_pairs(session, now) if full is None else full
+    spent = _spent_index(session, [account.id]) if spent is None else spent
 
     report = Readiness(phone=account.phone)
 
@@ -233,20 +261,41 @@ def for_account(
     # 6. Is anyone actually buying it today?
     fresh_since = now - DEFAULT_MAX_AGE
     listed = prices.get(iso, [])
-    offers = [
+    # **A buyer that already has this number cannot buy it again** (**B6**).
+    #
+    # Until §223 this check ignored that, so a number TG-Lion had already answered *"number
+    # already exists"* to still read **Worth: TG-Lion 90c** on its row and still counted as
+    # *ready*. The money was not there — the best buyer who could actually take it was the
+    # second-best price, or nobody — and a run would spend the offer to be told so again.
+    #
+    # It is also what makes the duplicate rule legible, which is the half the operator asked
+    # for: `outcomes.duplicate_outcome` keeps a number in the pool while another buyer is still
+    # left to try, and now the row says which buyer that is and what they pay, instead of
+    # naming the one that has it.
+    seen_by = spent.get(account.id, set())
+    live = [
         (buyer, row)
         for buyer, row in listed
         if (buyer.id, iso) not in full
         and row.capacity != Capacity.FULL
         and row.observed_at >= fresh_since
     ]
+    offers = [(buyer, row) for buyer, row in live if buyer.id not in seen_by]
     if offers:
         buyer, row = max(offers, key=lambda pair: pair[1].price_cents)
         report.best_buyer = buyer.key
         report.best_price_cents = row.price_cents
         detail = f"{buyer.display_name} pays {row.price_cents}c"
+        if len(offers) < len(live):
+            already = len(live) - len(offers)
+            detail += f" · {already} buyer{'s' if already > 1 else ''} already has it"
     elif not iso:
         detail = "no country, so no price"
+    elif live:
+        # Every buyer pricing the country has been offered this number already. It is the
+        # sentence `outcomes.duplicate_outcome` files a *Duplicate* on, said one step earlier
+        # and on the row rather than in a note.
+        detail = "every buyer that pays for this country has already been offered it"
     elif any(row.observed_at < fresh_since for _buyer, row in listed):
         detail = "every price for this country is too old to route on — refresh them"
     elif listed:
@@ -282,12 +331,13 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
     now = utcnow()
     prices = _price_index(session)
     full = _full_pairs(session, now)
+    spent = _spent_index(session, [a.id for a in accounts])
     out: dict[int, tuple[bool, str | None]] = {}
     for account in accounts:
         if account.availability is not Availability.SELLABLE:
             out[account.id] = (False, None)
             continue
-        report = for_account(session, account, prices=prices, full=full, now=now)
+        report = for_account(session, account, prices=prices, full=full, spent=spent, now=now)
         out[account.id] = (report.ready, report.blocker.key if report.blocker else None)
     return out
 
@@ -305,13 +355,14 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
         accounts = list(session.scalars(select(Account).where(Account.deleted_at.is_(None))))
     prices = _price_index(session)
     full = _full_pairs(session, now)
+    spent = _spent_index(session, [a.id for a in accounts])
 
     out = ReadinessSummary(total=len(accounts))
     for account in accounts:
         if account.availability in IN_FLIGHT:
             out.in_flight += 1
             continue
-        report = for_account(session, account, prices=prices, full=full, now=now)
+        report = for_account(session, account, prices=prices, full=full, spent=spent, now=now)
         if report.ready:
             out.ready += 1
             out.revenue_cents += report.best_price_cents or 0

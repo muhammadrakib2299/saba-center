@@ -154,3 +154,82 @@ def test_readiness_never_reveals_a_secret(one_account) -> None:
 
     rendered = " ".join(c.detail for c in _report(one_account).checks)
     assert password not in rendered
+
+
+# ------------------------------------- a buyer that already has it is not worth anything (§223)
+
+
+def _second_buyer(price: str = "ES +34 → $0.60") -> Buyer:
+    with session_scope() as session:
+        buyer = Buyer(key="tg_get2", display_name="TG GET", bot_handle="@y", peer_id=2, active=True)
+        session.add(buyer)
+        session.flush()
+        pricing.ingest_price_list(session, buyer, price, full_list=True)
+        session.expunge(buyer)
+        return buyer
+
+
+def _already_offered(phone: str, buyer_key: str, verdict: str = "duplicate") -> None:
+    """What *"number already exists"* leaves behind: a settled offer to that buyer (**B6**)."""
+    from app.server.domain.states import OfferStage, OfferState
+    from app.server.infra.db import utcnow
+    from app.server.infra.models import Offer
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        session.add(
+            Offer(
+                account_id=account.id,
+                account_phone=phone,
+                buyer_id=buyer.id,
+                state=OfferState.SETTLED,
+                stage=OfferStage.DONE,
+                verdict=verdict,
+                dry_run=False,
+                queued_at=utcnow(),
+                settled_at=utcnow(),
+            )
+        )
+
+
+def test_the_best_buyer_is_one_that_has_not_seen_it(one_account) -> None:
+    """TG-Lion pays more and already has the number, so the row must name TG GET.
+
+    Before §223 this check ignored **B6** entirely: the row read *Worth: TG-Lion $1.00* for a
+    number TG-Lion had already answered *"number already exists"* to, and counted it ready.
+    """
+    _second_buyer()
+    _already_offered(one_account, "tglion")
+
+    report = _report(one_account)
+
+    assert report.ready is True, "another buyer can still take it"
+    assert report.best_buyer == "tg_get2"
+    assert report.best_price_cents == 60
+    detail = next(c.detail for c in report.checks if c.key == "buyer")
+    assert "1 buyer already has it" in detail
+
+
+def test_when_every_buyer_has_seen_it_the_row_says_so(one_account) -> None:
+    """The sentence `outcomes.duplicate_outcome` files a *Duplicate* on, said on the row."""
+    _second_buyer()
+    _already_offered(one_account, "tglion")
+    _already_offered(one_account, "tg_get2")
+
+    report = _report(one_account)
+
+    assert report.ready is False
+    assert report.blocker is not None and report.blocker.key == "buyer"
+    assert "already been offered it" in report.blocker.detail
+    assert report.best_buyer is None, "nothing to promise"
+
+
+def test_a_full_country_is_not_the_buyer_having_seen_it(one_account) -> None:
+    """`country_full` and `stopped` are excluded, the same two `buyers_left_for` excludes:
+    neither is the buyer having seen the number, and a full country reopens on its own."""
+    _already_offered(one_account, "tglion", verdict="country_full")
+
+    report = _report(one_account)
+
+    assert report.best_buyer == "tglion", "it may be offered again when the country reopens"

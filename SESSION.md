@@ -19482,3 +19482,33 @@ all of this already works, and was checked rather than assumed:
 * `outcomes.file_outcome` **appends** a dated line to `accounts.notes` — the operator's words
   then the buyer's own sentence, quoted rather than paraphrased, and never overwriting what a
   person typed there.
+
+### §223b — and the row stops naming a buyer that already has the number
+
+Asked in the same breath: *"already sent number when buyer replied this then the number must be
+go in dulicate with proper note"*.
+
+**Settled with the operator rather than assumed**, because the two readings cost different
+money. `outcomes.duplicate_outcome` deliberately keeps a number in the pool while another buyer
+prices its country and has not seen it — a number TG-Lion already has may still sell to TG GET —
+and files **Duplicate** only once the last one has. The operator chose to keep that rule and
+make it **visible** instead.
+
+**Making it visible found a real fault.** Readiness check 6, *"A buyer wants it"*, ignored **B6**
+entirely: it picked the best-priced buyer for the country whether or not that buyer had already
+been offered the number. So a number TG-Lion had answered *"number already exists"* to still read
+**Worth: TG-Lion $1.00** on its row and still counted as **ready** — money that was not there,
+and a run that would spend the offer to be told so again.
+
+* `_spent_index` is one query for the page, in the shape of `_price_index` and `_full_pairs`
+  beside it — the readiness pass over fifty rows stays a handful of queries.
+* The best buyer is now the best one *that can still take it*, and the detail says
+  `TG GET pays 60c · 1 buyer already has it`.
+* When every buyer pricing the country has seen it, the check **fails** with *"every buyer that
+  pays for this country has already been offered it"* — the sentence `duplicate_outcome` files a
+  Duplicate on, said one step earlier and on the row rather than in a note.
+* `country_full` and `stopped` are excluded, the same two `buyers_left_for` excludes: neither is
+  the buyer having seen the number.
+
+**3 tests, all three watched fail first** — `'tglion' == 'tg_get2'`, and a row that read *ready*
+when nobody was left to sell it to.

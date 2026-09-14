@@ -125,10 +125,29 @@ class OfferOutcome:
     connect, the seller's client threw mid-script. Recorded on the offer, never raised out of
     the run: one account's failure is one account's failure, and a run that dies on it leaves
     every account behind it unoffered and a `running` row nobody can act on."""
+    account_fault: bool = False
+    """The error was **this number's**, not the machine's — its exit would not carry a sign-in,
+    its session is no longer registered, its other devices would not go.
+
+    The distinction is the whole of **D82**. `error` alone cannot carry it: two in a row stops
+    the run (**D70**), on the reasoning that *"one account's exit can be down; two in a row is
+    the seller's connection or the buyer"*. That reasoning is sound for the machine and wrong
+    for the stock — this installation holds **1,064 dead accounts**, so two bad numbers next to
+    each other in a batch is the ordinary case, not a signal, and a run over 500 would stop on
+    the first pair it met with 498 numbers left unoffered."""
     buyer_unavailable: bool = False
     """The buyer said **it** was not taking anything — under maintenance. Not this account's
     fault and not the next one's, so the run stops on the first one rather than walking the
     selection into the same silence (**D70**)."""
+
+
+#: How many numbers in a row may fail to dial before the run calls it the machine.
+#:
+#: An account fault is skipped rather than fatal (**D82**) — but every number failing is also
+#: what a dead proxy pool or a locked vault looks like from inside the loop, and walking 500
+#: numbers into that writes 500 aborted offers instead of one stop. Set far above what bad
+#: stock produces: the worst real batch on this installation ran 8 dead numbers in a row.
+CONSECUTIVE_ACCOUNT_FAULTS = 20
 
 
 @dataclass
@@ -1277,6 +1296,7 @@ async def run_offers(
     seller_client = None
     failure: str | None = None
     errors_in_a_row = 0
+    account_faults_in_a_row = 0
     blocked_in_a_row = 0
     #: Set the moment the first account has been through, so the buyer's opening step — a
     #: reset the run has already performed — is not repeated for the rest.
@@ -1388,13 +1408,46 @@ async def run_offers(
                 log.warning("run.stopped_buyer_unavailable", run_id=run_id, buyer=buyer_key)
                 break
 
-            errors_in_a_row = errors_in_a_row + 1 if result.error else 0
+            # **A bad number is not a bad machine** (**D82**).
+            #
+            # This counted *every* error, on the reasoning that "one account's exit can be
+            # down; two in a row is the seller's connection or the buyer". That is right about
+            # the machine and wrong about the stock: everything that fails before the first
+            # message is about the number itself — a session Telegram no longer registers, an
+            # exit that will not carry a sign-in, other devices that would not go — and this
+            # installation holds **1,064 dead accounts**. Two of them next to each other in a
+            # batch is the ordinary case, not a signal. A run over 500 numbers stopped on the
+            # first such pair with 498 left unoffered, which is the fault the operator reported
+            # as *"when get 2 failed the selling automatically stop … I need don't be stop"*.
+            #
+            # So the two-in-a-row rule now counts only errors that are **not** the number's,
+            # and the stock gets its own, far longer, rope below.
+            errors_in_a_row = (
+                errors_in_a_row + 1 if result.error and not result.account_fault else 0
+            )
             if errors_in_a_row >= 2:
-                # One account's exit can be down; two in a row is the seller's connection or
-                # the buyer, and burning through the batch would only produce more of the same.
                 outcome.stop_reason = "error"
                 failure = f"stopped after two consecutive errors: {result.detail}"[:300]
                 log.error("run.stopped_on_errors", run_id=run_id, error=failure)
+                break
+
+            # The rope, and why there is one at all.
+            #
+            # An account fault is skipped, not fatal — but *every* number failing to dial is
+            # how a dead proxy pool, a pulled network cable or a locked vault looks from in
+            # here, and walking 500 numbers into that produces 500 aborted offers and 500 log
+            # lines instead of one stop. The threshold is deliberately far above what bad stock
+            # produces: the worst real batch on this machine ran 8 dead numbers in a row.
+            account_faults_in_a_row = (
+                account_faults_in_a_row + 1 if result.error and result.account_fault else 0
+            )
+            if account_faults_in_a_row >= CONSECUTIVE_ACCOUNT_FAULTS:
+                outcome.stop_reason = "stock"
+                failure = (
+                    f"stopped after {CONSECUTIVE_ACCOUNT_FAULTS} numbers in a row could not "
+                    f"be dialled — check the exits and the vault: {result.detail}"
+                )[:300]
+                log.error("run.stopped_on_stock", run_id=run_id, error=failure)
                 break
 
             # The same argument, for a refusal that is about the *seller* rather than the
@@ -1867,12 +1920,24 @@ def _verify_after_revoked(phone: str) -> None:
 
 
 def _offer_failed_before_contact(
-    offer_id: int, phone: str, detail: str, *, actor: str, run_id: int
+    offer_id: int,
+    phone: str,
+    detail: str,
+    *,
+    actor: str,
+    run_id: int,
+    account_fault: bool = False,
 ) -> OfferOutcome:
     """Record an offer that failed before a single message reached the buyer.
 
     Nothing was handed over, so the account goes straight back to ``sellable`` and the offer
     is ``aborted`` with the reason — which keeps it out of **B6**'s "already offered" count.
+
+    ``account_fault`` says whose failure it was. Everything that happens before the first
+    message is about **this number** — its exit, its session, its other devices — and the run
+    walks past it to the next one. The default is ``False`` because the one caller that is not
+    about the number is the buyer's maintenance line, which is exactly the case that must
+    still stop the run (**D70**, **D82**).
     """
     with session_scope() as session:
         offer = session.get(Offer, offer_id)
@@ -1903,7 +1968,12 @@ def _offer_failed_before_contact(
         )
     log.error("offer.failed", phone=phone, error=detail[:200], handed_over=False)
     return OfferOutcome(
-        phone=phone, verdict=Verdict.FAILED, detail=detail, offer_id=offer_id, error=True
+        phone=phone,
+        verdict=Verdict.FAILED,
+        detail=detail,
+        offer_id=offer_id,
+        error=True,
+        account_fault=account_fault,
     )
 
 
@@ -2181,6 +2251,7 @@ async def _offer_one(
                 _why_the_dial_failed(exc),
                 actor=actor,
                 run_id=run_id,
+                account_fault=True,
             )
 
     # D57 — ours alone, before the first message. The account's own client is open and has
@@ -2241,6 +2312,7 @@ async def _offer_one(
                         "queued; if Telegram confirms, the number leaves inventory",
                         actor=actor,
                         run_id=run_id,
+                        account_fault=True,
                     )
                 return _offer_failed_before_contact(
                     offer_id,
@@ -2249,6 +2321,7 @@ async def _offer_one(
                     f"{str(exc)[:300] or exc.__class__.__name__}",
                     actor=actor,
                     run_id=run_id,
+                    account_fault=True,
                 )
             else:
                 sessions_ended = taken.ended
@@ -2262,6 +2335,7 @@ async def _offer_one(
                         "reset — not handed over",
                         actor=actor,
                         run_id=run_id,
+                        account_fault=True,
                     )
                 if taken.ended:
                     possession_notes.append(

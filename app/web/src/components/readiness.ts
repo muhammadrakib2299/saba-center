@@ -78,6 +78,10 @@ export const STOP_REASON_WORDS: Record<string, string> = {
   // The buyer, not the account: a bot under maintenance answers every number the same way, so
   // the run stops on the first one rather than spending the rest of the selection (D70).
   buyer_unavailable: "stopped — the buyer is under maintenance",
+  // Twenty numbers in a row that would not dial (D82). One bad number is skipped and the run
+  // walks on — that is the whole point of the split — so reaching this many in a row is not
+  // bad stock, it is the exits, the vault or the network, and the sentence says where to look.
+  stock: "stopped — 20 numbers in a row could not be dialled; check the exits",
   manual: "recorded by hand",
   // Written by startup recovery, never by a run: the app was closed (or the power went) while
   // this one was going, so it never wrote its own ending and the next start closed it. Without

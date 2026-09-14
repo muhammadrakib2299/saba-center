@@ -2477,3 +2477,32 @@ the 2FA half would be more literally accurate and would leave a sessions reset (
 hand-typed wait with no tab anywhere — a filter that is right about its name and wrong about the
 stock. The tab is named for what fills it; the *Waiting until* column and the drawer both say
 which kind any individual row is.
+
+### D82 — A bad number is not a bad machine: a run walks past it
+
+**Decided** 2026-09-15, from the operator: *"when get 2 failed the selling automatically stop,
+but I need don't be stop need to complte full workflow … must be the automatically workflows
+handle 500 accounts selling workflows at a time perfectly"*.
+
+**D70 is not wrong; it was counting the wrong thing.** Two errors in a row stopped a run on the
+reasoning that *"one account's exit can be down; two in a row is the seller's connection or the
+buyer"*. That holds for the machine. It does not hold for the stock — everything that fails
+before the first message is about the **number**: a session Telegram no longer registers, an
+exit that will not carry a sign-in, other devices that would not go. This installation holds
+1,064 dead accounts, so two bad numbers adjacent in a batch is the ordinary case, and a run over
+500 stopped on the first pair with 498 unoffered.
+
+So the failure now carries **whose it was**. `OfferOutcome.account_fault` is set by the four
+pre-contact failure paths; the two-in-a-row rule counts only what is left, which preserves D70
+exactly for the case it was written for.
+
+**The stock still gets a rope, at twenty in a row.** Skipping a bad number is right; walking 500
+numbers into a dead proxy pool, a pulled cable or a locked vault is not, and produces 500 aborted
+offers instead of one stop. Twenty is far above what bad stock produces — the worst real batch
+here ran eight dead numbers in a row — so reaching it means the machine, and the run says so:
+*"stopped — 20 numbers in a row could not be dialled; check the exits"*.
+
+**Why a streak and not a ratio.** A ratio needs a denominator to be meaningful, so it either
+fires early on a short batch or late on a long one, and it cannot tell "the first twenty were
+bad" from "twenty of the last five hundred were". A streak answers the only question the run is
+actually asking — *is anything working right now* — and one success resets it.

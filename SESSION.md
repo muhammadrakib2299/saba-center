@@ -19439,3 +19439,46 @@ re-verified, and nobody clicked anything.
 changes_nothing` was *named* for the fault: "changes nothing" was true, and it was the bug. And
 `VAULT_JOBS` gains `twofa_sweep`, which is the check working as designed — a new vault-dependent
 job joins that set on purpose or waits a cycle after every unlock.
+
+## §223 — A bad number stops being a stopped run · 2026-09-15
+
+**Reported:** *"right now maybe when get 2 failed the selling automatically stop, but I need
+don't be stop need to complte full workflow … must be the automatically workflows handle 500
+accounts selling workflows at a time perfectly"*.
+
+**Reproduced before it was fixed**, which is the part worth keeping: three numbers, the first two
+unable to dial, and the run came back `stop_reason='error'` with the third never offered.
+
+The rule is **D70**'s two-in-a-row, and it was counting every `error` — including the four
+failures that happen *before the first message*, all of which are about the number itself. With
+1,064 dead accounts here, two of them adjacent is the ordinary case rather than a signal, so a
+500-account run stopped on the first pair it met.
+
+`OfferOutcome.account_fault` now carries whose failure it was, set by those four paths: the exit
+that would not carry a sign-in, the session Telegram no longer registers, the sign-out that
+failed, the devices still signed in afterwards. The two-in-a-row rule counts only what is left,
+so **D70 is preserved exactly for what it was written for** — a seller connection or a buyer that
+has gone.
+
+**The stock keeps a rope at twenty in a row** (`CONSECUTIVE_ACCOUNT_FAULTS`), because every number
+failing is also what a dead proxy pool or a locked vault looks like from inside the loop. The
+board reads *"stopped — 20 numbers in a row could not be dialled; check the exits"* rather than
+falling through to the bare column name.
+
+**3 tests**, the first watched fail on the old code with `'error' == 'completed'` — the operator's
+own sentence, reproduced from nothing but three accounts. **D82** records it.
+
+### Already true, and worth stating because it was asked for
+
+*"when selling account if get 2FA then automatically the our go to 2FA waiting, also if get
+frozen then go to frozen also the banned, and also automatically keep note in note column"* —
+all of this already works, and was checked rather than assumed:
+
+* `Verdict.NEEDS_2FA` → `locked_2fa`, and since **§222** that is the head of a path that runs
+  itself all the way back to Active Stock.
+* `outcomes.OUTCOMES` maps the buyer's own event to the bucket: `FROZEN` and spam-limited →
+  **Frozen**, `DELETED` → **Deleted**, and the two Telegram verdicts → **Dead** / **Banned**
+  (**D69**).
+* `outcomes.file_outcome` **appends** a dated line to `accounts.notes` — the operator's words
+  then the buyer's own sentence, quoted rather than paraphrased, and never overwriting what a
+  person typed there.

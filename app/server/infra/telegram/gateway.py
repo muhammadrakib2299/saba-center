@@ -81,6 +81,29 @@ class SessionTooYoung(AppError):
         self.until = until
 
 
+#: What Telegram says when the **account itself** is frozen, as Telethon raises it.
+#:
+#: There is no typed error for it in Telethon 1.43 — the server's own sentence comes back on a
+#: generic error — so the sentence is what this matches on. It is deliberately narrow: three
+#: markers, all of which name the freeze rather than the method that tripped over it.
+#:
+#: It is a **verdict, not a failure**. A frozen account refuses these calls for as long as it is
+#: frozen, so asking again is the one thing that cannot help. On the operator's machine that cost
+#: **36 dead tasks across two kinds** — 19 `end_other_sessions` and 17 `reset_cloud_password` —
+#: and 32 clicks on a button that looked identical after each silent death.
+#:
+#: Sibling of ``services.possession.session_revoked``, which does the same job for a session
+#: Telegram no longer registers.
+FROZEN_MARKERS = ("frozen account", "frozen accounts", "frozen_method_invalid")
+
+
+def account_frozen(exc: BaseException | str) -> bool:
+    """Is this Telegram saying *the account is frozen* rather than *the call went wrong*?"""
+    name = exc.__class__.__name__ if isinstance(exc, BaseException) else ""
+    text = str(exc).lower()
+    return name == "FrozenMethodInvalidError" or any(m in text for m in FROZEN_MARKERS)
+
+
 @dataclass(frozen=True, slots=True)
 class PasswordReset:
     """What ``account.resetPassword`` answered.

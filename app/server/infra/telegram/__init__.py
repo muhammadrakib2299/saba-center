@@ -30,6 +30,7 @@ from .gateway import (
     TelegramGateway,
     VerifyOutcome,
     VerifyResult,
+    account_frozen,
 )
 
 _override: TelegramGateway | None = None
@@ -88,6 +89,7 @@ __all__ = [
     "TelegramGateway",
     "VerifyOutcome",
     "VerifyResult",
+    "account_frozen",
     "get_gateway",
     "set_gateway",
 ]

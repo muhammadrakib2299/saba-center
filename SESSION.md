@@ -19512,3 +19512,53 @@ and a run that would spend the offer to be told so again.
 
 **3 tests, all three watched fail first** — `'tglion' == 'tg_get2'`, and a row that read *ready*
 when nobody was left to sell it to.
+
+## §224 — Work that died gets an answer · 2026-09-15
+
+**Asked:** take the dead sign-outs next, and make failed-task recovery better.
+
+**What the dead tasks actually were**, measured before anything was written:
+
+| kind | dead | what killed them |
+|---|---|---|
+| `end_other_sessions` | **21** | **19** = *"not available for frozen accounts (caused by ResetAuthorizationsRequest)"*; 2 = a sign-in timeout |
+| `reset_cloud_password` | 17 | the same sentence, down `ResetPasswordRequest` (§222 fixed the path) |
+| `settle_offer` | 2 | refused by **safe mode** — the guard working |
+| scans / scrub | 4 | sign-in timeouts, and one deleted account |
+
+One number collected **five** dead sign-outs. **Six of those accounts had been filed
+`duplicate` by hand** — the operator's best guess, because the app had nothing to say about why
+they would not clear. They are not duplicates; Telegram had frozen them.
+
+**The verdict now has one home.** `account_frozen()` moved to `infra/telegram/gateway.py`, where
+Telegram's vocabulary lives, beside a note pointing at its sibling `possession.session_revoked`.
+`outcomes.file_telegram_freeze()` is the one place that files it — with Telegram's own sentence
+appended to the note — and both callers use it: `cloud_password.reset_task` (§222) and now
+`possession.end_other_sessions_task`, which is where 19 of the 21 came from.
+
+**`services/task_triage.py` is the recovery the operator asked for.** A dead task is one of three
+things and they want three different answers:
+
+* **A verdict** — filed as a fate. Idempotent, so the sweep can run hourly and at startup over a
+  table that keeps its dead rows for ever.
+* **A transient failure** — one more attempt, after an hour's rest, and **only for an allow-list
+  of idempotent, non-destructive kinds**. The dead task's own id is the idempotency key, so a
+  task can be re-queued *once, ever*, across restarts, with no column to remember it by.
+* **Anything else** — left for a person. A sweep that guesses at an unfamiliar error is how one
+  fault becomes a loop.
+
+`settle_offer`, `scrub_account` and `reset_cloud_password` are deliberately **not** retryable.
+The two dead settlements were refused by safe mode, and a sweep that re-queued them would be a
+robot pushing on the one door the design puts a human at.
+
+It runs **at startup** (a fourth recovery beside leases, settlements and abandoned runs — it
+needs no worker) and **hourly**. Both new sweeps are named into the `maintenance` lane rather
+than left to `DEFAULT_LANE`, because that module's rule is that falling through is a test
+failure and not a default.
+
+**Rehearsed on a copy of the live database: 8 accounts filed frozen, 1 transient scan requeued,
+11 left for a person.** Among the eight is `+584247813563` — §220 gave it a date so it would stop
+being stranded, and §224 now gives it the true reason it was never going to clear.
+
+**9 new tests.** The one that matters most asserts what the sweep does *not* do: the dead row
+stays dead, with its error and its attempt count, because it is evidence.

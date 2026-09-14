@@ -152,6 +152,12 @@ LANES: tuple[Lane, ...] = (
                 "verify_sweep",
                 "check_proxies",
                 "possession_sweep",
+                # Both are sweeps in the same shape as `possession_sweep`: they read, decide,
+                # and queue one task per account. Neither dials. Named here rather than left to
+                # `DEFAULT_LANE`, because this module's rule is that falling through is a test
+                # failure and not a default (§222, §224).
+                "twofa_sweep",
+                "triage_dead_tasks",
                 "reconcile_buyer",
                 "reconcile_all",
                 "release_abandoned_sales",

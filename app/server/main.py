@@ -41,7 +41,7 @@ from .config import get_settings
 from .infra.db import iso_millis, session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
-from .services import app_settings, audit, settlement
+from .services import app_settings, audit, settlement, task_triage
 from .services import auth as auth_service
 
 # Aliased: `selling` in this module is already the *router* imported above, and shadowing
@@ -253,6 +253,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     interrupted = selling_service.recover_abandoned_runs()
     if interrupted:
         log.warning("startup.runs_interrupted", count=len(interrupted))
+
+    # The fourth: work that died. A dead task is evidence and stays dead, but the *account*
+    # behind it should not be stranded by it — 19 dead sign-outs and 17 dead password resets
+    # on this machine all carried one Telegram sentence nobody had acted on (§224). Run here
+    # as well as hourly, because the hourly job needs a worker and this needs none.
+    with session_scope() as session:
+        triaged = task_triage.triage(session)
+    if triaged["filed"] or triaged["requeued"]:
+        log.warning(
+            "startup.dead_tasks_triaged",
+            filed=len(triaged["filed"]),
+            requeued=len(triaged["requeued"]),
+        )
 
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):

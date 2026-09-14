@@ -518,6 +518,15 @@ async def _cancel_cloud_password_reset(payload: dict[str, Any]) -> dict[str, Any
     return await cancel_task(str(payload["phone"]), owner=worker_id())
 
 
+@handler("triage_dead_tasks")
+def _triage_dead_tasks(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: file the verdicts, retry the transient, leave the rest (§224)."""
+    from .services.task_triage import triage
+
+    with session_scope() as session:
+        return triage(session)
+
+
 @handler("twofa_sweep")
 def _twofa_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: queue the cloud-password reset for every account stuck behind one (**D59**).

@@ -281,6 +281,14 @@ class FakeAccountSession:
         others = list(self._state.other_authorizations)
         if not others:
             return 0
+        if self._state.account_frozen:
+            # Telegram refuses `ResetAuthorizationsRequest` on a frozen account, exactly as it
+            # refuses `ResetPasswordRequest` — 19 of the 21 dead sign-outs on the operator's
+            # machine were this sentence.
+            raise TelegramError(
+                "You tried to use a method that is not available for frozen accounts "
+                "(caused by ResetAuthorizationsRequest)"
+            )
         if self._state.reset_forbidden:
             created = self._state.session_created_at
             raise SessionTooYoung(

@@ -139,6 +139,16 @@ JOBS: tuple[Job, ...] = (
         "each person's account are kept; only the per-attempt rows go.",
     ),
     Job(
+        kind="triage_dead_tasks",
+        every=timedelta(hours=1),
+        payload={},
+        needs_vault=False,
+        description="Give work that died the answer its error deserves: a Telegram verdict is "
+        "filed as a fate, a transient failure is tried once more, and anything else is left "
+        "for a person. Reads only; each account moves through the same service the rest of the "
+        "app uses.",
+    ),
+    Job(
         kind="twofa_sweep",
         every=timedelta(hours=1),
         payload={},

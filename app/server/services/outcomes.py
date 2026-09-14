@@ -45,7 +45,7 @@ from ..domain.states import AccountDisposition, AccountEventKind, Availability
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, BuyerCountryPrice, Offer
-from . import audit
+from . import audit, inventory
 
 log = get_logger("outcomes")
 
@@ -212,6 +212,45 @@ def note_line(
     said = " ".join((event.raw if event else "").split())[:120]
     quoted = f' — "{said}"' if said else ""
     return f"{when:%Y-%m-%d %H:%M}Z — {buyer_name}: {outcome.words}{quoted}"
+
+
+def file_telegram_freeze(
+    session: Session, account: Account, sentence: str, *, actor: str = "worker"
+) -> bool:
+    """Telegram refuses a call because the **account** is frozen: file that, with its own words.
+
+    Not a buyer's verdict, so it does not go through :func:`file_outcome` — but it lands in the
+    same bucket, because ``AccountDisposition.FROZEN`` already means both: *"Refused as frozen …
+    **or Telegram's own account freeze**"*. So the tab, the filter and the Status column need no
+    new word for it.
+
+    This is **D69**'s argument applied to a third verdict. Telegram's refusal at verification
+    already files `dead` and `banned` rather than leaving a person to read it off a failed task;
+    a freeze is the same kind of answer arriving down a different call. Before §222/§224 it
+    arrived as an exception, burned three attempts, died silently, and left the account exactly
+    where it was — which is how one number collected six dead tasks and six clicks.
+
+    Returns whether anything moved. A number already filed as frozen is left alone, so a sweep
+    over old dead tasks can run as often as it likes.
+    """
+    if (
+        account.availability is Availability.QUARANTINED
+        and account.disposition is AccountDisposition.FROZEN
+    ):
+        return False
+    said = " ".join(str(sentence).split())[:160]
+    line = f"{utcnow():%Y-%m-%d %H:%M}Z — Telegram: {said}"
+    account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
+    inventory.set_availability(
+        session,
+        account,
+        Availability.QUARANTINED,
+        reason="Telegram refuses this call while the account is frozen",
+        disposition=AccountDisposition.FROZEN,
+        actor=actor,
+    )
+    log.info("account.frozen_by_telegram", phone=account.phone)
+    return True
 
 
 def file_outcome(

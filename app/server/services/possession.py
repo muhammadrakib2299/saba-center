@@ -40,9 +40,9 @@ from ..domain.states import AccountDisposition, AccountEventKind, Availability, 
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, Task
-from ..infra.telegram import Authorization, SessionTooYoung, get_gateway
+from ..infra.telegram import Authorization, SessionTooYoung, account_frozen, get_gateway
 from ..infra.telegram.gateway import iso_utc
-from . import app_settings, audit, inventory
+from . import app_settings, audit, inventory, outcomes
 
 log = get_logger("possession")
 
@@ -298,6 +298,27 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
                 "detail": exc.message,
             }
         except Exception as exc:
+            if account_frozen(exc):
+                # Telegram refuses `ResetAuthorizationsRequest` on a frozen account, and will
+                # keep refusing it. **19 of the 21 dead `end_other_sessions` tasks on the
+                # operator's machine were this one sentence** — one number collected five of
+                # them — and six of those accounts ended up filed *duplicate* by hand, because
+                # the app had nothing to say about why they would not clear.
+                #
+                # It is the same verdict `reset_cloud_password` meets down its own call, filed
+                # in the same place (§222, §224).
+                with session_scope() as session:
+                    account = inventory.get_account(session, phone)
+                    outcomes.file_telegram_freeze(session, account, str(exc), actor=owner)
+                log.warning("possession.account_frozen", phone=phone, error=str(exc)[:160])
+                return {
+                    "phone": phone,
+                    "others_before": None,
+                    "ended": 0,
+                    "others_after": None,
+                    "alone": False,
+                    "detail": f"Telegram says the account is frozen ({str(exc)[:120]}); filed",
+                }
             if not session_revoked(exc):
                 raise
             # The session is gone — somebody terminated every session on the account, or the

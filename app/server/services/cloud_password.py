@@ -30,9 +30,9 @@ from ..domain.states import AccountDisposition, Availability, TaskState
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
-from ..infra.telegram import get_gateway
+from ..infra.telegram import account_frozen, get_gateway
 from ..infra.telegram.gateway import iso_utc
-from . import audit, inventory
+from . import audit, inventory, outcomes
 
 log = get_logger("twofa")
 
@@ -44,21 +44,6 @@ DEFAULT_WAIT = timedelta(days=7)
 
 #: How long a refused reset waits before it is asked again, when Telegram names no date.
 RETRY_WAIT = timedelta(days=1)
-
-#: What Telegram says when the account itself is frozen. There is no typed error for it —
-#: Telethon raises the server's own sentence — so the sentence is what this matches on.
-#:
-#: It is a **verdict, not a failure**: a frozen account will refuse this call for as long as it
-#: is frozen, and asking again is the one thing that cannot help. On this installation it cost
-#: 17 dead tasks and 32 clicks across 19 accounts, one of them clicked six times, because a
-#: dead task is silent and the button that produced it looks identical afterwards.
-FROZEN_MARKERS = ("frozen account", "frozen accounts", "frozen_method_invalid")
-
-
-def is_frozen_refusal(error: BaseException | str) -> bool:
-    """Is this Telegram saying *the account is frozen* rather than *the call went wrong*?"""
-    text = str(error).lower()
-    return any(marker in text for marker in FROZEN_MARKERS)
 
 
 def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
@@ -167,14 +152,14 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
     try:
         outcome = await client.reset_cloud_password()
     except Exception as exc:
-        if not is_frozen_refusal(exc):
+        if not account_frozen(exc):
             raise
         # Telegram's own verdict on the account, which is the same argument **D69** already
         # accepted for `dead` and `banned`: a fate the operator would otherwise have to read
         # off a dead task and apply by hand.
         with session_scope() as session:
             account = inventory.get_account(session, phone)
-            _file_frozen(session, account, str(exc), actor=owner)
+            outcomes.file_telegram_freeze(session, account, str(exc), actor=owner)
         log.info("twofa.reset_frozen", phone=phone)
         return {"phone": phone, "state": "frozen", "until": None}
     finally:
@@ -233,33 +218,6 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
             park(session, account, until, actor=owner)
             log.info("twofa.reset_refused", phone=phone, retry_at=until)
     return {"phone": phone, "state": outcome.state, "until": iso_utc(outcome.until)}
-
-
-def _file_frozen(session: Session, account: Account, sentence: str, *, actor: str) -> None:
-    """Telegram refuses this call on a frozen account: file the fate, with its own words.
-
-    ``AccountDisposition.FROZEN`` already means exactly this — *"Refused as frozen … or
-    Telegram's own account freeze"* — so the tab, the filter and the Status column need no new
-    word, and the account leaves the 2FA worklist it can never come out of on its own.
-    """
-    note = f"{utcnow():%Y-%m-%d %H:%M}Z — Telegram: {sentence.strip()}"
-    account.notes = f"{account.notes.rstrip()}\n{note}" if account.notes else note
-    inventory.set_availability(
-        session,
-        account,
-        Availability.QUARANTINED,
-        reason="Telegram refuses a cloud-password reset on a frozen account",
-        disposition=AccountDisposition.FROZEN,
-        actor=actor,
-    )
-    audit.record(
-        session,
-        action="account.cloud_password_reset_refused",
-        actor=actor,
-        entity_type="account",
-        entity_id=account.phone,
-        after={"verdict": "frozen", "telegram": sentence.strip()[:300]},
-    )
 
 
 def automatic() -> bool:

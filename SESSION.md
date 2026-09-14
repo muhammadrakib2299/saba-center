@@ -19672,3 +19672,34 @@ and our copy destroyed at settlement, through settlement's one door.
 sign-out still happens, and the operator can turn it back on. **Three existing tests described
 the old default** and now ask for the behaviour by name; the mechanism they cover is unchanged
 and still reachable.
+
+## §228 — One document that says how this installation is · 2026-09-15
+
+**Asked:** structured system state, made better.
+
+`/health`, `/jobs`, `/lanes`, `/accounts/stats` and `/runs` each answer a slice. Anything that
+wants to know *how is this doing* has to make five calls and join five shapes — a nuisance for a
+person and a real obstacle for a program, whose first act every time would be that same join.
+It is the assessment's gap **A2**, and the first thing that blocks an agent.
+
+`GET /state` is the join, done once, server-side, in the vocabulary the rest of the API uses:
+
+* **`posture`** — vault, worker, safe mode, and **every automation switch by name**. Deliberately
+  first: `sellable: 40` means nothing if the vault is locked or the worker is stopped.
+* **`stock`** — totals by availability and by disposition, the sellable count, the 2FA waiting
+  room, open quarantine.
+* **`ledger`** — sales, cents, verified / refused / pending, open offers.
+* **`work`** — tasks by state, dead count, lanes, live runs, run totals.
+* **`consistency`** — §225's findings, each with the fix. The most useful section for anything
+  deciding what to do next: it is where the installation is *wrong about itself*.
+* **`durability`** — how many backups, how recent, the interval and the keep.
+
+**Read-only, and a test says so.** It reuses `consistency.check`, which reads — not the nightly
+`sweep` beside it, which may queue a verification. A snapshot that acts is not a snapshot.
+
+A plain object rather than a response model, on purpose: its shape follows what the app is made
+of, and pinning it to a schema would mean editing two files every time a lane or a fate is added.
+
+**Rehearsed against a copy of the live database**: 1,157 accounts, 991 sales, 45 dead tasks,
+21 runs, no live run, and one consistency finding — the 11 accounts set aside as dead that still
+sign in. **6 new tests.**

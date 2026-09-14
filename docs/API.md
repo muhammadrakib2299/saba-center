@@ -218,6 +218,16 @@ asserts that no response schema contains a field named in the secret list (**I7*
 ### Inventory
 
 ```
+GET    /state                    One machine-readable snapshot of the whole installation
+                                 (**§228**, assessment gap **A2**): `posture` (vault, worker,
+                                 safe mode and every automation switch), `stock`, `ledger`,
+                                 `work`, `consistency` and `durability`. The join `/health`,
+                                 `/jobs`, `/lanes`, `/accounts/stats` and `/runs` would
+                                 otherwise need five calls for. **Read-only** — it reuses
+                                 `consistency.check`, not the nightly `sweep` that may queue
+                                 a verification. A plain object rather than a response model,
+                                 because its shape follows what the app is made of.
+
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &twofa_waiting=&country=&q=&stale=&has_2fa=&buyer_offerable=<key>
                                  &import_id=&ready=&sort=&page=

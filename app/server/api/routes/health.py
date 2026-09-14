@@ -168,3 +168,147 @@ def backups(_: str = Depends(require_operator)) -> list[BackupFileOut]:
     """What is in ``data/backups``, newest first — so "is there a copy" has a date and a
     size, not a directory to open. Restoring is a command (OPERATIONS §5), not a button."""
     return list_backups()
+
+
+@router.get("/state")
+def system_state(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> dict:
+    """**One machine-readable snapshot of everything that matters** (§228).
+
+    `/health`, `/jobs`, `/lanes`, `/accounts/stats` and `/runs` each answer a slice, and a
+    caller that wants to know *how is this installation doing* has to make five calls and join
+    them. That is a nuisance for a person and a real obstacle for a program: an agent's first
+    act, every time, would be five requests and a reconciliation of five shapes.
+
+    So this is the join, done once, server-side, in the vocabulary the rest of the API already
+    uses. It is deliberately a **plain dict rather than a response model**: it is a snapshot
+    whose shape follows what the app is made of, and pinning it to a schema would mean editing
+    two files every time a lane or a fate is added.
+
+    **Read-only, and cheap.** Counts are grouped queries, not per-row work, and the consistency
+    section reuses :func:`services.consistency.check` — which reads and never writes, unlike the
+    nightly ``sweep`` beside it that may queue a verification.
+    """
+    from ...domain.states import AccountDisposition, RunState
+    from ...infra.models import Offer, Sale, SellRun
+    from ...lanes import LANES
+    from ...main import worker_is_running
+    from ...services import consistency, selling
+
+    settings = get_settings()
+
+    def grouped(column) -> dict[str, int]:
+        return {
+            str(value): count
+            for value, count in session.execute(
+                select(column, func.count(Account.id))
+                .where(Account.deleted_at.is_(None))
+                .group_by(column)
+            )
+            if value is not None
+        }
+
+    tasks_by_state = {
+        str(state): count
+        for state, count in session.execute(
+            select(Task.state, func.count(Task.id)).group_by(Task.state)
+        )
+    }
+
+    live_runs = session.scalars(
+        select(SellRun).where(SellRun.state.in_(list(selling.LIVE_RUN_STATES)))
+    ).all()
+
+    backups = list_backups()
+    newest_backup = backups[0].taken_at.isoformat() if backups else None
+
+    return {
+        "version": __version__,
+        # What the app will and will not do right now, before any number below is read.
+        "posture": {
+            "vault_unlocked": secret_box.unlocked,
+            "safe_mode": app_settings.safe_mode(),
+            "worker_running": worker_is_running(),
+            "telegram_fake": settings.telegram_fake,
+            "automation": {
+                "clear_cloud_passwords": bool(
+                    app_settings.value("clear_cloud_passwords_automatically")
+                ),
+                "sign_out_others_before_handover": bool(
+                    app_settings.value("sole_possession_before_handover")
+                ),
+                "sign_out_others_during_runs": bool(
+                    app_settings.value("sign_out_other_devices_during_runs")
+                ),
+                "offer_shared_accounts": bool(app_settings.value("offer_shared_accounts")),
+            },
+        },
+        "stock": {
+            "total": session.scalar(
+                select(func.count(Account.id)).where(Account.deleted_at.is_(None))
+            )
+            or 0,
+            "by_availability": grouped(Account.availability),
+            "by_disposition": grouped(Account.disposition),
+            # The one number that answers "can anything be sold today".
+            "sellable": grouped(Account.availability).get(str(Availability.SELLABLE), 0),
+            "waiting_2fa": session.scalar(
+                select(func.count(Account.id)).where(
+                    Account.deleted_at.is_(None),
+                    Account.disposition == AccountDisposition.WAITING,
+                    Account.waiting_kind == "twofa_reset",
+                )
+            )
+            or 0,
+            "open_quarantine": open_quarantine_count(session),
+        },
+        "ledger": {
+            "sales": session.scalar(select(func.count(Sale.id))) or 0,
+            "cents": session.scalar(select(func.coalesce(func.sum(Sale.price_cents), 0))) or 0,
+            "verified": session.scalar(
+                select(func.count(Sale.id)).where(Sale.verified_at.is_not(None))
+            )
+            or 0,
+            "refused": session.scalar(
+                select(func.count(Sale.id)).where(Sale.rejected_at.is_not(None))
+            )
+            or 0,
+            "pending": session.scalar(
+                select(func.count(Sale.id)).where(
+                    Sale.verified_at.is_(None), Sale.rejected_at.is_(None)
+                )
+            )
+            or 0,
+            "open_offers": session.scalar(
+                select(func.count(Offer.id)).where(Offer.settled_at.is_(None))
+            )
+            or 0,
+        },
+        "work": {
+            "tasks_by_state": tasks_by_state,
+            "dead": tasks_by_state.get(str(TaskState.DEAD), 0),
+            "lanes": [{"name": lane.name, "width": lane.width} for lane in LANES],
+            "runs_live": [
+                {"id": run.id, "state": str(run.state), "started_at": run.started_at.isoformat()}
+                for run in live_runs
+            ],
+            "runs_total": session.scalar(select(func.count(SellRun.id))) or 0,
+            "runs_failed": session.scalar(
+                select(func.count(SellRun.id)).where(SellRun.state == RunState.FAILED)
+            )
+            or 0,
+        },
+        # Where this installation is *wrong about itself*, if anywhere. The most useful thing
+        # in the document for a person or a program deciding what to do next.
+        "consistency": [
+            {"key": f.key, "label": f.label, "count": f.count, "fix": f.fix, "money": f.money}
+            for f in consistency.check(session)
+        ],
+        "durability": {
+            "backups": len(backups),
+            "newest_backup_at": newest_backup,
+            "interval_seconds": int(app_settings.value("backup_interval_seconds")),
+            "keep": int(app_settings.value("backup_keep")),
+        },
+    }

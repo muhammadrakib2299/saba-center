@@ -443,6 +443,16 @@ export const api = {
     request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
       method: "POST",
     }),
+  /** Show a delivery's folder in this machine's file manager.
+   *
+   *  Only the id travels: the server reads that row's own `source_path`, so there is no path
+   *  in this call to get wrong or to abuse. A folder that has been tidied away or lives on an
+   *  unplugged drive comes back as `import.folder_missing`, which is an answer rather than a
+   *  failure — see the Source cell on the Imports history. */
+  openImportFolder: (id: number) =>
+    request<{ import_id: number; path: string; opened: boolean }>(`/imports/${id}/open-folder`, {
+      method: "POST",
+    }),
   task: (id: number) => request<Task>(`/tasks/${id}`),
   cancelTask: (id: number) => request<Task>(`/tasks/${id}/cancel`, { method: "POST" }),
   retryTask: (id: number) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),

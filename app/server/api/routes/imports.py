@@ -8,6 +8,8 @@ faithful.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -30,7 +32,7 @@ from ...infra.models import (
     QuarantineItem,
     Task,
 )
-from ...services import audit
+from ...services import audit, importing
 from ...services.importing import (
     REFUSED_REASONS,
     preview,
@@ -212,6 +214,47 @@ def import_rescan(
     if session.get(ImportRun, import_id) is None:
         raise NotFoundError(f"No import with id {import_id}.")
     return schedule_scan(session, import_id, verify=True, proxies=True, rerun=True)
+
+
+@router.post("/imports/{import_id}/open-folder", response_model=dict)
+def open_import_folder(
+    import_id: int,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """Show the delivery this import read, in this machine's own file manager.
+
+    **The path is never taken from the request.** The caller names an import by id and the
+    server reads that row's own ``source_path`` — a column this application wrote when it read
+    the folder. That is the whole security argument for the endpoint: it cannot be pointed at
+    anything, because there is nothing to point. A path in the body would be a
+    file-manager-as-a-service on a machine holding a credential vault, which is not a trade
+    worth one click.
+
+    Safe to expose to the browser for the ordinary reason this app is safe at all: it binds to
+    loopback, the guard refuses any other origin, and there is one operator. It is still behind
+    ``require_operator`` so it is attributable, and it is a ``POST`` because it does something.
+
+    **A missing folder is the common answer, not a fault.** These deliveries live on the
+    operator's own removable drives and get tidied up after importing; the row is history and
+    outlives the files. So it is a named refusal the row can render rather than a 500 —
+    ``import.folder_missing``, with the path it looked for, because *which* path is gone is the
+    thing the operator needs in order to plug the right drive in.
+    """
+    run = session.get(ImportRun, import_id)
+    if run is None:
+        raise NotFoundError(f"No import with id {import_id}.")
+    path = Path(run.source_path) if run.source_path else None
+    if path is None or not path.exists():
+        raise ConflictError(
+            "That delivery folder is not on this machine any more."
+            + (f" It was at {run.source_path}." if run.source_path else ""),
+            code="import.folder_missing",
+            details={"path": run.source_path or ""},
+        )
+    importing.reveal_in_file_manager(path)
+    log.info("import.folder_opened", import_id=import_id, actor=actor)
+    return {"import_id": import_id, "path": str(path), "opened": True}
 
 
 @router.get("/imports/active", response_model=list[ActiveImportOut])

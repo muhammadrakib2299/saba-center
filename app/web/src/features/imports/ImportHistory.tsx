@@ -8,15 +8,60 @@
  */
 
 import { useMemo } from "react";
+import { useMutation } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 
-import type { ImportSummary } from "../../api/client";
+import { api, type ImportSummary } from "../../api/client";
 import { MiniStack } from "../../components/charts";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
-import { EmptyState, Pill, RelativeTime, dayLabel, timeLabel } from "../../components/ui";
+import { useToast } from "../../components/toast";
+import { EmptyState, Pill, RelativeTime, dayLabel, problemOf, timeLabel } from "../../components/ui";
 import { duration, importStatus, outcomeParts } from "./vocabulary";
+
+/**
+ * The glyph at the left of the Source cell, which now opens the folder it names.
+ *
+ * It was an `Icon.File` that did nothing — decoration in front of a path the operator could
+ * read but not reach. A browser cannot open a file manager, but this app's server is on the
+ * operator's own machine and is the process that read the folder in the first place, so the
+ * click goes there and `explorer` opens here.
+ *
+ * **Only the id is sent.** The server reads that row's own `source_path`; there is no path in
+ * the request to get wrong or to point somewhere else.
+ *
+ * A delivery folder is routinely gone — these arrive on removable drives and get tidied up
+ * after importing — so the refusal is the ordinary case and is worth saying properly: the
+ * toast names the path it looked for, because *which* drive to plug back in is the actual
+ * question. The glyph stays enabled either way: whether a folder is still there is not
+ * something this table knows until it asks.
+ */
+function OpenFolderButton({ id, path }: { id: number; path: string }) {
+  const toast = useToast();
+  const open = useMutation({
+    mutationFn: () => api.openImportFolder(id),
+    onSuccess: (result) => toast.success("Opened the folder", result.path),
+    onError: (error) =>
+      toast.error("Couldn't open it", problemOf(error)?.detail ?? "That folder is not reachable."),
+  });
+  return (
+    <button
+      type="button"
+      title={path ? `Show ${path} in Explorer` : "No folder was recorded for this delivery"}
+      aria-label="Show this delivery's folder"
+      onClick={(event) => {
+        event.stopPropagation();
+        open.mutate();
+      }}
+      className="press shrink-0 rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
+    >
+      {/* `OpenExternal` rather than the `File` glyph it replaces: the cell already says what
+          the thing is, and what the button needs to say is that pressing it leaves the app. */}
+      <Icon.OpenExternal size={12} {...ICON} />
+    </button>
+  );
+}
 
 export function ImportHistory({
   query,
@@ -96,7 +141,7 @@ export function ImportHistory({
         const parent = segments.slice(0, -1).join("\\");
         return (
           <span className="flex min-w-0 items-center gap-2" title={row.source_path}>
-            <Icon.File size={12} {...ICON} className="shrink-0 text-faint" />
+            <OpenFolderButton id={row.id} path={row.source_path} />
             <span className="min-w-0">
               <span className="block truncate font-mono text-[11px] text-ink">
                 {folder}

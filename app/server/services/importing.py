@@ -1705,3 +1705,46 @@ class Importer:
             )
         )
         return result
+
+
+#: How each desktop is asked to show a path. The value is the argv the path is appended to.
+#:
+#: `explorer /select,` and `open -R` both **reveal** rather than open: given a folder they show
+#: it selected in its parent, and given a file they show the file. That is what the operator
+#: means either way — *show me where this lives* — and it avoids the one genuinely wrong
+#: outcome, which is a file manager handing a `.session` to whatever application claims the
+#: extension. Linux has no reveal verb in the freedesktop standard, so `xdg-open` gets the
+#: directory: opening the folder is the closest honest equivalent.
+_REVEAL: dict[str, list[str]] = {
+    "win32": ["explorer", "/select,"],
+    "darwin": ["open", "-R"],
+}
+
+
+def reveal_in_file_manager(path: Path) -> None:
+    """Show ``path`` in this machine's file manager. Never called with operator input.
+
+    The only caller reads a path out of `imports.source_path`, a column this application
+    wrote itself when it read the folder. Nothing here takes a path from a request, and that
+    is deliberate: the shape where a caller names the path would be a file-manager-as-a-service
+    on a machine holding a credential vault.
+
+    `shell=False` with an argv list, so a folder called ``& del`` is a folder called ``& del``
+    and not two commands. Windows' `explorer` is the one program that wants its switch and its
+    path in one argument (``/select,`` immediately followed by the path), which is why the
+    separator is part of the table rather than a space.
+
+    Fire and forget. `explorer.exe` returns 1 on success often enough that its exit code is
+    worthless, and the operator's answer is the window appearing, not a status we could report.
+    """
+    import subprocess
+    import sys
+
+    argv = _REVEAL.get(sys.platform)
+    if argv is None:  # pragma: no cover - neither CI nor this installation
+        subprocess.Popen(["xdg-open", str(path if path.is_dir() else path.parent)])
+        return
+    command, switch = argv
+    subprocess.Popen(
+        [command, f"{switch}{path}"] if command == "explorer" else [command, switch, str(path)]
+    )

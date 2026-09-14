@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-15.** **1,994 tests across 181 files · 57 migrations, head
+Last updated: **2026-09-15.** **1,980 passed · 5 skipped · 0 failed** across 181 files · 57 migrations, head
 `d4e9b3a71c58`.**
 
 **Today, §220–§228 — the workflows close their own loops.**

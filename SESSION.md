@@ -19729,3 +19729,39 @@ where it used to take possession. Three things survive because of it:
 An unreadable list is still **not a verdict** — the module's own first rule — so anything else
 is logged and the hand-over goes on with the fact unrefreshed. A note on the transcript says
 `N other device(s) signed in — left alone, and the number handed over as it is (D83)`.
+
+## The full suite, run to the end · 2026-09-15
+
+**1,980 passed · 5 skipped · 0 failed**, all seven groups, against the tree at `d1f8a4d`.
+
+| group | files | result | time |
+|---|---|---|---|
+| 1 | 30 | 252 passed | 3m03s |
+| 2 | 30 | 258 passed, 5 skipped | 4m23s |
+| 3 | 30 | 319 passed | 6m47s |
+| 4 | 30 | 436 passed | 6m21s |
+| 5 | 30 | 440 passed | 6m38s |
+| 6 | 30 | 266 passed | 5m07s |
+| 7 | 1 | 9 passed | 12s |
+
+The 5 skips are the same 5 §212 recorded. Total wall clock **32m31s**.
+
+**An earlier run of the same suite failed once, and it was worth the run.** Group 1 came back
+with `test_a_revoked_session_at_pre_flight_queues_verification_and_says_why` failing — **§227 had
+taken the revoked-session check out along with the sign-out**, because the check lived inside the
+possession block. The neighbourhood tests I had been running all session did not cover it. §227a
+fixed it (`possession.observe` reads and records without ending anything) and group 1 is 252
+green here.
+
+**Two things I got wrong while watching it**, recorded because the checkpoint is where a next
+session looks:
+
+* **I reported the run as dead when it was not.** The chunked runner only flushes a group's
+  summary when that group ends, and I checked the process table during a gap between groups —
+  concluded "killed for memory", and started a redundant re-run of groups 4–7. It was simply
+  mid-group. The lesson is in the runner's own shape: absence of output is not absence of work.
+* **I published "1,994 tests" before a green run backed it.** That number came from summing
+  `pytest --collect-only -q` per-file counts, which do not attribute parametrised cases the way
+  I assumed — one file reads 169 collected alone and 160 in its group, while the **node-id sets
+  are identical**. The count now in `README.md`, `TECHNOLOGY.md`, `TODO.md` and this checkpoint
+  is the one the run actually produced.

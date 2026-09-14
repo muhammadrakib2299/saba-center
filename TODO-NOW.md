@@ -16,7 +16,9 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 their `[!] restart the app` items were done days ago.
 
 **Health:** `ruff check` · `ruff format --check` · `scan_secrets.py --tracked` clean.
-**1,994 tests across 181 files** (was 1,859 / 168). **57 migrations, one head `d4e9b3a71c58`.**
+**The whole suite was run to the end after the last commit: 1,980 passed, 5 skipped, 0 failed**
+across 181 files, all seven groups (was 1,856/5 across 168 files at §212). **57 migrations, one
+head `d4e9b3a71c58`.**
 `tsc -b --force` and `npm run build` clean.
 
 ### What today changed, in one line each

@@ -336,3 +336,17 @@ def get_settings() -> Settings:
 def reset_settings_cache() -> None:
     """Tests point the app at a temporary data directory."""
     get_settings.cache_clear()
+
+
+#: The most rows one page may carry, and therefore what the tables' **All** actually asks for.
+#:
+#: Every list clamps its own `page_size`, and every one of them clamped to 200 — which is what
+#: *All* would have quietly meant on a 1,157-account inventory. Raised only for the two lists
+#: whose tables offer the control (Inventory and Activity); the rest keep 200, because a bound
+#: nothing can reach is a bound with no reason to move.
+#:
+#: It stays a bound rather than becoming "no limit". The table is not virtualised, so the page
+#: size is a DOM size: two thousand rows is the point past which this becomes a performance
+#: question rather than a convenience, and a page that big is better read as a CSV export —
+#: which Inventory and Sales both already offer.
+MAX_PAGE_SIZE = 2000

@@ -7,8 +7,25 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-15.** **1,980 passed · 5 skipped · 0 failed** across 181 files · 57 migrations, head
-`d4e9b3a71c58`.**
+Last updated: **2026-09-15.** The last **full** green run was **1,980 passed · 5 skipped · 0
+failed** across 181 files, at §228. §229 adds 3 tests in 1 file and **the suite has not been run
+end to end since** — the neighbourhoods were (2FA, cloud password, scrubbing, possession,
+inventory, `test_api.py`, the ledger: all green), `ruff`, the format check, the secret scan,
+`tsc -b --force` and `npm run build` are clean. 57 migrations, head `d4e9b3a71c58`; §229 and §230
+add none.
+
+**§229 — the cloud-password path clears the number and says so on the row.** Three of the six
+things the operator asked for already ran themselves since §220/§222 (a run files `locked_2fa`,
+the hourly sweep starts the reset, Telegram's *ok* puts it back sellable and re-verifies). The
+three that did not: **the clear was never in the workflow** — it now runs on Telegram's *ok*
+rather than on arrival, so nothing irreversible is spent on a number that has not come back;
+**the row said nothing** — both ends of the path now append a dated note; and **the *Ready*
+column drew a dash** where a number mid-workflow should read `in 2d 4h`, ticking.
+**§230 — the tables.** The Note cell showed one line of six behind a `+5`, because it was an
+`<input>` and an `<input>` flattens newlines; a `<textarea>` removes the cause, so every note is
+readable *and* editable again, wrapped inside a fixed 220px. ***Rows* came back out of the *View*
+menu** onto the toolbar — 50 · 100 · 200 · **All** — and `MAX_PAGE_SIZE = 2000` is what makes
+*All* true rather than decorative on a 1,157-account inventory.
 
 **Today, §220–§228 — the workflows close their own loops.**
 §220 — a *Waiting* fate with **no date was permanent**: `possession.sweep` selects on
@@ -981,6 +998,21 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
 ---
 
 ## 🔴 Now — security, then this machine's stock
+
+- [ ] **A task that outruns its lease is re-claimed while it is still running.** Found
+      2026-09-15 watching the operator's own queue after a restart, and it cost §229's own reset
+      forty minutes on the night it was built. `LEASE_SECONDS = 300`; a `scrub_account` that
+      clears 950 chats runs about **nine minutes**. `_claim` skips a `LEASED` row only while
+      `lease_until > now` (`app/server/worker.py:964`), and **nothing renews a task's lease
+      while its work runs** — `verification._acquire_lease` keeps the *account* lease alive, and
+      there is no equivalent for the task. So the worker re-claims its own in-flight task:
+      `#3996` was re-claimed at 22:16:22Z and its `attempts` went 1 → 2 → 3, one short of
+      `dead`, while still running; it also holds a slot in a lane that is two wide, so the eight
+      tasks behind it — including the `reset_cloud_password` for the last live account — waited.
+      **The fix is a heartbeat** that extends `lease_until` from inside `_execute`, not a longer
+      `LEASE_SECONDS`, which only moves the length at which it starts happening. Watch for a
+      second thing while fixing it: with one slot held, the lane's other slot was idle and eight
+      claimable tasks were passed over, which `_fill` alone does not explain.
 
 
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey

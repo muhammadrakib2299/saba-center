@@ -154,9 +154,13 @@ export function QuarantinePanel({
       key: "note",
       header: "What happened",
       grow: true,
-      ellipsis: true,
+      /* Wrapped, not ellipsed. This column is the one sentence saying why a file is on this
+         page, and `ellipsis` cut it at the width of whatever was left over after the fixed
+         columns — so the half that named the cause was routinely the half that went. */
       value: (row) => row.note ?? "",
-      render: (row) => <span className="text-muted">{row.note ?? "—"}</span>,
+      render: (row) => (
+        <span className="block whitespace-pre-wrap break-words text-muted">{row.note ?? "—"}</span>
+      ),
     },
     {
       key: "files",

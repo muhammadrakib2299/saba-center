@@ -9,7 +9,41 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-15 (end of session)
+## Where this stands — 2026-09-15, 04:xx local (the session after §228)
+
+**§229 and §230 are committed on `main`.** Both were asked for by the operator while the app was
+running, and both were read against the running installation before anything was built.
+
+* **§229 — the 2FA path clears the number and says so.** Of the six things asked for, **three
+  already ran themselves** since §220/§222 and were verified as such, not assumed. The three
+  that did not: the **clear** is now part of the workflow (on Telegram's *ok*, not on arrival —
+  the operator's call), both ends of the path **write a dated note** on the row, and the
+  ***Ready* column counts down** (`in 2d 4h`, ticking on the page's 60s ticker) instead of
+  drawing a dash at a number that is mid-workflow.
+* **§230 — the tables.** The Note cell is a `<textarea>` now, so a multi-line note is both
+  **readable and editable** (Enter saves · Shift+Enter newline), wrapped inside a fixed 220px.
+  ***Rows* is back on the toolbar**, out of the *View* menu: 50 · 100 · 200 · **All**, with
+  `MAX_PAGE_SIZE = 2000` raised on Inventory and Activity so *All* is true.
+
+**Health:** `ruff` · `ruff format --check` · `scan_secrets.py --tracked` · `tsc -b --force` ·
+`npm run build` all clean. Neighbourhood tests green (2FA, cloud password, scrubbing, possession,
+inventory, `test_api.py`, the ledger). **No migration.**
+
+`[!]` **The full suite has not been run since §228** (1,980 passed · 5 skipped across 181 files).
+§229 adds 3 tests in 1 file. That run is the gate still owed.
+
+`[!]` **A task that outruns its 5-minute lease is re-claimed while it is still running.** Found
+tonight, **not fixed** — it is a scheduler change and this session's commits were the operator's
+own requests. It is why the queue did not drain after the vault was unlocked: `#3996` reached
+`attempts 3/3` while still working. Full entry in `SESSION.md`, filed in `docs/TODO.md` under
+*Now*. **Until it is fixed, a restart is the way to clear a stuck lease.**
+
+`[!]` **The app needs restarting** to pick up §229/§230 — the new `dist` is built and the server
+is not. Unlock the vault after it comes up, or the 2FA path stays parked.
+
+---
+
+## Where this stood — 2026-09-15 (the §220–§228 session)
 
 **Nine sections landed today: §220 – §228, plus the whole-project assessment.** All committed on
 `main`. Everything below §219 in this file is history — the labels there lag the repository and

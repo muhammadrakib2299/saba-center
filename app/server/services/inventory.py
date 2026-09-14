@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..config import MAX_PAGE_SIZE
 from ..domain.buyer_messages import BuyerEvent
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import (
@@ -190,7 +191,7 @@ def list_accounts(
     column = SORTABLE.get(sort.lstrip("-"), Account.imported_at)
     order = column.desc() if descending else column.asc()
     page = max(1, page)
-    page_size = max(1, min(page_size, 200))
+    page_size = max(1, min(page_size, MAX_PAGE_SIZE))
 
     if flt.ready is not None:
         # Readiness is a computation over today's prices, exits and buyer demand, so it

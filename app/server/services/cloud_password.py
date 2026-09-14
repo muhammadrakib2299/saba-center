@@ -46,6 +46,47 @@ DEFAULT_WAIT = timedelta(days=7)
 RETRY_WAIT = timedelta(days=1)
 
 
+def _note(account: Account, said: str) -> None:
+    """Append one dated line to the row, in the shape every other note on it uses.
+
+    The selling path has written its buyers' own sentences here since §158; this path wrote
+    nothing, so an account that left *Active Stock* for a week and came back explained itself
+    only in the audit trail and the task table — neither of which is a column on Inventory.
+
+    Appended, never assigned: `importing` destroyed an operator's own note that way once
+    (§198), and the rule that came out of it holds everywhere.
+    """
+    line = f"{utcnow():%Y-%m-%d %H:%M}Z — Cloud password: {' '.join(said.split())}"
+    account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
+
+
+def _queue_clear(session: Session, account: Account, *, actor: str) -> bool:
+    """Clear the account's own data, now that Telegram has let it go. Says whether it queued.
+
+    **On the *ok*, not on arrival**, and that is the operator's own call. A number parked in
+    *2FA Waiting* has not come back yet: the next attempt may be refused again, or answered
+    with a freeze, and photos, contacts and chats do not come back once cleared. On the *ok*
+    the account is about to be offered, so the clear is the last step before it goes out.
+
+    The drawer's own :func:`scrubbing.queue`, not a second path to the same work: it dedupes
+    against an unfinished clear, writes the audit line, and refuses the states a clear must
+    never touch.
+
+    **A clear that cannot be queued never un-does the reset.** Telegram has already removed
+    the password by the time this runs; a `ConflictError` here — the account was taken into a
+    sale between the two — is a fact to log, not a reason to fail a task whose real work is
+    done and whose retry would ask Telegram to remove a password that is already gone.
+    """
+    from . import scrubbing
+
+    try:
+        scrubbing.queue(session, account.phone, actor=actor)
+    except ConflictError as exc:
+        log.info("twofa.clear_not_queued", phone=account.phone, reason=str(exc))
+        return False
+    return True
+
+
 def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
     """One open reset task per account. Says whether this call created it."""
     from ..worker import enqueue
@@ -190,15 +231,21 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
                 idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H%M}",
                 account_id=account.id,
             )
+            cleared = _queue_clear(session, account, actor=owner)
             audit.record(
                 session,
                 action="account.cloud_password_reset",
                 actor=owner,
                 entity_type="account",
                 entity_id=phone,
-                after={"reason": reason},
+                after={"reason": reason, "clear_queued": cleared},
             )
-            log.info("twofa.reset_done", phone=phone)
+            _note(
+                account,
+                "Telegram removed it. The number is back in Active Stock, re-verified"
+                + (", and its data is being cleared." if cleared else "."),
+            )
+            log.info("twofa.reset_done", phone=phone, clear_queued=cleared)
         elif outcome.state == "wait":
             until = outcome.until or utcnow() + DEFAULT_WAIT
             park(session, account, until, actor=owner)
@@ -270,7 +317,13 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
 
 
 def park(session: Session, account: Account, until: datetime, *, actor: str) -> None:
-    """Waiting · twofa_reset, until the date Telegram named. The sweep asks again then."""
+    """Waiting · twofa_reset, until the date Telegram named. The sweep asks again then.
+
+    The note goes on here rather than at either call site because both of them park — the
+    seven-day timer and a refusal carrying its own retry date are the same answer to the
+    operator reading the row: *it is waiting, and here is when it stops*.
+    """
+    _note(account, f"reset requested; Telegram completes it at {until:%Y-%m-%d %H:%M} UTC.")
     inventory.set_availability(
         session,
         account,

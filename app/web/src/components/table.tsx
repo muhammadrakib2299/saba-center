@@ -704,8 +704,6 @@ export function DataTable<T>({
       isNarrowFor={isNarrowFor}
       onPrefs={setPrefs}
       numbersAvailable
-      pageSize={pageSize}
-      onPageSize={onPageSize}
     />
   ) : null;
   const hasToolbar =
@@ -778,6 +776,9 @@ export function DataTable<T>({
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {title && <span className="text-[11.5px] tabular-nums text-muted">{title}</span>}
             {toolbar}
+            {/* Beside the count it changes, and left of *View* so the glyph stays the last
+                thing on the bar it has been since §218. */}
+            {onPageSize && pageSize && <RowsPerPage value={pageSize} onChange={onPageSize} />}
             {controlsInline && viewMenu}
           </span>
         </div>
@@ -1390,8 +1391,6 @@ function ViewMenu<T>({
   isNarrowFor,
   onPrefs,
   numbersAvailable,
-  pageSize,
-  onPageSize,
 }: {
   columns: Column<T>[];
   prefs: Prefs;
@@ -1401,11 +1400,6 @@ function ViewMenu<T>({
   isNarrowFor: (column: Column<T>) => boolean;
   onPrefs: (next: Prefs) => void;
   numbersAvailable?: boolean;
-  /** How big a page is. Given together, these draw *Rows per page* under the same heading
-   *  as the other two row settings — which is where it belongs and where it went when the
-   *  footer strip was taken off the bottom of the table (§218). */
-  pageSize?: number;
-  onPageSize?: (next: number) => void;
 }) {
   const hiddenCount = columns.filter((column) => isHidden(column)).length;
   return (
@@ -1463,29 +1457,8 @@ function ViewMenu<T>({
               Row numbers
             </MenuItem>
           )}
-          {onPageSize && pageSize && (
-            <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px] text-ink">
-              {/* A spacer where the toggles above carry a glyph, so the three items under
-                  *Rows* line up. No icon of its own: `Density` is already *Compact rows*, and
-                  borrowing it would give one mark two meanings in one menu. */}
-              <span className="flex items-center gap-2">
-                <span aria-hidden="true" className="inline-block w-[13px]" />
-                Rows per page
-              </span>
-              <select
-                aria-label="Rows per page"
-                value={pageSize}
-                onChange={(event) => onPageSize(Number(event.target.value))}
-                className={cx(selectClass, "h-[24px] w-[68px] px-1.5 text-[11px]")}
-              >
-                {PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {/* *Rows per page* was here from §218 until 2026-09-15, when the operator asked for
+              it on the bar instead — see `RowsPerPage`. It is not in both places on purpose. */}
           <MenuDivider />
           <MenuLabel>Columns</MenuLabel>
           <div className="scroll-area max-h-64 pb-1">
@@ -1561,7 +1534,57 @@ function ViewMenu<T>({
 
 /* ================================================================= pagination */
 
-const PAGE_SIZES = [25, 50, 100, 200];
+/** What *Rows* offers, at the operator's request (2026-09-15): 50 · 100 · 200 · All.
+ *
+ *  25 went. It was the smallest page on a screen whose tables are read fifty rows at a time,
+ *  and nobody had chosen it since the control was built.
+ *
+ *  **`ALL_ROWS` is a real number, not a sentinel**, because everything downstream of it — the
+ *  URL, the query key, the server's `page_size` — is a number, and a sentinel would have to be
+ *  translated back into one at each. It is the ceiling `inventory.list_accounts` clamps to, so
+ *  *All* means all on any table this installation has: 1,157 accounts against a 2,000 ceiling.
+ *  A table past the ceiling shows the first 2,000 and its pager says there is more, which is
+ *  the one honest way for a control called *All* to run out. */
+const ALL_ROWS = 2000;
+const PAGE_SIZES = [50, 100, 200, ALL_ROWS];
+
+/** How a page size reads on the control. */
+function pageSizeLabel(size: number): string {
+  return size >= ALL_ROWS ? "All" : String(size);
+}
+
+/** *Rows* — on the toolbar, at the top right, beside *View*.
+ *
+ *  §218 moved this into the **View** menu, on the reasoning that rows-per-page is a view
+ *  preference and belonged with density and striping. In use it turned out to be the one item
+ *  under that glyph an operator reaches for repeatedly, and burying a repeated action two
+ *  clicks deep is exactly the friction the standing brief is about. So it comes back out —
+ *  **out of the menu, not in both places**, because a control with two homes is a control
+ *  whose state you have to go and check. */
+function RowsPerPage({ value, onChange }: { value: number; onChange: (next: number) => void }) {
+  return (
+    <label className="flex shrink-0 items-center gap-1 text-[11px] text-faint">
+      Rows
+      <select
+        aria-label="Rows per page"
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className={cx(selectClass, "h-[26px] w-[74px] px-1.5 text-[11px]")}
+      >
+        {/* A size the page is already on but that is not offered — a `?page_size=` typed into
+            the URL, or a size retired from the list — still has to be selectable, or the
+            control would silently re-page the table on first render. */}
+        {[...new Set([...PAGE_SIZES, value])]
+          .sort((a, b) => a - b)
+          .map((size) => (
+            <option key={size} value={size}>
+              {pageSizeLabel(size)}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
+}
 
 /** The page stepper alone — icons, and the page it is on. For a toolbar, beside **View**.
  *
@@ -1670,11 +1693,13 @@ export function Pagination({
                 onChange={(event) => onPageSize(Number(event.target.value))}
                 className={cx(selectClass, "h-[24px] px-1.5 text-[11px]")}
               >
-                {PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
+                {[...new Set([...PAGE_SIZES, pageSize])]
+                  .sort((a, b) => a - b)
+                  .map((size) => (
+                    <option key={size} value={size}>
+                      {pageSizeLabel(size)}
+                    </option>
+                  ))}
               </select>
             </div>
           </span>

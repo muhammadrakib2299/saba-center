@@ -159,12 +159,50 @@ const QUEUES_WORK = new Set(["verify", "refresh_exit", "end_sessions"]);
  *  blocker's key — `other_sessions` reads *shared* in the pill, which is the state an operator
  *  most often wants this column narrowed to. */
 function readyKey(row: AccountSummary): string {
+  if (waitingOn(row)) return "waiting";
   if (row.availability !== "sellable") return "";
   if (row.ready) return "ready";
   return row.blocker ?? "blocked";
 }
 
+/** The date this row becomes stock again, when it is only waiting for a clock to run out.
+ *
+ *  The column's rule is that readiness is a question about stock that could go out today, so
+ *  a quarantined row is not asked it and draws a dash. An account parked in *2FA Waiting* is
+ *  the one exception worth making: it is not set aside, it is **mid-workflow** — the reset is
+ *  running, Telegram named the date, and the hourly sweep puts it back on its own. Asked what
+ *  the column should say about those, the operator asked for the one fact a dash withholds:
+ *  *when*.
+ *
+ *  Keyed on `waiting_until` rather than on the disposition, so a row filed as dead or frozen
+ *  keeps its dash — those are not coming back, and a countdown would promise that they are. */
+function waitingOn(row: AccountSummary): string | null {
+  return row.availability !== "sold" && row.waiting_until ? row.waiting_until : null;
+}
+
+/** A deadline as the two largest units that still fit a 132px cell — `2d 4h`, `6h 12m`, `8m`.
+ *
+ *  Not `spanOf` in `components/ui`, which answers a different question. That one rounds to a
+ *  single unit because it measures *age*, where "2d" and "2d 4h" carry the same meaning and
+ *  the second half is noise. A countdown is read to decide whether to wait, and the hour
+ *  inside the day is the half that decides it — "2d" against "2d 23h" is a working day apart.
+ *
+ *  The page's own 60-second ticker re-renders this, so it counts down on screen rather than
+ *  going stale between reloads. */
+function countdown(value: string): string {
+  const minutes = Math.floor((new Date(value).getTime() - Date.now()) / 60_000);
+  if (minutes <= 0) return "due now";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
 const DEFAULT_PAGE_SIZE = 50;
+
+/** How wide the *Note* column is, in one place: the column sets it, and the cell caps itself
+ *  at it so a single long note cannot widen the column for every row beside it. */
+const NOTE_WIDTH = 220;
 
 /** Server sort keys, and the table columns that map to them. */
 /** Columns the **API** orders, and the `?sort=` each becomes.
@@ -1091,7 +1129,26 @@ export function InventoryPage() {
       options: readyOptions,
       value: readyKey,
       render: (row) =>
-        row.availability !== "sellable" ? (
+        /* A row mid-workflow says when it lands, not "—". The reset is Telegram's own
+           seven-day timer: nobody can shorten it, nothing needs doing, and the hourly sweep
+           asks again on the day and puts the number back in Active Stock by itself. So the
+           useful sentence is the clock, and `info` is already this column's colour for one —
+           the same blue *shared* earns for the same reason. */
+        waitingOn(row) ? (
+          <Pill
+            value={`in ${countdown(waitingOn(row) as string)}`}
+            title={`${
+              row.waiting_kind === "twofa_reset"
+                ? "Telegram is removing the cloud password."
+                : row.waiting_kind === "sessions"
+                  ? "Telegram will let the other devices be signed out."
+                  : "This row comes back on its own."
+            } It becomes sellable on ${new Date(waitingOn(row) as string).toLocaleString()}, and the hourly sweep does it — there is nothing to click.`}
+            kind="plain"
+            size="sm"
+            tone="info"
+          />
+        ) : row.availability !== "sellable" ? (
           <span className="text-[11px] text-faint">—</span>
         ) : row.ready ? (
           <Pill value="ready" kind="plain" size="sm" tone="good" />
@@ -1291,7 +1348,18 @@ export function InventoryPage() {
   const noteColumn: Column<AccountSummary> = {
     key: "notes",
     header: "Note",
-    width: "150px",
+    /* **Fixed, and the note wraps inside it.** The notes here are sentences now — a run files
+       what the buyer said about each number (**D73**) and the cloud-password path files its
+       own two lines — so at 150px they were cut off, and at 300px the column was wider than
+       the operator wanted to give a field that is read occasionally and scanned past always.
+       220px is about thirty characters a line: long enough that most notes take two, narrow
+       enough that the columns either side of it stay on screen. Length is answered by height,
+       not by width — the cell wraps, the row grows, and nothing is hidden.
+
+       The cell carries the same number as a `max-width` of its own, because the table sets
+       `width` and `minWidth` but no maximum: in an auto-layout table `width` is a suggestion,
+       and one long note would otherwise widen the column for all fifty rows. */
+    width: `${NOTE_WIDTH}px`,
     value: (row) => row.notes ?? "",
     render: (row) => <NoteCell phone={row.phone} note={row.notes} />,
   };
@@ -2768,18 +2836,24 @@ function HealthCell({ row }: { row: AccountSummary }) {
  * fights its own refetch. The row is patched in place on success rather than refetching the
  * page, so a note typed on row forty does not scroll row forty away.
  *
- * **A note with more than one line is read-only here, and that is a data-loss fix rather than
- * a preference.** This cell is an `<input>`, and an `<input>` has no newlines: the browser
- * strips them out of `value`, so a two-line note rendered as one string differs from the note
- * on the server — and `commit` fires on blur whenever the draft differs. Clicking through the
- * cell and clicking away would have saved the flattened version over the real one. Nothing
- * wrote multi-line notes often enough for that to bite until a run began filing what the buyer
- * said about each number (**D73**); now most of them have one.
+ * **It shows the whole note, and every line of it.** It used to show the *newest* line with a
+ * `+5` beside it, truncated to a 150px column — which the operator could not read and said so.
+ * That was a workaround for a real data-loss bug rather than a choice: the cell was an
+ * `<input>`, an `<input>` has no newlines, the browser strips them out of `value`, and `commit`
+ * fires on blur whenever the draft differs — so clicking through a two-line note and clicking
+ * away saved the flattened version over the real one. The answer was to make multi-line notes
+ * read-only.
  *
- * So: one line stays editable in place, which is what this cell was built for and what an
- * operator does forty rows at a time. More than one and the cell shows the **newest** line —
- * the last thing that happened to the number — with the whole note on its hover and the row's
- * own drawer, whose editor is a `<textarea>`, one click away.
+ * A `<textarea>` **preserves** newlines, so it removes the cause rather than the symptom: the
+ * flattening cannot happen, and every note becomes editable again, multi-line ones included.
+ * Nothing wrote multi-line notes often enough for that to bite until a run began filing what
+ * the buyer said about each number (**D73**) and the cloud-password path began filing its own
+ * two lines; now most of them have several, which is exactly why the column had to stop hiding
+ * them.
+ *
+ * Read as wrapped text, edited on click. **Enter saves and Shift+Enter starts a line**, which
+ * is the pairing every chat box in the world has taught: the common act is the bare key, and
+ * the rarer one takes the modifier. Escape puts it back.
  */
 function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   const queryClient = useQueryClient();
@@ -2787,7 +2861,6 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   const [draft, setDraft] = useState(note ?? "");
   const [editing, setEditing] = useState(false);
   const lines = (note ?? "").split("\n").filter((line) => line.trim());
-  const many = lines.length > 1;
 
   // A note changed elsewhere — the drawer, another tab — wins while this cell is idle.
   useEffect(() => {
@@ -2812,32 +2885,52 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
     save.mutate(draft.trim());
   };
 
-  if (many) {
+  if (!editing) {
     return (
       <span
+        role="button"
+        tabIndex={0}
         aria-label={`Note for ${phone}`}
-        title={note ?? undefined}
-        className="block truncate px-1 py-0.5 text-[12px] text-muted"
+        onClick={(event) => {
+          event.stopPropagation();
+          setEditing(true);
+        }}
+        onFocus={() => setEditing(true)}
+        style={{ maxWidth: NOTE_WIDTH }}
+        className={cx(
+          "block whitespace-pre-wrap break-words rounded border border-transparent px-1 py-0.5",
+          "text-[12px] leading-[1.35] hover:border-line focus:outline-none",
+          note ? "text-muted" : "text-faint",
+          save.isPending && "opacity-60",
+        )}
       >
-        {lines[lines.length - 1]}
-        {/* How much is behind it. A cell that silently shows the last of six lines is a cell
-            that looks like the whole note; the count is what says to open the row. */}
-        <span className="ml-1 text-[10px] text-faint">+{lines.length - 1}</span>
+        {/* Every line, wrapped — the column is sized for it and the row grows to fit. A note
+            is written to be read later, and a cell that shows one line of five is a cell that
+            looks like the whole note while hiding the part that mattered. */}
+        {lines.join("\n") || "—"}
       </span>
     );
   }
 
   return (
-    <input
+    <textarea
+      autoFocus
       value={draft}
       placeholder="—"
       aria-label={`Note for ${phone}`}
+      /* Grows with what is in it, to a point. Past eight lines the row would push the rest of
+         the table off the screen, and the drawer is the place for a note that long. */
+      rows={Math.min(8, Math.max(2, draft.split("\n").length))}
+      style={{ maxWidth: NOTE_WIDTH }}
       onClick={(event) => event.stopPropagation()}
-      onFocus={() => setEditing(true)}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
+        // Enter saves; Shift+Enter is how you get the second line.
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
         if (event.key === "Escape") {
           setDraft(note ?? "");
           setEditing(false);
@@ -2845,7 +2938,8 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
         }
       }}
       className={cx(
-        "w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[12px] text-ink",
+        "w-full resize-none rounded border border-transparent bg-transparent px-1 py-0.5",
+        "text-[12px] leading-[1.35] text-ink",
         "placeholder:text-faint hover:border-line focus:border-accent-line focus:bg-surface focus:outline-none",
         save.isPending && "opacity-60",
       )}

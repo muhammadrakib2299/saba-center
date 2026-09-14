@@ -19765,3 +19765,130 @@ session looks:
   I assumed — one file reads 169 collected alone and 160 in its group, while the **node-id sets
   are identical**. The count now in `README.md`, `TECHNOLOGY.md`, `TODO.md` and this checkpoint
   is the one the run actually produced.
+
+## §229 — The cloud-password path clears the number, and says so on the row · 2026-09-15
+
+**Asked:** *"when accounts are import via imports page, if get or find any 2FA protected numbers
+then the accounts automatically go in `/inventory?twofa_waiting=true` … also when accounts selling
+workflows running that time if found any 2FA protected number then after complete the sellig
+worflow the 2FA numbers accounts automatically go this page … after goging this page start working
+automatally this worflows for this numbers, clear all data, and request for reset the could
+passowrd … also automatically set the Note when improt or sellling also … after reset workflows
+start about the numbers in ready column show the time countdown … and it will go auotmatically
+… `/inventory?availability=sellable`"*
+
+**Read before building, because most of it already existed.** Six things were asked for and
+three of them have run themselves since §220 and §222:
+
+* a run that meets a password files the number `locked_2fa` (`outcomes._TWO_FA`), and
+  `twofa_waiting` is an *or* over `locked_2fa` and `waiting` (`inventory.py:93`), so it lands on
+  that page already — `+584248712668` did exactly this at 21:54Z tonight;
+* `cloud_password.sweep()` picks it up hourly and queues the reset with nobody clicking
+  (`clear_cloud_passwords_automatically` defaults **True**, and this installation has no
+  override);
+* Telegram's *ok* clears the flag, sets **sellable** and queues a re-verification.
+
+The **import** half is indirect and stays that way: the importer cannot see a cloud password at
+all — the sidecar's `twoFA` is the only source and a rebuilt one is blank (§209) — so it is
+`verify_account` asking Telegram afterwards that writes `locked_2fa` (`verification.py:78`).
+One verification later, not at import, and inventing anything earlier would be a guess about
+Telegram's own state.
+
+So what was actually missing was three things.
+
+**The clear was not in the workflow at all.** *Clear all data* was a drawer button and nothing
+else; tonight's nine `scrub_account` tasks were all queued by hand. It now runs on **Telegram's
+*ok***, not on arrival — the operator's own call when asked. The reasoning is the one this
+repository keeps making about irreversible steps: a number parked in *2FA Waiting* has not come
+back yet, the next attempt may be refused again or answered with a freeze (§224), and photos,
+contacts and chats do not come back. On the *ok* the account is about to be offered, so the
+clear is the last step before it goes out. It goes through `scrubbing.queue` — the drawer's own
+door — so it dedupes against an unfinished clear, writes the audit line and refuses the states a
+clear must never touch. **A clear that cannot be queued never un-does the reset**: Telegram has
+already removed the password by then, and a `ConflictError` is logged rather than raised, because
+retrying the task would ask Telegram to remove a password that is already gone.
+
+**The row said nothing.** The selling path has written the buyers' own sentences onto `notes`
+since §158; this path wrote none, so an account left *Active Stock* for a week and came back with
+the whole story in the audit trail and the task table — neither of which is a column on Inventory.
+`_note` appends one dated line in the shape every other note on the row uses, on both ends: the
+park (*reset requested; Telegram completes it at …*) and the release. Appended, never assigned —
+the rule §198 came out of.
+
+**The *Ready* column drew a dash.** `readyKey` returned `""` for anything not `sellable`, which
+is right for stock set aside and wrong for a number that is mid-workflow with a date on it.
+A row whose `waiting_until` is set now reads **`in 2d 4h`** — two units, because a countdown is
+read to decide whether to wait and "2d" against "2d 23h" is a working day apart. It is `info`
+blue, which is already this column's colour for a clock rather than a fault (*shared* earns it
+for the same reason), and the page's own 60-second ticker makes it count down rather than go
+stale. Keyed on `waiting_until`, so a row filed dead or frozen keeps its dash — those are not
+coming back, and a countdown would promise that they are.
+
+**3 new tests**, two watched fail first; the third — *a number still waiting is not cleared* —
+passed on the first run because nothing queued a clear at all, and is kept as the guard on the
+half of the decision that says *not yet*.
+
+## §230 — The tables: a note that can be read, and *Rows* back on the bar · 2026-09-15
+
+**Asked**, twice, while §229 was being built: *"all pages table have Note column - increase this
+column widths … if need use newline but need to show full note properly"*, then on seeing it
+*"too much big that filed fix the width … if the note too much big then must be show with new
+line"*. And: *"every table top right side have paginations add them for select to how many row
+are show 50, 100, 200, All this options downarrow iocns with list"*.
+
+**The Note cell showed one line of six.** A multi-line note drew its *newest* line with a `+5`
+beside it, truncated to 150px. That was a workaround for a real data-loss bug rather than a
+choice: the cell was an `<input>`, an `<input>` has no newlines, the browser strips them out of
+`value`, and `commit` fires on blur whenever the draft differs — so clicking through a two-line
+note and clicking away saved the flattened version over the real one. The answer at the time was
+to make multi-line notes read-only.
+
+A `<textarea>` **preserves** newlines, so it removes the cause rather than the symptom. The cell
+now reads as wrapped text and edits on click, **Enter saves and Shift+Enter starts a line**, and
+every note is editable again — multi-line ones included. §229 is why it came to a head: the
+cloud-password path files its own two lines, on top of what a run files about each number (D73).
+
+**220px, and length answered by height.** 150 cut the note off and 300 was wider than the
+operator wanted to give it; 220 is about thirty characters a line. The cell carries the same
+number as a `max-width` of its own, because the table sets `width` and `minWidth` but no
+maximum — in an auto-layout table `width` is a suggestion, and one long note would otherwise
+widen the column for all fifty rows. The Quarantine page's *What happened* lost its `ellipsis`
+for the same reason: it is the one sentence saying why a file is on that page, and it was being
+cut at whatever width the fixed columns left over.
+
+***Rows* came back out of the *View* menu.** §218 put it there on the reasoning that
+rows-per-page is a view preference and belonged beside density and striping. In use it is the
+one item under that glyph an operator reaches for repeatedly, and burying a repeated action two
+clicks deep is the friction the standing brief is about. It is on the toolbar's right now, left
+of *View* — **out of the menu, not in both places**, because a control with two homes is one
+whose state you have to go and check.
+
+**50 · 100 · 200 · All**, at the operator's request. 25 went: nothing had chosen it. ***All* is
+a real number, not a sentinel** — everything downstream of it is a number, and a sentinel would
+have to be translated back into one at each step. It is `MAX_PAGE_SIZE = 2000`, and the two
+lists whose tables offer the control were raised to it: `inventory.list_accounts` and the
+Activity log both clamped at 200, which is what *All* would have quietly meant on a
+1,157-account inventory. **The other ten clamps keep 200** — a bound nothing can reach is a
+bound with no reason to move. It stays a bound rather than becoming "no limit" because the
+table is not virtualised, so the page size is a DOM size, and a page past two thousand rows is
+better read as the CSV export both Inventory and Sales already offer.
+
+## The worker re-claims a task that is still running · found 2026-09-15, **not fixed**
+
+Found while watching the operator's own queue drain after a restart, and recorded here because
+it cost the reset above forty minutes on the night it was built.
+
+Nine tasks were parked on a locked vault — correctly, `worker.py:1156` gives the attempt back
+and the comment beside it explains why. The operator unlocked, and the queue **did not drain**.
+
+`LEASE_SECONDS = 300`, and these scrubs are longer than that: `#4000` cleared 950 chats and ran
+about nine minutes. `_claim` skips a `LEASED` row only while `lease_until > now`
+(`worker.py:964`), and **nothing renews a task's lease while its work runs** — the account lease
+is renewed, the task lease is not. So a slow task is re-claimed by its own worker: `#3996` was
+re-claimed at 22:16:22 and its attempts went 1 → 2 → 3, one short of `dead`, while it was still
+running. It also occupies a slot in a lane two wide.
+
+Not fixed tonight because it is a scheduler change and this session's commits are the operator's
+own two requests. Filed in `docs/TODO.md` under *Now*. The shape of the fix is a heartbeat that
+extends `lease_until` from inside `_execute`, the same way the account lease is already kept
+alive — not a longer `LEASE_SECONDS`, which only moves the number at which it happens.

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from ...config import MAX_PAGE_SIZE
 from ...domain.errors import ValidationError
 from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
@@ -145,7 +146,7 @@ def audit_log(
 
     total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     page = max(1, page)
-    page_size = max(1, min(page_size, 200))
+    page_size = max(1, min(page_size, MAX_PAGE_SIZE))
     rows = session.scalars(
         stmt.order_by(AuditEvent.at.desc(), AuditEvent.id.desc())
         .offset((page - 1) * page_size)

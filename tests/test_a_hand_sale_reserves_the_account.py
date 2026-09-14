@@ -390,3 +390,62 @@ def test_starting_and_cancelling_are_both_on_the_record(sellable) -> None:
         )
 
     assert {"sale.started_manually", "sale.cancelled_manually"} <= actions
+
+
+# ------------------------------------------------- looking costs nothing (§221)
+
+
+def test_looking_at_a_hand_sale_reserves_nothing(sellable) -> None:
+    """Reading the state and the preview must leave the account exactly as they found it.
+
+    The drawer takes its reservation when the operator *commits* — copies the number, reads a
+    code, signs the other devices out, records the sale — and not when it opens, because on
+    this installation the operator opened it **25 times and cancelled 20**, four different
+    numbers inside eighty seconds, using it to see what a number was worth. Every one of those
+    looks used to move the account to `offered`, write an offer and two audit rows, and queue a
+    Telegram sign-out.
+
+    That is a property of the two *reads*, so it is pinned here: whatever the drawer does on
+    open, these two answers cost nothing.
+    """
+    state = sellable.get(f"/api/v1/accounts/{PHONE}/manual-sale")
+    preview = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale/preview",
+        json={"buyer": "tglion", "sign_out": False},
+        headers=CSRF,
+    )
+
+    assert state.status_code == 200 and state.json() is None, "no sale is open"
+    assert preview.status_code == 200
+    assert _availability() is Availability.SELLABLE, "still in the pool, still offerable"
+    with session_scope() as session:
+        assert session.scalars(select(Offer).where(Offer.account_phone == PHONE)).all() == []
+        started = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "sale.started_manually")
+        ).all()
+        tasks = [t.kind for t in session.scalars(select(Task))]
+    assert started == [], "nothing was recorded as a sale beginning"
+    assert "end_other_sessions" not in tasks, "and nothing was asked of Telegram"
+
+
+def test_the_reservation_is_what_reaches_telegram(sellable) -> None:
+    """The control, and the reason the drawer waits for a commit.
+
+    `start` queues the possession sign-out (**D57**) — so everything before it has to be a
+    read, or a look at a shared number signs the operator's other devices out of it.
+    """
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        account.other_sessions = 2
+        account.session_created_at = utcnow() - timedelta(days=3)
+        session.scalar(select(Buyer).where(Buyer.key == "tglion")).requires_sign_out = True
+    from app.server.services import app_settings
+
+    with session_scope() as session:
+        app_settings.set_value(session, "sole_possession_before_handover", True, actor="test")
+
+    _start(sellable)
+
+    with session_scope() as session:
+        tasks = [t.kind for t in session.scalars(select(Task))]
+    assert "end_other_sessions" in tasks, "the commit is what dials Telegram"

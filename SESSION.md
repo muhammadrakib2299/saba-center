@@ -19340,3 +19340,57 @@ made it **vanish from the tab being read and reappear under another one further 
 
 `[!]` **Not seen on screen.** The app is not running; this is verified by the compiler, by the
 tests and by the rehearsal against a copy of the real database. Worth one look at the tab bar.
+
+## §221 — Looking at a hand sale stops costing one · 2026-09-15
+
+**From the operator's standing brief** (2026-09-15: *"minimize the manual work … prevent
+invalid, conflicting, duplicate, or potentially destructive actions … make destructive or
+irreversible actions difficult to trigger accidentally"*), and found by **measuring the audit
+log** rather than by reading screens: 647 operator actions over eight days, and the shape of
+them says where the work goes.
+
+**25 hand sales started, 20 cancelled** — most within one or two seconds of opening, four
+different numbers inside eighty seconds at one point. The operator was not abandoning sales;
+they were **browsing**, because the drawer is the only place that says what a number is worth
+and whether it is ready.
+
+Each of those looks cost:
+
+* the account moved to `offered`, out of the sellable pool and out of a run's reach;
+* an `offers` row — **19 of the 25 `manual` offers on this machine never became a sale**, and a
+  stray `manual` offer is precisely what §210's incident was made of;
+* two audit rows, `sale.started_manually` and `sale.cancelled_manually`;
+* a `cancel` round trip on the way out;
+* and a **Telegram sign-out of the account's other devices** — `manual_sales.start` calls
+  `_queue_possession` (**D57**), and `sole_possession_before_handover` defaults to on and is
+  not overridden here. A two-second look at a shared number signed the operator's other devices
+  out of it. It is the likeliest reading of the **21 dead `end_other_sessions` tasks**, the
+  largest dead-task bucket on the machine.
+
+**The fix is where the reservation is taken, not what it does.** Everything the reservation is
+for still holds — a reload keeps the sale, two tabs join one sale, a run's pre-flight cannot
+take the number mid-sale. It is now taken when the operator **commits**: copies the number,
+reads a code, signs the other devices out, or records the sale. Each awaits `ensureReserved()`
+first, so the offer exists before the thing that cites it, and `start` is idempotent so a
+double click costs a round trip and nothing else.
+
+**Nothing was lost to make it lazy.** Resuming, the second tab and the after-a-reload case never
+needed the POST: `watched` is a **read** of the same reservation and was already polling every
+three seconds. The drawer now *adopts* an open sale by reading it (`live = reserve.data ??
+watched.data`), and creates one only on a commit. The client's own note had warned about this
+exact hazard — *"polling a POST that reserves an account is how a refresh quietly takes a number
+out of `sellable`"*.
+
+**This file had already made the same fix one level down.** The sign-out confirmation token
+*"was minting a live token for the destruction of a credential each time — for sales that mostly
+never happened"*, and was moved to the moment the operator confirms. The reservation was that
+same mistake one level up, and is now fixed the same way.
+
+**Two tests**, on the server, pinning the property the drawer now depends on: the state read and
+the preview leave the account `sellable` with no offer, no audit row and nothing asked of
+Telegram; and the control — `start` **is** what queues the possession sign-out, which is why
+everything before it has to be a read. `tsc -b --force` and `npm run build` clean; there is no
+web test framework here, so the browser half is guarded by the compiler and by reading, as
+§213, §218 and §219 were.
+
+`[!]` **Not seen on screen.** The app is not running.

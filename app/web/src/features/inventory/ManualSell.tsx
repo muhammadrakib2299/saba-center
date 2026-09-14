@@ -112,7 +112,33 @@ export function ManualSellDrawer({
    * pre-flight could pick the account up while the operator was mid-sale. The reservation moves
    * the account to `offered` for as long as the drawer is open — which is what `offered` means —
    * and gives it back on close. It is idempotent, so a second tab joins this sale rather than
-   * starting another. */
+   * starting another. All of that still holds — what changed is *when* it is taken.
+   *
+   * **It is taken when the operator commits, not when the drawer opens** (2026-09-15, §221).
+   *
+   * Reserving on open made *looking* cost a sale. On this installation the operator opened the
+   * drawer **25 times and cancelled 20**, most within one or two seconds — four different
+   * numbers in eighty seconds at one point — because the drawer is also the only place that
+   * says what a number is worth and whether it is ready. Every one of those looks moved the
+   * account to `offered`, wrote an `offers` row, wrote two audit rows, and cost a `cancel` on
+   * the way out: **19 of the 25 `manual` offers on this machine never became a sale**, and a
+   * stray `manual` offer is exactly what §210's incident was made of.
+   *
+   * It also queued a **Telegram sign-out** of the account's other devices — `start` calls
+   * `_queue_possession` (**D57**) — so a two-second look at a shared number signed the
+   * operator's other devices out of it.
+   *
+   * This file already made the same fix one level down, for the same reason: the sign-out
+   * confirmation token *"was minting a live token for the destruction of a credential each
+   * time — for sales that mostly never happened"*, and is now minted at the moment the
+   * operator confirms. The reservation is that mistake one level up.
+   *
+   * Nothing is lost. Resuming, the second tab and the after-a-reload case never needed the
+   * POST: `watched` below is a **read** of the same reservation, already polling, and the
+   * client's own note warns that *"polling a POST that reserves an account is how a refresh
+   * quietly takes a number out of `sellable`"*. So the drawer adopts an open sale by reading
+   * it, and creates one only when the operator does something that touches Telegram or the
+   * buyer. */
   const reserved = useRef(false);
   const settled = useRef(false);
   const reserve = useMutation({
@@ -122,10 +148,6 @@ export function ManualSellDrawer({
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
-  useEffect(() => {
-    if (!buyer || reserved.current || reserve.isPending) return;
-    reserve.mutate(buyer);
-  }, [buyer]);
 
   // Closing without recording gives the account back. `cancel` is a no-op once the sale is
   // written (the reservation has a verdict and is no longer open), so this is safe either way.
@@ -167,6 +189,29 @@ export function ManualSellDrawer({
   });
   const otpRequested = watched.data?.stage === "otp_requested";
 
+  /** The reservation this sale has, if it has one: the one this drawer took, or the one it
+   *  adopted by reading. Everything that used to ask `reserve.isSuccess` asks this instead,
+   *  so a sale resumed after a reload reads exactly as the sale that started it did. */
+  const live = reserve.data ?? watched.data ?? null;
+  useEffect(() => {
+    // Adopted counts as ours, which is what it meant before: `close` gives back an open sale
+    // whether this drawer opened it or walked in on it.
+    if (live) reserved.current = true;
+  }, [live]);
+
+  /** Take the reservation now, unless this sale already has one.
+   *
+   *  Idempotent on the server — `manual_sales.start` hands back the existing reservation
+   *  rather than racing a second one — so a double-click costs a round trip and nothing else.
+   *  Every action that touches Telegram or the buyer awaits this first, so the offer exists
+   *  before the thing it is the record of, and the possession sign-out (**D57**) is queued by
+   *  a sale that is actually happening. */
+  const ensureReserved = useCallback(async () => {
+    if (live) return live;
+    return reserve.mutateAsync(buyer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, buyer]);
+
   // Noticed once, not on every poll. The toast is the whole notification: the operator is
   // usually in their Telegram when this fires, and a drawer that has already moved on is the
   // thing they come back to.
@@ -177,7 +222,12 @@ export function ManualSellDrawer({
    * Fire-and-forget: the copy must never wait on a request, and a failed call costs the
    * automatic detection, not the sale. The manual button below is still there. */
   const handedOver = useMutation({
-    mutationFn: () => api.handedOverManualSale(account.phone),
+    // Reserves first: copying the number is the moment the sale starts, so it is the moment
+    // the account should stop being available to a run or a second tab.
+    mutationFn: async () => {
+      await ensureReserved();
+      return api.handedOverManualSale(account.phone);
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] }),
   });
   /* When the number actually went to the buyer.
@@ -193,7 +243,10 @@ export function ManualSellDrawer({
   // D57 — the other devices are signed out before the number goes out. The reservation
   // queues it on its own; this is the button for a second try, or for the policy being off.
   const endSessions = useMutation({
-    mutationFn: () => api.endOtherSessions(account.phone),
+    mutationFn: async () => {
+      await ensureReserved();
+      return api.endOtherSessions(account.phone);
+    },
     onSuccess: () => {
       toast.info("Signing the other devices out", `+${account.phone}`);
       queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] });
@@ -235,6 +288,19 @@ export function ManualSellDrawer({
    * layout, and the one fact only this screen has — whether the buyer has actually asked. */
   const reader = useLoginCode(account.phone);
   const phase = reader.phase;
+  /* Reading a code dials Telegram on this account's own exit, so it is a commit like the
+     others: the sale takes its reservation before the call rather than after it. Wrapped here
+     rather than inside `useLoginCode`, which the account drawer's **Session** tab also uses and
+     where there is no sale to reserve. */
+  const readCode = useCallback(async () => {
+    await ensureReserved();
+    reader.request();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ensureReserved, reader.request]);
+  const saleReader = useMemo(
+    () => ({ ...reader, request: readCode }),
+    [reader, readCode],
+  );
 
   // Resume where the sale actually got to. The reservation carries its stage, and asking for
   // the code is what moves it past `submitting_number` — so a reload that finds it further on
@@ -242,11 +308,11 @@ export function ManualSellDrawer({
   // resume a *code*: codes are never persisted, and pretending one is still in hand would be
   // worse than asking for another.
   useEffect(() => {
-    const stage = reserve.data?.stage;
+    const stage = live?.stage;
     if (!stage || stage === "submitting_number" || phase !== "idle") return;
     reader.markMissed("The buyer had already asked for a code in this sale. Read a fresh one.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reserve.data?.stage]);
+  }, [live?.stage]);
 
   /* ---- recording ------------------------------------------------------- */
   const [price, setPrice] = useState<string>("");
@@ -263,6 +329,10 @@ export function ManualSellDrawer({
     // A sign-out mints its confirmation here and nowhere else — one token, for one attempt the
     // operator has just confirmed, instead of a fresh live token on every preview refetch.
     mutationFn: async () => {
+      // The offer has to exist before the sale that cites it as its idempotency key, and on
+      // the straight-through path — record a sale without reading a code — nothing above has
+      // taken one yet.
+      const reservation = await ensureReserved();
       let token: string | null = null;
       if (willSignOut) {
         token = (await api.manualSalePreview(account.phone, buyer, true)).confirm_token;
@@ -275,7 +345,7 @@ export function ManualSellDrawer({
         confirm_token: token,
         // The reservation is the idempotency key: a double-click or a resent POST replays this
         // sale's own answer rather than booking the number twice.
-        offer_id: reserve.data?.offer_id ?? null,
+        offer_id: reservation?.offer_id ?? null,
       });
     },
     onSuccess: (result) => {
@@ -339,10 +409,11 @@ export function ManualSellDrawer({
         <span className="flex items-center gap-2">
           <span className="font-mono text-ink">+{account.phone}</span>
           <CountryCell iso={account.country_iso} name={account.country_name} dial={account.dial_code} compact />
-          {/* While the drawer is open the account really is `offered` — reserved by this sale.
+          {/* Once the sale is under way the account really is `offered` — reserved by it.
               Saying so is friendlier than showing the raw state and letting the operator wonder
-              who else is selling it. */}
-          {reserve.isSuccess ? (
+              who else is selling it. Before that the row's own state stands, because until the
+              operator commits nothing has been taken and the drawer is a place to look. */}
+          {live ? (
             <span className="text-[11.5px] text-muted">held for this sale</span>
           ) : (
             <Pill value={account.availability} size="sm" dot />
@@ -379,7 +450,10 @@ export function ManualSellDrawer({
           buyers={sellable}
           buyer={buyer}
           onBuyer={setBuyer}
-          locked={reserve.isSuccess}
+          // The buyer is free to change until the sale takes its reservation — which is the
+          // honest lock, since `manual_sales.start` returns the *existing* reservation whatever
+          // `buyer_key` says, so after that a changed picker would be a lie.
+          locked={!!live}
           pending={reserve.isPending}
           preview={shown ?? null}
         />
@@ -439,7 +513,7 @@ export function ManualSellDrawer({
           done={phase === "found"}
           active={step === 2}
         >
-          <CodeStep reader={reader} asked={otpRequested} buyerName={shown?.display_name ?? "the buyer"} />
+          <CodeStep reader={saleReader} asked={otpRequested} buyerName={shown?.display_name ?? "the buyer"} />
           {shown?.twofa_present && (
             <CloudPassword phone={account.phone} stored={shown.twofa_password_stored} />
           )}

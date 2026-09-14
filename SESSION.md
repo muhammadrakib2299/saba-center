@@ -19394,3 +19394,48 @@ web test framework here, so the browser half is guarded by the compiler and by r
 §213, §218 and §219 were.
 
 `[!]` **Not seen on screen.** The app is not running.
+
+## §222 — The cloud-password path runs itself · 2026-09-15
+
+**Asked:** *"complete 2Fa full workflows process atomatically come to in Active stock"*, and
+*"automatically go in 2FA waiting table page"*.
+
+**Every part of that path existed except the first one.** Telegram's date parked the account,
+`possession.sweep` asked again on the day, an *ok* cleared the flag, put the account back
+`sellable` and queued a re-verification. But **nothing started it**: an account that
+verification had just found a password on sat in `locked_2fa` until a person opened its drawer
+and clicked. On this machine that meant five accounts that had never been started down the path
+at all, and then **32 clicks across 19 accounts** once they were.
+
+**`cloud_password.sweep`** is the missing step — hourly, beside the possession sweep, switched
+by **Site Settings → Selling → *Clear a cloud password nobody here holds*** (on by default, for
+the same reason `sole_possession_before_handover` is: it is preparation a sale needs, it is
+reversible until the seventh day, and the alternative is stock in a worklist nobody gets to).
+Nothing dials in the sweep; each account gets its own task. It takes only accounts that are
+`locked_2fa`, `twofa_present` and **have no stored password** — one we hold is not R2's gap.
+
+**It cannot spin, by construction rather than by a counter.** An account leaves `locked_2fa` the
+moment its reset is parked, completed or filed, so it can be picked up here once per outcome.
+
+**Two answers had nowhere to go, and that is what produced the re-clicking.**
+
+* **A frozen account raised.** There is no typed answer — Telethon passes the server's own
+  sentence — so the task burned three attempts and died silently, the account stayed
+  `locked_2fa`, and the button looked exactly as before. **17 dead tasks**, one account clicked
+  six times. It is now **filed as `frozen`** with Telegram's own sentence appended to the note:
+  `AccountDisposition.FROZEN` already reads *"Refused as frozen … or Telegram's own account
+  freeze"*, so the tab, the filter and the Status column needed no new word. Same argument
+  **D69** accepted for `dead` and `banned` — Telegram's verdict is a verdict.
+* **A refusal with a date wrote an audit line and nothing else**, leaving the account
+  `locked_2fa` where the sweep would ask again within the hour against the date Telegram had
+  just named. It now **parks until that date** like any other wait.
+
+**10 new tests**, including the operator's ask stated as one: `locked_2fa` → swept → Telegram's
+seven days → **2FA Waiting** with the date → asked again on the day → *ok* → **Active Stock**,
+re-verified, and nobody clicked anything.
+
+**Two existing tests described the world this replaces** and were rewritten rather than deleted
+— the same shape as §206's nine and §209's five. `test_a_refused_reset_is_written_down_and_
+changes_nothing` was *named* for the fault: "changes nothing" was true, and it was the bug. And
+`VAULT_JOBS` gains `twofa_sweep`, which is the check working as designed — a new vault-dependent
+job joins that set on purpose or waits a cycle after every unlock.

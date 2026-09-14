@@ -139,6 +139,15 @@ JOBS: tuple[Job, ...] = (
         "each person's account are kept; only the per-attempt rows go.",
     ),
     Job(
+        kind="twofa_sweep",
+        every=timedelta(hours=1),
+        payload={},
+        needs_vault=True,
+        description="Start Telegram's seven-day cloud-password removal for stock stuck behind "
+        "a password nobody here holds (D59). The step that was missing: everything after it "
+        "already ran itself. One task per account; nothing dials here.",
+    ),
+    Job(
         kind="possession_sweep",
         every=timedelta(hours=1),
         payload={},
@@ -202,7 +211,10 @@ def rearm_vault_jobs(session: Session) -> list[str]:
 #: Jobs an operator can switch off from Site Settings, and the setting that does it. A job
 #: with no entry here is not optional — nothing in the UI can stop a price sync or a
 #: reconciliation, because a stopped one is indistinguishable from a broken one.
-SWITCHES: dict[str, str] = {"backup": "backup_daily_enabled"}
+SWITCHES: dict[str, str] = {
+    "backup": "backup_daily_enabled",
+    "twofa_sweep": "clear_cloud_passwords_automatically",
+}
 
 
 def enabled(kind: str) -> bool:

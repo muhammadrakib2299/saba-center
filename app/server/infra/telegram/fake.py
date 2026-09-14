@@ -86,6 +86,10 @@ class FakeAccount:
     reset_retry_at: datetime | None = None
     """Make ``reset_cloud_password()`` answer *retry later*, the way Telegram does after a
     decline."""
+    account_frozen: bool = False
+    """Make ``reset_cloud_password()`` raise the way Telegram does on a frozen account — there
+    is no typed answer for it, only the server's own sentence, and on the operator's machine it
+    is what killed all 17 dead reset tasks."""
     detail: str = ""
     retry_after_s: int | None = None
     scrub_fails: str = ""
@@ -293,6 +297,11 @@ class FakeAccountSession:
     async def reset_cloud_password(self) -> PasswordReset:
         self._gateway.calls.append(("reset_cloud_password", self._credential.phone))
         state = self._state
+        if state.account_frozen:
+            raise TelegramError(
+                "You tried to use a method that is not available for frozen accounts "
+                "(caused by ResetPasswordRequest)"
+            )
         if state.reset_retry_at is not None:
             return PasswordReset("retry", until=state.reset_retry_at)
         if not state.cloud_password:

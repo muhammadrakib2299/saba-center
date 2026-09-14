@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     """When true, any destructive Telegram call raises. P0 has none; it stays on."""
 
     sole_possession_before_handover: bool = True
+    #: Start Telegram's seven-day removal of a cloud password nobody here holds, unasked.
+    #: On, for the same reason `sole_possession_before_handover` is: it is preparation a
+    #: sale needs, it is reversible until the seventh day (`cancel_cloud_password_reset`),
+    #: and the alternative is stock sitting in a worklist nobody gets to.
+    clear_cloud_passwords_automatically: bool = True
     """Sign the other devices out of an account before its number goes to a buyer (**D57**).
     Initial value only; Site Settings changes it at runtime."""
 

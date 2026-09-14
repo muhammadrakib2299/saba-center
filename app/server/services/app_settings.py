@@ -249,6 +249,20 @@ DEFINITIONS: tuple[Definition, ...] = (
         env_var="TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER",
     ),
     Definition(
+        key="clear_cloud_passwords_automatically",
+        kind="bool",
+        section="selling",
+        label="Clear a cloud password nobody here holds",
+        description=(
+            "When Telegram says an account has a two-step password the delivery never supplied, "
+            "start Telegram's own seven-day removal for it without being asked (D59). The "
+            "account parks under 2FA Waiting with the date, is asked again on the day, and comes "
+            "back to Active Stock re-verified. Off leaves it in 2FA Waiting for a person to "
+            "start by hand. It never touches a password this app does hold."
+        ),
+        env_var="TGSELL_CLEAR_CLOUD_PASSWORDS_AUTOMATICALLY",
+    ),
+    Definition(
         key="offer_shared_accounts",
         kind="bool",
         section="selling",

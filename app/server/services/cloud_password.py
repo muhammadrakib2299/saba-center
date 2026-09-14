@@ -42,6 +42,24 @@ WAITING_KIND = "twofa_reset"
 #: Telegram's timer, when it gives no date.
 DEFAULT_WAIT = timedelta(days=7)
 
+#: How long a refused reset waits before it is asked again, when Telegram names no date.
+RETRY_WAIT = timedelta(days=1)
+
+#: What Telegram says when the account itself is frozen. There is no typed error for it —
+#: Telethon raises the server's own sentence — so the sentence is what this matches on.
+#:
+#: It is a **verdict, not a failure**: a frozen account will refuse this call for as long as it
+#: is frozen, and asking again is the one thing that cannot help. On this installation it cost
+#: 17 dead tasks and 32 clicks across 19 accounts, one of them clicked six times, because a
+#: dead task is silent and the button that produced it looks identical afterwards.
+FROZEN_MARKERS = ("frozen account", "frozen accounts", "frozen_method_invalid")
+
+
+def is_frozen_refusal(error: BaseException | str) -> bool:
+    """Is this Telegram saying *the account is frozen* rather than *the call went wrong*?"""
+    text = str(error).lower()
+    return any(marker in text for marker in FROZEN_MARKERS)
+
 
 def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
     """One open reset task per account. Says whether this call created it."""
@@ -134,10 +152,31 @@ def _release(phone: str) -> None:
 
 
 async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
-    """Ask Telegram once. *ok* clears the flag and puts the account back; *wait* parks it."""
+    """Ask Telegram once, and give every answer somewhere to go.
+
+    ``ok`` clears the flag and puts the account back · ``wait`` parks it with Telegram's date ·
+    ``retry`` parks it with the date Telegram named for the next attempt · **a frozen account
+    is filed as frozen**, because that answer will not change by being asked again.
+
+    The last two are §222. Before it, ``retry`` audited a line and left the account
+    ``locked_2fa`` — where the hourly sweep would ask again within the hour, ignoring the date
+    Telegram had just given — and a frozen account raised, burned three attempts, died silently
+    and left the button looking exactly as it had before.
+    """
     client = await _open(phone, owner)
     try:
         outcome = await client.reset_cloud_password()
+    except Exception as exc:
+        if not is_frozen_refusal(exc):
+            raise
+        # Telegram's own verdict on the account, which is the same argument **D69** already
+        # accepted for `dead` and `banned`: a fate the operator would otherwise have to read
+        # off a dead task and apply by hand.
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            _file_frozen(session, account, str(exc), actor=owner)
+        log.info("twofa.reset_frozen", phone=phone)
+        return {"phone": phone, "state": "frozen", "until": None}
     finally:
         await client.close()
         _release(phone)
@@ -188,8 +227,88 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
                 entity_id=phone,
                 after={"retry_at": iso_utc(outcome.until), "reason": reason},
             )
-            log.info("twofa.reset_refused", phone=phone, retry_at=outcome.until)
+            # A refusal with a date is a wait like any other, and parking it is what stops the
+            # hourly sweep asking again inside the hour against the date Telegram just named.
+            until = outcome.until or utcnow() + RETRY_WAIT
+            park(session, account, until, actor=owner)
+            log.info("twofa.reset_refused", phone=phone, retry_at=until)
     return {"phone": phone, "state": outcome.state, "until": iso_utc(outcome.until)}
+
+
+def _file_frozen(session: Session, account: Account, sentence: str, *, actor: str) -> None:
+    """Telegram refuses this call on a frozen account: file the fate, with its own words.
+
+    ``AccountDisposition.FROZEN`` already means exactly this — *"Refused as frozen … or
+    Telegram's own account freeze"* — so the tab, the filter and the Status column need no new
+    word, and the account leaves the 2FA worklist it can never come out of on its own.
+    """
+    note = f"{utcnow():%Y-%m-%d %H:%M}Z — Telegram: {sentence.strip()}"
+    account.notes = f"{account.notes.rstrip()}\n{note}" if account.notes else note
+    inventory.set_availability(
+        session,
+        account,
+        Availability.QUARANTINED,
+        reason="Telegram refuses a cloud-password reset on a frozen account",
+        disposition=AccountDisposition.FROZEN,
+        actor=actor,
+    )
+    audit.record(
+        session,
+        action="account.cloud_password_reset_refused",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={"verdict": "frozen", "telegram": sentence.strip()[:300]},
+    )
+
+
+def automatic() -> bool:
+    """Is the app allowed to start a reset on its own? (Site Settings → Selling.)"""
+    from . import app_settings
+
+    return bool(app_settings.value("clear_cloud_passwords_automatically"))
+
+
+def sweep(session: Session, *, limit: int = 25) -> dict:
+    """**Start** the reset for every account stuck behind a cloud password we do not hold.
+
+    The missing first step, and the whole of §222. Everything after it already ran itself —
+    Telegram's date parks the account, `possession.sweep` asks again on the day, an *ok* puts it
+    back sellable and re-verifies it — but *nothing started it*. An account that verification
+    had just found a password on sat in ``locked_2fa`` until a person opened its drawer and
+    clicked, which on this installation meant five accounts that had *never* been started down
+    the path at all, and then 32 clicks across 19 accounts once they were.
+
+    Nothing dials here: each account gets its own task, exactly as the possession sweep does.
+
+    Self-limiting by construction. An account leaves ``locked_2fa`` the moment its reset is
+    parked, completed or filed as frozen, so a number can only be picked up here once per
+    outcome — there is no retry counter to keep, and no way for this to spin.
+    """
+    if not automatic():
+        return {"queued": [], "skipped": "switched off"}
+
+    candidates = session.scalars(
+        select(Account)
+        .where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.LOCKED_2FA,
+            Account.twofa_present.is_(True),
+            # A password we *hold* is not this problem: the account can be signed into, and
+            # `R2`'s gap is about the ones nobody here has.
+            Account.twofa_password_enc.is_(None),
+        )
+        .order_by(Account.id)
+        .limit(limit)
+    ).all()
+
+    queued: list[str] = []
+    for account in candidates:
+        if queue_reset(session, account, reason="the hourly sweep found a password in the way"):
+            queued.append(account.phone)
+    if queued:
+        log.info("twofa.sweep", queued=len(queued))
+    return {"queued": queued, "skipped": ""}
 
 
 def park(session: Session, account: Account, until: datetime, *, actor: str) -> None:

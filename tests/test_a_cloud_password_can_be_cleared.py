@@ -131,7 +131,17 @@ async def test_the_sweep_asks_again_on_the_day_and_the_ok_puts_it_back(selling_w
 
 
 @pytest.mark.asyncio
-async def test_a_refused_reset_is_written_down_and_changes_nothing(selling_world) -> None:
+async def test_a_refused_reset_waits_for_the_date_it_was_given(selling_world) -> None:
+    """**Rewritten by §222**, which is the point of it.
+
+    This test used to be called *"…and changes nothing"*, and asserted that a refusal left the
+    account exactly where it was. That was true and it was the fault: the account stayed
+    `locked_2fa`, where the hourly sweep would ask again within the hour — against the very
+    date Telegram had just named — and where the drawer's button looked as inviting as it had
+    a second earlier. A refusal with a date is a wait, so it waits.
+
+    What has not changed: the audit line, the password still standing, and nothing sold.
+    """
     _lock()
     state = selling_world.accounts[SELL_PHONE]
     state.cloud_password = True
@@ -141,7 +151,10 @@ async def test_a_refused_reset_is_written_down_and_changes_nothing(selling_world
 
     assert result["state"] == "retry"
     account = _account()
-    assert account.availability is Availability.LOCKED_2FA and account.twofa_present is True
+    assert account.twofa_present is True, "the password is still there"
+    assert account.disposition is AccountDisposition.WAITING
+    assert account.waiting_kind == cloud_password.WAITING_KIND
+    assert abs((account.waiting_until - state.reset_retry_at).total_seconds()) < 5
     with session_scope() as session:
         actions = [e.action for e in session.scalars(select(AuditEvent))]
     assert "account.cloud_password_reset_refused" in actions

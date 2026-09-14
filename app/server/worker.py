@@ -518,6 +518,16 @@ async def _cancel_cloud_password_reset(payload: dict[str, Any]) -> dict[str, Any
     return await cancel_task(str(payload["phone"]), owner=worker_id())
 
 
+@handler("twofa_sweep")
+def _twofa_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: queue the cloud-password reset for every account stuck behind one (**D59**).
+    Nothing dials here — each account gets its own task."""
+    from .services.cloud_password import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("possession_sweep")
 def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: release the Waiting accounts whose day is up, and queue the reset for every

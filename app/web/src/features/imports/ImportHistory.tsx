@@ -41,6 +41,21 @@ export function ImportHistory({
 
   const columns: Column<ImportSummary>[] = [
     {
+      key: "batch",
+      header: "Batch",
+      title: "The delivery's own number — what every other screen, report and log line calls it.",
+      width: "68px",
+      sortable: true,
+      value: (row) => row.id,
+      // Asked for 2026-09-15. The number was on the row object all along and on no column: the
+      // report modal is reached by clicking the row, the report CSV is named for it, the
+      // quarantine rows cite it and `GET /imports/{id}` is the whole API — so *import #11* was
+      // the app's own way of naming a delivery, and the one screen listing deliveries never
+      // said it. Two runs of the same folder on the same day are otherwise told apart only by
+      // a clock, which is a worse handle than a number that never repeats.
+      render: (row) => <span className="font-mono tabular-nums text-muted">#{row.id}</span>,
+    },
+    {
       key: "when",
       header: "Date & time",
       width: "168px",

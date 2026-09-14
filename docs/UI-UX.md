@@ -2253,3 +2253,16 @@ on panels, one step tighter throughout); white-on-colour text in the night theme
 a country whose figures the mono cannot set (Plex Mono covers Latin, Cyrillic and Greek, which is
 every buyer and every number seen so far); or a table where 92% headings prove too tight. Each of
 those is one token.
+
+
+### The Imports history names the delivery · 2026-09-15
+
+Asked for by hand: *"in import page history table, add import batch number also in to show in
+history table colum"*. Added as the leading **Batch** column, `#11`, monospace and sortable.
+
+The number was on the row object the whole time and on no column, while the rest of the app used
+it as the delivery's name: the report modal, `report.csv`, the quarantine rows that cite it, and
+`GET /imports/{id}` — the whole API for a delivery. So *import #11* was already the app's own way
+of referring to one, and the single screen that lists deliveries was the only place that would
+not say it. Two runs of the same folder on the same day were otherwise told apart by a clock
+alone, which is a worse handle than a number that never repeats.

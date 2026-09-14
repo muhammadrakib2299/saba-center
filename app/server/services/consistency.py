@@ -1,0 +1,280 @@
+"""Does the database still agree with itself? (§225)
+
+Every fault this project has chased has the same shape: **two rows that disagree, and nothing
+looking.** §207 was a sale the buyer had answered and the books never heard. §210 was a hand
+sale booked against the wrong buyer while the right buyer's offer sat beside it with no sale on
+it. §220 was a *Waiting* row with no date, invisible to the only job that releases one. §224 was
+nineteen dead tasks carrying a verdict nobody had filed.
+
+Each was found by a person reading a rehearsal, days or weeks later. This module is that reading,
+written down, so it happens nightly instead of when somebody happens to look.
+
+**Two rules, and they are what keep this from becoming a second source of bugs.**
+
+*It reports; it does not repair.* A check that quietly rewrites rows is a check whose mistakes
+are invisible. The one exception is :data:`SAFE_TO_REVERIFY`, and it is not a repair — it queues
+a **question to Telegram**, whose answer is what the books already treat as authoritative
+(**D41**, **D69**).
+
+*Every check names the fix.* A finding an operator cannot act on is a worry with no exit, which
+is the rule `services/notifications` opens with and the one this has to keep too.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from ..domain.states import AccountDisposition, Availability
+from ..infra.db import utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Offer, Sale
+from . import inventory
+
+log = get_logger("consistency")
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One disagreement, in the operator's words, with the screen that settles it."""
+
+    key: str
+    label: str
+    count: int
+    fix: str
+    phones: list[str] = field(default_factory=list)
+    money: bool = False
+    """Whether this one is about the ledger. Money findings lead the report."""
+
+
+#: The fates Telegram's own answer is allowed to end.
+#:
+#: ``inventory.SESSION_FATES`` already says why: *dead* and *banned* are statements about the
+#: **session**, so a number that signs in again is not dead any more and the row must stop
+#: saying it is. Every other fate outranks a fresh sign-in — a *frozen* account is one a buyer
+#: refused, and a live session is not the buyer changing its mind.
+SAFE_TO_REVERIFY = inventory.SESSION_FATES
+
+#: How stale a verification has to be before a *sellable* account is worth asking about again.
+#: Longer than the readiness check's own staleness window on purpose: this is the backstop, not
+#: the routine, and it should not queue work the ordinary sweep is already doing.
+LONG_STALE = timedelta(days=30)
+
+
+def check(session: Session) -> list[Finding]:
+    """Every check, newest concern first. Reads only."""
+    now = utcnow()
+    out: list[Finding] = []
+
+    # ---------------------------------------------------------------- the ledger
+    #
+    # A sale is the one row here that is money. Each of these was a real incident.
+
+    orphan_sales = session.scalar(
+        select(func.count(Sale.id)).where(
+            Sale.offer_id.is_not(None),
+            ~select(Offer.id).where(Offer.id == Sale.offer_id).exists(),
+        )
+    )
+    if orphan_sales:
+        out.append(
+            Finding(
+                "sale_without_offer",
+                "Sales whose offer has gone",
+                orphan_sales,
+                "The offer a sale cites is its evidence. Restore from a backup before acting.",
+                money=True,
+            )
+        )
+
+    sold_no_offer = session.scalars(
+        select(Account.phone).where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.SOLD,
+            Account.sold_offer_id.is_(None),
+        )
+    ).all()
+    if sold_no_offer:
+        out.append(
+            Finding(
+                "sold_without_offer",
+                "Sold accounts that name no offer",
+                len(sold_no_offer),
+                "Sales → Reconcile rebuilds the link from the buyer's own chat.",
+                list(sold_no_offer[:25]),
+                money=True,
+            )
+        )
+
+    # ------------------------------------------------------------------ the stock
+
+    # **The one the operator is living with.** 11 accounts on this installation read
+    # `disposition = dead` while the app's own last verification says the session is `alive`,
+    # eight of them with `verify_result = alive`. With no sellable stock at all, these are the
+    # only candidates on the machine — and the fate says the opposite of the measurement.
+    contradicted = session.scalars(
+        select(Account.phone).where(
+            Account.deleted_at.is_(None),
+            Account.disposition.in_(list(SAFE_TO_REVERIFY)),
+            Account.liveness == "alive",
+        )
+    ).all()
+    if contradicted:
+        out.append(
+            Finding(
+                "fate_contradicts_liveness",
+                "Set aside as dead, but the session still signs in",
+                len(contradicted),
+                "Re-verified automatically — Telegram's answer decides (D41, D69).",
+                list(contradicted[:25]),
+            )
+        )
+
+    stranded = session.scalars(
+        select(Account.phone).where(
+            Account.deleted_at.is_(None),
+            Account.disposition == AccountDisposition.WAITING,
+            Account.waiting_until.is_(None),
+        )
+    ).all()
+    if stranded:
+        out.append(
+            Finding(
+                "waiting_without_a_date",
+                "Waiting for ever",
+                len(stranded),
+                "Nothing releases a Waiting row with no date. Set a date or release it.",
+                list(stranded[:25]),
+            )
+        )
+
+    never = session.scalar(
+        select(func.count(Account.id)).where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.SELLABLE,
+            or_(
+                Account.last_verified_at.is_(None),
+                Account.last_verified_at < now - LONG_STALE,
+            ),
+        )
+    )
+    if never:
+        out.append(
+            Finding(
+                "sellable_but_unproven",
+                "Sellable, but not checked this month",
+                never,
+                "Inventory → select → Verify, or wait for the twice-daily sweep.",
+            )
+        )
+
+    # A lease nobody is holding. `recover_stale_leases` clears these at startup, so one seen
+    # here means a process is either running or died since — worth saying, never worth fixing
+    # from a read-only pass.
+    stale_leases = session.scalar(
+        select(func.count(Account.id)).where(
+            Account.deleted_at.is_(None),
+            Account.lease_owner.is_not(None),
+            Account.lease_until < now,
+        )
+    )
+    if stale_leases:
+        out.append(
+            Finding(
+                "lease_outlived_its_holder",
+                "Accounts held by a process that is gone",
+                stale_leases,
+                "Restart the app; startup recovery gives them back.",
+            )
+        )
+
+    # An account offered to a buyer with no open offer behind it — the shape a hand sale left
+    # when the drawer was closed without cancelling, before §221 stopped reserving on open.
+    dangling = session.scalars(
+        select(Account.phone).where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.OFFERED,
+            ~select(Offer.id)
+            .where(
+                and_(
+                    Offer.account_id == Account.id,
+                    Offer.settled_at.is_(None),
+                )
+            )
+            .exists(),
+        )
+    ).all()
+    if dangling:
+        out.append(
+            Finding(
+                "offered_with_no_open_offer",
+                "Offered, with nothing offering it",
+                len(dangling),
+                "Release them from Inventory; no buyer is waiting on these.",
+                list(dangling[:25]),
+            )
+        )
+
+    return out
+
+
+def sweep(session: Session, *, limit: int = 50) -> dict:
+    """The nightly pass: report everything, and ask Telegram about the one safe case.
+
+    Queueing a verification is not a repair. It is the question the books already treat as
+    authoritative, and its answer files the fate either way — the account signs in and stops
+    being dead, or Telegram refuses and **D69** writes the same fate back with its own sentence
+    on it. Either outcome is better than a row that disagrees with itself for ever.
+    """
+    from ..worker import enqueue
+
+    findings = check(session)
+    queued: list[str] = []
+
+    for finding in findings:
+        if finding.key != "fate_contradicts_liveness":
+            continue
+        rows = session.scalars(
+            select(Account)
+            .where(
+                Account.deleted_at.is_(None),
+                Account.disposition.in_(list(SAFE_TO_REVERIFY)),
+                Account.liveness == "alive",
+            )
+            .limit(limit)
+        ).all()
+        for account in rows:
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": account.phone},
+                # One question per account per day, however often this runs.
+                idempotency_key=f"consistency:verify:{account.phone}:{utcnow():%Y%m%d}",
+                account_id=account.id,
+            )
+            queued.append(account.phone)
+
+    if findings:
+        log.info(
+            "consistency.swept",
+            findings=len(findings),
+            queued=len(queued),
+            keys=",".join(f.key for f in findings),
+        )
+    return {
+        "findings": [
+            {
+                "key": f.key,
+                "label": f.label,
+                "count": f.count,
+                "fix": f.fix,
+                "phones": f.phones,
+                "money": f.money,
+            }
+            for f in findings
+        ],
+        "queued": queued,
+    }

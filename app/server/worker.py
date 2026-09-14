@@ -518,6 +518,15 @@ async def _cancel_cloud_password_reset(payload: dict[str, Any]) -> dict[str, Any
     return await cancel_task(str(payload["phone"]), owner=worker_id())
 
 
+@handler("consistency_sweep")
+def _consistency_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Nightly: does the database still agree with itself? (§225)"""
+    from .services.consistency import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("triage_dead_tasks")
 def _triage_dead_tasks(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: file the verdicts, retry the transient, leave the rest (§224)."""

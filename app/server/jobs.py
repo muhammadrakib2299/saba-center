@@ -139,6 +139,16 @@ JOBS: tuple[Job, ...] = (
         "each person's account are kept; only the per-attempt rows go.",
     ),
     Job(
+        kind="consistency_sweep",
+        every=timedelta(hours=24),
+        payload={},
+        needs_vault=False,
+        description="Ask whether the database still agrees with itself: sales without their "
+        "offer, stock set aside as dead that still signs in, Waiting rows with no date. "
+        "Reports; the one thing it acts on is re-verifying, which asks Telegram rather than "
+        "deciding here (D41, D69).",
+    ),
+    Job(
         kind="triage_dead_tasks",
         every=timedelta(hours=1),
         payload={},

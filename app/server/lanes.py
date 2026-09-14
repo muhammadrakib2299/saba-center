@@ -158,6 +158,7 @@ LANES: tuple[Lane, ...] = (
                 # failure and not a default (§222, §224).
                 "twofa_sweep",
                 "triage_dead_tasks",
+                "consistency_sweep",
                 "reconcile_buyer",
                 "reconcile_all",
                 "release_abandoned_sales",

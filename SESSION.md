@@ -19562,3 +19562,42 @@ being stranded, and §224 now gives it the true reason it was never going to cle
 
 **9 new tests.** The one that matters most asserts what the sweep does *not* do: the dead row
 stays dead, with its error and its attempt count, because it is evidence.
+
+## §225 — Does the database still agree with itself? · 2026-09-15
+
+**Asked:** correctness and stock verification, made better.
+
+Every fault this project has chased has one shape: **two rows that disagree, and nothing
+looking.** §207 was a sale the buyer had answered and the books never heard. §210 was a hand sale
+booked against the wrong buyer while the right buyer's offer sat beside it with no sale on it.
+§220 was a *Waiting* row with no date. §224 was nineteen dead tasks carrying a verdict nobody had
+filed. **Every one was found by a person reading a rehearsal, days later.**
+
+`services/consistency.py` is that reading, written down and run nightly. Seven checks today:
+sales whose offer has gone · sold accounts naming no offer · **stock set aside as dead that still
+signs in** · Waiting rows with no date · sellable stock unproven for a month · leases outliving
+their process · accounts `offered` with nothing offering them.
+
+**Two rules, and they are what stop this becoming a second source of bugs.**
+
+*It reports; it does not repair.* A check that quietly rewrites rows is a check whose mistakes
+are invisible. There is one exception and it is not a repair: for a fate that **Telegram's own
+answer is allowed to end** — `inventory.SESSION_FATES`, which is `dead` and `banned` and is read
+rather than copied — it queues a **verification**. That is the question the books already treat
+as authoritative (**D41**, **D69**), and its answer files the fate either way: the account signs
+in and stops being dead, or Telegram refuses and writes the same fate back with its own sentence
+on it. A *frozen* account is deliberately not re-verified: a live session is not the buyer
+changing its mind.
+
+*Every finding names the fix.* The rule `services/notifications` opens with — *"a notification
+you cannot act on is a worry with no exit"* — applied to a report.
+
+**Rehearsed on a copy of the live database: one finding, and it is the one that matters.**
+**11 accounts read `dead` while their own last verification says the session is alive**, eight
+of them with `verify_result = alive` — and this machine has **no sellable stock at all**, so
+these are the only candidates on it. Eleven verifications queued, one per account per day. The
+ledger came back clean: no orphan sales, no sold account without its offer, no stranded Waiting
+row, no dangling offer.
+
+**8 new tests**, including the two that pin the rules: the sweep leaves the account exactly where
+it found it, and a frozen fate is not re-verified.

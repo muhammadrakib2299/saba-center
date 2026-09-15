@@ -113,6 +113,12 @@ def _diagnostics(session: Session) -> dict:
     except Exception:  # pragma: no cover
         out["worker_heartbeat_at"] = None
     try:
+        from ...worker import claim_stall
+
+        out["worker_stall_reason"] = claim_stall()
+    except Exception:  # pragma: no cover
+        out["worker_stall_reason"] = ""
+    try:
         out["schema_revision"] = current_revision()
     except Exception:  # pragma: no cover
         out["schema_revision"] = None

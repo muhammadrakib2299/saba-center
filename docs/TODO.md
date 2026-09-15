@@ -1032,6 +1032,15 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
       the observation was made on a live queue with an import-era backlog beside it — but it
       was real enough to write down.
 
+      **§235 has a candidate, not an answer.** The obvious suspect is ruled out on timing: the
+      `exclude_ids` crash began at 00:58Z, and `#3996` was observed at 22:54Z the evening
+      before, on the pre-§231 build. What fits instead is that **the second slot was never
+      idle** — §231's own finding is that the re-claim *"held a second slot in a lane two
+      wide"*, so both slots were `#3996`, and an observer seeing one task would read the
+      second slot as free. If that is it, the eight passed over were a full lane behaving
+      correctly and there is nothing here to fix. Worth ten minutes against the reproduction
+      above before anyone spends longer.
+
 
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey
       security identity was rotated at kookeey.net on 2026-08-29 (both halves; the pass that sat

@@ -1073,7 +1073,11 @@ GET    /health                   version, safe mode, vault, worker, queue depth,
                                  with) and `open_quarantine` (in **numbers**, not files);
                                  since **D61** also `worker_heartbeat_at` (the scheduler's
                                  last tick), `schema_revision`, `db_size_bytes`,
-                                 `disk_free_bytes`, `backups_count`, `last_backup_at`
+                                 `disk_free_bytes`, `backups_count`, `last_backup_at`;
+                                 since **§235** `worker_stall_reason` — why the worker is
+                                 not claiming, empty when it is. Note that `worker_running`
+                                 means *taking work*, not *process alive*: a loop whose
+                                 every claim raises is alive and is reported `false`
 GET    /jobs                     every scheduled job with its age and whether it is due
 GET    /tasks/{id}               one task's state, result and `acknowledged_at` — what the
                                  UI polls

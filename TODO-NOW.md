@@ -9,6 +9,52 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## Where this stands — 2026-09-15, ~07:30 local (the session after §234)
+
+**§235 is committed on `main`.** It was not planned work: the operator reported the app doing
+nothing at all, and the cause was §231, four commits back.
+
+`[x]` **The queue was dead for two hours and nine minutes.** §231 added `exclude_ids` to
+`claim_one` and to `_fill`, and not to `_claim`/`_claim_in` between them — so **every** claim
+raised `TypeError` before reaching the database, on every pass, from 00:58 to 01:23. Nothing was
+claimed in that window: not imports, not runs, not verification, not the 2FA path. Three lines
+to fix. The operator's import ran **1.4 seconds** after the restart: 15 found, **14 imported**,
+1 quarantined.
+
+`[x]` **The gate that was owed would have caught it.** This was checked rather than assumed:
+restore the §231 signature and `test_two_workflows_run_at_the_same_time.py` turns **six red**.
+The suite was never the gap — it was simply never run, which the previous checkpoint said in
+those words. **The full-suite gate is the one rule in this file that has now cost real money.**
+
+`[x]` **Every health signal read green over it**, which is what turned a three-line bug into two
+hours. `worker_running` asked only whether the asyncio task was `done()`, and a loop that
+catches its own exception never is; the heartbeat kept ticking because the scheduler runs
+outside the claim. The import panel therefore said *"busy with 110 other jobs"* about a worker
+busy with none. `worker_running` is now false after ten consecutive failed claims (~5s, one
+failure is a locked database and recovers), `worker_stall_reason` carries the error, and the
+crash log is throttled to 1-in-120 — §231 wrote **~14,000** identical lines. **No frontend
+change:** the panel already had *"Queued, but nothing is running it"* and could never reach it.
+
+`[x]` **The outage backlog no longer compounds.** The worker came back to 108 pending, ~94 of
+them duplicates — **51 `sync_price_channels`**. A due job whose last copy is still `PENDING` is
+not enqueued again (`LEASED` still is: that is a real second run).
+
+`[x]` **Task 3996 answered.** The previous checkpoint asked whether anything still sits above
+its `max_attempts`. One row does, and it is the §231 artefact itself — `scrub_account`, 5/3,
+dated the previous evening, long since `done`. Nothing new has joined it.
+
+**Health:** `ruff` · `ruff format` clean. **No migration** — head is still `d4e9b3a71c58`.
+**12 new tests across 3 files**, all watched red first.
+
+`[!]` **The full suite is running now and is the gate on this.** Group 1/7 was green (219
+passed) before the last two files landed, so it needs the one clean end-to-end run that §231
+never got. `scripts/run_suite_chunked.py > run.suite.log` — **not** piped through `tail`.
+
+`[!]` **The app was restarted mid-session** to pick up the claim fix, and needs one more restart
+to pick up the stall reporting and the scheduler guard, which landed after it came up.
+
+---
+
 ## Where this stands — 2026-09-15, ~05:30 local (the session after §228)
 
 **Six sections landed: §229 – §234**, all on `main`, all asked for by the operator while the

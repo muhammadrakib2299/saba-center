@@ -254,7 +254,25 @@ WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
 def worker_is_running() -> bool:
-    return _worker_task is not None and not _worker_task.done()
+    """Is there a worker *taking work* — not merely a worker-shaped object that exists.
+
+    The second half is new, and it is the whole lesson of §231. ``_worker_task`` being alive
+    was the entire test, and a loop whose every claim raises is alive by that measure: it
+    catches, logs, sleeps half a second and tries again, for ever. For two hours this function
+    answered ``True`` about a worker that had not claimed a single task since midnight, and
+    every screen that asks it repeated the lie in its own words — the import panel said the
+    worker was *"busy with 110 other jobs"* when it was busy with none of them.
+
+    A claim that has failed continuously is not a slow worker, it is a stopped one, and the
+    honest answer is the one the UI already knows how to draw: ``stalledNoWorker`` puts
+    *"Queued, but nothing is running it"* on the import, which is both true and actionable.
+    See :func:`app.server.worker.claim_stall`.
+    """
+    from .worker import claim_stall
+
+    if _worker_task is None or _worker_task.done():
+        return False
+    return not claim_stall()
 
 
 def _size_worker_threads() -> None:

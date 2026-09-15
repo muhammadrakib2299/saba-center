@@ -11,11 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .domain.states import TaskState
 from .infra.db import utcnow
 from .infra.logging import get_logger
-from .infra.models import SettingRow
+from .infra.models import SettingRow, Task
 
 log = get_logger("jobs")
 
@@ -299,13 +301,40 @@ def last_heartbeat(session: Session):
 
 
 def schedule_due(session: Session) -> list[str]:
-    """Enqueue every due job. Idempotent within a period: the timestamp moves on enqueue,
-    so a slow job is not queued twice."""
+    """Enqueue every due job, unless the last one is still sitting in the queue unclaimed.
+
+    **Idempotent within a period** — the timestamp moves on enqueue, so a job that is *slow*
+    is never queued twice. That was the whole guard, and it holds only while the worker is
+    claiming: it counts periods, not copies.
+
+    **And idempotent across an outage**, which is the part §235 adds. This tick runs on its
+    own path, outside the claim — ``loop`` calls it directly — so when §231 stopped the worker
+    from claiming anything for two hours, this went on enqueueing one of everything per period
+    into a queue that drained none of it. The operator's installation came back with **51
+    pending ``sync_price_channels``**, 12 ``sync_buyer_history``, 12 ``seller_health``: about a
+    hundred tasks, of which a hundred minus fourteen were redundant. Running a sweep fifty-one
+    times in a row does what running it once does, so the backlog was pure cost — and it was
+    the number the import panel then quoted back as *"busy with 108 other jobs"*.
+
+    So a due job whose previous copy has not been claimed yet is **not** enqueued again. The
+    period is still marked as run: the work is queued, this period is covered, and the point
+    is to have one of it, not to have none. Deliberately ``PENDING`` only — a ``LEASED`` copy
+    is *running*, and the next period's run is a real second run that should be queued, which
+    is the slow-job case the first paragraph already handles correctly.
+    """
     from .worker import enqueue
 
     scheduled: list[str] = []
     heartbeat(session)
     for job in due(session):
+        waiting = session.scalar(
+            select(Task.id).where(Task.kind == job.kind, Task.state == TaskState.PENDING).limit(1)
+        )
+        if waiting is not None:
+            # Already queued and not yet claimed. Mark the period run so this does not ask
+            # again on every tick, and leave the queue the one copy it already has.
+            mark_ran(session, job.kind)
+            continue
         enqueue(session, job.kind, job.payload, idempotency_key=None)
         mark_ran(session, job.kind)
         scheduled.append(job.kind)

@@ -20083,3 +20083,105 @@ is `import.folder_missing`, a named refusal the row renders as a toast naming th
 for — *which drive to plug back in* is the actual question — rather than a 500.
 
 **5 new tests**, all watched red first.
+
+## §235 — The worker that was never running, and the two hours nobody could see it · 2026-09-15
+
+**Reported:** *"the project is running, http://127.0.0.1:8765/dashboard, after running i just
+login, the portal, and going imports accounts showing this at least 10 minutes Queued"* — then,
+a minute later, *"I can't start automatically selling workflows, i can't import accounts, i
+can't do anything."*
+
+All of it was one line, and §231 put it there.
+
+### The fault
+
+§231 added `exclude_ids` to `claim_one` at the bottom of the claim and to `_fill` at the top of
+it. `_claim` and `_claim_in`, the two functions **between** them, were never touched. So every
+claim the worker attempted raised before it reached the database:
+
+```
+{"error": "_claim() got an unexpected keyword argument 'exclude_ids'",
+ "stage": "claim", "event": "worker.crash", "timestamp": "2026-09-15T00:58:41.724917Z"}
+```
+
+Both of `_fill`'s call sites pass it, and the first is reached on every pass of an idle
+installation, so **nothing was ever claimed**. Not imports, not runs, not verification, not the
+2FA path — the queue is the one road they all travel. `run.logs` carried that line **twice a
+second from 00:58 until 01:23**, unchanged.
+
+The fix is three lines: `_claim` takes `exclude_ids` and hands it to `_claim_in`, which hands it
+to `claim_one`. The operator's import ran **1.4 seconds** after the restart — 15 pairs found, 14
+imported, 1 quarantined.
+
+### Why the suite did not catch it
+
+The first guess was a coverage hole, and it is worth recording that it was **wrong**, so nobody
+writes tests against a gap that was never there. Put the §231 signature back and
+`test_two_workflows_run_at_the_same_time.py` turns **six red** — those tests drive `worker.loop`
+itself. The suite was a real gate.
+
+It had simply not been run. TODO-NOW said so at the time, in those words: *"the full suite is
+the gate still owed"* — and §231 shipped anyway.
+
+What the two new files add is therefore not coverage but **legibility**. Those six drive the
+whole async loop with fake handlers and fail several seconds in describing a symptom — *an
+import and a run were not in flight together*. A direct call to `_fill` fails in a fraction of a
+second naming the fault, and a signature check across the four layers is instant. When the queue
+is dead, the difference between *"lanes did not overlap"* and *"`_claim` cannot carry
+`exclude_ids`"* is most of the debugging.
+
+### Why nobody could see it — the part that cost the two hours
+
+Every health signal on the installation read green over a worker that had claimed nothing since
+midnight.
+
+* **`worker_running` was true.** It asked whether the asyncio task was `done()`. A loop that
+  catches its own exception is not done — it is *designed* not to be, because one bad task must
+  not stop a queue. Liveness was measuring the loop turning, not the loop working.
+* **`worker_heartbeat_at` was seconds old.** `tick_scheduler` is called by `loop` **directly**,
+  outside the claim, so it kept writing a fresh timestamp throughout. The field's own docstring
+  called it *"the fact"*, which is exactly what it was not.
+* So the import panel said the worker was **"busy with 110 other jobs"**, which is as wrong as
+  it is possible to be: it was busy with none of them.
+
+The panel already had the right sentence — `stalledNoWorker` renders *"Queued, but nothing is
+running it."* It could never be reached while `worker_running` was true. **No frontend change
+was needed**: making the flag honest was the whole of it.
+
+So the claim now reports both outcomes. Ten consecutive failures with no success between them —
+about five seconds — and the worker stops calling itself running. One failure does not: a locked
+database under load fails a claim and recovers, and a health signal that cries wolf on a busy
+installation is one operators learn to ignore. `worker_stall_reason` carries the error text for
+whoever then asks *why*, whose only other copy of it was fourteen thousand identical log lines.
+
+And the log is throttled: first failure, then one line per 120. §231 wrote **~14,000** of them
+and most of a nine-megabyte `run.logs`. The fault deserves a line. It does not deserve one line
+fourteen thousand times.
+
+### The backlog it left behind
+
+The worker came back to **108 pending tasks, of which about 94 were fourteen jobs over and
+over**: `sync_price_channels` **51**, `sync_buyer_history` 12, `seller_health` 12, `twofa_sweep`
+7. That number is what the import panel then quoted at the operator as *"busy with 108 other
+jobs"*.
+
+Same division, read from the other side: the scheduler tick is deliberately independent of the
+claim, so through an outage that consumed nothing it went on **producing** one of everything per
+period. `schedule_due`'s existing guard counts periods — `mark_ran` moves the stamp, so a *slow*
+job is never queued twice — and it cannot help here, because these were not slow. They were
+never started, and every period genuinely came due.
+
+A due job whose last copy is still `PENDING` and unclaimed is no longer enqueued again; the
+period is still marked run, because the point is to have one of it, not none. `PENDING` only —
+a `LEASED` copy is *running*, and its next period is a real second run, which is precisely the
+case the old guard was written for. Running a sweep fifty-one times in succession asks
+fifty-one identical questions and keeps the last answer.
+
+### One thing confirmed rather than fixed
+
+TODO-NOW asked for a look at `tasks` after the restart, to see whether anything sat above its
+own `max_attempts` again. One row does — **task 3996, `scrub_account`, attempts 5/3** — and it
+is the §231 artefact itself, dated 22:54 the previous evening and long since `done`. Nothing
+new has joined it. The lease fix holds.
+
+**12 new tests across 3 files**, all watched red first.

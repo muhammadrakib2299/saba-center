@@ -1055,6 +1055,7 @@ def _claim(
     kinds: frozenset[str] | None = None,
     *,
     exclude_proxies: set[int] | None = None,
+    exclude_ids: Collection[int] | None = None,
     session: Session | None = None,
 ) -> Claimed | None:
     """Take one task off the queue. The whole critical section, and nothing else.
@@ -1067,11 +1068,19 @@ def _claim(
     correctness, not for speed: a task flushed as ``leased`` earlier in the fill is visible to
     ``claim_one``'s own account guard on the next claim, so per-account exclusivity (**B23**)
     holds *within* a fill and not only between them.
+
+    ``exclude_proxies`` and ``exclude_ids`` are passed straight down to :func:`claim_one`,
+    which is where both are documented. They are named here rather than collected into
+    ``**kwargs`` on purpose: §231 added ``exclude_ids`` to ``claim_one`` and to ``_fill``,
+    and this function in the middle kept a signature that accepted neither — so every claim
+    the worker attempted raised ``TypeError`` in the loop's ``except``, which logged it and
+    tried again half a second later, for ever. The queue did not slow down, it stopped
+    entirely, and the only thing the operator could see was work sitting at *queued*.
     """
     if session is not None:
-        return _claim_in(session, owner, kinds, exclude_proxies)
+        return _claim_in(session, owner, kinds, exclude_proxies, exclude_ids)
     with session_scope() as scoped:
-        return _claim_in(scoped, owner, kinds, exclude_proxies)
+        return _claim_in(scoped, owner, kinds, exclude_proxies, exclude_ids)
 
 
 def _claim_in(
@@ -1079,8 +1088,11 @@ def _claim_in(
     owner: str,
     kinds: frozenset[str] | None,
     exclude_proxies: set[int] | None,
+    exclude_ids: Collection[int] | None = None,
 ) -> Claimed | None:
-    task = claim_one(session, owner, kinds=kinds, exclude_proxies=exclude_proxies)
+    task = claim_one(
+        session, owner, kinds=kinds, exclude_proxies=exclude_proxies, exclude_ids=exclude_ids
+    )
     if task is None:
         return None
     proxy_id: int | None = None
@@ -1302,6 +1314,72 @@ def _snapshot(running: Mapping[Any, Claimed]) -> _InFlight:
     )
 
 
+#: Consecutive failed claims before the worker stops calling itself running. At
+#: ``POLL_SECONDS`` this is about five seconds. One failure is a locked database under load
+#: and recovers by itself; ten in a row without a single success between them is not a busy
+#: installation, it is a worker that cannot take work at all.
+CLAIM_STALL_AFTER = 10
+
+#: How many consecutive failures between log lines, once the first has been written. The
+#: §231 break wrote ``worker.crash`` twice a second for two hours — about fourteen thousand
+#: identical lines, and most of a nine-megabyte ``run.logs``. The fault deserves a line; it
+#: does not deserve that one line fourteen thousand times.
+CLAIM_LOG_EVERY = 120
+
+_claim_failures = 0
+"""Claims that have raised in a row. Zero whenever the last attempt reached the database."""
+
+_claim_error: str = ""
+"""What the most recent one said, for whoever asks why the worker is not claiming."""
+
+
+def claim_stall() -> str:
+    """Why the worker is not taking work, or ``""`` when it is taking work normally.
+
+    The gap this fills is the reason §231 cost two hours rather than two minutes. The loop is
+    built never to die — one bad task must not stop the queue — so it catches everything the
+    claim throws and comes round again. That is right for a task that fails. It is wrong as a
+    *health signal*: a claim that raises on every single pass leaves the loop alive and
+    spinning, ``worker_is_running()`` true because the asyncio task is not done, and the
+    heartbeat fresh because the scheduler tick is on its own path and kept working. Three
+    green lights over a worker that had not claimed a thing since midnight.
+
+    So liveness is measured here by whether the claim *works*, not by whether the loop is
+    turning. ``/health`` reads this, and the import panel already has the right sentence
+    waiting for it — *"Queued, but nothing is running it"* — which it could never reach while
+    ``worker_running`` was true.
+    """
+    return _claim_error if _claim_failures >= CLAIM_STALL_AFTER else ""
+
+
+def _claim_succeeded() -> None:
+    """The claim reached the database. Whether it found work is not this function's business.
+
+    An empty fill is a healthy fill — most of them are, on a quiet installation.
+    """
+    global _claim_failures, _claim_error
+    if _claim_failures:
+        if _claim_failures >= CLAIM_STALL_AFTER:
+            log.info("worker.claim_recovered", after=_claim_failures, error=_claim_error)
+        _claim_failures = 0
+        _claim_error = ""
+
+
+def _claim_failed(exc: Exception) -> None:
+    """The claim raised. Count it, and say so at a rate a person can read."""
+    global _claim_failures, _claim_error
+    _claim_failures += 1
+    _claim_error = str(exc)
+    if _claim_failures == 1 or _claim_failures % CLAIM_LOG_EVERY == 0:
+        log.error(
+            "worker.crash",
+            error=_claim_error,
+            stage="claim",
+            consecutive=_claim_failures,
+            stalled=_claim_failures >= CLAIM_STALL_AFTER,
+        )
+
+
 def _exclusive_waiting(session: Session) -> bool:
     """Is there work due that needs the machine to itself?
 
@@ -1419,6 +1497,7 @@ async def loop(stop: asyncio.Event) -> None:
     the part that is a minute of network.
     """
     owner = worker_id()
+    _claim_succeeded()  # a restarted loop does not inherit the last one's stall
     log.info(
         "worker.started",
         owner=owner,
@@ -1436,8 +1515,10 @@ async def loop(stop: asyncio.Event) -> None:
             for claimed in await asyncio.to_thread(_fill, owner, _snapshot(running)):
                 future = asyncio.ensure_future(asyncio.to_thread(_execute, *claimed))
                 running[future] = claimed
-        except Exception as exc:  # pragma: no cover - the loop must never die
-            log.error("worker.crash", error=str(exc), stage="claim")
+        except Exception as exc:  # the loop must never die — but it must admit it is stuck
+            _claim_failed(exc)
+        else:
+            _claim_succeeded()
 
         if not running:
             with contextlib.suppress(TimeoutError):

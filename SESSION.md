@@ -20371,3 +20371,217 @@ account carrying that key, which is 481 sidecars here.
 pinned by no test and was checked by `tsc -b`, `vite build`, and a read of the running app's
 accessibility tree after the rebuild. **Health:** `ruff` · `ruff format` · `tsc -b` · `vite build`
 clean. No migration.
+
+## §239 — Already sent goes to the Duplicate tab at once · 2026-09-15
+
+**Asked**, from `/inventory?disposition=duplicate`: *"already sent to buyer numbers are
+automatically need to going this table page … but our system don't work for this part"*. The
+three numbers from run 29 were on that tab only because the operator had moved them by hand at
+15:46 — `account_events` says so, actor *operator*.
+
+**It was working as chosen.** **D73** (10 Sep) and §223b: a duplicate waited for the last buyer
+pricing the country. Read against this installation, the rule protected nothing: for Britain
+and Germany the "buyers left to try" were NewOne and BOT-STAR — hand-sale only,
+`live_runs_enabled` off — plus TG GET; so a number TG-LioN had answered *already exists* to sat
+in Active Stock reading *2 buyers left to try*, was tried by nobody, and the two German ones
+were picked for TG-LioN three times (25 Aug rejected, 8 Sep and 15 Sep *already exists*). Put
+to the operator as three readings; they chose **Duplicate at once**.
+
+**Changed.** `outcomes.duplicate_outcome` files `quarantined · duplicate` on the first *already
+exists* from any buyer. The note names who has not seen it, by display name — *already sent —
+not yet: BOT - STAR, TG GET* — or *every buyer for this country has seen it* / *nobody else
+prices this country*, so *Release* (**D42**) is an informed click. `buyers_left_for` and
+`priced_buyers_for` are unchanged and still feed readiness. Nothing in the pool carried a
+duplicate verdict at the time (the operator's own hand-moves), so no migration.
+
+**Tests.** Three rewritten in `test_a_number_that_did_not_sell_lands_where_the_buyer_put_it.py`,
+one in `test_a_number_the_buyer_already_has_moves_on.py`, one live run. **Docs:** D73 marked
+superseded, **D85**, the WORKFLOWS row.
+
+## §240 — A session saved at the cloud-password wall is named · 2026-09-15
+
+**Asked**: *"that folder I imported have lots 2FA accounts but our system can't detect, showing
+refuse in the import history table"* — `TG-AC_2FA-15-09-2026`, import #13: 44 found, 43 in,
+**36 dead**.
+
+**Read first.** 23 of the 36 dead sidecars carry `status: "2FA"` and `twofa_state: wall_only`
+(14) or `session_dead` (9), no `user_id`, and the registrator's own note in the file: *"a file
+reconnected later is either dead or still at the password step"*. The importer read `twoFA` and
+`twofa_protected` only, so the pre-scan counted zero with a password; the dial answered *dead —
+Telegram holds no authorisation*, true and silent about why; `refuse_account` then assigned its
+sentence over whatever the note held. These are not the §222 kind: a reset needs a signed-in
+session, and these never were. Nothing here can recover them, and the app now says so instead
+of filing them beside thirteen plain refusals under one word.
+
+**Changed.** `Sidecar.twofa_state` is read and `twofa_wall` derived from it (`WALL_STATES`);
+`twofa_present` says a password stands. The pre-scan's fourth state `wall`, counted
+(`twofa_wall`), a Review callout and a *password wall* pill. The import writes *saved at the
+cloud-password wall — the registrator never signed in* (`importing.WALL_NOTE`) as the row's
+first note line and as the item's own `detail`; `scan_status` and `GET /imports` count it; the
+History row says *N at the password wall* beside *dead*, and the verdict sentence says it with
+the refusal. `inventory.refuse_account` **appends** its sentence under the existing note instead
+of assigning over it (§198's rule), and a re-dial with the same sentence adds nothing.
+
+**And the 23 already on the Dead tab.** The operator asked for the folder to be re-scanned for
+real once this was built. A re-import skips all 43 as already held, so the repair rides on
+*Scan again*: `importing.name_wall_sessions` reads each account's sidecar from the vault (a
+plain copy — no passphrase needed) and writes the note line first, the item detail and the
+flag, before the re-dial lands under it; `POST /imports/{id}/rescan` answers `wall_named`.
+**Tests:** `test_a_session_saved_at_the_password_wall_is_named.py` (5).
+
+## §241 — A code that never comes is not waited for three times · 2026-09-15
+
+**Asked**: *"buyer request for code number our system can't read otp code"* — run 29, watched
+live from the browser while it ran.
+
+**Read first.** All four *unknown*s were one fault: the buyer asked for the login code, the run
+read the account's own service chat directly three times over 2½ minutes, and the newest
+message in it was hours old the whole time; three nags from the bot per number, twelve minutes
+for four numbers. Through the same buyer and the same connected account, Venezuelan stock gets
+its code within seconds (23 of 23 ever); German numbers 0 of 3 ever, on three days; today's
+British 0 of 3 (British on 10 Sep: 5 of 5). Same registrator, same SMS provider, sessions ten
+hours old like earlier successes. Telegram is delivering these codes somewhere this app cannot
+read — SMS to the rented number is what it looks like from here — or the bot never placed the
+login. Not a reading bug, and nothing about the reading to fix.
+
+**Changed.** After a missed listen the run asks `service_chat_state()` whether Telegram wrote
+*anything* since the buyer asked (`SERVICE_CHAT_CLOCK_SLACK_S` = 15 s for the two clocks);
+nothing → `code_never_came`, one transcript line, the script skips the waits that follow, and
+the explanation from §90 still follows it. The offer's `error_detail` reads *the login code
+never reached this account's Telegram* instead of *no marker matched*, and the same sentence
+goes on the row's note through `outcomes.Outcome` — the number keeps its place, not being its
+fault as far as this app can prove. A chat Telegram is still writing to earns the other
+attempts as before. **Tests:** `test_a_code_that_never_comes_is_not_waited_for.py` (3).
+
+## §242 — A country can be shut for a buyer, and stays shut · 2026-09-15
+
+**Why.** German numbers to TG-LioN: 0 of 3 codes ever, on three days, and the app had no way
+to say *not this country to this buyer*. `country_capacity` was the price sync's: the sync
+deletes the row the moment the list says open, so a delisting by hand lasted an hour.
+
+**Changed.** `country_capacity.closed_by` (migration `b8e1d5c2f7a4`; `CountryCapacity.OPERATOR`),
+`buyers.close_country` / `open_country` (audited), `POST /buyers/{key}/countries/{iso}/close`
+and `/open`, and `GET /prices` carries `closed_by`. The pre-flight refuses with *you closed DE
+for this buyer* under `country_full` — not spent (**B6**); `eligible` skips with kind
+`country_closed`; readiness check 6 says *closed by you for TG-LioN | API*; `pricing._upsert`
+neither reopens nor dates an operator's close, and its own *Full* keeps reopening as before.
+The buyer's price list drawer (Prices → a buyer) has *Don't offer* / *Offer again* on every
+country with a *not offered* pill; the Inventory *Worth* column and the Prices matrix leave a
+closed pair out. **Not switched on for Germany** — it is one click, and the operator's call.
+**Tests:** `test_a_country_closed_for_a_buyer_is_not_offered.py` (5).
+
+**Health across the four:** `ruff` · `ruff format` · `scan_secrets --tracked` · `tsc -b` ·
+`vite build` · docs-match clean. One migration, head `b8e1d5c2f7a4`. **The full suite ran to the
+end on the shipped tree — 197 files, 2,065 passed · 5 skipped · 0 failed** — after one fix:
+`test_a_miss_says_which_of_the_three_things_happened` pinned the three listens §241 removes and
+now asserts one, with a sibling asserting three when Telegram is still writing. The gate owed
+since §229 is paid.
+
+## §243 — Set aside is not a blocker to fix, and a note keeps its lines · 2026-09-15
+
+**Read off the operator's own paste** of import #13's report after the re-scan: *7 of 43 can be
+sold now · 35 not verified yet — fix this first · 1 exit not working*, about thirty-six numbers
+Telegram had just verified and refused. `readiness.summarise` ran the seven checks over
+quarantined rows too; a dead one fails `alive`, and the panel's word for that key is *not
+verified yet*. The same summary feeds `GET /accounts/readiness:summary` over the whole
+inventory, where it said the same about 2,232 set-aside rows.
+
+**Changed.** `ReadinessSummary.set_aside` counts a quarantined account on its own and it never
+reaches the checks; the total still adds up (`ready + in_flight + set_aside + blockers`). The
+health-scan panel says *36 set aside — dead, banned or parked* beside *already offered or sold*.
+And the import report's file table keeps a note's line breaks (`whitespace-pre-line`): since
+§240 the first line may be the import's own, and the two had run together into one sentence.
+**Tests:** one new in `test_readiness.py`. No migration.
+
+## §239–§243 — The session, end to end · 2026-09-15, DESKTOP-1USL5GS
+
+**How it went, in order.** The operator opened the session with three things off the running
+app: import #13's *36 dead* on a folder "full of 2FA accounts", run 29's buyer asking for a code
+the app "could not read", and *go and watch it live*. Everything was read before anything was
+built — the live database read-only, `data/logs/app.jsonl`, the offer transcripts, the
+delivery's own sidecars (keys only), the browser. The findings went to the operator first
+(§240/§241 above); they chose *build the recommendations*. The duplicate rule (§239) came from
+a fourth observation an hour later and was put to the operator as a choice, because it reversed
+one they had made twice. §242 came from the German numbers' record. §243 came from the
+operator's own paste of the report after the re-scan they asked for. The full suite ran to the
+end between §242 and §243; the app was restarted once on the shipped tree for the re-scan, then
+stopped at the operator's request at the end.
+
+**Every file, and why.**
+
+*The rules of selling*
+
+* `app/server/services/outcomes.py` — a duplicate files at once; the note names who has not
+  seen the number, by display name (§239). Module docstring says why the 10 Sep rule went.
+* `app/server/services/selling.py` — §239: one comment at the filing site. §241: the interpreter's
+  `code_never_came`, `_telegram_wrote_since`, `SERVICE_CHAT_CLOCK_SLACK_S`, the early stop in the
+  read loop measured by the buyer's own wait, the step loop ending on it, the offer's
+  `error_detail` and the note line. §242: the pre-flight's *you closed DE for this buyer*, and
+  `eligible`'s `country_closed` skip.
+* `app/server/services/readiness.py` — §239: two comments. §242: `_full_pairs` says who shut each
+  pair; check 6 reads *closed by you for …*. §243: `set_aside` counted on its own in `summarise`.
+* `app/server/services/pricing.py` — §242: `_upsert` neither reopens nor dates an operator's close.
+* `app/server/services/buyers.py` — §242: `close_country` / `open_country`, audited.
+* `app/server/infra/models.py` + `migrations/versions/b8e1d5c2f7a4_…` — §242: `country_capacity.closed_by`
+  and `CountryCapacity.OPERATOR`. One nullable column, no rows touched.
+
+*The import*
+
+* `app/server/domain/sidecar.py` — §240: `twofa_state` read, `WALL_STATES`, `twofa_wall`, and
+  `twofa_present` says a password stands on such a number.
+* `app/server/services/importing.py` — §240: `WALL_NOTE`; the pre-scan's fourth state `wall`,
+  counted and worded; the import writes the note line first and the item's own detail;
+  `scan_status` counts `twofa_wall`. §240b: `name_wall_sessions`, run by a deliberate re-scan
+  for an import taken in before this. §243: `set_aside` in the scan's readiness block.
+* `app/server/services/inventory.py` — §240: `refuse_account` appends its sentence under the
+  existing note instead of assigning over it; the same sentence twice adds nothing.
+
+*The API*
+
+* `app/server/api/schemas.py` — `twofa_wall` on the preview, the scan and the history row;
+  `closed_by` on a price row; `CountryCloseRequest`, `BuyerCountryOut`; `set_aside` on the
+  readiness summary.
+* `app/server/api/routes/imports.py` — `twofa_wall` out of the preview and per history row.
+* `app/server/api/routes/buyers.py` — `POST /buyers/{key}/countries/{iso}/close` and `/open`.
+* `app/server/api/routes/selling.py` — `GET /prices` carries `closed_by`.
+* `app/server/api/routes/accounts.py` — `set_aside` on `readiness:summary`.
+* `docs/API.md` — the two endpoints, the three new fields, the re-scan's `wall_named`.
+
+*The web app*
+
+* `app/web/src/api/client.ts` — the types above, `closeCountry` / `openCountry`.
+* `app/web/src/features/imports/PreviewReview.tsx` — the *password wall* callout and pill.
+* `app/web/src/features/imports/ImportHistory.tsx` — *N at the password wall* beside *dead*.
+* `app/web/src/features/imports/vocabulary.tsx` — the verdict says it with the refusal.
+* `app/web/src/features/imports/HealthScan.tsx` — *N set aside — dead, banned or parked*.
+* `app/web/src/features/imports/ImportReportModal.tsx` — the note keeps its line breaks.
+* `app/web/src/features/prices/BuyerPriceList.tsx` — *Don't offer* / *Offer again* per
+  country, a *not offered* pill, the price struck through.
+* `app/web/src/features/prices/PricesPage.tsx`, `…/inventory/InventoryPage.tsx` — a closed
+  pair takes no part in *usable* or *Worth*.
+
+*The record*
+
+* `docs/DECISIONS.md` — D73's duplicate paragraph marked superseded; **D85**.
+* `docs/WORKFLOWS.md` — the duplicate row; the read's early stop under §4.3.
+* `SESSION.md` — §239, §240, §241, §242, §243, and this.
+* `TODO-NOW.md` — the checkpoint, kept after each step.
+
+*Tests* — new: `test_a_code_that_never_comes_is_not_waited_for.py` (3),
+`test_a_country_closed_for_a_buyer_is_not_offered.py` (5),
+`test_a_session_saved_at_the_password_wall_is_named.py` (5). Rewritten for the new rules:
+three in `test_a_number_that_did_not_sell_lands_where_the_buyer_put_it.py`, one in
+`test_a_number_the_buyer_already_has_moves_on.py`, one in
+`test_the_run_reads_the_code_where_the_hand_sale_does.py` (plus a sibling). One new in
+`test_readiness.py`.
+
+**Verified.** The full suite on the shipped tree: 197 files, **2,065 passed · 5 skipped · 0
+failed** (eleven foreground groups; §243 came after and had its neighbours run: 18 green).
+`ruff` · `ruff format` · `scan_secrets --tracked` · `tsc -b` · `vite build` · docs-match clean.
+Live: the app restarted on this tree, migration applied, *Scan again* on #13 named 23 rows and
+re-dialled 43 with the operator's vault open — 7 sellable, 36 dead, as before, now said why.
+
+**Left open.** The report modal's verdict says *All 43 admitted · Refused 0* while the row says
+*36 dead*: `scan.rejected` counts pre-D69 quarantine rows and is always 0 now. Germany for
+TG-LioN is not shut — one click on Prices, the operator's call. The three `NEEDS_2FA` tests
+still model a sign-in shape the product never takes (§236's note stands).

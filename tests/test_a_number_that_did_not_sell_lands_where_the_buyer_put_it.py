@@ -17,9 +17,9 @@ What these tests hold:
 * **only the number's own faults leave the pool.** A full country, our own live session and a bot
   under maintenance get the note and keep the number sellable, because none of them will still be
   true tomorrow;
-* **a duplicate waits for the last buyer.** *Number already exists* is one bot's answer, not the
-  number's fate; while a buyer that pays for its country has not been offered it, the number
-  stays sellable with a note naming who has seen it;
+* **a duplicate is filed at once.** *Number already exists* from any buyer moves the number to
+  the Duplicate tab, and the note names which buyers pricing its country have not seen it, so a
+  release to try one of them is an informed click (§239, reversing the 10 Sept rule);
 * **the note is appended, never overwritten**, and the buyer's sentence is quoted rather than
   paraphrased — the operator's own note survives a run, and a marker can be written against the
   evidence;
@@ -208,16 +208,19 @@ def _spend(session, account, buyer_key: str, verdict: str = "duplicate") -> None
 # ------------------------------------------------------------------------ the duplicate
 
 
-def test_a_duplicate_waits_while_a_buyer_is_left(stock) -> None:
-    """*Number already exists* is one bot's answer. 205 of 242 priced countries here have a
-    second buyer, and quarantining on the first refusal throws that money away."""
+def test_a_duplicate_is_filed_at_once_and_the_note_says_who_has_not_seen_it(stock) -> None:
+    """The operator's decision of 2026-09-15 (§239): *Number already exists* from any buyer
+    puts the number on the Duplicate tab there and then. The words name the buyers pricing the
+    country that have not been offered it — by display name — so a release is informed."""
     with session_scope() as session:
         account = _account(session)
         outcome = outcomes.duplicate_outcome(
             session, account, buyer_id=_buyer_id(session, "tglion")
         )
-        assert not outcome.leaves_pool
-        assert "2 buyers left" in outcome.words
+        assert outcome.leaves_pool
+        assert outcome.availability is Availability.QUARANTINED
+        assert outcome.disposition is AccountDisposition.DUPLICATE
+        assert outcome.words == "already sent — not yet: BOT - STAR, TG GET"
 
         outcomes.file_outcome(
             session,
@@ -226,31 +229,44 @@ def test_a_duplicate_waits_while_a_buyer_is_left(stock) -> None:
             outcome=outcome,
             event=parse_event("👎 Number already exists"),
         )
-        assert account.availability is Availability.SELLABLE
-        assert account.disposition is None
-        assert "TG_Lion" in account.notes
+        assert account.availability is Availability.QUARANTINED
+        assert account.disposition is AccountDisposition.DUPLICATE
+        assert "TG_Lion: already sent — not yet: BOT - STAR, TG GET" in account.notes
+        assert "👎 Number already exists" in account.notes
 
 
-def test_only_the_last_buyer_makes_it_a_duplicate(stock) -> None:
+def test_the_last_buyer_says_so_and_a_buyer_already_spent_is_not_named(stock) -> None:
     with session_scope() as session:
         account = _account(session)
         _spend(session, account, "tglion")
-        _spend(session, account, "tg_get2")
-        # One left: still not a duplicate.
-        waiting = outcomes.duplicate_outcome(
+        second = outcomes.duplicate_outcome(
             session, account, buyer_id=_buyer_id(session, "tg_get2")
         )
-        assert not waiting.leaves_pool and "botstar left" in waiting.words
+        assert second.leaves_pool
+        assert second.words == "already sent — not yet: BOT - STAR"
 
+        _spend(session, account, "tg_get2")
         _spend(session, account, "botstar")
         final = outcomes.duplicate_outcome(session, account, buyer_id=_buyer_id(session, "botstar"))
         assert final.leaves_pool
-        assert final.availability is Availability.QUARANTINED
+        assert final.words == "already sent — every buyer for this country has seen it"
         assert final.disposition is AccountDisposition.DUPLICATE
 
-        outcomes.file_outcome(session, account, buyer_name="Bot start", outcome=final, event=None)
-        assert account.availability is Availability.QUARANTINED
-        assert account.disposition is AccountDisposition.DUPLICATE
+
+def test_a_country_nobody_else_prices_is_still_a_duplicate(stock) -> None:
+    """*Nobody else prices this country* and *everybody has seen it* are different facts and
+    the note keeps them apart — but since §239 neither keeps the number in the pool."""
+    with session_scope() as session:
+        account = _account(session)
+        for row in session.scalars(select(BuyerCountryPrice)).all():
+            if row.buyer_id != _buyer_id(session, "tglion"):
+                session.delete(row)
+        session.flush()
+        outcome = outcomes.duplicate_outcome(
+            session, account, buyer_id=_buyer_id(session, "tglion")
+        )
+        assert outcome.leaves_pool
+        assert outcome.words == "already sent — nobody else prices this country"
 
 
 def test_a_country_nobody_prices_has_no_next_buyer(stock) -> None:
@@ -440,11 +456,11 @@ class TestARunFilesWhatItCouldNotSell:
         assert not [c for c in selling_world.calls if c[0] == "log_out"]
 
     @pytest.mark.asyncio
-    async def test_a_duplicate_keeps_its_place_and_gains_a_line(
+    async def test_a_duplicate_goes_to_the_duplicate_tab_and_the_row_says_who_said_so(
         self, selling_world, monkeypatch
     ) -> None:
-        """The operator's own decision: *already registered* is one bot's answer, so the number
-        stays sellable and the row records which buyer has seen it."""
+        """The operator's decision (§239): *already exists* from any buyer moves the number to
+        the Duplicate tab at once, and the row records who said it and who has not seen it."""
         from tests.conftest import SELL_PHONE, TGLION_PEER
         from tests.test_a_number_the_buyer_already_has_moves_on import _run_live
 
@@ -456,9 +472,9 @@ class TestARunFilesWhatItCouldNotSell:
 
         with session_scope() as session:
             account = inventory.get_account(session, SELL_PHONE)
-            assert account.availability is Availability.SELLABLE
-            assert account.disposition is None
-            assert "has seen it before" in account.notes
+            assert account.availability is Availability.QUARANTINED
+            assert account.disposition is AccountDisposition.DUPLICATE
+            assert "already sent" in account.notes
             assert "👎 Number already exists" in account.notes
 
     @pytest.mark.asyncio

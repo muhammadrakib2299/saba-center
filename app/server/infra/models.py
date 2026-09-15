@@ -1026,6 +1026,13 @@ class CountryCapacity(Base):
     last_full_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     reopen_after_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     note: Mapped[str | None] = mapped_column(Text)
+    closed_by: Mapped[str | None] = mapped_column(String(24))
+    """Who shut it. ``None`` is the price sync's own *Full*, reopened by the next list that
+    says open; :attr:`OPERATOR` is the operator's hand, which the sync leaves alone (§242)."""
+
+    OPERATOR = "operator"
+    """The one value ``closed_by`` takes today. Every reader already treats a row with no
+    ``reopen_after_at`` as closed until further notice; this says *whose* further notice."""
 
 
 class PriceAlert(Base):

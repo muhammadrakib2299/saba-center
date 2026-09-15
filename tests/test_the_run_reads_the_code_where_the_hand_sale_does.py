@@ -184,7 +184,27 @@ async def test_a_miss_says_which_of_the_three_things_happened():
 
     assert interpreter.otp_submitted is False
     assert "not sending login codes to it" in said, "the SMS-delivery case, named"
-    assert account.waits == 3, "and all three attempts were spent before giving up"
+    # Since §241 the SMS-delivery case is *recognised* rather than waited out: Telegram's
+    # newest message predates the listen, so the other two attempts are not spent. The
+    # explanation above still says which of the three things happened.
+    assert account.waits == 1, "one listen, then the explanation — not three"
+    assert "not waiting for the other attempts" in said
+
+
+async def test_telegram_still_writing_earns_the_other_attempts():
+    """A message that landed *during* the listen says the channel is open — a code may yet
+    follow — so the buyer's attempts are spent as they were before §241."""
+    account = Account(
+        in_chat=None,
+        pushed=None,
+        state=ServiceChatState(newest_age_s=0, code_age_s=None, messages_seen=4),
+    )
+    interpreter = _run(account)
+
+    await interpreter.run(SCRIPT, PHONE)
+
+    assert interpreter.otp_submitted is False
+    assert account.waits == 3, "all three attempts, because Telegram is still talking"
 
 
 async def test_an_empty_service_chat_says_so():

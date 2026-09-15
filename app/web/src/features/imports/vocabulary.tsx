@@ -315,6 +315,14 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
           locked === 1 ? "is" : "are"
         } in 2FA Waiting with the reset queued.`
       : "";
+  // Refused, and known to be so before the dial: the registrator saved these at the
+  // cloud-password wall and never signed in (§240). Said with the refusal, so "Telegram
+  // refused 36" does not read as thirty-six sessions that died since the delivery.
+  const walled = scan?.twofa_wall ?? 0;
+  const atTheWall =
+    walled > 0
+      ? ` ${walled} of ${walled === 1 ? "that was" : "those were"} saved at the cloud-password wall by the registrator — never signed in.`
+      : "";
 
   if (report && report.imported === 0 && report.found > 0) {
     return {
@@ -329,7 +337,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "bad" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
       title: `None of the ${custody} could be kept`,
-      body: `Telegram refused ${rejected || custody}. The files were copied and are in quarantine with the verdict on them — nothing was lost, but there is no new stock.`,
+      body: `Telegram refused ${rejected || custody}.${atTheWall} The files were copied and are in quarantine with the verdict on them — nothing was lost, but there is no new stock.`,
     };
   }
   if (rejected > 0) {
@@ -337,7 +345,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "warn" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
       title: `${admitted} of ${custody} admitted`,
-      body: `Telegram refused ${rejected}. Custody and admission are separate: the pairs were copied safely, and the refused ones are in quarantine with the verdict.${parked}`,
+      body: `Telegram refused ${rejected}.${atTheWall} Custody and admission are separate: the pairs were copied safely, and the refused ones are in quarantine with the verdict.${parked}`,
     };
   }
   return {

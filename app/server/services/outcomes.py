@@ -20,13 +20,14 @@ buyer's business, the second is ours, the third is nobody's — and a number set
 those is stock removed from sale for a reason that will not survive the hour. Those get the
 note and stay sellable.
 
-**A duplicate is per-buyer, so it waits for the last buyer** (operator's decision, same day).
-*"Number already exists"* means *this* buyer has seen the number; on this installation 205 of
-242 priced countries have a second buyer paying for them, and quarantining on the first refusal
-throws that money away. The number keeps its note and stays sellable while any buyer that
-publishes a price for its country has not yet been offered it. Only when the last one has
-refused does it become **Duplicate** — which is then a true statement, rather than a guess made
-after one bot answered.
+**A duplicate is filed the moment a buyer says it** (operator's decision, 2026-09-15, §239 —
+reversing the same day's *wait for the last buyer*). *"Number already exists"* means *this*
+buyer has seen the number, and for five days the rule kept such a number in the pool while
+another buyer pricing its country had not been offered it. What that looked like on the
+operator's stock: the buyers "left to try" were the two hand-sale-only bots, so the number sat
+in Active Stock reading *2 buyers left to try*, was never tried, and was picked for the same
+buyer again. Now it goes to the **Duplicate** tab at once; the note names who said it and which
+buyers have not seen it, so *Release* — which puts it straight back — is an informed click.
 
 Nothing here signs anything out, and nothing here touches a `sold` account: settlement is the
 one door (**B7**, **I3**), and a number that reached this module did not sell.
@@ -175,31 +176,25 @@ def buyers_left_for(
 
 
 def duplicate_outcome(session: Session, account: Account, *, buyer_id: int) -> Outcome:
-    """*Number already exists* — filed only once nobody is left to say it.
+    """*Number already exists* — filed as **Duplicate** the moment a buyer says it (§239).
 
-    While another buyer publishes a price for this country and has not been offered this
-    number, the account keeps its place in the pool and the note records which buyer has seen
-    it. When the last one has, *Duplicate* stops being a guess.
+    The words carry the one fact a release needs: which buyers pricing this country have not
+    been offered the number. :func:`buyers_left_for` answers that the way the run's own
+    pre-flight would (**B6**), and :func:`priced_buyers_for` keeps *nobody else prices it*
+    apart from *everybody has seen it* — opposite facts that both come back as an empty list.
+    Named by display name, because the note is read on the row and a key is not a name.
     """
-    # Nobody else prices this country *right now*, which is not the same as everybody having
-    # refused it — a price list is re-read every hour and a country reopens on its own. Reading
-    # the first as the second is how a number that has been offered exactly once, to one bot,
-    # ends up filed as a duplicate. It keeps the note and its place in the pool.
-    priced = priced_buyers_for(session, account)
-    if not any(other != buyer_id for other, _ in priced):
-        return Outcome("this buyer has seen it before; no other buyer is pricing this country")
-
     left = buyers_left_for(session, account, exclude_buyer_id=buyer_id)
     if left:
-        return Outcome(
-            "this buyer has seen it before — "
-            + (f"{len(left)} buyers left to try" if len(left) > 1 else f"{left[0]} left to try")
+        names = dict(
+            session.execute(select(Buyer.key, Buyer.display_name).where(Buyer.key.in_(left))).all()
         )
-    return Outcome(
-        "every buyer that pays for this country has seen it",
-        Availability.QUARANTINED,
-        AccountDisposition.DUPLICATE,
-    )
+        words = "already sent — not yet: " + ", ".join(names.get(key, key) for key in left)
+    elif not any(other != buyer_id for other, _ in priced_buyers_for(session, account)):
+        words = "already sent — nobody else prices this country"
+    else:
+        words = "already sent — every buyer for this country has seen it"
+    return Outcome(words, Availability.QUARANTINED, AccountDisposition.DUPLICATE)
 
 
 def note_line(

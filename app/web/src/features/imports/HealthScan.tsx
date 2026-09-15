@@ -214,6 +214,12 @@ function AdmissionVerdict({
           <span className="text-muted">worth {money(r.revenue_cents)} at today&rsquo;s best prices</span>
         )}
         {r.in_flight > 0 && <span className="text-faint">· {r.in_flight} already offered or sold</span>}
+        {/* Not a blocker and not on the list below: Telegram refused these, or the operator
+            parked them. Said here so *35 not verified yet — fix this first* is never again
+            the panel's word for thirty-five numbers Telegram had just verified (§243). */}
+        {(r.set_aside ?? 0) > 0 && (
+          <span className="text-faint">· {r.set_aside} set aside — dead, banned or parked</span>
+        )}
         {onOpenAccounts && (
           <Button size="sm" variant="link" className="ml-auto" onClick={onOpenAccounts}>
             Open these accounts

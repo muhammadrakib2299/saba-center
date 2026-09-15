@@ -199,7 +199,10 @@ export function PricesPage() {
           .map((buyer) => byBuyer[buyer.key])
           // A zero is a parse failure wearing a number, never a price: it is drawn as
           // "unreadable" in its cell and takes no part in best, spread or the total.
-          .filter((row): row is PriceRow => !!row && row.capacity !== "full" && row.price_cents > 0);
+          .filter(
+            (row): row is PriceRow =>
+              !!row && row.capacity !== "full" && !row.closed_by && row.price_cents > 0,
+          );
         const cents = usable.map((row) => row.price_cents);
         const best = cents.length ? Math.max(...cents) : 0;
         const worst = cents.length ? Math.min(...cents) : 0;
@@ -692,7 +695,8 @@ function PriceCell({
   }
 
   const ageSeconds = Math.round((Date.now() - new Date(row.observed_at).getTime()) / 1000);
-  const full = row.capacity === "full";
+  // Struck through like a full country: a price that stands and will not be offered (§242).
+  const full = row.capacity === "full" || !!row.closed_by;
 
   return (
     <span

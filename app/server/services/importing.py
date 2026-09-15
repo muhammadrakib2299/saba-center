@@ -239,7 +239,10 @@ class PreviewItem:
     the credential templating and the *Fresh exit* recovery path are both composed from
     kookeey's own password grammar and do nothing for anything else."""
     twofa_state: str | None = None
-    """``held`` · ``protected`` · ``None`` — the sidecar's own word on a cloud password.
+    """``held`` · ``protected`` · ``wall`` · ``None`` — the sidecar's own word on a cloud password.
+
+    *wall* is a session the registrator saved *at* the cloud-password wall and never signed
+    in (§240): it imports for the record, Telegram refuses it, and the row says why.
 
     *held* is a sidecar that carries the password (``twoFA``): sellable as it is, the drawer
     reveals it for a buyer that asks. *protected* is a registrator that knows a password
@@ -275,6 +278,9 @@ class ImportPreview:
     twofa_protected: int = 0
     """New pairs the registrator marked as password-protected without handing the password
     over. Each spends about a week in 2FA Waiting after verification (**D84**)."""
+    twofa_wall: int = 0
+    """New pairs the registrator saved at the cloud-password wall — never signed in. They
+    import for the record and Telegram refuses them; the Dead row says why (§240)."""
     legacy: int = 0
     by_country: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
@@ -322,6 +328,8 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
                     report.twofa_held += 1
                 elif item.twofa_state == "protected":
                     report.twofa_protected += 1
+                elif item.twofa_state == "wall":
+                    report.twofa_wall += 1
             if item.status == "new":
                 report.new += 1
                 if item.country_iso:
@@ -507,8 +515,16 @@ def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
     }
 
 
+#: What the row, the import item and the pre-scan all say about a session saved at the
+#: cloud-password wall. One sentence in three places, so a count and a note agree by
+#: construction (§240).
+WALL_NOTE = "saved at the cloud-password wall — the registrator never signed in"
+
+
 def _sidecar_twofa(sidecar: Sidecar) -> str | None:
-    """The sidecar's word on a cloud password, in the preview's three-valued vocabulary."""
+    """The sidecar's word on a cloud password, in the preview's four-valued vocabulary."""
+    if sidecar.twofa_wall:
+        return "wall"
     if (sidecar.twofa or "").strip():
         return "held"
     if sidecar.twofa_protected:
@@ -623,6 +639,11 @@ def _preview_one(
         status, detail = "incomplete", f"sidecar has no {', '.join(missing)} — cannot be dialled"
     elif completes:
         status, detail = "resolves_orphan", "completes an orphan already in quarantine"
+    elif sidecar.twofa_wall:
+        # Imported all the same — the delivery is taken into custody whole (**B1**) and
+        # Telegram still decides (**D41**) — but said here, before the copy, so 23 rows filed
+        # as *dead* an hour later are not the first the operator hears of it.
+        status, detail = "new", f"{WALL_NOTE}; Telegram will refuse it, and the row will say why"
     else:
         status, detail = "new", "ready to import"
     return (
@@ -645,6 +666,52 @@ def _preview_one(
 # ------------------------------------------------------------ the health scan
 
 
+def name_wall_sessions(session: Session, import_id: int) -> int:
+    """Say on the row what the registrator said in the file, for an import taken in before §240.
+
+    A re-scan re-dials every account of the import. Before it does, each account's own
+    sidecar in the vault is read once more, and a session the registrator saved at the
+    cloud-password wall gets what today's import writes: the note line, first, above whatever
+    Telegram answered; the item's own detail, so the History row and the scan count it; and
+    the flag, because a password stands on the number. Idempotent — a row that already says
+    it is left alone — and total: an unreadable sidecar is skipped, never a reason to stop
+    the scan. Returns how many were named.
+
+    The vault copies a sidecar as it came, so this needs no passphrase; it is the same read
+    the account drawer does.
+    """
+    vault = Vault(get_settings())
+    accounts = list(
+        session.scalars(
+            select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
+        )
+    )
+    items = {
+        item.phone: item
+        for item in session.scalars(select(ImportItem).where(ImportItem.import_id == import_id))
+    }
+    named = 0
+    for account in accounts:
+        try:
+            sidecar = _read_sidecar(vault.sidecar_path(account.phone), fallback_phone=account.phone)
+        except (OSError, json.JSONDecodeError, SidecarError):
+            continue
+        if not sidecar.twofa_wall:
+            continue
+        if WALL_NOTE not in (account.notes or ""):
+            line = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {WALL_NOTE}"
+            account.notes = f"{line}\n{account.notes.strip()}" if account.notes else line
+            account.updated_at = utcnow()
+        account.twofa_present = True
+        item = items.get(account.phone)
+        if item is not None and item.detail != WALL_NOTE:
+            item.detail = WALL_NOTE
+        named += 1
+    if named:
+        log.info("import.wall_sessions_named", import_id=import_id, named=named)
+    return named
+
+
 def schedule_scan(
     session: Session,
     import_id: int,
@@ -665,6 +732,11 @@ def schedule_scan(
     account is never dialled twice.
     """
     from ..worker import enqueue
+
+    # A deliberate re-scan is also the repair path for an import taken in before §240: the
+    # registrator's own word on a session is read from the vault and written on the row,
+    # so the re-dial that follows lands under a note that says why.
+    wall_named = name_wall_sessions(session, import_id) if rerun else 0
 
     accounts = list(
         session.scalars(
@@ -721,9 +793,10 @@ def schedule_scan(
             "proxy_check": bool(exits),
             "proxy_ids": proxy_ids,
             "scan_conversations": scan_conversations,
+            "wall_named": wall_named,
         },
     )
-    return {"verify_queued": queued, "proxy_check": exits}
+    return {"verify_queued": queued, "proxy_check": exits, "wall_named": wall_named}
 
 
 #: The two quarantine reasons that are about a **number** rather than a file. The rest —
@@ -898,6 +971,17 @@ def scan_status(session: Session, import_id: int) -> dict:
         )
         or 0
     )
+    # Sessions the registrator saved at the cloud-password wall (§240). Counted from the
+    # import's own items rather than from the accounts, because Telegram's refusal files them
+    # `dead` beside the plain refusals and the row's disposition then cannot tell them apart.
+    twofa_wall = (
+        session.scalar(
+            select(func.count(ImportItem.id)).where(
+                ImportItem.import_id == import_id, ImportItem.detail == WALL_NOTE
+            )
+        )
+        or 0
+    )
 
     # The verdict, not the raw verify outcomes: where the accounts this import created have
     # actually ended up. "31 imported" says nothing an operator can act on; "3 sellable, 24
@@ -925,11 +1009,13 @@ def scan_status(session: Session, import_id: int) -> dict:
         "proxies": proxy_rows,
         "duplicates": duplicates,
         "quarantined": quarantined,
+        "twofa_wall": twofa_wall,
         "availability": dict(availability),
         "readiness": {
             "total": summary.total,
             "ready": summary.ready,
             "in_flight": summary.in_flight,
+            "set_aside": summary.set_aside,
             "blockers": summary.blockers,
             "revenue_cents": summary.revenue_cents,
         },
@@ -1527,7 +1613,12 @@ class Importer:
         return self._record_item(
             session,
             import_id,
-            ImportItemResult(cand.phone, outcome, "imported", country_iso=account.country_iso),
+            ImportItemResult(
+                cand.phone,
+                outcome,
+                WALL_NOTE if sidecar.twofa_wall else "imported",
+                country_iso=account.country_iso,
+            ),
         )
 
     # -- helpers -----------------------------------------------------------
@@ -1572,6 +1663,10 @@ class Importer:
             reg_provider=(sidecar.reg_provider or None),
             register_time=register_time,
         )
+        if sidecar.twofa_wall:
+            # The first line on the row, in the shape every later line uses, so that when
+            # Telegram's refusal is appended under it the operator reads *why* before *what*.
+            account.notes = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {WALL_NOTE}"
         session.add(account)
         session.flush()
 
@@ -1587,6 +1682,7 @@ class Importer:
                 "country_source": country.source.value,
                 "sidecar_country": sidecar.reg_country,
                 "twofa_present": sidecar.twofa_present,
+                "twofa_wall": sidecar.twofa_wall,
             },
         )
         self._note_prior_handover(session, account)

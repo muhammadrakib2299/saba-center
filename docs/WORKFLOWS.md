@@ -323,6 +323,12 @@ which blocks live runs.
    When there genuinely is no code, the transcript says **which of three things** the chat
    held: a code older than the window (it *was* delivered), recent traffic with no codes in it
    (what SMS delivery looks like from in here), or nothing at all.
+
+   And it does not spend three listens to learn that (§241, **D85**). After one missed listen
+   the run asks whether Telegram has written *anything* to the account since the buyer asked;
+   when it has not, the read stops, the transcript says so, the row's note reads *the login
+   code never reached this account's Telegram*, and the run moves to the next number. A chat
+   Telegram is still writing to earns the buyer's other attempts as before.
 3. The code is extracted and **held**, then the **seller client** sends it to the buyer.
 
    It is not forwarded at the instant it arrives. `otp_submit_delay_seconds` (**1 s** by default,
@@ -578,7 +584,7 @@ where the number belongs afterwards.
 | `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
 | `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
 | `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
-| `Number already exists` | `duplicate` | **stays sellable** until the last buyer has said it; then **Duplicate** | ✓ |
+| `Number already exists` | `duplicate` | **Duplicate** at once; the note names who said it and which buyers have not seen it (§239, **D85**) | ✓ |
 | `This country is full` | `country_full` | **stays sellable** | ✓ |
 | `you have an active session you haven't logged out from` | `blocked` | **stays sellable** | ✓ |
 | `The bot is under maintenance` | `unavailable` | **stays sellable** | ✓ |

@@ -505,6 +505,15 @@ export const api = {
     request<PriceSync>(buyer ? `/buyers/${buyer}/prices/refresh` : "/prices/refresh", {
       method: "POST",
     }),
+  /** This buyer is not offered this country until you open it again (§242). The price stays
+   *  on record and the hourly sync cannot reopen it — only `openCountry` does. */
+  closeCountry: (buyer: string, iso: string, note?: string) =>
+    request<BuyerCountry>(`/buyers/${buyer}/countries/${iso}/close`, {
+      method: "POST",
+      body: JSON.stringify({ note: note ?? null }),
+    }),
+  openCountry: (buyer: string, iso: string) =>
+    request<BuyerCountry>(`/buyers/${buyer}/countries/${iso}/open`, { method: "POST" }),
 
   // --- the operator's own connected Telegram accounts -----------------------
   sellers: () => request<SellerRow[]>("/sellers"),
@@ -1586,8 +1595,10 @@ export type ImportPreviewItem = {
   proxy_detail: string | null;
   /** The sidecar's word on a cloud password: `held` (it carries the password — sellable as
    *  it is), `protected` (a password stands and was not handed over — about a week in 2FA
-   *  Waiting after verification, D84), or null. Never the password itself. */
-  twofa_state: "held" | "protected" | null;
+   *  Waiting after verification, D84), `wall` (the registrator saved the session at the
+   *  password wall and never signed in — Telegram will refuse it, §240), or null. Never the
+   *  password itself. */
+  twofa_state: "held" | "protected" | "wall" | null;
 };
 
 export type ImportPreview = {
@@ -1607,6 +1618,9 @@ export type ImportPreview = {
   /** New pairs marked password-protected without the password — each spends about a week in
    *  2FA Waiting after verification, on its own (D84). */
   twofa_protected: number;
+  /** New pairs the registrator saved at the cloud-password wall — never signed in. They import
+   *  for the record, Telegram refuses them, and the Dead row says why (§240). */
+  twofa_wall: number;
   legacy: number;
   by_country: Record<string, number>;
   warnings: string[];
@@ -1631,6 +1645,9 @@ export type ReadinessSummary = {
   ready: number;
   /** Offered or sold — not ready, and not a problem either. */
   in_flight: number;
+  /** Set aside under a fate — dead, banned, frozen, deleted, duplicate, waiting. Not a blocker:
+   *  nothing to fix (§243). */
+  set_aside: number;
   /** Accounts per *first* blocker. Counting every failure would hide that one fix clears many. */
   blockers: Record<string, number>;
   revenue_cents: number;
@@ -1671,6 +1688,9 @@ export type ImportScan = {
   proxies: ImportExit[];
   duplicates: number;
   quarantined: number;
+  /** Pairs the registrator saved at the cloud-password wall — never signed in (§240). Inside
+   *  `rejected` once Telegram has answered; named so the verdict can say so. */
+  twofa_wall: number;
   /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */
   availability: Record<string, number>;
   readiness: ReadinessSummary | null;
@@ -1827,6 +1847,9 @@ export type ImportSummary = {
   /** Distinct numbers from this import sitting in quarantine now — unreadable when copied, or
    *  refused by Telegram afterwards. `quarantined` only ever knew about the first kind. */
   refused: number;
+  /** Of `refused`, the sessions the registrator had saved at the cloud-password wall — never
+   *  signed in (§240). A fault the delivery arrived with, not one Telegram found. */
+  twofa_wall: number;
 };
 
 export type ImportReport = {
@@ -1988,6 +2011,18 @@ export type PriceRow = {
   /** How many the buyer still wants, when the list says so. `null` is "not published",
    *  which is not the same as none wanted. */
   qty_wanted: number | null;
+  /** `"operator"` when you shut this country for this buyer (§242): the price stays on record,
+   *  no run offers it, and the hourly sync cannot reopen it. `null` otherwise. */
+  closed_by: string | null;
+};
+
+/** One buyer × country the operator has shut, or just reopened. */
+export type BuyerCountry = {
+  buyer: string;
+  country_iso: string;
+  closed_by: string | null;
+  note: string | null;
+  since: string | null;
 };
 
 export type PricePoint = { at: string; price_cents: number; source: string };

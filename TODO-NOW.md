@@ -9,6 +9,38 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## Where this stands — 2026-09-15, ~18:10 local, DESKTOP-1USL5GS — §239 · §240 · §241 · §242 · §243 committed and pushed
+
+**The app is stopped**, at the operator's request. It last ran on this tree (restarted 17:25,
+migration `b8e1d5c2f7a4` applied, the vault unlocked by the operator, import #13 re-scanned).
+**The vault will be locked when it next starts.**
+
+`[x]` **§239** — *already exists* from any buyer files the number as Duplicate at once; the note
+names who has not seen it. The operator's decision, reversing D73/§223b (put to them first).
+`[x]` **§240** — a session the registrator saved at the cloud-password wall is named: pre-scan
+count and pill, the row's first note line, *N at the password wall* on the History row, Telegram's
+refusal appended under it. *Scan again* names an earlier import's (#13: 23 named, 43 re-dialled).
+`[x]` **§241** — a code that never comes ends the read after one listen when Telegram has written
+nothing; the row says *the login code never reached this account's Telegram*.
+`[x]` **§242** — Prices → a buyer → *Don't offer* on a country; the sync cannot reopen it; the
+pre-flight refuses with *you closed DE for this buyer*. **Not switched on for Germany.**
+`[x]` **§243** — the report's readiness line counts set-aside rows on their own (*36 set aside*)
+instead of *35 not verified yet — fix this first*; the file table keeps a note's line breaks.
+
+`[x]` **Full suite on the shipped tree: 197 files, 2,065 passed · 5 skipped · 0 failed.** `ruff` ·
+`ruff format` · `scan_secrets` · `tsc -b` · `vite build` · docs-match clean. The gate owed since
+§229 is paid. §243 came after the run; its neighbours ran green (18).
+
+`[x]` **Committed and pushed** to `origin/main` as one commit (the sections share files —
+`selling.py`, `schemas.py`, `client.ts` — so one commit is the honest cut). SESSION.md carries
+the file-by-file log (*§239–§243 — The session, end to end*).
+
+`[!]` **Next start:** unlock the vault. Then decide Germany for TG-LioN on Prices. The report
+modal's verdict still says *All 43 admitted · Refused 0* beside *36 dead* — `scan.rejected` is
+the pre-D69 count and is always 0 now; small, separate, not done.
+
+---
+
 ## Where this stands — 2026-09-15, evening, **DESKTOP-1USL5GS** — §236 · §237 · §238 committed and pushed
 
 **This is the laptop.** The data here was last touched 14 Sep until the operator started the app

@@ -25,10 +25,12 @@ from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
     BuyerBookOut,
     BuyerChannelOut,
+    BuyerCountryOut,
     BuyerOut,
     BuyerPatch,
     BuyerSalesByAccountOut,
     BuyerSourceOut,
+    CountryCloseRequest,
     PinPeerRequest,
     ReconcileRequest,
     ReconcileResultOut,
@@ -397,6 +399,53 @@ def patch_buyer(
         buyers_service.set_live_runs(session, key, payload.live_runs_enabled)
     session.flush()
     return _to_out(session, buyer)
+
+
+@router.post(
+    "/{key}/countries/{iso}/close",
+    response_model=BuyerCountryOut,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
+def close_country(
+    key: str,
+    iso: str,
+    payload: CountryCloseRequest | None = None,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> BuyerCountryOut:
+    """Stop offering this country to this buyer until it is opened again (§242).
+
+    The price stays on record and is drawn struck through; the run's pre-flight refuses
+    with *you closed DE for this buyer*; the hourly price sync cannot reopen it.
+    """
+    row = buyers_service.close_country(
+        session, key, iso, note=payload.note if payload else None, actor=actor
+    )
+    return BuyerCountryOut(
+        buyer=key,
+        country_iso=row.country_iso,
+        closed_by=row.closed_by,
+        note=row.note,
+        since=row.last_full_at,
+    )
+
+
+@router.post(
+    "/{key}/countries/{iso}/open",
+    response_model=BuyerCountryOut,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
+def open_country(
+    key: str,
+    iso: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> BuyerCountryOut:
+    """Lift the close. Opening a country that is not closed is the same state, not an error."""
+    buyers_service.open_country(session, key, iso, actor=actor)
+    return BuyerCountryOut(
+        buyer=key, country_iso=iso.strip().lower(), closed_by=None, note=None, since=None
+    )
 
 
 @router.post(

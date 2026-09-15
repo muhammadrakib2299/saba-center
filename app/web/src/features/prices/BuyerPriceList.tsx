@@ -18,9 +18,10 @@
  * the wire and the view was missing.
  */
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import type { BuyerSummary, PriceRow } from "../../api/client";
+import { api, type BuyerSummary, type PriceRow } from "../../api/client";
 import { countryName } from "../../components/countries";
 import { Flag } from "../../components/flag";
 import * as Icon from "../../components/icons";
@@ -54,6 +55,22 @@ export function BuyerPriceList({
 }) {
   const [sort, setSort] = useState<Sort>("price");
   const [query, setQuery] = useState("");
+
+  /* Shut a country for this buyer, or open it again (§242). The price stays on record and
+     is drawn struck through with *not offered* on it; the hourly sync cannot undo the close.
+     Run 29 sent four numbers to a buyer that has never delivered a login code for their
+     country, and there was no control anywhere to stop the next run doing the same. */
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: (row: PriceRow) =>
+      row.closed_by
+        ? api.openCountry(buyer.key, row.country_iso)
+        : api.closeCountry(buyer.key, row.country_iso),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["prices"] });
+      queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
+    },
+  });
 
   const mine = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -200,7 +217,7 @@ export function BuyerPriceList({
                       <span
                         className={cx(
                           "font-mono text-[13px] font-semibold tabular-nums",
-                          isFull ? "text-faint line-through" : "text-ink",
+                          isFull || row.closed_by ? "text-faint line-through" : "text-ink",
                         )}
                       >
                         {money(row.price_cents)}
@@ -208,9 +225,31 @@ export function BuyerPriceList({
                     </span>
                     <span className="flex items-center gap-1 text-[10px] text-faint">
                       {isFull && <Pill value="full" kind="plain" size="sm" tone="warn" />}
+                      {row.closed_by && (
+                        <Pill
+                          value="not offered"
+                          kind="plain"
+                          size="sm"
+                          tone="bad"
+                          title="You closed this country for this buyer. The price stays; no run offers it until you open it again."
+                        />
+                      )}
                       <span title={`Read from the ${row.source}`}>{row.source}</span>
                       <RelativeTime value={row.observed_at} />
                     </span>
+                    <button
+                      type="button"
+                      className="press text-[10.5px] text-accent hover:underline disabled:opacity-50"
+                      disabled={toggle.isPending}
+                      onClick={() => toggle.mutate(row)}
+                      title={
+                        row.closed_by
+                          ? "Offer this country to this buyer again."
+                          : "Stop offering this country to this buyer. The price stays on record; the hourly sync cannot reopen it."
+                      }
+                    >
+                      {row.closed_by ? "Offer again" : "Don't offer"}
+                    </button>
                   </span>
                 </li>
               );

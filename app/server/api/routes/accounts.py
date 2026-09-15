@@ -368,6 +368,7 @@ def readiness_summary(
         total=summary.total,
         ready=summary.ready,
         in_flight=summary.in_flight,
+        set_aside=summary.set_aside,
         blockers=summary.blockers,
         revenue_cents=summary.revenue_cents,
     )

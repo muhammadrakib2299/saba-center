@@ -13,11 +13,11 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domain.errors import ConflictError, NotFoundError
+from ..domain.errors import ConflictError, NotFoundError, ValidationError
 from ..domain.states import Transport
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Buyer, BuyerChannel
+from ..infra.models import Buyer, BuyerChannel, CountryCapacity
 from . import audit
 
 log = get_logger("buyers")
@@ -456,6 +456,78 @@ def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "op
         after={"live_runs_enabled": enabled},
     )
     return buyer
+
+
+def close_country(
+    session: Session, key: str, iso: str, *, note: str | None = None, actor: str = "operator"
+) -> CountryCapacity:
+    """Stop offering one country to one buyer until the operator says otherwise (§242).
+
+    The row is the one every reader already honours — the run's pre-flight, the eligibility
+    check, readiness and the price matrix all treat a ``country_capacity`` row with no
+    ``reopen_after_at`` as closed until further notice. What was missing was *whose* notice:
+    the hourly price sync deleted the row the moment the buyer's list said *open*, which is
+    right for a *Full* it published and wrong for a close the operator meant. ``closed_by``
+    names the hand, and :func:`pricing._upsert` leaves that hand's rows alone.
+
+    Idempotent: closing a closed country refreshes the note and the date and audits again.
+    """
+    buyer = get_buyer(session, key)
+    iso = (iso or "").strip().lower()
+    if len(iso) != 2 or not iso.isalpha():
+        raise ValidationError(f"{iso!r} is not a two-letter country code.")
+    words = (note or "").strip() or "closed by hand on the Prices page"
+    row = session.get(CountryCapacity, (buyer.id, iso))
+    if row is None:
+        row = CountryCapacity(
+            buyer_id=buyer.id,
+            country_iso=iso,
+            last_full_at=utcnow(),
+            reopen_after_at=None,
+            note=words,
+            closed_by=CountryCapacity.OPERATOR,
+        )
+        session.add(row)
+    else:
+        row.last_full_at = utcnow()
+        row.reopen_after_at = None
+        row.note = words
+        row.closed_by = CountryCapacity.OPERATOR
+    session.flush()
+    audit.record(
+        session,
+        action="buyer.country_closed",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=key,
+        after={"country_iso": iso, "note": words},
+    )
+    log.info("buyer.country_closed", buyer=key, country=iso, actor=actor)
+    return row
+
+
+def open_country(session: Session, key: str, iso: str, *, actor: str = "operator") -> None:
+    """Lift a close — the operator's, or the sync's own *Full* if that is what stands (§242).
+
+    Deleting the row is what the sync itself does when a list says *open*, so the two ways
+    of reopening leave the same nothing behind. Opening a country that is not closed is not
+    an error: the operator asked for a state, and that is the state.
+    """
+    buyer = get_buyer(session, key)
+    iso = (iso or "").strip().lower()
+    row = session.get(CountryCapacity, (buyer.id, iso))
+    if row is not None:
+        session.delete(row)
+        session.flush()
+    audit.record(
+        session,
+        action="buyer.country_opened",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=key,
+        after={"country_iso": iso, "was_closed": row is not None},
+    )
+    log.info("buyer.country_opened", buyer=key, country=iso, actor=actor)
 
 
 # --------------------------------------------------------------- what is known

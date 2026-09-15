@@ -589,6 +589,9 @@ class ImportPreviewOut(BaseModel):
     twofa_protected: int = 0
     """New pairs marked password-protected without the password: each waits about a week in
     2FA Waiting after verification, on its own (**D84**)."""
+    twofa_wall: int = 0
+    """New pairs the registrator saved at the cloud-password wall — never signed in. They
+    import for the record, Telegram refuses them, and the row says why (§240)."""
     legacy: int
     by_country: dict[str, int]
     warnings: list[str]
@@ -620,6 +623,9 @@ class ReadinessSummaryOut(BaseModel):
     total: int
     ready: int
     in_flight: int
+    set_aside: int = 0
+    """Quarantined under a fate — dead, banned, frozen, deleted, duplicate, waiting. Not a
+    blocker: nothing to fix, and not counted as one (§243)."""
     blockers: dict[str, int]
     revenue_cents: int
 
@@ -649,6 +655,9 @@ class ImportScanOut(BaseModel):
     duplicates: int
     quarantined: int = 0
     """Pairs this import refused: a broken session, or a sidecar too thin to dial."""
+    twofa_wall: int = 0
+    """Pairs the registrator saved at the cloud-password wall — never signed in (§240). Counted
+    inside `rejected` once Telegram has answered; named here so the verdict can say so."""
     availability: dict[str, int] = Field(default_factory=dict)
     """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
     readiness: ReadinessSummaryOut | None = None
@@ -710,6 +719,9 @@ class ImportSummary(BaseModel):
     that came with D69 gave those numbers their rows back. An account the *operator* later marks
     dead by hand counts too, which is right for the question this column asks: what did this
     folder bring in that turned out to be no good."""
+    twofa_wall: int = 0
+    """Of `refused`, how many the registrator had saved at the cloud-password wall — sessions
+    that never signed in (§240). Not a fault Telegram found; one the delivery arrived with."""
 
 
 class ActiveImportOut(BaseModel):
@@ -1850,6 +1862,9 @@ class PriceRowOut(BaseModel):
     source: str
     observed_at: Utc
     raw_line: str | None
+    closed_by: str | None = None
+    """``"operator"`` when the operator shut this country for this buyer (§242): the price
+    stands, no run offers it, and the hourly sync cannot reopen it. ``None`` otherwise."""
 
 
 class SellOverviewRequest(BaseModel):
@@ -1890,6 +1905,22 @@ class SaleAdjustRequest(BaseModel):
 
 class ReviewRequest(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
+
+
+class CountryCloseRequest(BaseModel):
+    """Why this country is being shut for this buyer — optional, kept on the row (§242)."""
+
+    note: str | None = Field(default=None, max_length=200)
+
+
+class BuyerCountryOut(BaseModel):
+    """One buyer × country the operator has shut, or just reopened (§242)."""
+
+    buyer: str
+    country_iso: str
+    closed_by: str | None
+    note: str | None
+    since: Utc | None
 
 
 class BuyerPatch(BaseModel):

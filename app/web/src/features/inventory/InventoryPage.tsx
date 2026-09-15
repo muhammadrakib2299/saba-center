@@ -478,7 +478,8 @@ export function InventoryPage() {
      * says how much a country is really worth to us, and it was nowhere on the page. */
     const byCountry = new Map<string, { cents: number; buyer: string; name: string }[]>();
     for (const row of prices.data ?? []) {
-      if (!active.has(row.buyer) || row.capacity === "full") continue;
+      // A country you shut for a buyer is not worth anything from that buyer (§242).
+      if (!active.has(row.buyer) || row.capacity === "full" || row.closed_by) continue;
       const list = byCountry.get(row.country_iso) ?? [];
       list.push({
         cents: row.price_cents,

@@ -1925,7 +1925,8 @@ them will still be true in an hour. Those get the note and keep the number sella
 alternative, filing everything unsold, empties the Sellable tab after every run and asks the
 operator to release stock by hand for reasons that have already passed.
 
-**A duplicate waits for the last buyer.** *"Number already exists"* is one bot's answer, not the
+**A duplicate waits for the last buyer** *(superseded by **D85** on 2026-09-15 — it is filed
+at once now).* *"Number already exists"* is one bot's answer, not the
 number's fate, and on this installation **205 of 242 priced countries have a second buyer** — so
 quarantining on the first refusal throws that money away. The number keeps its note and its
 place while any buyer that publishes a live price for its country has not been offered it; only
@@ -2583,3 +2584,36 @@ task waits for the vault like every other.
 (`NEEDS_2FA`), the shape production never takes; the one test on the real shape asserted the
 flag and not the availability. The new tests use the real shape. The old ones still pass and
 still describe a path the code keeps — they no longer describe the product.
+
+### D85 — A duplicate is filed at once, a code that never comes is not waited for, and a country can be shut for a buyer
+
+*2026-09-15, §239–§242. Three decisions from one afternoon on the running app: run 29 sold
+nothing, and the operator read the reasons off the screens.*
+
+**A duplicate is filed the moment a buyer says it.** D73 chose the opposite five days earlier
+— *"Number already exists"* is one bot's answer, so the number waited in the pool while another
+buyer pricing its country had not been offered it — and §223b confirmed it. Read against the
+stock it was protecting: for Britain and Germany the buyers "left to try" were the two hand-sale
+bots, which no run ever tries, and TG GET; the number sat in Active Stock reading *2 buyers
+left to try*, was tried by nobody, and the two German ones were picked for the same buyer three
+times. The operator was shown the three readings and chose **Duplicate at once**. The note
+names who said it and which buyers have not seen it — *already sent — not yet: BOT - STAR,
+TG GET* — so *Release* (**D42**) is an informed click rather than a guess. What D73 protected is
+not lost; it is one click away instead of automatic.
+
+**A code that never comes is not waited for three times.** The read already asked the account's
+own service chat after every missed listen. It now asks the cheaper question too — has
+Telegram written *anything* here since the buyer asked? — and when the answer is no, stops:
+the code went somewhere this app cannot read (SMS to the rented number is what it looks like
+from here), and two more listens buy nothing but two more nags from the bot. A chat Telegram is
+still writing to earns the other attempts. The row says *the login code never reached this
+account's Telegram* and keeps its place: not the number's fault as far as this app can prove.
+Measured before it was built: 0 of 3 German and 0 of 3 of today's British numbers ever got a
+code through this buyer, 23 of 23 Venezuelan did, and the difference is not on our side.
+
+**The operator can shut a country for one buyer, and nothing reopens it but the operator.**
+`country_capacity` already meant *not offered* to every reader, and the price sync owned it: a
+list that said *open* deleted the row. `closed_by = "operator"` names the hand; the sync leaves
+such a row alone; the pre-flight refuses with *you closed DE for this buyer* under the verdict
+that does not spend the number (**B6**). Not switched on for any country — that is the
+operator's call on the Prices page.

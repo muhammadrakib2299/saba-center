@@ -127,6 +127,36 @@ def test_the_summary_counts_each_account_once_against_its_first_blocker(
     assert summary.blockers == {"exit": 2}, "one blocker, both accounts — not four entries"
 
 
+def test_a_set_aside_account_is_not_a_blocker_to_fix(data_dir: Path, tmp_path: Path) -> None:
+    """Import #13's panel read *35 not verified yet — fix this first* about numbers Telegram
+    had just verified and refused. Set aside is counted on its own, and the total adds up."""
+    from app.server.domain.states import AccountDisposition
+
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE)
+    make_pair(source, "2385912118")
+    Importer().run(source)
+
+    with session_scope() as session:
+        dead = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert dead is not None
+        dead.liveness = Liveness.DEAD
+        dead.availability = Availability.QUARANTINED
+        dead.disposition = AccountDisposition.DEAD
+
+    with session_scope() as session:
+        summary = readiness.summarise(session)
+
+    assert summary.total == 2
+    assert summary.set_aside == 1
+    assert "alive" not in summary.blockers, "a refused number is not 'not verified yet'"
+    assert (
+        summary.ready + summary.in_flight + summary.set_aside + sum(summary.blockers.values())
+        == summary.total
+    )
+
+
 def test_offered_and_sold_accounts_are_in_flight_not_blocked(one_account) -> None:
     """Saying "not ready" about an account already with a buyer would be noise."""
     with session_scope() as session:

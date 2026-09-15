@@ -92,6 +92,7 @@ def preview_import(
         proxy_failing=report.proxy_failing,
         twofa_held=report.twofa_held,
         twofa_protected=report.twofa_protected,
+        twofa_wall=report.twofa_wall,
         legacy=report.legacy,
         by_country=report.by_country,
         warnings=report.warnings,
@@ -400,11 +401,22 @@ def list_imports(
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
+    # Of the refused, the ones the delivery brought in already unable to sign in: sessions the
+    # registrator saved at the cloud-password wall (§240). From the import's own items, since
+    # Telegram's refusal files them `dead` beside the plain refusals.
+    walled = dict(
+        session.execute(
+            select(ImportItem.import_id, func.count(ImportItem.id))
+            .where(ImportItem.import_id.in_(ids), ImportItem.detail == importing.WALL_NOTE)
+            .group_by(ImportItem.import_id)
+        ).all()  # type: ignore[arg-type]
+    )
     out: list[ImportSummary] = []
     for run in rows:
         summary = ImportSummary.model_validate(run)
         summary.admitted = int(admitted.get(run.id, 0))
         summary.refused = int(refused.get(run.id, 0))
+        summary.twofa_wall = int(walled.get(run.id, 0))
         out.append(summary)
     return out
 

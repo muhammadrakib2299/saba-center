@@ -37,6 +37,12 @@ FINGERPRINT_KEYS = (
 )
 
 
+#: The registrator's own words for a session it saved *at* the cloud-password wall. Its note
+#: in the same file says the rest: *"a file reconnected later is either dead or still at the
+#: password step"*. Neither is a signed-in session (§240).
+WALL_STATES = frozenset({"wall_only", "session_dead"})
+
+
 class SidecarError(ValueError):
     """The sidecar cannot be understood. The pair goes to quarantine, never to inventory."""
 
@@ -93,6 +99,21 @@ class Sidecar:
     raw: dict[str, Any] = field(default_factory=dict)
     twofa_protected: bool = False
     """The registrator's own word that a cloud password stands, without handing it over."""
+    twofa_state: str | None = None
+    """Where the registrator says it left the cloud password — ``wall_only``, ``session_dead``,
+    or whatever else it writes. Evidence, never state: :attr:`twofa_wall` is the reading."""
+
+    @property
+    def twofa_wall(self) -> bool:
+        """Was this session saved at the cloud-password wall — never signed in?
+
+        The registrator says so in ``twofa_state``. Such a pair dials as *dead — Telegram holds
+        no authorisation*, which is true and says nothing about why: 23 of the 36 dead in the
+        operator's import #13 were these, filed beside 13 plain refusals under one word. A
+        password stands on the number, so :attr:`twofa_present` says so too — but nothing here
+        is the §222 path: a reset needs a signed-in session, and this one never was (§240).
+        """
+        return (self.twofa_state or "").strip().lower() in WALL_STATES
 
     @property
     def twofa_present(self) -> bool:
@@ -113,7 +134,7 @@ class Sidecar:
         *a password we do not hold* — reads exactly as it should, and the cloud-password reset
         (**D59**) is the way out that the readiness check already points at.
         """
-        return bool((self.twofa or "").strip()) or self.twofa_protected
+        return bool((self.twofa or "").strip()) or self.twofa_protected or self.twofa_wall
 
     @property
     def missing_required(self) -> tuple[str, ...]:
@@ -292,4 +313,5 @@ def parse_sidecar(data: Any, *, fallback_phone: str | None = None) -> Sidecar:
         # Both spellings: `twoFA` and `twofa` already have precedent above, and the same hand
         # wrote both files.
         twofa_protected=_flag(data.get("twofa_protected") or data.get("twoFA_protected")),
+        twofa_state=_text(data.get("twofa_state")),
     )

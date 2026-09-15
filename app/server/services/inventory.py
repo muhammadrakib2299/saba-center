@@ -641,7 +641,14 @@ def refuse_account(
 
     account.availability = Availability.QUARANTINED
     account.disposition = disposition
-    account.notes = note
+    # Appended, never assigned (§198): the line above it may be the import saying the session
+    # was saved at the cloud-password wall (§240) — the *why* that this sentence lacks — or
+    # the operator's own words. A re-dial that answers the same sentence adds nothing.
+    existing = (account.notes or "").rstrip()
+    if not existing:
+        account.notes = note
+    elif not existing.endswith(note):
+        account.notes = f"{existing}\n{note}"
     account.held_reason = None
     account.updated_at = utcnow()
 

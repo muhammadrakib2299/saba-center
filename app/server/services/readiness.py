@@ -75,9 +75,11 @@ def _price_index(session: Session) -> dict[str, list[tuple[Buyer, BuyerCountryPr
     return index
 
 
-def _full_pairs(session: Session, now) -> set[tuple[int, str]]:
+def _full_pairs(session: Session, now) -> dict[tuple[int, str], str | None]:
+    """Buyer × country pairs not offerable right now, and who shut each: ``None`` for the
+    price sync's own *Full*, :attr:`CountryCapacity.OPERATOR` for the operator's hand (§242)."""
     return {
-        (row.buyer_id, row.country_iso)
+        (row.buyer_id, row.country_iso): row.closed_by
         for row in session.scalars(select(CountryCapacity))
         if row.reopen_after_at is None or row.reopen_after_at > now
     }
@@ -114,7 +116,7 @@ def for_account(
     account: Account,
     *,
     prices: dict[str, list[tuple[Buyer, BuyerCountryPrice]]] | None = None,
-    full: set[tuple[int, str]] | None = None,
+    full: dict[tuple[int, str], str | None] | None = None,
     spent: dict[int, set[int]] | None = None,
     now=None,
 ) -> Readiness:
@@ -268,10 +270,10 @@ def for_account(
     # *ready*. The money was not there — the best buyer who could actually take it was the
     # second-best price, or nobody — and a run would spend the offer to be told so again.
     #
-    # It is also what makes the duplicate rule legible, which is the half the operator asked
-    # for: `outcomes.duplicate_outcome` keeps a number in the pool while another buyer is still
-    # left to try, and now the row says which buyer that is and what they pay, instead of
-    # naming the one that has it.
+    # It is also what keeps the row honest about a number one buyer has already seen: the best
+    # buyer named here is the best one that can still take it, and what they pay — not the one
+    # that already has it. Since §239 a duplicate leaves the pool the moment it is said, so this
+    # mostly describes a number the operator has *released* to try the next buyer.
     seen_by = spent.get(account.id, set())
     live = [
         (buyer, row)
@@ -292,14 +294,24 @@ def for_account(
     elif not iso:
         detail = "no country, so no price"
     elif live:
-        # Every buyer pricing the country has been offered this number already. It is the
-        # sentence `outcomes.duplicate_outcome` files a *Duplicate* on, said one step earlier
-        # and on the row rather than in a note.
+        # Every buyer pricing the country has been offered this number already — the same
+        # fact `outcomes.duplicate_outcome` writes on the note when the last of them says so.
         detail = "every buyer that pays for this country has already been offered it"
     elif any(row.observed_at < fresh_since for _buyer, row in listed):
         detail = "every price for this country is too old to route on — refresh them"
     elif listed:
-        detail = "every buyer listing it is full"
+        # The operator's own hand, named as such (§242): a country shut on the Prices page
+        # reads *closed by you*, not *full*, because nothing but the operator reopens it.
+        shut = [
+            buyer.display_name
+            for buyer, _row in listed
+            if full.get((buyer.id, iso)) == CountryCapacity.OPERATOR
+        ]
+        detail = (
+            "closed by you for " + ", ".join(shut)
+            if shut and len(shut) == len(listed)
+            else "every buyer listing it is full"
+        )
     else:
         detail = "no active buyer is listing this country"
     report.checks.append(Check("buyer", "A buyer wants it", bool(offers), detail))
@@ -313,6 +325,9 @@ class ReadinessSummary:
     ready: int = 0
     in_flight: int = 0
     """Offered or sold — not ready, and not a problem either."""
+    set_aside: int = 0
+    """Quarantined under a fate — dead, banned, frozen, deleted, duplicate, waiting. Not ready,
+    and not a check to fix either: Telegram refused it, or the operator parked it (§243)."""
     blockers: dict[str, int] = field(default_factory=dict)
     """How many accounts each check is the *first* failure for. This is the work list."""
     revenue_cents: int = 0
@@ -361,6 +376,14 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
     for account in accounts:
         if account.availability in IN_FLIGHT:
             out.in_flight += 1
+            continue
+        if account.availability is Availability.QUARANTINED:
+            # Set aside is not on the work list. Import #13's panel read *35 not verified yet —
+            # fix this first* about thirty-five numbers Telegram had just verified and refused:
+            # the `alive` check fails for a dead account, and the panel's word for that key is
+            # *not verified yet*. Counted on its own so the total still adds up and the panel
+            # can say what it is (§243).
+            out.set_aside += 1
             continue
         report = for_account(session, account, prices=prices, full=full, spent=spent, now=now)
         if report.ready:

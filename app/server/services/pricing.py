@@ -453,11 +453,14 @@ def _upsert(
             )
         else:
             capacity_row.last_full_at = now
-            capacity_row.reopen_after_at = now + timedelta(hours=24)
+            # An operator's close has no reopen date, and keeps none (§242).
+            if capacity_row.closed_by != CountryCapacity.OPERATOR:
+                capacity_row.reopen_after_at = now + timedelta(hours=24)
     elif quote.capacity is Capacity.OPEN:
-        # The list says it is open again; let the matrix offer it.
+        # The list says it is open again; let the matrix offer it — unless the operator shut
+        # it, which the buyer's list has no say over (§242).
         capacity_row = session.get(CountryCapacity, (buyer.id, quote.country_iso))
-        if capacity_row is not None:
+        if capacity_row is not None and capacity_row.closed_by != CountryCapacity.OPERATOR:
             session.delete(capacity_row)
 
     if existing is None:

@@ -323,6 +323,14 @@ def preflight(
         if capacity is not None and (
             capacity.reopen_after_at is None or capacity.reopen_after_at > utcnow()
         ):
+            # The same verdict either way — `country_full` is not "spent" (**B6**) — and the
+            # operator's own close says so in the operator's own words (§242).
+            if capacity.closed_by == CountryCapacity.OPERATOR:
+                return PreflightResult(
+                    False,
+                    Verdict.COUNTRY_FULL,
+                    f"you closed {account.country_iso.upper()} for this buyer",
+                )
             return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
 
     stale_days = int(app_settings.value("verification_stale_days"))
@@ -482,7 +490,7 @@ def eligible(
         )
     now = utcnow()
     full = {
-        row.country_iso
+        row.country_iso: row
         for row in session.scalars(
             select(CountryCapacity).where(CountryCapacity.buyer_id == buyer.id)
         )
@@ -529,15 +537,22 @@ def eligible(
                 )
             )
         elif account.country_iso and account.country_iso in full:
-            skipped.append(
-                (
-                    phone,
-                    SkipReason(
-                        "country_full",
-                        f"{buyer.display_name} is full for {account.country_iso.upper()}",
-                    ),
+            iso = account.country_iso.upper()
+            if full[account.country_iso].closed_by == CountryCapacity.OPERATOR:
+                # The operator's own close (§242), in the operator's own words.
+                skipped.append(
+                    (
+                        phone,
+                        SkipReason("country_closed", f"you closed {iso} for {buyer.display_name}"),
+                    )
                 )
-            )
+            else:
+                skipped.append(
+                    (
+                        phone,
+                        SkipReason("country_full", f"{buyer.display_name} is full for {iso}"),
+                    )
+                )
         elif account.proxy_id is not None and account.proxy_id in dead_exits:
             skipped.append((phone, SkipReason("dead_exit", "exit not working")))
         else:
@@ -562,6 +577,11 @@ def eligible(
 #: A floor, not a value: `otp_submit_delay_seconds` is the operator's setting and defaults to
 #: a full second. This only stops it being set low enough to matter.
 MIN_OTP_HOLD_SECONDS = 0.5
+
+#: How far a Telegram message date may sit ahead of our own clock and still count as "since
+#: the buyer asked". Message dates are the server's clock, the listen is timed on ours, and a
+#: few seconds either way must never read as *nothing arrived* (§241).
+SERVICE_CHAT_CLOCK_SLACK_S = 15
 
 #: How long one slice of a patient `await` waits before looking again.
 #:
@@ -684,6 +704,13 @@ class DialogueInterpreter:
         # for **R3** — was permanently empty.
         self.otp_attempts = 0
         self.otp_received = False
+        #: The buyer asked for the login code and, in the time we listened, Telegram put
+        #: nothing at all in this account's own service chat — no code, no other message.
+        #: Waiting longer was measured on 2026-09-15 (run 29): three listens, a chat read after
+        #: each, three nags from the bot, 2½ minutes per number, four numbers, and the newest
+        #: message in every chat was hours old throughout. Set here so the script skips the
+        #: waits that follow and the row can say why (§241).
+        self.code_never_came = False
         #: Did the buyer, in its own words, say it has the number?
         #:
         #: Set only by `_note_event`, so it is the buyer's **own markers** that answer —
@@ -708,6 +735,26 @@ class DialogueInterpreter:
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+
+    async def _telegram_wrote_since(self, seconds: int) -> bool:
+        """Has Telegram written *anything* to this account's service chat in ``seconds``?
+
+        The cheaper question behind §241's early stop. A login code delivered to the app is a
+        message in that chat within moments of the buyer's request; when the chat's newest
+        message predates the request, the code went somewhere else — SMS to the rented
+        number is what it looks like from here — and two more listens change nothing.
+        A message that is *not* a code says the channel is open, and earns the other attempts.
+
+        A read that fails answers *yes*: a run must not give up on a code because the
+        explanation could not be read.
+        """
+        try:
+            state = await self.account_client.service_chat_state()
+        except Exception:  # pragma: no cover - the fallback is the old behaviour
+            return True
+        if state.newest_age_s is None:
+            return False
+        return state.newest_age_s <= seconds + SERVICE_CHAT_CLOCK_SLACK_S
 
     async def _why_no_code(self) -> str:
         """What the account's own Telegram actually holds, when no code could be read.
@@ -810,7 +857,7 @@ class DialogueInterpreter:
             # was handed over here, so the offer stays on the wait it was standing in until
             # `_offer_one` writes `done` a moment later, and a crash in between leaves a row
             # that says it was waiting rather than one that claims a hand-over.
-            if self.no_code_is_coming:
+            if self.no_code_is_coming or self.code_never_came:
                 break
 
             if verb in ("send", "submit_account"):
@@ -1036,7 +1083,7 @@ class DialogueInterpreter:
                 if code:
                     self._log("system", "the login code was already in the account's chat")
                 else:
-                    for _ in range(max(1, attempts)):
+                    for attempt in range(1, max(1, attempts) + 1):
                         self.otp_attempts += 1
                         code = await self.account_client.wait_for_login_code(wait)
                         if code:
@@ -1048,6 +1095,22 @@ class DialogueInterpreter:
                             self._log(
                                 "system",
                                 "no update arrived, but the code was in the account's chat",
+                            )
+                            break
+                        # Nothing by push and nothing in the chat. Before spending another
+                        # attempt, ask whether Telegram has written *anything* here during the
+                        # time listened so far — the buyer's own wait, times the attempts made,
+                        # rather than a clock: the listen is what the buyer configured, and a
+                        # fake that answers at once must read the same as a real forty seconds.
+                        # When nothing has, the code is not coming this way, and the other
+                        # attempts would only buy the bot two more nags (§241).
+                        listened = attempt * wait
+                        if not await self._telegram_wrote_since(listened):
+                            self.code_never_came = True
+                            self._log(
+                                "system",
+                                f"nothing reached this account's Telegram in the {listened}s "
+                                "listened — not waiting for the other attempts",
                             )
                             break
                 self.otp_received = bool(code)
@@ -2505,6 +2568,16 @@ async def _offer_one(
         # last line — TG GET's arrives mid-script and `await_final` may well overwrite it.
         handover = _handover_acknowledged(interpreter.transcript, phone)
 
+        # What the row says went wrong. `classify` is honest that the buyer said nothing about
+        # the number — *no marker matched* — but the operator reads the row for *why*, and for
+        # a number whose code never came the answer is known (§241).
+        code_never_came = interpreter.code_never_came and result.verdict is Verdict.UNKNOWN
+        reason = (
+            "the login code never reached this account's Telegram"
+            if code_never_came
+            else result.reason
+        )
+
         offer.state = OfferState.CLASSIFIED
         offer.verdict = result.verdict
         offer.matched_marker_id = result.matched_marker_id
@@ -2518,7 +2591,7 @@ async def _offer_one(
         offer.otp_received = interpreter.otp_received
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
-        offer.error_detail = result.reason
+        offer.error_detail = reason
         window = result.verification_seconds or (
             handover.verification_seconds if handover else None
         )
@@ -2625,12 +2698,16 @@ async def _offer_one(
 
             said = parse_event(reply)
             if said is not None and said.kind is EventKind.DUPLICATE:
-                # Per-buyer, so it waits for the last buyer. *Number already exists* means
-                # this bot has seen it; while another buyer publishes a price for the country
-                # and has not been offered it, the number keeps its place in the pool.
+                # *Number already exists* files the number as Duplicate at once (§239); the
+                # words name which buyers have not seen it, so a release is an informed click.
                 landing = outcomes.duplicate_outcome(session, account, buyer_id=buyer_id)
             else:
                 landing = outcomes.outcome_for(said)
+            if landing is None and code_never_came:
+                # Not the number's fault as far as this app can prove — Telegram chose where
+                # to send the code — so it keeps its place, and the row says what happened
+                # instead of leaving it in a transcript behind an offer id (§241).
+                landing = outcomes.Outcome(reason)
             if landing is not None:
                 outcomes.file_outcome(
                     session,

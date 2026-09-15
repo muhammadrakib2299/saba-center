@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy import select
 
 from app.server.domain.buyer_messages import EventKind, parse_event
-from app.server.domain.states import Availability, Liveness, OfferState, Verdict
+from app.server.domain.states import AccountDisposition, Availability, Liveness, OfferState, Verdict
 from app.server.infra.db import session_scope
 from app.server.infra.models import Offer, Sale
 from app.server.infra.telegram import VerifyOutcome
@@ -132,11 +132,12 @@ class TestTheRunMovesOn:
         assert not [c for c in selling_world.calls if c[0] == "wait_for_login_code"]
         assert LOGIN_CODE not in [text for _peer, text in selling_world.sent]
 
-    async def test_the_account_is_untouched_and_still_sellable(
+    async def test_the_account_is_untouched_and_filed_as_already_sent(
         self, selling_world, monkeypatch
     ) -> None:
         """`signout_on_duplicate` is off for this buyer, and a duplicate is not a sale: no
-        sign-out, no sale row, and the number is still ours to offer elsewhere."""
+        sign-out, no sale row. The number goes to the Duplicate tab (§239) — still ours, and
+        a release puts it back in the pool for another buyer."""
         selling_world.chat(TGLION_PEER).replies = {
             "/sell": ["Send phone number"],
             SELL_PHONE: [TGLION_DUPLICATE],
@@ -146,7 +147,8 @@ class TestTheRunMovesOn:
 
         with session_scope() as session:
             account = inventory.get_account(session, SELL_PHONE)
-            assert account.availability is Availability.SELLABLE
+            assert account.availability is Availability.QUARANTINED
+            assert account.disposition is AccountDisposition.DUPLICATE
             assert session.scalar(select(Sale)) is None
         assert not [c for c in selling_world.calls if c[0] == "log_out"]
 

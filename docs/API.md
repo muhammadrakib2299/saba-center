@@ -551,8 +551,11 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  (`kookeey`/`other`/`none`), inferred from the hostname,
                                  and `twofa_state` — `held` (the sidecar carries the cloud
                                  password) · `protected` (the registrator says one stands
-                                 and did not hand it over) · null — with `twofa_held` and
-                                 `twofa_protected` counted over the new pairs (§236, **D84**).
+                                 and did not hand it over) · `wall` (the registrator saved
+                                 the session *at* the password wall and never signed in;
+                                 it imports for the record and Telegram refuses it, §240)
+                                 · null — with `twofa_held`, `twofa_protected` and
+                                 `twofa_wall` counted over the new pairs (§236, **D84**).
                                  A protected number spends about a week in 2FA Waiting
                                  after verification; the Review step says so first. Never
                                  the password itself (I7).
@@ -601,7 +604,10 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  rejected, sellable,
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
                                  proxies[{host,port,health,accounts,countries,code,detail}],
-                                 duplicates, done, verification_skipped}
+                                 duplicates, twofa_wall, done, verification_skipped}
+                                 `twofa_wall` is how many of this delivery the registrator
+                                 had saved at the cloud-password wall — never signed in —
+                                 which `GET /imports` also carries per row (§240).
                                  `outcomes.needs_2fa` is filed by **availability** since
                                  §236 — a `locked_2fa` row, or one waiting on its reset —
                                  whatever the dial answered: a signed-in session with a
@@ -618,7 +624,12 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  `verification_skipped` is the honest answer when the import
                                  ran with `verify_after=false`: there is nothing to wait for,
                                  so the screen says so instead of spinning
-POST   /imports/{id}/rescan      re-prove every account from this import and dial the exits
+POST   /imports/{id}/rescan      re-prove every account from this import and dial the exits.
+                                 Also the repair for an import taken in before §240: each
+                                 account's sidecar is read from the vault and a session the
+                                 registrator saved at the cloud-password wall gets its note
+                                 line, its item detail and its flag — `wall_named` says how
+                                 many — before the re-dial lands under it
 POST   /imports/{id}/open-folder show this import's delivery folder in the machine's own file
                                  manager (§234). **Takes no path** — the server reads the
                                  row's own `source_path`, so the endpoint cannot be pointed
@@ -710,6 +721,13 @@ POST   /buyers/{key}/markers:test    {kind, pattern, is_regex}
                                      → {total_checked, newly_destructive, is_dangerous, changed[]}
 POST   /buyers/{key}/reconcile       → 202 task: ingest the buyer's own messages
 POST   /buyers/{key}/reconcile:preview  what it *would* change, computed and rolled back
+POST   /buyers/{key}/countries/{iso}/close  {note?} → {buyer, country_iso, closed_by, note,
+                                     since}. Stop offering this country to this buyer
+                                     until it is opened again (§242): the price stays on
+                                     record, the pre-flight refuses with *you closed DE
+                                     for this buyer*, and the hourly price sync cannot
+                                     reopen it — only the call below does
+POST   /buyers/{key}/countries/{iso}/open   lifts the close (or the sync's own *Full*)
 ```
 
 `live_runs_enabled` is on `PATCH /buyers/{key}` and nowhere else. It had no setter at all
@@ -723,7 +741,9 @@ accounts this edit would have destroyed.
 ### Prices
 
 ```
-GET    /prices                       ?buyer=   every row: price, capacity, qty, source, age
+GET    /prices                       ?buyer=   every row: price, capacity, qty, source, age,
+                                     and `closed_by` — `"operator"` where you shut that
+                                     country for that buyer (§242), null otherwise
 POST   /prices/refresh               ask every active buyer and read every channel
 POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected account
 POST   /buyers/{key}/prices          paste a /list or /cap reply in

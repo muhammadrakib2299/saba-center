@@ -21,6 +21,7 @@ from ...infra.models import (
     Account,
     BuyerCountryPrice,
     BuyerMarker,
+    CountryCapacity,
     Offer,
     PriceAlert,
     Sale,
@@ -130,6 +131,14 @@ def list_prices(
         stmt = stmt.where(BuyerCountryPrice.buyer_id == buyers_service.get_buyer(session, buyer).id)
 
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
+    # Countries the operator shut for a buyer (§242): the price stands, and is drawn as one
+    # that will not be offered. One query for the whole list.
+    closed = {
+        (row.buyer_id, row.country_iso): row.closed_by
+        for row in session.scalars(
+            select(CountryCapacity).where(CountryCapacity.closed_by == CountryCapacity.OPERATOR)
+        )
+    }
     return [
         PriceRowOut(
             buyer=keys.get(row.buyer_id, "?"),
@@ -142,6 +151,7 @@ def list_prices(
             source=row.source,
             observed_at=row.observed_at,
             raw_line=row.raw_line,
+            closed_by=closed.get((row.buyer_id, row.country_iso)),
         )
         for row in session.scalars(stmt.order_by(BuyerCountryPrice.country_iso))
     ]

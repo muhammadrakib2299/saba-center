@@ -353,8 +353,11 @@ export function ImportReportModal({
                       />
                     )}
                   </td>
-                  {/* Telegram's own words where it refused; the import's line otherwise. */}
-                  <td className="px-3 py-1 text-[11px] text-muted">
+                  {/* Telegram's own words where it refused; the import's line otherwise. A note
+                      is one line per thing that happened (§198), and since §240 the first line
+                      may be the import's own — so the breaks are kept, not collapsed into one
+                      run-on sentence. */}
+                  <td className="whitespace-pre-line px-3 py-1 text-[11px] text-muted">
                     {refusedBy.get(item.phone_masked)?.notes ?? item.detail}
                   </td>
                   <td className="px-3 py-1 text-[11px] text-muted">

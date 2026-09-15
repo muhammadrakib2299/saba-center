@@ -1,7 +1,7 @@
 """An outage must cost the time it took, not the time it took times the tick rate.
 
-Measured on the operator's installation the moment §235 brought the worker back. Two hours of
-`_claim` raising on every pass, and the queue it came back to::
+Measured on the operator's installation the moment §235 brought the worker back. An hour and a
+half of `_claim` raising on every pass, and the queue it came back to::
 
     sync_price_channels   51        seller_health         12
     sync_buyer_history    12        twofa_sweep            7
@@ -55,13 +55,13 @@ def test_a_due_job_is_queued_when_nothing_of_its_kind_is_waiting(data_dir) -> No
 def test_a_stopped_worker_does_not_collect_fifty_one_copies_of_one_sweep(data_dir) -> None:
     """The outage, compressed: many ticks, nothing claiming, one copy at the end of it.
 
-    Every period is forced due, which is exactly what two hours of real time did.
+    Every period is forced due, which is exactly what an hour and a half of real time did.
     """
     with session_scope() as session:
         for _ in range(60):
             jobs.schedule_due(session)
             # Every period comes round again, and still nothing claims any of it. Clearing the
-            # last-run stamps is two hours of wall clock without the two hours.
+            # last-run stamps is that hour and a half of wall clock without the wait.
             for job in jobs.JOBS:
                 row = session.get(jobs.SettingRow, jobs.last_run_key(job.kind))
                 if row is not None:

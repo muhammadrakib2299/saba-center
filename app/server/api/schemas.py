@@ -1015,18 +1015,18 @@ class HealthOut(BaseModel):
     worker_stall_reason: str = ""
     """Why the worker is not claiming, when it is not. Empty is the normal answer.
 
-    Added after §231 left the queue dead for two hours with all three of this model's health
-    fields reading green. The panel that needed it only needs ``worker_running``; this is for
-    the person who then asks *why*, and whose only other copy of the answer was fourteen
-    thousand identical lines in ``run.logs``."""
+    Added after §231 left the queue dead for an hour and a half with all three of this model's
+    health fields reading green. The panel that needed it only needs ``worker_running``; this is
+    for the person who then asks *why*, and whose only other copy of the answer was **6,152**
+    identical lines in ``run.logs``."""
     worker_heartbeat_at: Utc | None = None
     """The scheduler's last tick (**D61**). ``worker_running`` is this process's own task.
 
     Not a proof that work is moving, which is what this line used to claim. The tick runs on
     its own path — ``loop`` calls ``tick_scheduler`` directly, outside the claim — so through
     the whole of §231's outage it kept writing a fresh timestamp over a queue that had claimed
-    nothing since midnight. It says the loop is turning. ``worker_running`` says the loop is
-    working, and they are different questions."""
+    nothing for an hour and a half. It says the loop is turning. ``worker_running`` says the
+    loop is working, and they are different questions."""
     schema_revision: str | None = None
     db_size_bytes: int = 0
     disk_free_bytes: int = 0

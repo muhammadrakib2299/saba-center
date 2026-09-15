@@ -1,8 +1,8 @@
-"""The queue stopped completely for two hours, and the gate that would have caught it was owed.
+"""The queue stopped completely for 1h29m, and the gate that would have caught it was owed.
 
 Read off the operator's installation on 2026-09-15. Imports sat at *queued*, a sell run could
-not be started, nothing verified — and `run.logs` had the reason twice a second, unchanged,
-from 00:58 onwards::
+not be started, nothing verified — and `run.logs` had the reason every half-second, unchanged,
+from 23:33:48Z to 01:02:31Z — **6,152 lines**::
 
     {"error": "_claim() got an unexpected keyword argument 'exclude_ids'",
      "stage": "claim", "event": "worker.crash", ...}

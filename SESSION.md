@@ -20084,7 +20084,7 @@ for — *which drive to plug back in* is the actual question — rather than a 5
 
 **5 new tests**, all watched red first.
 
-## §235 — The worker that was never running, and the two hours nobody could see it · 2026-09-15
+## §235 — The worker that was never running, and the 1h29m nobody could see it · 2026-09-15
 
 **Reported:** *"the project is running, http://127.0.0.1:8765/dashboard, after running i just
 login, the portal, and going imports accounts showing this at least 10 minutes Queued"* — then,
@@ -20130,7 +20130,7 @@ second naming the fault, and a signature check across the four layers is instant
 is dead, the difference between *"lanes did not overlap"* and *"`_claim` cannot carry
 `exclude_ids`"* is most of the debugging.
 
-### Why nobody could see it — the part that cost the two hours
+### Why nobody could see it — the part that cost the hour and a half
 
 Every health signal on the installation read green over a worker that had claimed nothing since
 midnight.
@@ -20152,11 +20152,11 @@ So the claim now reports both outcomes. Ten consecutive failures with no success
 about five seconds — and the worker stops calling itself running. One failure does not: a locked
 database under load fails a claim and recovers, and a health signal that cries wolf on a busy
 installation is one operators learn to ignore. `worker_stall_reason` carries the error text for
-whoever then asks *why*, whose only other copy of it was fourteen thousand identical log lines.
+whoever then asks *why*, whose only other copy of it was 6,152 identical log lines.
 
-And the log is throttled: first failure, then one line per 120. §231 wrote **~14,000** of them
-and most of a nine-megabyte `run.logs`. The fault deserves a line. It does not deserve one line
-fourteen thousand times.
+And the log is throttled: first failure, then one line per 120. §231 wrote **6,152** of them
+into a `run.logs` that reached nine megabytes. The fault deserves a line. It does not deserve
+that line six thousand times.
 
 ### The backlog it left behind
 

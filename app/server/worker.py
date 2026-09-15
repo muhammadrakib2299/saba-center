@@ -1075,7 +1075,8 @@ def _claim(
     and this function in the middle kept a signature that accepted neither — so every claim
     the worker attempted raised ``TypeError`` in the loop's ``except``, which logged it and
     tried again half a second later, for ever. The queue did not slow down, it stopped
-    entirely, and the only thing the operator could see was work sitting at *queued*.
+    entirely — **1h29m**, 23:33:48Z to 01:02:31Z — and the only thing the operator could see
+    was work sitting at *queued*.
     """
     if session is not None:
         return _claim_in(session, owner, kinds, exclude_proxies, exclude_ids)
@@ -1321,9 +1322,9 @@ def _snapshot(running: Mapping[Any, Claimed]) -> _InFlight:
 CLAIM_STALL_AFTER = 10
 
 #: How many consecutive failures between log lines, once the first has been written. The
-#: §231 break wrote ``worker.crash`` twice a second for two hours — about fourteen thousand
-#: identical lines, and most of a nine-megabyte ``run.logs``. The fault deserves a line; it
-#: does not deserve that one line fourteen thousand times.
+#: §231 break wrote ``worker.crash`` every half-second (``POLL_SECONDS``) from 23:33:48Z to
+#: 01:02:31Z — **6,152 identical lines**, counted in ``run.logs``, in a file that reached nine
+#: megabytes. The fault deserves a line; it does not deserve that one line six thousand times.
 CLAIM_LOG_EVERY = 120
 
 _claim_failures = 0
@@ -1336,13 +1337,13 @@ _claim_error: str = ""
 def claim_stall() -> str:
     """Why the worker is not taking work, or ``""`` when it is taking work normally.
 
-    The gap this fills is the reason §231 cost two hours rather than two minutes. The loop is
+    The gap this fills is the reason §231 cost 1h29m rather than two minutes. The loop is
     built never to die — one bad task must not stop the queue — so it catches everything the
     claim throws and comes round again. That is right for a task that fails. It is wrong as a
     *health signal*: a claim that raises on every single pass leaves the loop alive and
     spinning, ``worker_is_running()`` true because the asyncio task is not done, and the
     heartbeat fresh because the scheduler tick is on its own path and kept working. Three
-    green lights over a worker that had not claimed a thing since midnight.
+    green lights over a worker that had not claimed a thing in an hour and a half.
 
     So liveness is measured here by whether the claim *works*, not by whether the loop is
     turning. ``/health`` reads this, and the import panel already has the right sentence

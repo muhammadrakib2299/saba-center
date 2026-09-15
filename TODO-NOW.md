@@ -14,7 +14,8 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 **§235 is committed on `main`.** It was not planned work: the operator reported the app doing
 nothing at all, and the cause was §231, four commits back.
 
-`[x]` **The queue was dead for two hours and nine minutes.** §231 added `exclude_ids` to
+`[x]` **The queue was dead for 1h29m** (23:33:48Z → 01:02:31Z, measured in `run.logs`; the
+app was then down entirely until the restart at 01:23). §231 added `exclude_ids` to
 `claim_one` and to `_fill`, and not to `_claim`/`_claim_in` between them — so **every** claim
 raised `TypeError` before reaching the database, on every pass, from 00:58 to 01:23. Nothing was
 claimed in that window: not imports, not runs, not verification, not the 2FA path. Three lines
@@ -32,7 +33,7 @@ catches its own exception never is; the heartbeat kept ticking because the sched
 outside the claim. The import panel therefore said *"busy with 110 other jobs"* about a worker
 busy with none. `worker_running` is now false after ten consecutive failed claims (~5s, one
 failure is a locked database and recovers), `worker_stall_reason` carries the error, and the
-crash log is throttled to 1-in-120 — §231 wrote **~14,000** identical lines. **No frontend
+crash log is throttled to 1-in-120 — §231 wrote **6,152** identical lines. **No frontend
 change:** the panel already had *"Queued, but nothing is running it"* and could never reach it.
 
 `[x]` **The outage backlog no longer compounds.** The worker came back to 108 pending, ~94 of

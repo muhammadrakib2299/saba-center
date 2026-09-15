@@ -258,8 +258,8 @@ def worker_is_running() -> bool:
 
     The second half is new, and it is the whole lesson of §231. ``_worker_task`` being alive
     was the entire test, and a loop whose every claim raises is alive by that measure: it
-    catches, logs, sleeps half a second and tries again, for ever. For two hours this function
-    answered ``True`` about a worker that had not claimed a single task since midnight, and
+    catches, logs, sleeps half a second and tries again, for ever. For **1h29m** this function
+    answered ``True`` about a worker that had not claimed a single task in that whole time, and
     every screen that asks it repeated the lie in its own words — the import panel said the
     worker was *"busy with 110 other jobs"* when it was busy with none of them.
 

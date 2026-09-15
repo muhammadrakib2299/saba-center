@@ -1,15 +1,15 @@
 """A worker that takes no work must not report itself as working.
 
 The companion to `test_the_worker_claims_through_the_door_it_really_uses`. That one is about
-the §231 break itself; this one is about the two hours it went unnoticed, which cost more.
+the §231 break itself; this one is about the hour and a half it went unnoticed, which cost more.
 
 Everything the operator could see said the installation was healthy. ``worker_running`` was
 true, because it asked only whether the asyncio task was done and a loop that catches its own
 exception is not done. ``worker_heartbeat_at`` was seconds old, because the scheduler tick
 runs on its own path outside the claim and never stopped. The import panel read those and
 said the worker was *"busy with 110 other jobs"*. It was busy with none of them: `run.logs`
-carried the same ``TypeError`` twice a second from midnight, fourteen thousand times, and
-nothing else in the building repeated it.
+carried the same ``TypeError`` every half-second for 1h29m — **6,152 lines** — and nothing
+else in the building repeated it.
 
 The loop is right to survive a failed claim — one bad task must not stop a queue. What it may
 not do is survive one *quietly*. So the claim now reports both of its outcomes, ten failures
@@ -109,7 +109,7 @@ def test_the_health_endpoint_stops_calling_a_stalled_worker_running(client, data
 
         body = client.get("/api/v1/health", headers=headers).json()
         assert body["worker_running"] is False, (
-            "the task object is alive, so this is the exact lie §231 told for two hours"
+            "the task object is alive, so this is the exact lie §231 told for 1h29m"
         )
         assert "exclude_ids" in body["worker_stall_reason"] or body["worker_stall_reason"], (
             "the operator is told it is stalled but not why"
@@ -119,10 +119,10 @@ def test_the_health_endpoint_stops_calling_a_stalled_worker_running(client, data
 
 
 def test_a_stalled_claim_does_not_write_a_line_per_attempt() -> None:
-    """Twice a second for two hours is not a log, it is a denial of the disk.
+    """Every half-second for an hour and a half is not a log, it is a denial of the disk.
 
-    §231 wrote about fourteen thousand identical ``worker.crash`` lines and most of a
-    nine-megabyte ``run.logs``. The first one is worth having; the rest are worth counting.
+    §231 wrote **6,152** identical ``worker.crash`` lines into a ``run.logs`` that reached nine
+    megabytes. The first one is worth having; the rest are worth counting.
     """
     written: list[dict] = []
 

@@ -309,7 +309,7 @@ def schedule_due(session: Session) -> list[str]:
 
     **And idempotent across an outage**, which is the part §235 adds. This tick runs on its
     own path, outside the claim — ``loop`` calls it directly — so when §231 stopped the worker
-    from claiming anything for two hours, this went on enqueueing one of everything per period
+    from claiming anything for an hour and a half, this went on enqueueing one per period
     into a queue that drained none of it. The operator's installation came back with **51
     pending ``sync_price_channels``**, 12 ``sync_buyer_history``, 12 ``seller_health``: about a
     hundred tasks, of which a hundred minus fourteen were redundant. Running a sweep fifty-one

@@ -1578,6 +1578,10 @@ export type ImportPreviewItem = {
   proxy_label: string | null;
   proxy_code: ProxyCode | null;
   proxy_detail: string | null;
+  /** The sidecar's word on a cloud password: `held` (it carries the password — sellable as
+   *  it is), `protected` (a password stands and was not handed over — about a week in 2FA
+   *  Waiting after verification, D84), or null. Never the password itself. */
+  twofa_state: "held" | "protected" | null;
 };
 
 export type ImportPreview = {
@@ -1592,6 +1596,11 @@ export type ImportPreview = {
   incomplete: number;
   /** Pairs whose exit did not answer, or rejected our credentials, when probed. */
   proxy_failing: number;
+  /** New pairs that arrive with their cloud password. */
+  twofa_held: number;
+  /** New pairs marked password-protected without the password — each spends about a week in
+   *  2FA Waiting after verification, on its own (D84). */
+  twofa_protected: number;
   legacy: number;
   by_country: Record<string, number>;
   warnings: string[];

@@ -1581,6 +1581,28 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ## 🟠 Next code work
 
+### From the Imports page, 2026-09-15 — the 2FA number that never reached 2FA Waiting
+
+- [x] **A cloud password Telegram named at verification parked nothing** — closed 2026-09-15
+      (**§236**, **D84**). `verify_account` asked `has_cloud_password` on every alive dial
+      since D59 and wrote the answer to the flag only; the row went to `sellable`, where the
+      hourly reset sweep (`locked_2fa` only), the 2FA Waiting tab and the Imports Health scan
+      could not see it, and the run's pre-flight was gated on a buyer flag no seed ever set.
+      Laptop: 2,789 verifications, 0 `needs_2fa`, 29 flagged accounts all filed sellable, 5
+      offers spent on TG GET, 5 resets clicked by hand. Now: parked as `locked_2fa` on the
+      dial, note on the row, reset queued at once; the sweep also moves any sellable gap row;
+      pre-flight and the Sell dialog refuse the gap for every buyer; the Health scan files it
+      under *cloud password*; the Review step says which pairs carry one before the import; a
+      migration repairs rows already written that way (0 here).
+- [x] **An import against a locked vault reported the delivery as broken** — closed
+      2026-09-15 (§236). The per-pair catch-all swallowed the `LockedError` the worker's own
+      deferral was written for; import #28 filed 15 good pairs *broken*. The importer refuses
+      a locked vault before a run row exists, the route answers `import.vault_locked`, the
+      wizard says *Waiting for the vault to be unlocked*.
+- [ ] **The folder is typed by hand.** Every import here came from `…\TG-ACC-Files\<batch>`;
+      a server-side *pick a delivery* list from the parent of the last import (§234 already
+      reaches the filesystem) removes the one typing mistake that step has. Small.
+
 ### From the Imports page, 2026-09-10 — asked for by the operator
 
 - [x] **A `.session` with no `.json` is shelved instead of repaired** — done 2026-09-10

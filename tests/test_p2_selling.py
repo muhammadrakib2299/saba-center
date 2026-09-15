@@ -355,7 +355,13 @@ class TestPreflight:
     async def test_a_2fa_gap_is_caught_before_a_message_is_spent(
         self, selling_world, tmp_path
     ) -> None:
-        """R2 — the recurring failure the predecessor discovered mid-conversation."""
+        """R2 — the recurring failure the predecessor discovered mid-conversation.
+
+        Since **D84** the stop comes one step earlier than pre-flight: `eligible` names the
+        row in the Sell dialog before the run starts, so no offer row is spent on it at all —
+        and it no longer depends on `buyer.requires_2fa_password`, a flag no seed ever set.
+        `preflight` keeps the same refusal for a row that somehow reaches it.
+        """
         source = tmp_path / "locked"
         make_pair(source, "963992400915", twoFA="")
         Importer().run(source)
@@ -370,14 +376,20 @@ class TestPreflight:
                 availability=Availability.SELLABLE,
                 result="alive",
             )
-            buyers_service.get_buyer(session, "tglion").requires_2fa_password = True
 
         outcome = await selling.run_offers(
             buyer_key="tglion", phones=["963992400915"], dry_run=True
         )
 
-        assert outcome.offers[0].verdict is Verdict.NEEDS_2FA
+        assert outcome.offers == [], "skipped before an offer row is spent on it"
         assert selling_world.sent == []
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, "tglion")
+            assert buyer.requires_2fa_password is False, "no flag needed"
+            account = inventory.get_account(session, "963992400915")
+            assert selling.preflight(session, account, buyer).verdict is Verdict.NEEDS_2FA
+            _taken, skipped = selling.eligible(session, buyer, ["963992400915"])
+        assert [reason.kind for _phone, reason in skipped] == ["twofa_gap"]
 
 
 class TestRunSafety:

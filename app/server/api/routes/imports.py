@@ -32,6 +32,7 @@ from ...infra.models import (
     QuarantineItem,
     Task,
 )
+from ...infra.secrets import secret_box
 from ...services import audit, importing
 from ...services.importing import (
     REFUSED_REASONS,
@@ -88,6 +89,8 @@ def preview_import(
         unreadable=report.unreadable,
         incomplete=report.incomplete,
         proxy_failing=report.proxy_failing,
+        twofa_held=report.twofa_held,
+        twofa_protected=report.twofa_protected,
         legacy=report.legacy,
         by_country=report.by_country,
         warnings=report.warnings,
@@ -106,6 +109,7 @@ def preview_import(
                 proxy_code=item.proxy_code,
                 proxy_detail=item.proxy_detail,
                 proxy_provider=item.proxy_provider,
+                twofa_state=item.twofa_state,
             )
             for item in report.items
         ],
@@ -124,6 +128,17 @@ def start_import(
     _: str = Depends(require_operator),
 ) -> TaskOut:
     source = validate_source(payload.source_path)  # fails fast, before a task exists
+
+    # And the vault has to be open, for the same reason: every pair is encrypted into it, so
+    # an import queued against a locked one can only wait. A browser that reaches this page
+    # has normally passed the vault step at sign-in; this is for a program with a key, and
+    # for the honest answer over a queued task that would sit reading *waiting for the vault*.
+    if not secret_box.unlocked:
+        raise ConflictError(
+            "The vault is locked, so an import cannot copy anything into it. Unlock it, then "
+            "import.",
+            code="import.vault_locked",
+        )
 
     # One import of a folder at a time.
     #

@@ -169,7 +169,10 @@ def test_an_import_queues_a_verification_per_account_and_one_exit_check(
     assert (scan["total"], scan["checked"], scan["pending"], scan["done"]) == (2, 0, 2, False)
 
     gateway.set_account(PHONE_A, outcome=VerifyOutcome.ALIVE)
-    gateway.set_account(PHONE_B, outcome=VerifyOutcome.NEEDS_2FA)
+    # A password *stands* on B, so the reset the parked number now queues on its own (D84)
+    # answers "wait, seven days" the way Telegram does — and not the fake's "ok" for an
+    # account with no password at all, which put B straight back into stock mid-test.
+    gateway.set_account(PHONE_B, outcome=VerifyOutcome.NEEDS_2FA, cloud_password=True)
     while run_once():
         pass
 
@@ -179,6 +182,9 @@ def test_an_import_queues_a_verification_per_account_and_one_exit_check(
     assert scan["outcomes"] == {"alive": 1, "needs_2fa": 1}
     assert scan["sellable"] == 1
     assert scan["proxies"][0]["accounts"] == 2
+    with session_scope() as session:
+        resets = session.scalars(select(Task).where(Task.kind == "reset_cloud_password")).all()
+    assert len(resets) == 1, "the parked number's reset was started without a click"
 
 
 def test_the_import_route_always_queues_verification(

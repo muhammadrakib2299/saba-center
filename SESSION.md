@@ -20185,3 +20185,96 @@ is the §231 artefact itself, dated 22:54 the previous evening and long since `d
 new has joined it. The lease fix holds.
 
 **12 new tests across 3 files**, all watched red first.
+
+## §236 — The 2FA number that never reached 2FA Waiting, and the import that waited for nothing · 2026-09-15
+
+**Asked:** *"our system can't detect a 2FA protected account when imports … fix the routing … 2FA
+number must go to the 2FA waiting … hourly 2FA reset sweep … import health report gives a false
+report … sell pre-flight … fix all the bugs you found, one by one"*, with the workflow drawn:
+import → pre-scan → detect 2FA → *has 2FA* → `locked_2fa` → 2FA Waiting → reset → re-verify →
+sellable.
+
+**Read first, on this laptop's own database** (DESKTOP-1USL5GS; the code at `5f4a258`, the data
+from 14 Sep). The detection was never the fault: `verify_account` has asked Telegram
+`has_cloud_password` on every alive dial since **D59** and written the answer to `twofa_present`.
+It wrote nothing else. The availability came from `OUTCOME_MAP[ALIVE]` — and for a `.session`
+that arrives already signed in the dial is *always* alive, because `SessionPasswordNeeded` (the
+`NEEDS_2FA` row) is a sign-in error `get_me()` cannot raise. **2,789 verifications, 0
+`needs_2fa`.** So **29 accounts** Telegram flagged went to `sellable` carrying a flag every
+later reader treats as *not sellable*:
+
+* `cloud_password.sweep()` — §222's automation — selects `locked_2fa` and never saw one;
+* the **2FA Waiting** tab is `locked_2fa OR waiting` and never listed one;
+* the Imports **Health scan** buckets by `verify_result` and filed each *alive · sellable*; its
+  *cloud password* bucket had never once been non-zero;
+* `selling.preflight` stopped on `buyer.requires_2fa_password`, which no seed ever set — **0**
+  for all four buyers — so it had never fired.
+
+**What it cost:** five offers, all to TG GET, all from runs on 08–09 Sep, four of them 30–70
+minutes *after* verification had recorded the password; then five resets clicked by hand. Those
+five are the Waiting rows due 17–21 Sep. TG GET has refused for two-step **14** times on record;
+TG-Lion has asked for the password **4**. Of the 29, 24 have since died — no row is in the gap
+on this machine today.
+
+**Why the suite was green.** The fake models a cloud password as a `whoami` outcome
+(`FakeAccountState.outcome = NEEDS_2FA`) — the sign-in shape. Three tests pass on it; the one
+test on the real shape (alive + `cloud_password=True`) asserted the flag and not the
+availability. The same lesson as §235, one file over.
+
+### What was built, in the operator's order
+
+1. **Routing** (`verification.py`, **D84**). After the held rule and before the fate rule: a
+   dial that ends `sellable` while `account.cloud_password_gap` holds ends `locked_2fa`
+   instead. The gap is one predicate on the model now (`Account.cloud_password_gap` —
+   `twofa_present and no password held`); readiness, the notice, the stats and the hand sale
+   had each spelled it out. Telegram's *no* still overrides a sidecar's *yes*; a sidecar's *yes*
+   stands when Telegram will not say; a password we hold is not this problem; a held row stays
+   held; a Waiting row keeps its date; a re-verify of a parked row is quiet.
+2. **2FA Waiting.** `locked_2fa` is that tab's own state, so a parked number is on it the
+   moment the dial ends — seconds after import, which is the earliest the branch the operator
+   drew can be true (a dead account with a password is dead, not waiting; only the proof of
+   sign-in tells them apart, **D41**). `cloud_password.found_at_verification` writes the dated
+   line on the row and **queues the reset there and then** when the switch is on — not an hour
+   later.
+3. **The sweep.** `cloud_password.sweep` now also **moves** any `sellable` row carrying the gap
+   (`park_gap_rows`) before it queues, switch or no switch — a fact about state, not about
+   automation — and a migration (`e7b3c9d1a2f4`) repairs the rows already written that way,
+   with an account event and a line on the row. Rehearsed on a snapshot of this laptop's
+   database (see below).
+4. **The Health scan** (`scan_status._scan_bucket`) files a `locked_2fa` row, or one waiting on
+   its reset, under *cloud password* — by availability, whatever the dial said. The panel gets
+   a callout with the way to 2FA Waiting and the words *reset queued*; the verdict sentence
+   says how many are parked; the wizard and the report modal share both.
+5. **Pre-flight** refuses the gap for **every** buyer — `requires_2fa_password` or not — and
+   `eligible()` names it in the Sell dialog *before* the run (`twofa_gap`), so no offer row is
+   spent on it at all. The existing pre-flight test was rewritten to assert the earlier stop.
+6. **The pre-scan** says it before the import: `PreviewItem.twofa_state` = *held* · *protected* ·
+   none, read off the sidecar (**I7**: the word, never the password), a pill beside each
+   result, and a callout counting the protected — because each of those spends about a week
+   in 2FA Waiting and a week is worth knowing about at the Review step.
+7. **The locked vault** — this morning's import #28, *15 broken*. Every pair is encrypted into
+   the vault; the importer's per-pair catch-all swallowed the `LockedError` the worker's own
+   deferral (`worker.py`, since 31 verifications died the same way) was written for. Now:
+   `Importer.run` refuses a locked vault before a run row exists; a vault locked *under* a
+   running import closes the run as failed, saying so, and raises; `POST /imports` answers
+   **409 `import.vault_locked`**; the wizard reads the task's own *waiting for the vault to be
+   unlocked* instead of *Importing*.
+8. **Two more from the walk.** The bell's *2FA gap* notice linked to bare `/inventory`; it
+   links to `?availability=sellable&has_2fa=true`. The nightly consistency pass names a sellable
+   row with the gap. And §231's 56-character cap had cut Telegram's freeze sentence to *"…not
+   available for froz…"* — the one word the note exists to carry — and §222's own test for it
+   was red and never run: the parenthetical goes, the clause stays whole.
+
+**Looked at and left alone.** The post-reset re-verify does not ask for a conversation scan: the
+clear that §229 queues on Telegram's *ok* empties the chats first, so a scan would classify
+nothing. And the three `NEEDS_2FA` tests stay: they describe a path the code keeps, and the
+new file beside them (`test_a_password_found_at_verification_parks_the_number.py`, 13 tests)
+describes the product.
+
+**Tests.** 13 new in the verification file, 4 in `test_an_import_waits_for_the_vault.py`, 2 in
+`test_the_pre_scan_says_which_pairs_carry_a_password.py`; three watched red first for the
+fixes built after them (the scan bucket, the pre-flight, the nightly finding). One existing test
+rewritten, one existing test that was already red (the freeze note) fixed at the cause.
+
+**Health.** `ruff check` · `ruff format --check` · `scan_secrets.py` (tree and tracked) ·
+`tsc -b` · `vite build` clean. **One migration**, head `e7b3c9d1a2f4`. **Suite:** run to the end on this laptop after the last edit — **2,038 passed, 5 skipped, 0 failed across 192 files** (was 1,980 / 5 / 181 at §228), in 12-file groups run in the foreground because the harness's memory watchdog kills a background pytest on this 8 GB machine at about a gigabyte free.

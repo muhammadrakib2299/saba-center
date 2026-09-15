@@ -338,6 +338,20 @@ class Account(Base):
     twofa_password_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     """``twofa_present AND twofa_password_enc IS NULL`` is the recurring failure (R2)."""
 
+    @property
+    def cloud_password_gap(self) -> bool:
+        """**R2** as one question: does a cloud password stand that nobody here holds?
+
+        A password we *hold* signs the account in for a buyer — the hand-sale reveals it and
+        a run sends it when asked — so it is not this problem. One we do **not** hold is what
+        a buyer refuses the number over, mid-sale, at one spent offer per number. Verification
+        parks such a number (**D84**), the run's pre-flight refuses it for free, the hourly
+        sweep starts its reset and the import's Health scan files it under *cloud password*;
+        until §236 each of those spelled the test out on its own, and one of them did not
+        act on it at all.
+        """
+        return bool(self.twofa_present) and self.twofa_password_enc is None
+
     cost_cents: Mapped[int | None] = mapped_column(Integer)
     """[Q1] — null until the production cost is known. The column exists from day one."""
 

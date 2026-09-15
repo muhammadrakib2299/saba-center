@@ -300,6 +300,17 @@ export function useImportRun() {
   const queuedBehindWork =
     taskLive && taskState === "pending" && health.data?.worker_running !== false;
 
+  /** Queued, and the worker has already looked at it and put it back: the vault is locked.
+   *
+   *  The worker defers any task that meets a locked vault and writes exactly this sentence on
+   *  the row, then looks again a minute later. It used to be the *importer* that met the lock,
+   *  per pair, inside its own catch-all — so the run "completed" with every pair filed broken
+   *  (import #28, 2026-09-15: 15 of 15). Now the task waits, and this is what the wait says. */
+  const waitingForVault =
+    taskLive &&
+    taskState === "pending" &&
+    task.data?.last_error === "waiting for the vault to be unlocked";
+
   /** Fetch one import's report and show it, saying so when it cannot be read. */
   const showReport = useCallback(
     (id: number) =>
@@ -345,6 +356,7 @@ export function useImportRun() {
     taskBroken,
     stalledNoWorker,
     queuedBehindWork,
+    waitingForVault,
     aheadInQueue: Math.max(0, (health.data?.pending_tasks ?? 1) - 1),
     seen,
     progress: task.data?.result?.progress,

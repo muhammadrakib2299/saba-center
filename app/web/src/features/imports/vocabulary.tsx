@@ -305,6 +305,16 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
   const admitted = scan?.admitted ?? report?.imported ?? 0;
   const custody = scan?.total ?? report?.found ?? 0;
   const rejected = scan?.rejected ?? 0;
+  // Admitted, and parked: a number the scan found a cloud password on is inventory that
+  // cannot go out for a week, and a verdict that calls it "proved it still signs in" without
+  // saying so is the sentence that sent the operator to Active Stock to look for it.
+  const locked = scan?.outcomes?.needs_2fa ?? 0;
+  const parked =
+    locked > 0
+      ? ` ${locked} ${locked === 1 ? "carries" : "carry"} a cloud password nobody here holds and ${
+          locked === 1 ? "is" : "are"
+        } in 2FA Waiting with the reset queued.`
+      : "";
 
   if (report && report.imported === 0 && report.found > 0) {
     return {
@@ -327,14 +337,14 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "warn" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
       title: `${admitted} of ${custody} admitted`,
-      body: `Telegram refused ${rejected}. Custody and admission are separate: the pairs were copied safely, and the refused ones are in quarantine with the verdict.`,
+      body: `Telegram refused ${rejected}. Custody and admission are separate: the pairs were copied safely, and the refused ones are in quarantine with the verdict.${parked}`,
     };
   }
   return {
     tone: "good" as const,
     icon: <Icon.Ok size={18} {...ICON} />,
     title: admitted === custody ? `All ${custody} admitted` : `${admitted} of ${custody} admitted`,
-    body: "Every account Telegram accepted is in inventory and has proved it still signs in.",
+    body: `Every account Telegram accepted is in inventory and has proved it still signs in.${parked}`,
   };
 }
 

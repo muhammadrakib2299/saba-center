@@ -242,8 +242,17 @@ def preflight(
     if account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
         return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, f"is {account.availability}")
 
-    if buyer.requires_2fa_password and account.twofa_present and not account.twofa_password_enc:
-        return PreflightResult(False, Verdict.NEEDS_2FA, "2FA is set and no password is stored")
+    # A cloud password nobody here holds is a stop for *every* buyer, not only one flagged
+    # `requires_2fa_password`. That flag was never seeded — **0** for all four buyers on the
+    # operator's laptop — so this check had never fired once, and five offers were spent
+    # learning from TG GET what the row already said. Every buyer on record has asked for
+    # the password (TG GET refused for two-step 14 times, TG-Lion asked 4), and a pre-flight
+    # stop costs nothing where a refusal costs the offer (**B14**). Since **D84** such a row
+    # is `locked_2fa` and never reaches this line; this is the belt to that brace.
+    if account.cloud_password_gap:
+        return PreflightResult(
+            False, Verdict.NEEDS_2FA, "a cloud password is set and nobody here holds it"
+        )
 
     # A buyer with no script cannot be sold to by a run, and saying so here is the difference
     # between a free refusal and a burnt account.
@@ -426,9 +435,10 @@ class SkipReason:
     """
 
     kind: str
-    """``unknown_phone`` · ``not_sellable`` · ``shared`` · ``already_offered`` ·
-    ``country_full`` · ``dead_exit``. **B6**'s deliberate re-offer covers exactly
-    ``already_offered``; ``shared`` is a date, and the account goes on its own once it comes."""
+    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_offered``
+    · ``country_full`` · ``dead_exit``. **B6**'s deliberate re-offer covers exactly
+    ``already_offered``; ``shared`` is a date, and the account goes on its own once it comes;
+    ``twofa_gap`` is the hourly sweep's to move (**D84**)."""
     text: str
 
     def __str__(self) -> str:  # so an f-string or a log line still reads as before
@@ -447,8 +457,9 @@ def eligible(
     ("the accounts changed since you confirmed"), and the modal's own line *"N of the M you
     ticked will be skipped"* described the very case that broke it.
 
-    Skipped, in order: not in inventory · not sellable · already offered to this buyer (**B6**)
-    · a country this buyer has full (**B27**) · an exit the last probe found dead.
+    Skipped, in order: not in inventory · not sellable · a cloud password nobody holds (**D84**)
+    · already offered to this buyer (**B6**) · a country this buyer has full (**B27**) · an
+    exit the last probe found dead.
     """
     known = {
         a.phone: a
@@ -487,6 +498,18 @@ def eligible(
             skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
         elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
             skipped.append((phone, SkipReason("not_sellable", f"is {account.availability.value}")))
+        elif account.cloud_password_gap:
+            # Named here so the Sell dialog says it *before* the run, in the same words the
+            # pre-flight would refuse it with a moment later (**D84**).
+            skipped.append(
+                (
+                    phone,
+                    SkipReason(
+                        "twofa_gap",
+                        "a cloud password nobody here holds — it goes to 2FA Waiting on its own",
+                    ),
+                )
+            )
         elif (until := _shared_until(account, buyer)) is not None:
             skipped.append(
                 (

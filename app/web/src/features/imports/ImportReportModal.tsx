@@ -43,6 +43,7 @@ export function ImportReportModal({
   rescanPending,
   onOpenAccounts,
   onOpenRefused,
+  onOpenTwofaWaiting,
 }: {
   report: ImportReport;
   /** The health scan for *this* import. Polled by the caller so one query serves both the
@@ -53,6 +54,7 @@ export function ImportReportModal({
   rescanPending: boolean;
   onOpenAccounts: () => void;
   onOpenRefused: () => void;
+  onOpenTwofaWaiting: () => void;
 }) {
   const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined" | "refused">("all");
   const data = scan.data;
@@ -251,6 +253,10 @@ export function ImportReportModal({
             onRescan={onRescan}
             rescanPending={rescanPending}
             onOpenAccounts={onOpenAccounts}
+            onOpenTwofaWaiting={() => {
+              onClose();
+              onOpenTwofaWaiting();
+            }}
           />
         </div>
       )}

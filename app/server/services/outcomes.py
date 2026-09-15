@@ -263,12 +263,14 @@ def file_telegram_freeze(
     # half — "You tried to use a method that is not available for frozen accounts (caused by
     # ResetPasswordRequest)" — of which only the first clause is the fact.
     #
-    # Truncated rather than dropped, unlike a buyer's reply in `note_line`: there is no
-    # `outcome.words` beside this one saying the same thing in our vocabulary, so the sentence
-    # *is* the note. The whole string stays on the task row's `last_error`.
+    # So the *clause* is kept whole and the parenthetical goes, unlike a buyer's reply in
+    # `note_line`: there is no `outcome.words` beside this one saying the same thing in our
+    # vocabulary, so the sentence *is* the note. §231 applied `_SAID_MAX` here too, and the
+    # sixty-six characters of that clause were cut at fifty-six — to "…not available for
+    # froz…", which drops the one word the note exists to carry. The whole string stays on
+    # the task row's `last_error`.
     said = " ".join(str(sentence).split())
-    if len(said) > _SAID_MAX:
-        said = f"{said[:_SAID_MAX].rstrip()}…"
+    said = said.split(" (caused by", 1)[0].rstrip()
     line = f"{utcnow():%Y-%m-%d %H:%M}Z — Telegram: {said}"
     account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
     inventory.set_availability(

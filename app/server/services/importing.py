@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..domain import phones
 from ..domain.credential import SessionError, read_credential
-from ..domain.errors import ImportPathError
+from ..domain.errors import ImportPathError, LockedError
 from ..domain.sidecar import Proxy as ProxyValue
 from ..domain.sidecar import Sidecar, SidecarError, parse_sidecar
 from ..domain.states import (
@@ -238,6 +238,17 @@ class PreviewItem:
     blocker — but it is worth seeing before the import rather than discovering later, because
     the credential templating and the *Fresh exit* recovery path are both composed from
     kookeey's own password grammar and do nothing for anything else."""
+    twofa_state: str | None = None
+    """``held`` · ``protected`` · ``None`` — the sidecar's own word on a cloud password.
+
+    *held* is a sidecar that carries the password (``twoFA``): sellable as it is, the drawer
+    reveals it for a buyer that asks. *protected* is a registrator that knows a password
+    stands and did not hand it over (``twofa_protected``, §233): the number imports and
+    verifies like the rest, then waits in 2FA Waiting while Telegram's seven-day reset runs
+    (**D84**). Said here, before the import, because a week is worth knowing about in
+    advance rather than reading off a tab afterwards. Never the password itself (**I7** — which
+    is also why the field is not *named* `twofa`: the guard on response schemas forbids the
+    name whatever it carries)."""
 
 
 @dataclass
@@ -259,6 +270,11 @@ class ImportPreview:
     """Pairs whose sidecar is readable but too thin to dial. They would be quarantined."""
     proxy_failing: int = 0
     """Pairs whose exit did not answer, or rejected our credentials, when probed just now."""
+    twofa_held: int = 0
+    """New pairs that arrive *with* their cloud password — sellable as they are."""
+    twofa_protected: int = 0
+    """New pairs the registrator marked as password-protected without handing the password
+    over. Each spends about a week in 2FA Waiting after verification (**D84**)."""
     legacy: int = 0
     by_country: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
@@ -301,6 +317,11 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
                 sidecars[item.stem] = sidecar
             report.items.append(item)
             report.found += 1
+            if item.status in ("new", "resolves_orphan"):
+                if item.twofa_state == "held":
+                    report.twofa_held += 1
+                elif item.twofa_state == "protected":
+                    report.twofa_protected += 1
             if item.status == "new":
                 report.new += 1
                 if item.country_iso:
@@ -486,6 +507,15 @@ def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
     }
 
 
+def _sidecar_twofa(sidecar: Sidecar) -> str | None:
+    """The sidecar's word on a cloud password, in the preview's three-valued vocabulary."""
+    if (sidecar.twofa or "").strip():
+        return "held"
+    if sidecar.twofa_protected:
+        return "protected"
+    return None
+
+
 def _preview_one(
     session: Session, cand: _Candidate, borrowed: tuple[int, str] | None = None
 ) -> tuple[PreviewItem, Sidecar | None]:
@@ -606,6 +636,7 @@ def _preview_one(
             country_name=phones.country_name(country.iso),
             missing_required=missing,
             missing_recommended=sidecar.missing_recommended,
+            twofa_state=_sidecar_twofa(sidecar),
         ),
         sidecar,
     )
@@ -706,6 +737,24 @@ def schedule_scan(
 REFUSED_REASONS = (QuarantineReason.DEAD_SESSION, QuarantineReason.BANNED_ACCOUNT)
 
 
+def _scan_bucket(account: Account) -> str:
+    """The Health scan's word for where a verified account ended up.
+
+    The scan used to bucket by ``verify_result`` alone, and for a cloud password that is the
+    wrong column: the dial that finds one answers ``alive`` (**D84** — the ``needs_2fa``
+    outcome is the sign-in shape, and an imported session never produces it), so a number
+    parked in 2FA Waiting read *alive · sellable* on this report and the *cloud password*
+    bucket had never once been non-zero. The report's question is *what can I sell*, and for
+    that the availability outranks the dial's own word: a ``locked_2fa`` row, or one already
+    waiting on its reset, is *cloud password* — however the dial went.
+    """
+    if account.availability is Availability.LOCKED_2FA or (
+        account.waiting_kind == "twofa_reset" and account.availability is Availability.QUARANTINED
+    ):
+        return "needs_2fa"
+    return str(account.verify_result)
+
+
 def scan_status(session: Session, import_id: int) -> dict:
     """How far the health scan of one import has got, from facts already recorded."""
     from ..domain.states import TaskState
@@ -774,7 +823,7 @@ def scan_status(session: Session, import_id: int) -> dict:
             outcomes["pending"] += 1
         elif account.verify_result:
             checked += 1
-            outcomes[account.verify_result] += 1
+            outcomes[_scan_bucket(account)] += 1
         else:
             # Finished without a verdict (a task that went DEAD), or never asked.
             outcomes["pending"] += 1
@@ -1011,7 +1060,22 @@ class Importer:
         ``verify_after`` / ``check_proxies`` are recorded on the run row so the operator's
         intent outlives the task payload — the health scan reads them back to say whether
         verification was skipped rather than inferring it.
+
+        **A locked vault is refused here, before a run row exists**, and raised rather than
+        recorded. Every pair is encrypted into the vault, so a locked one fails every pair —
+        and the per-pair catch-all below then filed each as *quarantined · unexpected failure:
+        The vault is locked*, and the run *completed*: import #28 on 2026-09-15, fifteen good
+        pairs reported broken and re-imported by hand. The worker has answered a locked vault
+        with a deferral since it cost 31 verifications the same way (`worker.py`,
+        ``LockedError``); it never saw this one because the importer caught it first. Raised,
+        the task waits for the vault and starts on its own within a minute of it opening.
         """
+        if not secret_box.unlocked:
+            raise LockedError(
+                "The vault is locked, so nothing can be encrypted into it. The import starts on "
+                "its own once it is unlocked."
+            )
+
         started = time.perf_counter()
         with session_scope() as session:
             import_run = ImportRun(
@@ -1064,6 +1128,14 @@ class Importer:
                 try:
                     with session_scope() as session:
                         result = self._process(session, import_id, candidate)
+                except LockedError as exc:
+                    # The vault closed under a running import — somebody locked it mid-copy.
+                    # Not a broken pair, and not something the next pair will survive either:
+                    # the run is closed as failed, saying so, and the error goes up to the
+                    # worker, which waits for the vault and runs the folder again — the pairs
+                    # already in are then duplicates, which is the normal outcome (B1).
+                    self._mark_failed(import_id, exc)
+                    raise
                 except Exception as exc:  # pragma: no cover - defensive, must never abort a run
                     log.error("import.item_failed", stem=candidate.stem, error=str(exc))
                     report.failed += 1

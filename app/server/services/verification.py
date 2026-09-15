@@ -71,6 +71,11 @@ def verify_lease_seconds() -> int:
 
 #: Outcome → (liveness, availability). ``UNREACHABLE`` is absent on purpose: it changes
 #: nothing but the timestamp and the recorded reason.
+#:
+#: ``NEEDS_2FA`` is the *sign-in* shape of a cloud password — Telethon's
+#: ``SessionPasswordNeededError`` — and an imported session, already signed in, never
+#: produces it. The shape that actually happens is ``ALIVE`` with ``has_cloud_password``
+#: answering *yes*, and ``verify_account`` routes that to the same ``locked_2fa`` (**D84**).
 OUTCOME_MAP: dict[VerifyOutcome, tuple[Liveness, Availability]] = {
     VerifyOutcome.ALIVE: (Liveness.ALIVE, Availability.SELLABLE),
     VerifyOutcome.DEAD: (Liveness.DEAD, Availability.QUARANTINED),
@@ -360,17 +365,38 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         record_dial_success(session, account.proxy_id)
 
         liveness, availability = OUTCOME_MAP[result.outcome]
+        previous = account.availability
 
         # Telegram said a cloud password stands on this account, whatever the sidecar said.
         # Until this line the flag was only ever written by the importer, so the R2 readiness
         # check stayed green on every account a buyer had already refused for its password.
         if result.outcome is VerifyOutcome.NEEDS_2FA and not account.twofa_present:
             account.twofa_present = True
+        # And Telegram's answer to the direct question, read on the dial above, outranks the
+        # sidecar's word in both directions. Only when it was actually read: `None` is "would
+        # not say", and the sidecar's word then stands (§233 believes `twofa_protected`).
+        if cloud_password is not None and cloud_password != bool(account.twofa_present):
+            account.twofa_present = cloud_password
+            log.info("verify.cloud_password", phone=phone, present=cloud_password)
 
         # A held account that proves alive stays held: holding is a decision, not a state
         # the network gets to overrule.
         if availability is Availability.SELLABLE and account.availability is Availability.HELD:
             availability = Availability.HELD
+
+        # A password nobody here holds parks the number instead of admitting it (**D84**).
+        #
+        # `SessionPasswordNeeded` — the `NEEDS_2FA` row of `OUTCOME_MAP` — is a *sign-in*
+        # error, and a `.session` that arrives already signed in cannot raise it from
+        # `get_me()`: across 2,789 verifications on the operator's laptop it happened **0**
+        # times, while `has_cloud_password` above answered *yes* for 29 accounts. Until §236
+        # that answer only set the flag, and every one of the 29 went to `sellable` — where
+        # the hourly reset sweep (which selects `locked_2fa`) never saw them, the 2FA Waiting
+        # tab never showed them, and five of them were discovered the expensive way: a buyer
+        # refusing the offer for the password, then a reset clicked by hand. The row now goes
+        # where the flag says it belongs, and `found_at_verification` below starts the reset.
+        if availability is Availability.SELLABLE and account.cloud_password_gap:
+            availability = Availability.LOCKED_2FA
 
         # A set-aside account that proves it signs in (**D69**). Which way it goes depends on
         # *why* it was set aside, and the difference is not cosmetic: since a refusal keeps the
@@ -411,9 +437,11 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             possession.record_sessions(session, account, sessions_seen or [])
             if other_sessions:
                 log.info("verify.other_sessions", phone=phone, count=other_sessions)
-        if cloud_password is not None and cloud_password != bool(account.twofa_present):
-            account.twofa_present = cloud_password
-            log.info("verify.cloud_password", phone=phone, present=cloud_password)
+        # News, as opposed to a number already parked and merely asked again: a re-verify
+        # of a `locked_2fa` row must not write a second note or queue a second reset (the
+        # queue is one-open-task-per-account anyway), and a *Waiting* row keeps its date —
+        # the fate rule above already put it back to `quarantined`.
+        parked = availability is Availability.LOCKED_2FA and previous is not Availability.LOCKED_2FA
 
         # D41 — an account Telegram refuses is not inventory. The verdict is recorded first,
         # so the account's own history says why it went, and then the row goes and the pair
@@ -470,6 +498,10 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             actor=owner,
         )
         _record_verdict(session, phone, result, liveness, availability, owner)
+        if parked:
+            from . import cloud_password as cloud_password_service
+
+            cloud_password_service.found_at_verification(session, account, actor=owner)
         log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail)
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail

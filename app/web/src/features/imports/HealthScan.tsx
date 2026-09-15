@@ -36,6 +36,7 @@ export function HealthScan({
   onRescan,
   rescanPending,
   onOpenAccounts,
+  onOpenTwofaWaiting,
 }: {
   scan: ImportScan | undefined;
   /** The import's own count, for the bar before the first scan response lands. */
@@ -44,6 +45,8 @@ export function HealthScan({
   rescanPending: boolean;
   /** Open Inventory filtered to this import. Absent where there is nowhere to go. */
   onOpenAccounts?: () => void;
+  /** Inventory's 2FA Waiting tab, for the numbers the scan found a cloud password on. */
+  onOpenTwofaWaiting?: () => void;
 }) {
   const outcomes = scan?.outcomes ?? {};
   /* `verification_skipped` is a CLI state, not a dead one.
@@ -138,6 +141,32 @@ export function HealthScan({
             Still unreachable after a fresh exit — a network case, not a verdict. These accounts
             were left exactly as they were and can be retried again (<em>Fresh exit</em> on
             Inventory); they are <strong>not</strong> dead.
+          </Callout>
+        )}
+
+        {/* A cloud password nobody here holds. Until §236 these read *alive · sellable* on
+            this very panel — the scan bucketed by the dial's own verdict, and the dial says
+            alive — so the number sat in Active Stock with a pill, no reset ever started, and
+            a buyer found it mid-sale. The row is parked in 2FA Waiting with the reset queued
+            now (D84), and the one fact worth saying here is that nothing needs clicking. */}
+        {(outcomes.needs_2fa ?? 0) > 0 && (
+          <Callout
+            tone="info"
+            compact
+            className="mt-2.5"
+            action={
+              onOpenTwofaWaiting && (
+                <Button size="sm" variant="ghost" onClick={onOpenTwofaWaiting}>
+                  Open 2FA Waiting
+                  <Icon.ChevronRight size={12} {...ICON} />
+                </Button>
+              )
+            }
+          >
+            {outcomes.needs_2fa} {outcomes.needs_2fa === 1 ? "carries" : "carry"} a cloud password
+            nobody here holds — in <strong>2FA Waiting</strong>, with the reset queued. Telegram
+            removes the password after seven days and the number comes back to Active Stock,
+            re-verified, on its own.
           </Callout>
         )}
 

@@ -171,6 +171,32 @@ def check(session: Session) -> list[Finding]:
             )
         )
 
+    # A password nobody here holds on a row that says it can be sold. Verification stopped
+    # writing this combination in §236 (**D84**) and the hourly sweep moves any it finds; a
+    # row here between sweeps is a row a run would offer and a buyer would refuse, at one
+    # spent offer per number — 29 went through this state on the operator's laptop.
+    gap = session.scalars(
+        select(Account.phone)
+        .where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.SELLABLE,
+            Account.twofa_present.is_(True),
+            Account.twofa_password_enc.is_(None),
+        )
+        .order_by(Account.id)
+    ).all()
+    if gap:
+        out.append(
+            Finding(
+                "sellable_with_a_password_nobody_holds",
+                "Sellable, with a cloud password nobody here holds",
+                len(gap),
+                "The hourly 2FA sweep moves these to 2FA Waiting and starts the reset "
+                "(Settings → Site Settings → Selling); or open the row and ask for the reset.",
+                list(gap[:25]),
+            )
+        )
+
     # A lease nobody is holding. `recover_stale_leases` clears these at startup, so one seen
     # here means a process is either running or died since — worth saying, never worth fixing
     # from a read-only pass.

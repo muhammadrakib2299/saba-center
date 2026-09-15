@@ -139,6 +139,21 @@ export function PreviewReview({
           silently.
         </Callout>
       )}
+      {/* Said before the import, not read off a tab a week later. A registrator that wrote
+          `twofa_protected` knows the number has a cloud password and did not hand it over;
+          such a number imports and verifies like the rest, then spends about seven days in
+          2FA Waiting while Telegram's reset runs (D84) — with nothing for the operator to do,
+          which is the half worth saying. */}
+      {preview.twofa_protected > 0 && (
+        <Callout tone="info" compact>
+          <strong>{preview.twofa_protected}</strong>{" "}
+          {preview.twofa_protected === 1 ? "carries" : "carry"} a cloud password the registrator
+          did not hand over. {preview.twofa_protected === 1 ? "It imports" : "They import"} and{" "}
+          {preview.twofa_protected === 1 ? "verifies" : "verify"} like the rest, then{" "}
+          {preview.twofa_protected === 1 ? "waits" : "wait"} about a week in 2FA Waiting while
+          Telegram removes the password — nothing to click.
+        </Callout>
+      )}
       {preview.incomplete > 0 && (
         <Callout tone="bad" compact>
           <strong>{preview.incomplete}</strong> sidecar{preview.incomplete === 1 ? " is" : "s are"}{" "}
@@ -213,12 +228,34 @@ export function PreviewReview({
                 <td className="px-3 py-1 font-mono text-[11px] text-ink">{item.stem}</td>
                 <td className="px-3 py-1 font-mono text-[11px] text-muted">{item.phone_masked}</td>
                 <td className="px-3 py-1">
-                  <Pill
-                    size="sm"
-                    kind="plain"
-                    value={PREVIEW_LABEL[item.status] ?? item.status}
-                    tone={PREVIEW_TONE[item.status] ?? "neutral"}
-                  />
+                  <span className="flex flex-col items-start gap-0.5">
+                    <Pill
+                      size="sm"
+                      kind="plain"
+                      value={PREVIEW_LABEL[item.status] ?? item.status}
+                      tone={PREVIEW_TONE[item.status] ?? "neutral"}
+                    />
+                    {/* The sidecar's word on a cloud password, beside the result rather than in
+                        the detail column, because it is a state the eye scans a column for. */}
+                    {item.twofa_state === "protected" && (
+                      <Pill
+                        size="sm"
+                        kind="plain"
+                        value="cloud password"
+                        tone="warn"
+                        title="The registrator says a cloud password stands and did not hand it over. After verification this number waits about a week in 2FA Waiting while Telegram removes it — on its own."
+                      />
+                    )}
+                    {item.twofa_state === "held" && (
+                      <Pill
+                        size="sm"
+                        kind="plain"
+                        value="password held"
+                        tone="neutral"
+                        title="The sidecar carries the cloud password. Sellable as it is; the drawer reveals it for a buyer that asks."
+                      />
+                    )}
+                  </span>
                 </td>
                 <td className="px-3 py-1 text-[11.5px] text-muted">
                   {item.detail}

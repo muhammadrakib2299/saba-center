@@ -69,6 +69,8 @@ export function ImportsPage() {
    *  operator sets aside by hand, because "Telegram holds no authorisation" and "dead" are one
    *  fact and were two screens. */
   const openRefused = () => navigate("/inventory?disposition=dead");
+  /** Where a number the scan found a cloud password on now is (D84): parked, reset queued. */
+  const openTwofaWaiting = () => navigate("/inventory?twofa_waiting=true");
 
   return (
     <Page>
@@ -110,6 +112,7 @@ export function ImportsPage() {
                 run={run}
                 onOpenAccounts={openAccounts}
                 onOpenRefused={openRefused}
+                onOpenTwofaWaiting={openTwofaWaiting}
               />
             </div>
           </Panel>
@@ -170,6 +173,7 @@ export function ImportsPage() {
           rescanPending={modalRescan.isPending}
           onOpenAccounts={() => openAccounts(run.modalReport!.import_id)}
           onOpenRefused={openRefused}
+          onOpenTwofaWaiting={openTwofaWaiting}
         />
       )}
     </Page>

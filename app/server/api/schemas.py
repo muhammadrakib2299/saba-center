@@ -538,6 +538,10 @@ class ImportPreviewItemOut(BaseModel):
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
+    twofa_state: str | None = None
+    """`held` (the sidecar carries the cloud password) · `protected` (the registrator says one
+    stands and did not hand it over — a week in 2FA Waiting after verification, **D84**) ·
+    null. The sidecar's word, never the password (**I7**)."""
 
 
 class ImportPreviewOut(BaseModel):
@@ -553,6 +557,11 @@ class ImportPreviewOut(BaseModel):
     unreadable: int
     incomplete: int = 0
     proxy_failing: int = 0
+    twofa_held: int = 0
+    """New pairs that arrive with their cloud password — sellable as they are."""
+    twofa_protected: int = 0
+    """New pairs marked password-protected without the password: each waits about a week in
+    2FA Waiting after verification, on its own (**D84**)."""
     legacy: int
     by_country: dict[str, int]
     warnings: list[str]

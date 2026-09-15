@@ -2537,3 +2537,49 @@ refusal than wait a day for Telegram to allow the reset.
 out and our copy destroyed **at settlement**, through settlement's one door (**B7**, **I3**,
 **B22**). Nothing in this decision touches that, and a test asserts it on the same run that
 proves the other devices were left alone.
+
+### D84 — A cloud password found on the dial parks the number, and an import waits for the vault
+
+**Decided** 2026-09-15 (§236), from the operator's own question: *"our system can't detect a
+2FA protected account when imports"*.
+
+**It detected; it did not act.** `verify_account` has asked Telegram `has_cloud_password` on
+every alive dial since **D59** and written the answer to `twofa_present` — and the account's
+availability came from the dial's own outcome, which for a session that arrives signed in is
+always `alive`. So a number with a password went to `sellable` carrying a flag every later
+reader treats as *not sellable*: the hourly reset sweep selects `locked_2fa` and never saw it,
+the 2FA Waiting tab never listed it, the Imports Health scan filed it *alive · sellable*, and
+the run's pre-flight was gated on `buyer.requires_2fa_password`, which no seed ever set. On the
+laptop: **2,789** verifications, **0** `needs_2fa` (the sign-in error an imported session cannot
+raise), **29** accounts Telegram flagged — all 29 to `sellable`, **5** offers spent on TG GET
+learning it, **5** resets clicked by hand.
+
+**The decision.** Telegram's *yes* is a fact about the account, and the fact the whole 2FA path
+was built to act on (**D59**, **D81**). So: (1) the dial that finds a password nobody here holds
+files the number `locked_2fa`, writes the line on the row, and queues the reset at once when
+`clear_cloud_passwords_automatically` is on — the sweep stays as the safety net, and also moves
+any `sellable` row with the gap it finds; (2) a password the sidecar *delivered* is not this
+problem and the number stays stock; (3) a held number stays held — the hold is a decision and
+outranks what the dial learned; (4) the run's pre-flight and the Sell dialog refuse the gap for
+every buyer, flag or no flag — every buyer on record has asked for the password (TG GET 14
+times, TG-Lion 4); (5) the import's Health scan files a parked number under *cloud password*, by
+availability, and the Review step says which pairs will spend the week before the import is
+started; (6) a migration moves the rows already written that way.
+
+**What it does not do.** It does not believe the sidecar over Telegram — §233's
+`twofa_protected` is read before the dial and corrected by it, in both directions — and it does
+not skip the dial: a dead account with a password is dead, not waiting, and only the proof of
+sign-in tells the two apart (**D41**). The "detect at import" the operator drew happens on the
+first dial, seconds after the copy, which is the earliest moment it can be true.
+
+**And the vault.** The same session found why import #28 read *15 broken*: every pair is
+encrypted into the vault, the importer's per-pair catch-all swallowed the `LockedError`, and the
+worker's own deferral for a locked vault never saw it. An import now refuses a locked vault
+before a run row exists, the route refuses it with `import.vault_locked`, and a vault locked
+under a running import closes the run as failed, saying so, and hands the error up — so the
+task waits for the vault like every other.
+
+**Why the suite was green.** The fake modelled a cloud password as a `whoami` outcome
+(`NEEDS_2FA`), the shape production never takes; the one test on the real shape asserted the
+flag and not the availability. The new tests use the real shape. The old ones still pass and
+still describe a path the code keeps — they no longer describe the product.

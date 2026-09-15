@@ -548,7 +548,14 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  folders skipped; pairs grouped by directory *and* stem so two
                                  folders holding the same number cannot be spliced into one
                                  account. Each item carries `proxy_provider`
-                                 (`kookeey`/`other`/`none`), inferred from the hostname.
+                                 (`kookeey`/`other`/`none`), inferred from the hostname,
+                                 and `twofa_state` — `held` (the sidecar carries the cloud
+                                 password) · `protected` (the registrator says one stands
+                                 and did not hand it over) · null — with `twofa_held` and
+                                 `twofa_protected` counted over the new pairs (§236, **D84**).
+                                 A protected number spends about a week in 2FA Waiting
+                                 after verification; the Review step says so first. Never
+                                 the password itself (I7).
                                  It also took `scan_conversations`, removed 2026-09-07 (§183):
                                  the route never read it, `preview()` has no such parameter,
                                  and the start route turns the scan on for every import — so
@@ -571,7 +578,14 @@ POST   /imports                  {source_path, note?(≤500)}
                                  and one check_proxies naming exactly the exits this import's
                                  accounts use — not every exit in the database.
                                  A second POST for a folder already in flight returns the
-                                 RUNNING task rather than starting a second one
+                                 RUNNING task rather than starting a second one.
+                                 **409 `import.vault_locked` while the vault is locked**
+                                 (§236): every pair is encrypted into the vault, so an import
+                                 queued against a locked one could only wait — and until §236
+                                 it did not wait, it ran, and filed every pair as broken
+                                 (import #28: 15 of 15). The worker now defers an import task
+                                 that meets the lock, like every other task, and the wizard
+                                 says *Waiting for the vault to be unlocked*
 GET    /imports                  ?limit=(1..200)   history with counts, `status`
                                  (running · completed · failed) and `error`.
                                  A cancellation is a `failed` row whose `error` reads
@@ -588,6 +602,11 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
                                  proxies[{host,port,health,accounts,countries,code,detail}],
                                  duplicates, done, verification_skipped}
+                                 `outcomes.needs_2fa` is filed by **availability** since
+                                 §236 — a `locked_2fa` row, or one waiting on its reset —
+                                 whatever the dial answered: a signed-in session with a
+                                 cloud password dials `alive` (**D84**), and bucketing by the
+                                 dial alone is why this count had never once been non-zero.
                                  `total` counts accounts this import took **custody** of,
                                  including any since removed by D41, so the denominator does
                                  not shrink while the scan runs. `admitted` is what is still

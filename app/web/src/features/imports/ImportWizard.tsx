@@ -134,10 +134,13 @@ export function ImportWizard({
   run,
   onOpenAccounts,
   onOpenRefused,
+  onOpenTwofaWaiting,
 }: {
   run: Run;
   onOpenAccounts: (importId: number) => void;
   onOpenRefused: () => void;
+  /** Inventory's 2FA Waiting tab — where a number the scan found a cloud password on now is. */
+  onOpenTwofaWaiting: () => void;
 }) {
   const { stage } = run;
   return (
@@ -157,7 +160,12 @@ export function ImportWizard({
         )}
         {stage === "importing" && <ImportingStep run={run} />}
         {(stage === "health" || stage === "done") && (
-          <AfterStep run={run} onOpenAccounts={onOpenAccounts} onOpenRefused={onOpenRefused} />
+          <AfterStep
+            run={run}
+            onOpenAccounts={onOpenAccounts}
+            onOpenRefused={onOpenRefused}
+            onOpenTwofaWaiting={onOpenTwofaWaiting}
+          />
         )}
         {run.problem !== null && stage !== "review" && (
           <Callout tone="bad" compact className="mt-3">
@@ -279,6 +287,16 @@ function ImportingStep({ run }: { run: Run }) {
     );
   }
 
+  if (run.waitingForVault) {
+    return (
+      <Callout tone="warn" title="Waiting for the vault to be unlocked" action={cancel}>
+        The vault is locked, so the worker cannot write account secrets and has put this import
+        back in the queue. Nothing has been read or copied. Unlock the vault — sign in with the
+        vault key — and it starts on its own within a minute.
+      </Callout>
+    );
+  }
+
   if (run.queuedBehindWork) {
     return (
       <Callout tone="info" title="Queued" action={cancel} icon={<Icon.Pending size={13} {...ICON} />}>
@@ -380,10 +398,12 @@ function AfterStep({
   run,
   onOpenAccounts,
   onOpenRefused,
+  onOpenTwofaWaiting,
 }: {
   run: Run;
   onOpenAccounts: (importId: number) => void;
   onOpenRefused: () => void;
+  onOpenTwofaWaiting: () => void;
 }) {
   const report = run.runReport;
   const scan = run.scan.data;
@@ -469,6 +489,7 @@ function AfterStep({
           onRescan={() => run.rescan.mutate(importId)}
           rescanPending={run.rescan.isPending}
           onOpenAccounts={() => onOpenAccounts(importId)}
+          onOpenTwofaWaiting={onOpenTwofaWaiting}
         />
       )}
 

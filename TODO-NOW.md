@@ -9,6 +9,81 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## Where this stands — 2026-09-15, afternoon, **DESKTOP-1USL5GS** — §236 built, **uncommitted**
+
+**This is the other machine.** Code is at `5f4a258` (this morning's §235, pulled 12:16 local) plus
+the §236 tree below; the data is this laptop's own and was last touched **2026-09-14 16:45** — so
+the 07:30 block further down (14 sellable, the 108-task backlog, import #28/#29) describes the
+office desktop, not this one. Here: **2,292 accounts — 0 sellable, 0 unverified, 0 locked_2fa,
+5 Waiting** (2FA resets due 17–21 Sep), 61 sold, 2,226 set aside. 958 sales / $581.72. **The app
+is not running, and this laptop's database is one migration behind** (`c3f7a9d21b64`; the tree
+now has two ahead of it, both rehearsed on a snapshot of this very file — see below).
+
+`[~]` **The suite gate: **run to the end on this laptop: 2,038 passed · 5 skipped · 0 failed across 192 files**, in 12-file groups run in the foreground — the harness's memory watchdog killed every background attempt at ~1 GB free (Chrome 2.2 GB, VS Code 1.9 GB). Two tests were red on the first pass and fixed at the cause before their files were re-run: I7's guard on a response field *named* `twofa` (renamed `twofa_state`), and a p6 test whose fake dialled `NEEDS_2FA` with no password modelled.**
+
+### §236 — asked: "the system can't detect a 2FA-protected account at import" — built, in the operator's order
+
+`[x]` **1 · Routing.** Detection was never the fault: `verify_account` has asked Telegram
+`has_cloud_password` on every alive dial since D59 — and wrote the answer to the flag only. The
+availability came from the dial's own outcome, always `alive` for a session that arrives signed
+in (`SessionPasswordNeeded` is a sign-in error: **2,789 verifications here, 0 `needs_2fa`**). So
+**29 accounts** Telegram flagged went to `sellable`, where the sweep (`locked_2fa` only), the 2FA
+Waiting tab, the Imports Health scan and the run's pre-flight (gated on a buyer flag no seed ever
+set — **0** for all four buyers) could not see them. **Five offers** were spent on TG GET learning
+it, then five resets clicked by hand. Now: a dial that finds a password nobody holds ends
+`locked_2fa` (**D84**); Telegram's *no* still overrides a sidecar's *yes*; a password we hold is
+not this problem; held stays held; Waiting keeps its date; a re-verify of a parked row is quiet.
+`[x]` **2 · 2FA Waiting.** `locked_2fa` *is* that tab, so a parked number is on it seconds after
+import — the earliest the branch the operator drew can be true (a dead account with a password is
+dead, not waiting; only the proof of sign-in tells them apart, D41). The row gets a dated line and
+the **reset is queued on the dial**, not an hour later.
+`[x]` **3 · The sweep** also *moves* any `sellable` row carrying the gap before it queues; and
+migration `e7b3c9d1a2f4` repairs rows already written that way, with an account event and a note
+line. **Rehearsed on a snapshot of this laptop's `app.db`**: two staged gap rows → `locked_2fa`,
+existing operator note kept, 0 gap rows left, the three real Waiting rows untouched, head
+`c3f7a9d21b64` → `e7b3c9d1a2f4` in one `ensure_schema`. On this machine's real data it moves
+**0** rows; the desktop's this-morning import may hold some.
+`[x]` **4 · The Health scan** files a `locked_2fa` row (or one waiting on its reset) under *cloud
+password*, by availability — the bucket that had never once been non-zero on a real delivery. A
+callout leads to 2FA Waiting and says *reset queued*; the verdict sentence counts them; the wizard
+and the report modal share both.
+`[x]` **5 · Pre-flight** refuses the gap for **every** buyer, flag or no flag, and the Sell dialog
+names it *before* the run (`twofa_gap`), so no offer row is spent at all.
+`[x]` **6 · The pre-scan** says which pairs carry a cloud password — *password held* /
+*cloud password* pills off the sidecar, a count in a callout — before the import is started.
+`[x]` **7 · The locked vault** (this morning's #28, *15 broken*). The importer's per-pair
+catch-all swallowed the `LockedError` the worker's own deferral was written for. Now the importer
+refuses a locked vault before a run row exists, a vault locked mid-import closes the run as
+failed and raises, `POST /imports` answers **409 `import.vault_locked`**, and the wizard reads
+*Waiting for the vault to be unlocked* instead of *Importing*.
+`[x]` **8 ·** The bell's *2FA gap* notice links to the list it means; the nightly consistency pass
+names a sellable row with the gap; §231's 56-character cap had cut Telegram's freeze sentence to
+*"…for froz…"* and §222's test for it was red and never run — the parenthetical goes, the clause
+stays whole.
+
+**Tests:** 13 + 4 + 2 new across three files (`test_a_password_found_at_verification_parks_the_number`,
+`test_an_import_waits_for_the_vault`, `test_the_pre_scan_says_which_pairs_carry_a_password`);
+three watched red first; one existing pre-flight test rewritten for the earlier stop. **Health:**
+`ruff` · `ruff format` · `scan_secrets.py` (tree and tracked) · `tsc -b` · `vite build` clean.
+**Docs:** `SESSION.md` §236 · `DECISIONS.md` D84 · `API.md` · `WORKFLOWS.md` · `UI-UX.md` §4.7 ·
+`OPERATIONS.md` · `TODO.md`.
+
+`[!]` **Not committed.** The whole of §236 is in the working tree — say the word and it goes in as
+one commit. **Nothing here is on the desktop until it is pushed and pulled**; the desktop is the
+machine with today's 14 sellable and whatever 2FA rows this morning's import produced.
+
+`[!]` **After the pull, on either machine:** restart the app (two migrations apply at startup
+here, one on the desktop), unlock the vault, and look at Inventory → 2FA Waiting: any number the
+repair moved is there with *found earlier; moved to 2FA Waiting (§236)* on its note, and the
+hourly sweep queues its reset within the hour.
+
+**Left open from the walk, small:** the folder is typed by hand — a *pick a delivery* list from
+the parent of the last import (filed in `docs/TODO.md`). The fake still models 2FA as a `whoami`
+outcome; the three tests on it still pass and no longer describe the product — retire them when
+the fake grows a signed-in shape.
+
+---
+
 ## Where this stands — 2026-09-15, ~07:30 local (the session after §234)
 
 **§235 is committed on `main`.** It was not planned work: the operator reported the app doing

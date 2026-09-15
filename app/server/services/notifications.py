@@ -606,9 +606,12 @@ def collect(session: Session) -> list[dict]:
                 title="Sellable stock with a 2FA gap",
                 detail=(
                     f"{twofa_gap} sellable account(s) have two-step verification set and no "
-                    "stored password. A buyer that asks will refuse mid-sale."
+                    "stored password. A buyer that asks will refuse mid-sale; the hourly 2FA "
+                    "sweep moves them to 2FA Waiting and starts the reset."
                 ),
-                to="/inventory",
+                # The list it means, not the page it is on: `has_2fa` has been a filter since
+                # P0 and the notice sent the operator to an unfiltered Active Stock.
+                to="/inventory?availability=sellable&has_2fa=true",
                 count=twofa_gap,
             )
         )

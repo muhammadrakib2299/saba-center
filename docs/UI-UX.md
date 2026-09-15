@@ -1399,6 +1399,13 @@ operator something later — a failing exit, a sidecar too thin to dial — and 
 grouped by outcome with the exit each would dial through. It ends with what the button will
 do, named: *Copy files → Create records → Dial each account → Quarantine refusals → Report*.
 
+**Each pair says what its sidecar knows about a cloud password** (§236): a *password held*
+pill where the file carries it, a *cloud password* pill where the registrator says one stands
+and did not hand it over, and a callout counting the second kind — because each of those spends
+about a week in 2FA Waiting after verification (**D84**), and a week is worth knowing about here,
+where the count of what enters stock is decided, rather than off a tab afterwards. The callout's
+last words are the ones that matter: *nothing to click*.
+
 **There is no separate Confirm step.** An import copies and never moves, and duplicates are a
 normal outcome, so a second screen repeating the same numbers would be a click that buys
 nothing. What a confirm step is *for* — what will enter stock, what will be skipped, and why —
@@ -1409,7 +1416,10 @@ is the Review.
 the worker reported finishing. The worker publishes the last pair it handled at most once every
 0.8 s, so the trail says **sampled, not every pair** rather than pretending to be a log. Cancel
 sits in the header of the step; a failed or cancelled task offers *Retry* and *Start over*, and
-a task queued with the worker down says so instead of spinning.
+a task queued with the worker down says so instead of spinning. **A task the worker put back
+because the vault is locked says so too** — *Waiting for the vault to be unlocked*, with what
+happens next — rather than *Importing* (§236). It used to run: the importer's per-pair catch-all
+swallowed the lock and import #28 reported fifteen good pairs as *broken*.
 
 **Step 5 — Health scan.** Copying files is not taking delivery. Every new account is dialled to
 prove it still signs in and its exit is checked, and this is where the operator learns what they
@@ -1418,6 +1428,12 @@ password · unreachable · getting a fresh exit · waiting* — the exits groupe
 than one chip per credential, and the admission verdict: *"1 of 5 can be sold now, worth $0.35 at
 today's best prices"* with each account counted against the **first** thing standing in its way,
 so the top line is the single fix that unblocks the most stock.
+
+**A number the scan found a cloud password on is counted under *cloud password*** and named in
+a callout that leads to 2FA Waiting — with the reset already queued, which is the fact the
+callout exists to say. Until §236 it read *alive · sellable* on this panel, because the panel
+bucketed by the dial's own verdict and a signed-in session with a password dials *alive*
+(**D84**); the *cloud password* bucket had never once been non-zero on a real delivery.
 
 `unreachable` is a network answer and never a verdict, so the import does not stop there: each
 one is given a new exit IP in its own country and dialled again (**D43**). While that runs the

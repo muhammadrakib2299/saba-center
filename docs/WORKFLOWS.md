@@ -120,7 +120,8 @@ since **D41** the only thing that admits an account to inventory at all:
 | Result | liveness | availability | sellable stock? |
 |--------|----------|--------------|-----------------|
 | Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) | yes |
-| `SessionPasswordNeeded` | `alive` | `locked_2fa` | yes — the session works |
+| Identity returned, **and Telegram lists a cloud password nobody here holds** | `alive` | `locked_2fa` — the reset is queued at once (§12c, **D84**) | yes — the session works; back in stock in about seven days, on its own |
+| `SessionPasswordNeeded` | `alive` | `locked_2fa` | the sign-in shape of the row above; an imported session, already signed in, never produces it |
 | `AuthKeyUnregistered` | `dead` | `quarantined` · `disposition=dead` | **no** — set aside, with Telegram's own sentence on the row (**D69**) |
 | `PhoneNumberBanned` | `banned` | `quarantined` · `disposition=banned` | **no** — as above |
 | Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried | yes, still waiting |
@@ -1033,6 +1034,13 @@ verification asks Telegram has_cloud_password
         │  possession_sweep (hourly) on the day        (D69's argument)
         └──► asks Telegram again ──────────────┘
 ```
+
+**True since §236, and not before.** Until then the answer only set `twofa_present`, and the
+row went to `sellable` — where nothing below the first arrow could see it: the sweep selects
+`locked_2fa`, the tab lists `locked_2fa`, and the only thing that ever moved such a number into
+this diagram was a buyer refusing it for the password (**D84**). The reset is now queued on the
+dial that finds the password, not an hour later; the sweep stays as the safety net and also
+moves any `sellable` row it finds carrying the gap.
 
 Three properties worth keeping:
 

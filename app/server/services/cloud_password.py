@@ -87,6 +87,73 @@ def _queue_clear(session: Session, account: Account, *, actor: str) -> bool:
     return True
 
 
+def found_at_verification(session: Session, account: Account, *, actor: str) -> bool:
+    """The dial that proved the account signs in also found a password nobody here holds.
+
+    Verification has just parked the row as ``locked_2fa`` (**D84**). Two things are owed at
+    that moment and neither should wait for a person: the **row says so** — one dated line
+    in the shape every other note on it uses — and the **reset starts now**, through the
+    sweep's own door, rather than up to an hour later when the sweep next runs. The sweep
+    stays as the safety net; this is the common case arriving on time.
+
+    Nothing dials here. Says whether a reset was queued: ``False`` when the switch is off or
+    one is already open.
+    """
+    if not automatic():
+        queued, said = False, "found at verification; the automatic reset is switched off"
+    elif queue_reset(session, account, reason="found at verification"):
+        queued, said = True, "found at verification; reset queued"
+    else:
+        queued, said = False, "found at verification; a reset is already queued"
+    _note(account, said)
+    audit.record(
+        session,
+        action="account.cloud_password_found",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={"reset_queued": queued, "automatic": automatic()},
+    )
+    log.info("twofa.found_at_verification", phone=account.phone, reset_queued=queued)
+    return queued
+
+
+def park_gap_rows(session: Session, *, limit: int = 25, actor: str = "scheduler") -> list[str]:
+    """A ``sellable`` row carrying a password nobody holds is moved to ``locked_2fa``.
+
+    Belt and braces under **D84**: verification no longer writes that combination, and the
+    migration that came with it repaired the rows already written. This is for whatever
+    else might write it — a fact about *state*, so it runs whether or not the reset is
+    automatic. On the operator's laptop 29 rows had been through this state; none were left
+    in it by the time it was fixed, because 24 had died and five had been found by a buyer.
+    """
+    rows = session.scalars(
+        select(Account)
+        .where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.SELLABLE,
+            Account.twofa_present.is_(True),
+            Account.twofa_password_enc.is_(None),
+        )
+        .order_by(Account.id)
+        .limit(limit)
+    ).all()
+    parked: list[str] = []
+    for account in rows:
+        inventory.set_availability(
+            session,
+            account,
+            Availability.LOCKED_2FA,
+            reason="a cloud password stands on it that nobody here holds",
+            actor=actor,
+        )
+        _note(account, "found on the row; moved to 2FA Waiting")
+        parked.append(account.phone)
+    if parked:
+        log.info("twofa.parked_gap_rows", count=len(parked))
+    return parked
+
+
 def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
     """One open reset task per account. Says whether this call created it."""
     from ..worker import enqueue
@@ -307,8 +374,9 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
     parked, completed or filed as frozen, so a number can only be picked up here once per
     outcome — there is no retry counter to keep, and no way for this to spin.
     """
+    parked = park_gap_rows(session, limit=limit)
     if not automatic():
-        return {"queued": [], "skipped": "switched off"}
+        return {"queued": [], "parked": parked, "skipped": "switched off"}
 
     candidates = session.scalars(
         select(Account)
@@ -330,7 +398,7 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
             queued.append(account.phone)
     if queued:
         log.info("twofa.sweep", queued=len(queued))
-    return {"queued": queued, "skipped": ""}
+    return {"queued": queued, "parked": parked, "skipped": ""}
 
 
 def park(session: Session, account: Account, until: datetime, *, actor: str) -> None:

@@ -688,27 +688,35 @@ The table, the tab counts and the header are refreshed together, and poll every 
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
 cadence a row the operator just acted on sat unchanged for most of a minute.
 
-**The drawer is five tabs** (2026-09-10, **D68**), and the face sits above them, because it is
-the account rather than one view of it:
+**The drawer says the account once, and opens on what you came for** (2026-09-15, **§238**, at
+the operator's request after reading it in the running app). The **header** carries who it is and
+what it is — the avatar, the number, one line *Bela Braun · no username · id 8830428508*, the
+state pills and the country — and nothing under the tabs repeats it. It used to draw an identity
+card *under* the tab strip on all six tabs, which read as every tab opening with the same three
+lines; the photo's own status is on the avatar's hover now, not a third line.
 
 | Tab | What it answers |
 |-----|-----------------|
-| **Session** | *Will this sign in, and can I get a code?* — readiness, the **login code** (the hand-sale's own reader, `useLoginCode`), the sale if it sold, health, 2FA with Telegram's seven-day reset, who else is signed in, the device we present, and the `.session` database itself |
-| **Sidecar** | *What does the file say?* — the note, the provenance, and every one of the sidecar's 37–46 keys, split into the ones the import became columns and the ones nothing has ever read |
-| **Actions** | The four per-account acts: **Change proxy · Sign out other devices · Clear all data · Sign out** |
+| **Overview** | *Can this be sold today, and what do I do?* — **Ready to sell?**, then the **action row** (*Read the login code · Change exit · Sign others out · Reset the cloud password · Clear all data*, each only when it applies, each with its sentence on hover), the code panel once a read starts, the sale if it sold, **Facts** (the exit with *clear it*, the other devices with the sweep's date, 2FA with *cancel the reset* and the stored password's reveal, last proved), *Still owed* from the sidecar, and the **Note** |
+| **Session** | The credential — the device we present to Telegram, and the `.session` database itself |
+| **Sidecar** | *What does the file say?* — the provenance, and every one of the sidecar's 37–46 keys |
 | **Chats** | The classification scan: what this account's conversations are made of |
 | **Activity** | The event timeline |
 
-The first three are the registrator console's own tabs, by its names and in its order. That is
-deliberate: the operator works in both tools on the same accounts, and it had grown to thirteen
-stacked sections here — an operator looking for the exit scrolled past the sale, the readiness
-list and the fingerprint to reach it.
+*Session* and *Sidecar* are the registrator console's own tabs, by its names. Its **Actions** tab
+is not a tab here any more: the four acts sit on Overview, where the drawer opens, because two
+clicks to reach *Clear all data* was the friction the operator named. *Verify now* and *Sell by
+hand* stay in the footer every tab shares; nothing has two homes. What was drawn twice went once:
+*Country* (a header cell and an Overview row), *Health* (two rows saying what the header's pill
+and the readiness list already say), the cloud-password reset (a persistent callout, a readiness
+line and an Account row — the readiness line and the Facts row remain), and the exit and devices
+(a read-only line on one tab, the same line with buttons on another). *Sign out* here is still
+the **hand-sale**, not a `log_out`: a credential is destroyed by settlement alone, after the
+sale row is written (**B7**, **I3**).
 
-**The Actions tab draws the two pairs apart**, with that console's own warning between them,
-because it is earned: *Clear all data* wipes what the account has **at Telegram** and keeps it
-signed in, while *Sign out* ends this app's hold on the number. One click apart, and they read
-alike. And *Sign out* here opens the **hand-sale**, not a `log_out`: a credential is destroyed by
-settlement alone, after the sale row is written (**B7**, **I3**).
+**A zero is not owed.** *Still owed on this account* was raised for `sessions_reset_due: 0` on
+every account carrying that key — 481 sidecars here. Empty, zero and false are the registrator's
+way of writing *done*; only a value with something in it is unfinished business.
 
 **The row's `…` menu carries the same four**, because that is where an operator works from the
 table: *Change proxy…* and *Clear all data* open the same two dialogs the tab does, *Sign out

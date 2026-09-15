@@ -9,78 +9,60 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-15, afternoon, **DESKTOP-1USL5GS** — §236 built, **uncommitted**
+## Where this stands — 2026-09-15, evening, **DESKTOP-1USL5GS** — §236 · §237 · §238 committed and pushed
 
-**This is the other machine.** Code is at `5f4a258` (this morning's §235, pulled 12:16 local) plus
-the §236 tree below; the data is this laptop's own and was last touched **2026-09-14 16:45** — so
-the 07:30 block further down (14 sellable, the 108-task backlog, import #28/#29) describes the
-office desktop, not this one. Here: **2,292 accounts — 0 sellable, 0 unverified, 0 locked_2fa,
-5 Waiting** (2FA resets due 17–21 Sep), 61 sold, 2,226 set aside. 958 sales / $581.72. **The app
-is not running, and this laptop's database is one migration behind** (`c3f7a9d21b64`; the tree
-now has two ahead of it, both rehearsed on a snapshot of this very file — see below).
+**This is the laptop.** The data here was last touched 14 Sep until the operator started the app
+this afternoon on the §236 tree; the 07:30 block further down (14 sellable, import #28/#29) is the
+office desktop. Here now: **2,292 accounts — 2 sellable, 24 in 2FA Waiting**, 61 sold. **The
+running server predates §237/§238**: the interface is rebuilt (a reload shows it) but the API is
+the process that started — so *clearing* on rows, the *Recent deliveries* picker, the note a
+clear writes and the *still owed* fix all wait for a restart.
 
-`[~]` **The suite gate: **run to the end on this laptop: 2,038 passed · 5 skipped · 0 failed across 192 files**, in 12-file groups run in the foreground — the harness's memory watchdog killed every background attempt at ~1 GB free (Chrome 2.2 GB, VS Code 1.9 GB). Two tests were red on the first pass and fixed at the cause before their files were re-run: I7's guard on a response field *named* `twofa` (renamed `twofa_state`), and a p6 test whose fake dialled `NEEDS_2FA` with no password modelled.**
+`[!]` **Restart the app** (on either machine, after the pull), unlock the vault, then look at
+**Inventory → 2FA Waiting** — the 24 here are what §236's routing found on this laptop's own
+stock the moment the app came up: a number the dial finds a password on is parked there now with
+*Cloud password: found at verification; reset queued* on its note, and the reset starts on its
+own. Worth one glance that they are what the note says.
 
-### §236 — asked: "the system can't detect a 2FA-protected account at import" — built, in the operator's order
+### §236 — the 2FA number that never reached 2FA Waiting · `c4ce11f`
 
-`[x]` **1 · Routing.** Detection was never the fault: `verify_account` has asked Telegram
-`has_cloud_password` on every alive dial since D59 — and wrote the answer to the flag only. The
-availability came from the dial's own outcome, always `alive` for a session that arrives signed
-in (`SessionPasswordNeeded` is a sign-in error: **2,789 verifications here, 0 `needs_2fa`**). So
-**29 accounts** Telegram flagged went to `sellable`, where the sweep (`locked_2fa` only), the 2FA
-Waiting tab, the Imports Health scan and the run's pre-flight (gated on a buyer flag no seed ever
-set — **0** for all four buyers) could not see them. **Five offers** were spent on TG GET learning
-it, then five resets clicked by hand. Now: a dial that finds a password nobody holds ends
-`locked_2fa` (**D84**); Telegram's *no* still overrides a sidecar's *yes*; a password we hold is
-not this problem; held stays held; Waiting keeps its date; a re-verify of a parked row is quiet.
-`[x]` **2 · 2FA Waiting.** `locked_2fa` *is* that tab, so a parked number is on it seconds after
-import — the earliest the branch the operator drew can be true (a dead account with a password is
-dead, not waiting; only the proof of sign-in tells them apart, D41). The row gets a dated line and
-the **reset is queued on the dial**, not an hour later.
-`[x]` **3 · The sweep** also *moves* any `sellable` row carrying the gap before it queues; and
-migration `e7b3c9d1a2f4` repairs rows already written that way, with an account event and a note
-line. **Rehearsed on a snapshot of this laptop's `app.db`**: two staged gap rows → `locked_2fa`,
-existing operator note kept, 0 gap rows left, the three real Waiting rows untouched, head
-`c3f7a9d21b64` → `e7b3c9d1a2f4` in one `ensure_schema`. On this machine's real data it moves
-**0** rows; the desktop's this-morning import may hold some.
-`[x]` **4 · The Health scan** files a `locked_2fa` row (or one waiting on its reset) under *cloud
-password*, by availability — the bucket that had never once been non-zero on a real delivery. A
-callout leads to 2FA Waiting and says *reset queued*; the verdict sentence counts them; the wizard
-and the report modal share both.
-`[x]` **5 · Pre-flight** refuses the gap for **every** buyer, flag or no flag, and the Sell dialog
-names it *before* the run (`twofa_gap`), so no offer row is spent at all.
-`[x]` **6 · The pre-scan** says which pairs carry a cloud password — *password held* /
-*cloud password* pills off the sidecar, a count in a callout — before the import is started.
-`[x]` **7 · The locked vault** (this morning's #28, *15 broken*). The importer's per-pair
-catch-all swallowed the `LockedError` the worker's own deferral was written for. Now the importer
-refuses a locked vault before a run row exists, a vault locked mid-import closes the run as
-failed and raises, `POST /imports` answers **409 `import.vault_locked`**, and the wizard reads
-*Waiting for the vault to be unlocked* instead of *Importing*.
-`[x]` **8 ·** The bell's *2FA gap* notice links to the list it means; the nightly consistency pass
-names a sellable row with the gap; §231's 56-character cap had cut Telegram's freeze sentence to
-*"…for froz…"* and §222's test for it was red and never run — the parenthetical goes, the clause
-stays whole.
+`[x]` Detection was never the fault: the dial asked Telegram `has_cloud_password` and wrote the
+answer to the flag only; the row went to `sellable`, where the sweep, the tab, the Health scan
+and the pre-flight (gated on a buyer flag no seed set) could not see it — **2,789 verifications,
+0 `needs_2fa`, 29 flagged accounts, 5 offers spent, 5 resets by hand.** Now parked on the dial
+(**D84**), reset queued at once, sweep moves stragglers, pre-flight refuses for every buyer, the
+Health scan files it under *cloud password*, the pre-scan shows the pills, migration
+`e7b3c9d1a2f4` repairs rows already written (rehearsed on a snapshot; 0 here). An import
+against a locked vault waits instead of filing every pair broken (#28). **Full suite run to the
+end on the shipped tree: 2,038 passed · 5 skipped · 0 failed, 192 files.**
 
-**Tests:** 13 + 4 + 2 new across three files (`test_a_password_found_at_verification_parks_the_number`,
-`test_an_import_waits_for_the_vault`, `test_the_pre_scan_says_which_pairs_carry_a_password`);
-three watched red first; one existing pre-flight test rewritten for the earlier stop. **Health:**
-`ruff` · `ruff format` · `scan_secrets.py` (tree and tracked) · `tsc -b` · `vite build` clean.
-**Docs:** `SESSION.md` §236 · `DECISIONS.md` D84 · `API.md` · `WORKFLOWS.md` · `UI-UX.md` §4.7 ·
-`OPERATIONS.md` · `TODO.md`.
+### §237 — the import hands the panel back; a clear says so on the row · `8648da9`
 
-`[!]` **Not committed.** The whole of §236 is in the working tree — say the word and it goes in as
-one commit. **Nothing here is on the desktop until it is pushed and pulled**; the desktop is the
-machine with today's 14 sellable and whatever 2FA rows this morning's import produced.
+`[x]` `clearing` on the row (*clear queued* → *clearing…*), a dated *Cleared: …* note line, and a
+re-verify with the chat scan after every clear (the scan follows *alive*, not *sellable*). The
+Imports wizard returns to Step 1 emptied when a run settles, with the verdict as a strip over the
+box; `GET /imports/folders` offers the deliveries beside the ones already imported, and picking
+one pre-scans it. 9 new tests.
 
-`[!]` **After the pull, on either machine:** restart the app (two migrations apply at startup
-here, one on the desktop), unlock the vault, and look at Inventory → 2FA Waiting: any number the
-repair moved is there with *found earlier; moved to 2FA Waiting (§236)* on its note, and the
-hourly sweep queues its reset within the hour.
+### §238 — the account drawer, said once
 
-**Left open from the walk, small:** the folder is typed by hand — a *pick a delivery* list from
-the parent of the last import (filed in `docs/TODO.md`). The fake still models 2FA as a `whoami`
-outcome; the three tests on it still pass and no longer describe the product — retire them when
-the fake grows a signed-in shape.
+`[x]` Read in the browser tab by tab: the identity card repeated under the tab strip on all six
+tabs; Country, Health and the 2FA reset were each drawn twice or three times; the acts sat two
+clicks away on their own tab; *Still owed* fired on `sessions_reset_due: 0` (481 sidecars). Now:
+the header carries the account once; **five tabs**; Overview = readiness → action row → sale →
+Facts → still owed → note; footer keeps *Verify now* · *Sell by hand*; a zero is not owed.
+
+**Gate.** §236 had the full run above. §237 and §238 ran **every test file they touch plus its
+neighbours** (18 files, green) and `tsc -b` · `vite build` · docs-match; the full suite has **not**
+been run over them end to end — on this laptop that is ~25 minutes of foreground chunks with the
+app stopped (see the memory note: a background run is killed at ~1 GB free). **Run it before the
+next piece of work**, on whichever machine has the memory.
+
+**Pushed** to `origin/main`. Nothing uncommitted.
+
+**Left open, small:** the three `NEEDS_2FA` tests still model the sign-in shape the product never
+takes — retire them when the fake grows a signed-in shape; the *Rows* menu and the drawer's Chats
+tab could lose another line each.
 
 ---
 

@@ -63,7 +63,7 @@ import {
   problemOf,
   timeLabel,
 } from "../../components/ui";
-import { ActionsTab } from "./AccountActions";
+import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { useLoginCode } from "./useLoginCode";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 
@@ -82,7 +82,7 @@ import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../..
  *  to it? **Session**: the credential — what we present to Telegram and what the two files
  *  say. **Sidecar**: the registrator's own file and where the number came from. **Actions**:
  *  the four things you can do to it. */
-type DrawerTab = "overview" | "session" | "sidecar" | "actions" | "chats" | "activity";
+type DrawerTab = "overview" | "session" | "sidecar" | "chats" | "activity";
 
 export function AccountDrawer({
   phone,
@@ -102,6 +102,9 @@ export function AccountDrawer({
      paste to someone else. Overview first, because *can I sell this today* is the question
      the drawer is opened to answer, and readiness is the section that answers it. */
   const [tab, setTab] = useState<DrawerTab>("overview");
+  /* One reader for the action row's button and the panel under it (§238). Nothing dials
+     until `request` is pressed, so holding it here for every tab costs nothing. */
+  const reader = useLoginCode(phone);
 
   const verify = useMutation({
     mutationFn: () => api.verifyAccount(phone),
@@ -187,16 +190,31 @@ export function AccountDrawer({
   return (
     <Drawer
       title={<span className="font-mono">+{phone}</span>}
+      /* The account, once (§238). Who it is — the face, the name, the handle, the id — and
+         what it is — the state pills and the country — share the header above the tabs. It
+         was a card drawn under the tab strip on every tab, which read as each tab repeating
+         the same three lines; the photo's own status is on the avatar's hover now, not a
+         third line of its own. */
       subtitle={
         data ? (
-          <span className="flex flex-wrap items-center gap-2">
-            <Pill value={data.availability} size="sm" dot />
-            <Pill value={data.liveness} kind="liveness" size="sm" />
-            <CountryCell iso={data.country_iso} name={data.country_name} dial={data.dial_code} source={data.country_source} compact />
+          <span className="flex flex-col gap-1">
+            <span className="truncate text-[12px] text-ink">
+              <span className="font-medium">{identityName(data) || "No name set"}</span>
+              <span className="text-muted">
+                {" · "}
+                {data.username ? `@${data.username}` : "no username"}
+                {data.telegram_user_id ? ` · id ${data.telegram_user_id}` : ""}
+              </span>
+            </span>
+            <span className="flex flex-wrap items-center gap-2">
+              <Pill value={data.availability} size="sm" dot />
+              <Pill value={data.liveness} kind="liveness" size="sm" />
+              <CountryCell iso={data.country_iso} name={data.country_name} dial={data.dial_code} source={data.country_source} compact />
+            </span>
           </span>
         ) : undefined
       }
-      icon={<Icon.Phone size={16} {...ICON} />}
+      icon={data ? <Avatar account={data} phone={phone} size={32} /> : <Icon.Phone size={16} {...ICON} />}
       onClose={onClose}
       // The tab strip sticks to the top of the body, so the padding moves inside it.
       bodyClassName="p-0"
@@ -209,7 +227,12 @@ export function AccountDrawer({
               Verify now
             </Button>
             {onSell && (
-              <Button variant="primary" disabled={!sellable} onClick={() => onSell(data)}>
+              <Button
+                variant="primary"
+                disabled={!sellable}
+                onClick={() => onSell(data)}
+                title="The sale: copy the number, read the login code, record what the buyer paid. The sign-out runs through settlement, never on its own."
+              >
                 <Icon.SellByHand size={12} {...ICON} />
                 Sell by hand
               </Button>
@@ -239,7 +262,6 @@ export function AccountDrawer({
                 { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
                 { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
                 { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
-                { value: "actions", label: "Actions", icon: <Icon.Settings size={12} {...ICON} /> },
                 {
                   value: "chats",
                   label: "Chats",
@@ -262,25 +284,27 @@ export function AccountDrawer({
               Held: {data.held_reason}
             </Callout>
           )}
-          {data.twofa_present && !data.twofa_password_stored && (
-            <Callout tone="bad">
-              Two-step verification is set on this account and no password is stored. A buyer that
-              asks for it will refuse, and the sale will fail halfway.
-            </Callout>
-          )}
-
-          {/* Above the tabs' content, because it is the account rather than one view of it. */}
-          <IdentityCard account={data} phone={phone} />
 
           {tab === "overview" && (
             <>
           <ReadinessSection phone={phone} />
-          <PendingFromSidecar phone={phone} />
 
-          {/* The login code, where the operator selling in a buyer's bot with this drawer open
-              can reach it. Same reader as the hand-sale's step 2 (`useLoginCode`), same rule:
-              Telegram sends one only once the buyer has started the sign-in. */}
-          <LoginCodeSection phone={phone} account={data} />
+          {/* The acts, on the tab the drawer opens to (§238). They were a tab of their own —
+              *Actions*, the registrator console's name — behind two clicks and under the same
+              identity card every other tab drew, and the operator asked for the important
+              buttons on the first tab. *Verify now* and *Sell by hand* stay in the footer,
+              which every tab shares; these four are the rest. One home each. */}
+          <ActionRow
+            account={data}
+            phone={phone}
+            reader={reader}
+            onEndSessions={() => endSessions.mutate()}
+            endingSessions={endSessions.isPending}
+            onResetPassword={() => resetPassword.mutate()}
+            resettingPassword={resetPassword.isPending}
+            onSaved={invalidateAccount}
+          />
+          <LoginCodePanel reader={reader} />
 
           {sale && (
             <Section title="Sale" icon={<Icon.Sales size={13} {...ICON} />}>
@@ -321,49 +345,46 @@ export function AccountDrawer({
             </Section>
           )}
 
-          <Section title="Account" icon={<Icon.Users size={13} {...ICON} />}>
-            <Row label="Country">
-              {data.country_name ?? "unknown"}
-              {data.dial_code && <span className="ml-2 text-faint">{data.dial_code}</span>}
-              {data.country_iso && <span className="ml-1 text-faint">· {data.country_iso.toUpperCase()}</span>}
-            </Row>
-            {/* The R2 gap, with its way out. A password we do not hold used to be a dead end
-                — the buyer refuses, the account waits, nobody can do anything — and four of
-                this machine's six Waiting rows were exactly that. Telegram's own reset is
-                seven days from the account's signed-in session (D59). */}
+          {/* The facts a sale turns on, one line each (§238): the exit, who else is signed in,
+              the cloud password, and when the account last proved it signs in. *Country* is in
+              the header and *Health* was two rows saying what the header's pill and the
+              readiness list already say; the exit and the devices came in from the Actions tab
+              with their small controls, so the line that states a fact is the line that can act
+              on it. */}
+          <Section title="Facts" icon={<Icon.Verify size={13} {...ICON} />}>
+            <ExitRow account={data} phone={phone} Row={Row} onSaved={invalidateAccount} />
+            <DevicesRow account={data} Row={Row} />
             <Row label="2FA">
               {data.waiting_kind === "twofa_reset" ? (
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="text-warn">
                     reset requested · completes{" "}
-                    {data.waiting_until ? new Date(data.waiting_until).toLocaleString() : "in 7 days"}
+                    {data.waiting_until
+                      ? `${dayLabel(data.waiting_until)} ${timeLabel(data.waiting_until)}`
+                      : "in 7 days"}
                   </span>
-                  <Button size="sm" onClick={() => cancelReset.mutate()} loading={cancelReset.isPending}>
-                    Cancel the reset
-                  </Button>
+                  <button
+                    type="button"
+                    className="text-[11.5px] text-muted hover:text-ink hover:underline disabled:opacity-60"
+                    onClick={() => cancelReset.mutate()}
+                    disabled={cancelReset.isPending}
+                  >
+                    cancel the reset
+                  </button>
                 </span>
               ) : data.twofa_present ? (
-                <span className="flex flex-wrap items-center gap-2">
-                  <span>{data.twofa_password_stored ? "set · password stored" : "set · no password stored"}</span>
-                  {!data.twofa_password_stored && data.availability !== "sold" && (
-                    <Button
-                      size="sm"
-                      onClick={() => resetPassword.mutate()}
-                      loading={resetPassword.isPending}
-                      title="Telegram removes the password seven days after it is asked. The account waits as Waiting and comes back sellable on its own."
-                    >
-                      <Icon.Lock size={12} {...ICON} />
-                      Reset the cloud password
-                    </Button>
-                  )}
-                </span>
+                data.twofa_password_stored ? (
+                  "set · password stored"
+                ) : (
+                  <span className="text-warn">
+                    set · no password stored — the reset starts on its own; the button above is
+                    sooner
+                  </span>
+                )
               ) : (
                 "not set"
               )}
             </Row>
-            {/* Beside the state it belongs to, rather than under the device fingerprint where
-                it sat until §232. One section owns 2FA now: is there one, do we hold it, and
-                the button that has Telegram take it away. */}
             {data.twofa_present && (
               <SecretRow
                 label="Password"
@@ -372,21 +393,14 @@ export function AccountDrawer({
                 present={data.twofa_password_stored}
               />
             )}
-          </Section>
-
-          <Section title="Health" icon={<Icon.Verify size={13} {...ICON} />}>
             <Row label="Last proved">
               <RelativeTime value={data.last_verified_at} />
+              {data.verify_result && <span className="ml-2 text-muted">{data.verify_result}</span>}
               {data.is_stale && data.last_verified_at && <span className="ml-2 text-warn">stale</span>}
             </Row>
-            <Row label="Result">{data.verify_result ?? "—"}</Row>
-            {/* *Exit* was here too, drawing the same `kind host:port · health` line that
-                **Actions → The exit it dials through** draws above its Change and Clear
-                buttons. One fact, two tabs, and only one of them could do anything about it.
-                It leaves the tab that can only look: readiness already says *exit not working*
-                when it matters, which is the part Health exists to raise. */}
           </Section>
 
+          <PendingFromSidecar phone={phone} />
           <NoteSection phone={phone} note={data.notes ?? null} />
             </>
           )}
@@ -429,112 +443,6 @@ export function AccountDrawer({
           )}
 
           {tab === "chats" && <ConversationScanSection phone={phone} account={data} />}
-
-          {tab === "actions" && (
-            <>
-          {/* The devices, not the count. "1 other session" was the whole of what the app could
-              say about the thing a buyer refuses to pay for; the list Telegram returns names
-              the device, the app, the address and the day it signed in — which is how a
-              registrator's leftover is told from a rival buyer. And the button: D57 signs
-              them out before a hand-over, and this is the same act on demand. */}
-          {/* *Signed in elsewhere*, not *Devices*.
-              There were two sections here called **Devices** and **Device**, both under the
-              same fingerprint glyph and five sections apart, and they are not two views of
-              one thing: this one is *who else is holding this account right now*, which is
-              what stops a sale, and the other is the machine we tell Telegram we are. Naming
-              them apart costs nothing and ends the hunt (§198). */}
-          <Section title="Signed in elsewhere" icon={<Icon.Users size={13} {...ICON} />}>
-            <Row label="Other devices">
-              {data.other_sessions === null ? (
-                <span className="text-faint">not checked — verify to find out</span>
-              ) : data.other_sessions === 0 ? (
-                <span>none at the last check</span>
-              ) : (
-                <span className="text-warn">
-                  {data.other_sessions} signed in at the last check
-                </span>
-              )}
-            </Row>
-            {data.other_sessions_detail.map((device, index) => (
-              <Row key={index} label={index === 0 ? "Which" : ""}>
-                <span className="font-mono text-[11.5px]">
-                  {[device.device, device.app, device.ip, device.country].filter(Boolean).join(" · ")}
-                </span>
-                {device.created_at && (
-                  <span className="ml-2 text-faint">
-                    since <RelativeTime value={device.created_at} />
-                  </span>
-                )}
-              </Row>
-            ))}
-            <Row label="Ours since">
-              <RelativeTime value={data.session_created_at ?? null} />
-            </Row>
-            {/* Only when there is something to sign out.
-                This drew "Can sign them out — from 9/8/2026, 6:04:02 AM" on an account whose
-                line directly above said *none at the last check*: a deadline for an act that
-                has no subject. It is worth reading when a device is actually there and the
-                answer is *not yet*; the rest of the time it is a rule, not a fact about this
-                account. `dayLabel`/`timeLabel`, so it reads the way every other date in this
-                app does — `toLocaleString` gave this one row the machine's own format,
-                `9/8/2026`, in a drawer whose next section says `07/09/2026`. */}
-            {(data.other_sessions ?? 0) > 0 && (
-              <Row label="Can sign them out">
-                {data.sessions_endable_at ? (
-                  <span>
-                    from {dayLabel(data.sessions_endable_at)} {timeLabel(data.sessions_endable_at)}
-                    <span className="ml-1 text-faint">— Telegram's one-day rule</span>
-                  </span>
-                ) : (
-                  "now"
-                )}
-              </Row>
-            )}
-            {/* And nobody has to remember that date.
-                The button below is the operator's *sooner*, not the only way this happens: the
-                hourly sweep signs the other devices out of every sellable account the moment
-                the one-day rule allows it (**D57**), and the row goes ready on its own
-                afterwards. The drawer drew the deadline and a greyed-out button beside it,
-                which reads as *come back tomorrow and press this* — so it said the wait out
-                loud and kept the part that makes the wait harmless to itself. */}
-            {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
-              <Row label="On its own">
-                <span className="text-muted">
-                  {data.sessions_endable_at
-                    ? "the hourly sweep signs them out from then, and the account goes ready by itself"
-                    : "the hourly sweep signs them out on its next pass — the button below is only sooner"}
-                </span>
-              </Row>
-            )}
-            {data.waiting_until && (
-              <Row label="Waiting until">
-                {dayLabel(data.waiting_until)} {timeLabel(data.waiting_until)}
-              </Row>
-            )}
-            {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
-              <div className="mt-2">
-                <Button
-                  size="sm"
-                  onClick={() => endSessions.mutate()}
-                  loading={endSessions.isPending}
-                  disabled={!!data.sessions_endable_at}
-                >
-                  <Icon.LogOut size={12} {...ICON} />
-                  Sign the other devices out
-                </Button>
-              </div>
-            )}
-          </Section>
-
-              <ActionsTab
-                account={data}
-                phone={phone}
-                onSell={onSell}
-                Section={Section}
-                Row={Row}
-              />
-            </>
-          )}
 
           {tab === "session" && (
           <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
@@ -655,9 +563,25 @@ function formatFingerprint(value: unknown): string {
  * as a fact about a real person. Initials on a colour derived from the number are honest,
  * stable, and still tell two accounts apart at a glance.
  */
-function Avatar({ account, phone }: { account: AccountDetail; phone: string }) {
+function Avatar({
+  account,
+  phone,
+  size = 56,
+}: {
+  account: AccountDetail;
+  phone: string;
+  /** 56 for a card, 32 for the drawer's header slot (§238). */
+  size?: 56 | 32;
+}) {
   const [broken, setBroken] = useState(false);
-  const name = [account.first_name, account.last_name].filter(Boolean).join(" ").trim();
+  const name = identityName(account);
+  const box = size === 32 ? "h-8 w-8 rounded-[7px] text-[12px]" : "h-14 w-14 rounded-full text-[15px]";
+  // What the avatar cannot show is on its hover: whether anybody has looked, and when.
+  const status = !account.photo_at
+    ? "Never looked inside — verify to fetch the photo and the chat counts"
+    : account.has_photo
+      ? `Profile photo, taken ${new Date(account.photo_at).toLocaleString()}`
+      : "This account has no profile photo";
   const initials = name
     .split(" ")
     .filter(Boolean)
@@ -672,7 +596,8 @@ function Avatar({ account, phone }: { account: AccountDetail; phone: string }) {
         src={api.accountPhotoUrl(phone, account.photo_at)}
         alt={name ? `Profile photo of ${name}` : "Profile photo"}
         onError={() => setBroken(true)}
-        className="h-14 w-14 shrink-0 rounded-full border border-line object-cover"
+        title={status}
+        className={cx("shrink-0 border border-line object-cover", box)}
       />
     );
   }
@@ -681,40 +606,18 @@ function Avatar({ account, phone }: { account: AccountDetail; phone: string }) {
   const hue = [...phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
   return (
     <div
-      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-line text-[15px] font-semibold"
+      className={cx("flex shrink-0 items-center justify-center border border-line font-semibold", box)}
       style={{ backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
-      title={account.photo_at ? "This account has no profile photo" : "Not looked at yet"}
+      title={status}
     >
-      {initials || <Icon.Users size={20} {...ICON} />}
+      {initials || <Icon.Users size={size === 32 ? 14 : 20} {...ICON} />}
     </div>
   );
 }
 
-function IdentityCard({ account, phone }: { account: AccountDetail; phone: string }) {
-  const name = [account.first_name, account.last_name].filter(Boolean).join(" ").trim();
-  return (
-    <div className="flex items-center gap-3">
-      <Avatar account={account} phone={phone} />
-      <div className="min-w-0">
-        <p className="truncate text-[14px] font-semibold text-ink">{name || "No name set"}</p>
-        <p className="truncate text-[12px] text-muted">
-          {account.username ? `@${account.username}` : "no username"}
-          {account.telegram_user_id ? ` · ${account.telegram_user_id}` : ""}
-        </p>
-        <p className="text-[11px] text-faint">
-          {!account.photo_at ? (
-            "never looked inside — verify to fetch the photo and the chat counts"
-          ) : account.has_photo ? (
-            <>
-              photo taken <RelativeTime value={account.photo_at} />
-            </>
-          ) : (
-            "no profile photo"
-          )}
-        </p>
-      </div>
-    </div>
-  );
+/** The name Telegram answers `get_me` with, for the header. */
+function identityName(account: AccountDetail): string {
+  return [account.first_name, account.last_name].filter(Boolean).join(" ").trim();
 }
 
 /**
@@ -892,7 +795,7 @@ function ConversationScanSection({
             onChange={(event) => setStoreDetails(event.target.checked)}
             className="accent-accent"
           />
-          store one row per conversation
+          keep the list
         </label>
       </div>
 
@@ -901,8 +804,7 @@ function ConversationScanSection({
 
       {scan.data === null && !scan.isLoading && !scan.isError && (
         <p className="py-1 text-[12.5px] text-faint">
-          Not classified yet. A scan opens the account read-only and counts what kind of
-          conversations it holds — no messages are read or stored.
+          Not classified yet. A scan counts what kinds of chats are here — no messages are read.
         </p>
       )}
 
@@ -967,10 +869,8 @@ function ConversationRows({
   if (conversations.length === 0) {
     return (
       <p className="py-1 text-[12.5px] text-faint">
-        This scan counted the conversations but kept none of them — it ran without{" "}
-        <span className="text-muted">store one row per conversation</span>, which is how a scan
-        queued automatically after an import always runs. Tick it above and rescan to get rows
-        worth exporting.
+        Counted, not listed — a scan queued by an import keeps no rows. Tick{" "}
+        <span className="text-muted">keep the list</span> and rescan for one.
       </p>
     );
   }
@@ -1161,98 +1061,62 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
  * because Telegram sends a code only once somebody is signing in and an early click spends a
  * rate-limited attempt on silence (§77).
  */
-function LoginCodeSection({ phone, account }: { phone: string; account: AccountDetail }) {
-  const reader = useLoginCode(phone);
-  const sold = account.availability === "sold";
+function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> }) {
+  // Idle is nothing: the button is in the action row above (§238), and a panel saying
+  // "press the button" under a button is the sentence twice.
+  if (reader.phase === "idle") return null;
 
   return (
-    <Section title="Login code" icon={<Icon.Otp size={13} {...ICON} />}>
-      {sold ? (
-        <p className="py-2 text-[12.5px] text-faint">
-          This account is sold — its session is gone, so there is nothing left to read a code
-          with.
-        </p>
-      ) : (
-        <div className="py-1.5">
-          {reader.phase === "found" && reader.code ? (
-            <div
+    <div>
+      {reader.phase === "found" && reader.code ? (
+        <div
+          className={cx(
+            "rounded-[7px] border px-3 py-2.5",
+            reader.codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
+          )}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span
               className={cx(
-                "rounded-[7px] border px-3 py-2.5",
-                reader.codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
+                "font-mono text-[26px] font-semibold tracking-[0.22em]",
+                reader.codeIsStale ? "text-warn" : "text-good",
               )}
             >
-              <div className="flex items-center justify-between gap-3">
-                <span
-                  className={cx(
-                    "font-mono text-[26px] font-semibold tracking-[0.22em]",
-                    reader.codeIsStale ? "text-warn" : "text-good",
-                  )}
-                >
-                  {reader.code}
-                </span>
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={cx(
-                      "font-mono tabular-nums text-[11.5px]",
-                      reader.codeIsStale ? "text-warn" : "text-muted",
-                    )}
-                  >
-                    {reader.codeAgeSeconds}s old
-                  </span>
-                  <CopyButton value={reader.code} label="Copy the code" />
-                </div>
-              </div>
-              <p
+              {reader.code}
+            </span>
+            <div className="flex items-center gap-2.5">
+              <span
                 className={cx(
-                  "mt-1 text-[11.5px]",
-                  reader.codeIsStale ? "text-warn" : "text-good",
+                  "font-mono tabular-nums text-[11.5px]",
+                  reader.codeIsStale ? "text-warn" : "text-muted",
                 )}
               >
-                {reader.codeIsStale
-                  ? "This code may have expired — Telegram's own last minutes. Ask the buyer to request another and read a new one."
-                  : `${reader.note} Paste it to the buyer now — codes expire in minutes.`}
-              </p>
-              <button
-                type="button"
-                onClick={reader.request}
-                className="mt-1.5 text-[11.5px] text-muted hover:text-ink hover:underline"
-              >
-                The buyer asked again — read a new code
-              </button>
-            </div>
-          ) : reader.phase === "waiting" ? (
-            <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
-              <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-              <span>
-                Listening for the code…{" "}
-                <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+                {reader.codeAgeSeconds}s old
               </span>
-              <span className="ml-auto text-[11px] opacity-70">
-                the account is dialled through its own exit
-              </span>
+              <CopyButton value={reader.code} label="Copy the code" />
             </div>
-          ) : (
-            <div className="space-y-2">
-              {(reader.phase === "none" || reader.phase === "failed") && (
-                <Callout tone={reader.phase === "failed" ? "bad" : "warn"} compact>
-                  {reader.note}
-                </Callout>
-              )}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="primary" onClick={reader.request} loading={reader.requesting}>
-                  <Icon.Otp size={12} {...ICON} />
-                  {reader.phase === "idle" ? "Read the login code" : "Try again"}
-                </Button>
-                <span className="text-[11.5px] text-faint">
-                  Telegram sends one once the buyer starts the sign-in. Reading early finds
-                  nothing.
-                </span>
-              </div>
-            </div>
-          )}
+          </div>
+          <p className={cx("mt-1 text-[11.5px]", reader.codeIsStale ? "text-warn" : "text-good")}>
+            {reader.codeIsStale
+              ? "This code may have expired. Ask the buyer to request another, then read a new one."
+              : `${reader.note} Paste it to the buyer now — codes expire in minutes.`}
+          </p>
         </div>
+      ) : reader.phase === "waiting" ? (
+        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
+          <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+          <span>
+            Listening for the code…{" "}
+            <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+          </span>
+          <span className="ml-auto text-[11px] opacity-70">through the account's own exit</span>
+        </div>
+      ) : (
+        <Callout tone={reader.phase === "failed" ? "bad" : "warn"} compact>
+          {reader.note}
+        </Callout>
       )}
-    </Section>
+    </div>
   );
 }
 

@@ -186,7 +186,16 @@ def read_sidecar(path: Path) -> SidecarView:
             view.mapped[key] = value
         else:
             view.extra[key] = value
-    view.pending = {key: view.extra[key] for key in PENDING_KEYS if key in view.extra}
+    # A value that says *nothing is owed* is not owed. `sessions_reset_due: 0` is on 481
+    # sidecars in this vault and every one of them raised *Still owed on this account* on the
+    # drawer's first tab — a warning that is always there is furniture, and the operator asked
+    # why a clean number was flagged (§238). Zero, false and empty are the registrator's way of
+    # writing "done" or "never"; only a value with something in it is unfinished business.
+    view.pending = {
+        key: view.extra[key]
+        for key in PENDING_KEYS
+        if key in view.extra and view.extra[key] not in (None, "", 0, False, "0", "false", "none")
+    }
     return view
 
 

@@ -20326,3 +20326,48 @@ choosing a folder *is* asking what it holds.
 **Tests.** `test_a_clear_says_so_on_the_row_and_re_reads_the_chats.py` (6) and
 `test_the_deliveries_are_picked_not_typed.py` (3). **Health:** `ruff` · `ruff format` · `tsc -b` ·
 `vite build` · docs-match clean. No migration.
+
+## §238 — The account drawer, said once · 2026-09-15
+
+**Asked**, from the running app on `/inventory?availability=sellable`: *"view an account and end
+to end analyze the side drawer … all tabs, all options, buttons, content … you will find the
+duplications … must look modern, clean, short text … keep the important buttons and important
+information in the first tab"* — with the example: *Bela Braun · no username · 8830428508 · no
+profile photo* showing on every tab.
+
+**Read in the browser first**, tab by tab, against the source. What repeated: the identity card
+(face, name, handle, id, photo status) was rendered *under* the tab strip on all six tabs, so
+each tab appeared to open with the same three lines; *Country* was a row on Overview and a cell
+in the header; *Health* was two rows saying what the header's `alive` pill and the readiness
+list's *Signs in* check already said; the cloud-password reset button stood in a persistent
+callout, in the readiness list and in the Account section; the exit line and the devices list
+each lived on the tab that could act on them (Actions) while the drawer opened on one that could
+not; and *Still owed on this account* was raised for `sessions_reset_due: 0` — a zero — on every
+account carrying that key, which is 481 sidecars here.
+
+**What changed.**
+
+* **The header carries the account, once**: the avatar in the icon slot, the number, one line —
+  *Bela Braun · no username · id 8830428508* — and the state pills with the country. The photo's
+  status is on the avatar's hover. The identity card under the tabs is gone.
+* **Five tabs.** *Actions* folded into Overview at the operator's request. `ActionsTab` became
+  `ActionRow`, `ExitRow` and `DevicesRow` (`AccountActions.tsx`); the dialogs stay shared with
+  the row menu and the selection bar, so the same act is confirmed with the same words
+  everywhere.
+* **Overview reads top to bottom as the question it is opened for**: *Ready to sell?* → the
+  action row — *Read the login code · Change exit · Sign others out* (when there is somebody)
+  *· Reset the cloud password* (when there is a gap and no reset queued) *· Clear all data* —
+  with the code panel appearing only once a read starts → the sale, if it sold → **Facts**: the
+  exit with *clear it*, the other devices with the sweep's date, 2FA with *cancel the reset* and
+  the stored password's reveal, last proved → *Still owed* → **Note**. *Verify now* and *Sell by
+  hand* stay in the footer every tab shares. One home per act, one line per fact.
+* **Shorter words**: on Chats (*keep the list*, one sentence where there were three), on the
+  clear button (its state — *Clear queued · Clearing…* — from §237's `clearing`), and every
+  hover carries the sentence a section used to spend a paragraph on.
+* **A zero is not owed** (`account_files.read_sidecar`): `pending` drops empty, zero and false
+  values, so the callout is raised only when something is actually unfinished.
+
+**Tests.** One new case in `test_the_drawer_reads_the_files_themselves.py`; the drawer itself is
+pinned by no test and was checked by `tsc -b`, `vite build`, and a read of the running app's
+accessibility tree after the rebuild. **Health:** `ruff` · `ruff format` · `tsc -b` · `vite build`
+clean. No migration.

@@ -131,6 +131,19 @@ def test_an_account_with_nothing_owed_has_nothing_pending(tmp_path: Path) -> Non
     assert read_sidecar(_write(tmp_path, clean)).pending == {}
 
 
+def test_a_value_that_says_nothing_is_owed_is_not_owed(tmp_path: Path) -> None:
+    """`sessions_reset_due: 0` is on 481 sidecars in the operator's vault, and every one of
+    them raised *Still owed on this account* on the drawer's first tab (§238). Zero, false and
+    empty are the registrator's way of writing *done* or *never*."""
+    clean = {k: v for k, v in REAL_SIDECAR.items() if not k.startswith(("twofa_", "sessions_"))}
+    settled = {**clean, "sessions_reset_due": 0, "twofa_removed": False, "twofa_note": ""}
+
+    assert read_sidecar(_write(tmp_path, settled)).pending == {}
+
+    owed = {**clean, "sessions_reset_due": 1786370175, "twofa_note": "wait until Monday"}
+    assert set(read_sidecar(_write(tmp_path, owed)).pending) == {"sessions_reset_due", "twofa_note"}
+
+
 # ------------------------------------------------------------------------- broken files
 
 

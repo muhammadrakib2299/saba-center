@@ -1599,9 +1599,10 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       deferral was written for; import #28 filed 15 good pairs *broken*. The importer refuses
       a locked vault before a run row exists, the route answers `import.vault_locked`, the
       wizard says *Waiting for the vault to be unlocked*.
-- [ ] **The folder is typed by hand.** Every import here came from `…\TG-ACC-Files\<batch>`;
-      a server-side *pick a delivery* list from the parent of the last import (§234 already
-      reaches the filesystem) removes the one typing mistake that step has. Small.
+- [x] **The folder is typed by hand** — closed 2026-09-15 (§237). `GET /imports/folders` lists
+      the deliveries' own neighbours, newest first, marked where already imported; choosing one
+      pre-scans it. The wizard also hands the panel back, emptied, when a run settles, with the
+      verdict as a strip over the box.
 
 ### From the Imports page, 2026-09-10 — asked for by the operator
 

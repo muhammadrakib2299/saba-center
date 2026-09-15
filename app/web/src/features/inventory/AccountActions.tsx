@@ -150,6 +150,13 @@ export function ActionsTab({
       </Callout>
 
       <Section title="Clear all data" icon={<Icon.Alert size={13} {...ICON} />}>
+        {account.clearing && (
+          <Row label="Now">
+            {account.clearing === "running"
+              ? "clearing… — the note says what went when it is done, and the chats are read back"
+              : "clear queued — the worker takes two at a time"}
+          </Row>
+        )}
         {account.scrubbed_at && (
           <Row label="Last cleared">
             <RelativeTime value={account.scrubbed_at} />
@@ -160,13 +167,15 @@ export function ActionsTab({
             size="sm"
             variant="danger"
             onClick={() => setClearing(true)}
-            disabled={sold || offered}
+            disabled={sold || offered || !!account.clearing}
             title={
               sold
                 ? "A sold account is not ours to clear."
                 : offered
                   ? "This account is being offered to a buyer right now."
-                  : "Make the account look new at Telegram. It stays signed in."
+                  : account.clearing
+                    ? "A clear is already queued for this account."
+                    : "Make the account look new at Telegram. It stays signed in."
             }
           >
             <Icon.Alert size={12} {...ICON} />
@@ -421,7 +430,9 @@ export function ClearAllDialog({
           : "Clearing the account",
         skipped.length
           ? `${skipped.length} skipped: ${skipped[0].reason}`
-          : "Photos, name, username, contacts, chats and the block list — at Telegram. They stay signed in.",
+          : many
+            ? "Two at a time, a few minutes each. Watch the Status column: clear queued → clearing…; when a row is done its note says what went, and its chats are read back."
+            : "Photos, name, username, contacts, chats and the block list — at Telegram; it stays signed in. The Status cell reads clearing… until it is done, then the note says what went and the chats are read back.",
       );
       onClose();
     },

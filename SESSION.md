@@ -20278,3 +20278,51 @@ rewritten, one existing test that was already red (the freeze note) fixed at the
 
 **Health.** `ruff check` · `ruff format --check` · `scan_secrets.py` (tree and tracked) ·
 `tsc -b` · `vite build` clean. **One migration**, head `e7b3c9d1a2f4`. **Suite:** run to the end on this laptop after the last edit — **2,038 passed, 5 skipped, 0 failed across 192 files** (was 1,980 / 5 / 181 at §228), in 12-file groups run in the foreground because the harness's memory watchdog kills a background pytest on this 8 GB machine at about a gigabyte free.
+
+## §237 — The import hands the panel back, a clear says so on the row, and a delivery is picked · 2026-09-15
+
+**Asked:** *"in imports page, after complete any imports workflows must be reload the page and clear
+the fields"*; *"in inventory page suppose user select 50 accounts and clear all the data … user is
+confused: is it actually cleared or not; also after clear all data must be auto re-scan the chat
+conversations of every account"*; and *"also fix small bugs"* — the one left from §236's walk, the
+folder typed by hand.
+
+**The clear was invisible from the list.** `scrub_account` wrote the pass to the audit trail and the
+account's history, and to the **Note** column — the one the operator reads — nothing; the username
+it empties is not a column. So fifty cleared numbers looked exactly like fifty uncleared ones once
+the toast had gone, and the conversation rows the import's scan had written went on listing chats
+Telegram no longer held.
+
+* **`clearing` on the row** — `queued` · `running` · null, from the open `scrub_account` tasks in
+  one query per page (`scrubbing.open_clears_for`, the shape of the hand-sale reservation). The
+  Status cell reads *clear queued* → *clearing…* under the state pill; the drawer's own button
+  reads *already queued*.
+* **The note says what went.** `_record` appends one dated line — *Cleared: 950 chat(s) cleared,
+  0 left; 2 photo(s) deleted; re-reading the chats* — in the shape every other line on the row
+  uses. Appended, never assigned (§198).
+* **The account is read back.** `_reread` queues one `verify_account` with `scan_conversations`
+  per cleared number, idempotent to the minute: a fresh snapshot (photo, chat counts) and the
+  classification scan over what is left. And the scan now follows *alive* rather than
+  *sellable* in `_verify_account`, so a held number and one parked behind a cloud password are
+  read back like any other.
+* The toast says exactly this: two at a time, a few minutes each, the Status column, the note.
+
+**The import panel hands itself back.** The finished run occupied the wizard — verdict, tiles,
+health scan, footer — with the old path still in a box that was no longer on screen, until
+*Import another folder* was clicked. The moment the scan settles the wizard returns to Step 1 with
+the box emptied (`finish`), and the answer moves to a **strip over the box** — *Import #13 · 12 of
+14 admitted*, the verdict's sentence, the four counts, *Full report · Open these accounts · 2FA
+Waiting* — until the next pre-scan or import, or its ✕. The History row it names stays
+highlighted. *Back* and *Start over* keep the path, as before; only the end of a run clears it.
+
+**A delivery is picked, not typed.** Every import on this laptop came from `…\TG-ACC-Files\<batch>`,
+typed into the box each time. `GET /imports/folders` (`importing.recent_deliveries`) lists the
+immediate subfolders of every parent a recorded import came from plus the configured import roots,
+newest first, ≤40, each with its pair count and *imported #N* where already taken in — marked, not
+hidden, because re-importing after files were added is the normal way to work (**B1**). Nothing in
+it comes from the browser, the same argument as §234's open-folder. Choosing one pre-scans it:
+choosing a folder *is* asking what it holds.
+
+**Tests.** `test_a_clear_says_so_on_the_row_and_re_reads_the_chats.py` (6) and
+`test_the_deliveries_are_picked_not_typed.py` (3). **Health:** `ruff` · `ruff format` · `tsc -b` ·
+`vite build` · docs-match clean. No migration.

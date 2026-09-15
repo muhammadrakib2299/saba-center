@@ -323,6 +323,17 @@ last proved. The exit had a line to itself reading `● exit ok` — five charac
 given a whole row of height, when the dot alone already carries the answer (green, amber, red,
 grey) and the word is on its hover.
 
+**A clear in flight is said on the row** (§237). *Clear all data* is minutes of work per
+number, two at a time, and over fifty ticked rows it was invisible from the list: the toast had
+gone, the username it empties is not a column, and *did it actually clear?* meant opening fifty
+drawers. The Status cell now reads **clear queued** and then **clearing…** under the state pill
+while the pass is open (`clearing` on the row — one query per page, like the hand-sale
+reservation), the finished pass writes a dated line on the **Note** — *Cleared: 950 chat(s)
+cleared, 0 left; 2 photo(s) deleted; re-reading the chats* — and queues a re-verify with the
+chat scan, so the drawer's counts and its Chats tab describe the account as Telegram now has
+it rather than the profile the clear removed. The toast says exactly that, and the drawer's
+own button reads *already queued* while one is open.
+
 **Status stopped repeating the Ready column** (§182). A sellable account with another device on
 it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as the
 *shared* pill one cell to the right, in a 130px box that truncated it mid-month. One column owns
@@ -1386,7 +1397,21 @@ showing *Importing* over a finished run.
 
 **Step 1 — Folder.** One field and two buttons, and nothing else: a local path, typed or pasted,
 *Pre-scan folder* as the primary action, and *Import without pre-scan* beside it, because
-skipping the gate is allowed and the same checks run either way. There is no operator note — the
+skipping the gate is allowed and the same checks run either way. **And a list to pick from**
+(§237): *Recent deliveries…* — the immediate subfolders of every parent a recorded import came
+from, newest first, each with its day, its pair count and *imported #N* where it was already
+taken in. Choosing one pre-scans it, because choosing a folder *is* asking what it holds. Every
+import on the operator's laptop came from one parent folder, typed by hand each time, and a
+typed path was the one mistake this step still had.
+
+**The panel hands itself back when the run is over** (§237). The finished run used to occupy
+the wizard — verdict, tiles, health scan, footer — with the old path still in a box no longer
+on screen, until *Import another folder* was clicked; the operator asked for the fields
+cleared. The moment the scan settles the wizard returns to Step 1 with the box emptied, and the
+answer moves to a **strip over the box** — *Import #13 · 12 of 14 admitted*, the verdict's own
+sentence, the four counts, and the three places to go (*Full report · Open these accounts · 2FA
+Waiting*) — until the next pre-scan or import, or its ✕. The History row it names stays
+highlighted, and is the same report one click away for ever. There is no operator note — the
 path is what identifies a delivery, and a free-text box beside it was one more thing to fill in
 for a line nobody wrote; `POST /imports` still accepts `note`, and a row that carries one still
 renders it. Nothing in the source tree is modified (**B20**), which the Review says in the step

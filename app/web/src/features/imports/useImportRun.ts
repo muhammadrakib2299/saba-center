@@ -42,6 +42,7 @@ export type Seen = { seq: number; phone: string; outcome: string };
 /** Queries every screen showing accounts or counts must be told about after an import. */
 const TOUCHED = [
   "imports",
+  "import-folders",
   "quarantine",
   "active-imports",
   "accounts",
@@ -75,6 +76,36 @@ export function useImportRun() {
   const [prescanned, setPrescanned] = useState(false);
   const [seen, setSeen] = useState<Seen[]>([]);
   const seenAt = useRef(-1);
+  /** The run that settled on this page most recently, once the wizard has handed the panel
+   *  back (§237). Its verdict is drawn as a strip over the folder box until the next pre-scan
+   *  or import, or until it is dismissed; the History row it names stays highlighted. */
+  const [finished, setFinished] = useState<number | null>(null);
+
+  const reset = useCallback(() => {
+    setPreview(null);
+    setPreviewedInput("");
+    setProblem(null);
+    setTaskId(null);
+    setImportId(null);
+    setModalReport(null);
+    setPrescanned(false);
+    setSeen([]);
+    seenAt.current = -1;
+  }, []);
+
+  /** The end of a run: the panel goes back to the folder step with the box emptied, and the
+   *  answer moves to the strip and the History row. Asked for 2026-09-15 — *after complete
+   *  any import workflow, reload the page and clear the fields* — because the finished run
+   *  used to occupy the panel, with the old path still in a box that was no longer even on
+   *  screen, until *Import another folder* was clicked. */
+  const finish = useCallback(
+    (id: number) => {
+      reset();
+      setPath("");
+      setFinished(id);
+    },
+    [reset],
+  );
 
   /* ------------------------------------------------------------- the queries */
 
@@ -147,6 +178,7 @@ export function useImportRun() {
     mutationFn: (input: string) => api.importPreview(input),
     onSuccess: (result, input) => {
       setProblem(null);
+      setFinished(null);
       setPreview(result);
       setPreviewedInput(input.trim());
     },
@@ -166,6 +198,7 @@ export function useImportRun() {
     onMutate: () => setPrescanned(preview !== null && path.trim() === previewedInput),
     onSuccess: (started) => {
       setProblem(null);
+      setFinished(null);
       setModalReport(null);
       setImportId(null);
       setSeen([]);
@@ -264,12 +297,35 @@ export function useImportRun() {
     enabled: importId !== null,
   });
 
-  /** A scan that has just settled changes the inventory counts every other screen shows. */
+  /** A scan that has just settled changes the inventory counts every other screen shows —
+   *  and ends the run on this panel: the wizard hands the folder step back, emptied. */
   const scanDone = scan.data?.done ?? false;
   useEffect(() => {
     if (importId === null || !scanDone) return;
     TOUCHED.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
-  }, [importId, scanDone, queryClient]);
+    finish(importId);
+  }, [importId, scanDone, queryClient, finish]);
+
+  /** The settled run's own report and scan, for the strip. Cached by key, so the strip reads
+   *  what the panel had just fetched rather than asking again. */
+  const finishedReport = useQuery({
+    queryKey: ["import-report", finished],
+    queryFn: () => api.importReport(finished as number),
+    enabled: finished !== null,
+  });
+  const finishedScan = useQuery({
+    queryKey: ["import-scan", finished],
+    queryFn: () => api.importScan(finished as number),
+    enabled: finished !== null,
+  });
+
+  /** The deliveries beside the ones already imported — a list to pick from, not a path to
+   *  type (§237). Thirty seconds fresh; invalidated with the rest when a run finishes. */
+  const folders = useQuery({
+    queryKey: ["import-folders"],
+    queryFn: api.importFolders,
+    staleTime: 30_000,
+  });
 
   /* --------------------------------------------------------------- the stage */
 
@@ -321,18 +377,6 @@ export function useImportRun() {
     [toast],
   );
 
-  const reset = useCallback(() => {
-    setPreview(null);
-    setPreviewedInput("");
-    setProblem(null);
-    setTaskId(null);
-    setImportId(null);
-    setModalReport(null);
-    setPrescanned(false);
-    setSeen([]);
-    seenAt.current = -1;
-  }, []);
-
   return {
     // form
     path,
@@ -373,6 +417,13 @@ export function useImportRun() {
     showReport,
     modalReport,
     closeReport: () => setModalReport(null),
+    // the run that settled last, for the strip over the folder box
+    finished,
+    finishedReport,
+    finishedScan,
+    dismissFinished: () => setFinished(null),
+    // the deliveries to pick from
+    folders,
     // page data
     imports,
     quarantine,

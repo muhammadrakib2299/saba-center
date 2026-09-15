@@ -53,6 +53,34 @@ REFUSED = {
 }
 
 
+def open_clears_for(session, accounts) -> dict[str, str]:
+    """``{phone: "queued" | "running"}`` for every clear still open across these accounts.
+
+    One query for the page, the shape of `manual_sales.open_reservations_for`. The row needs
+    it because a clear is minutes of work per number, two at a time, and until §237 the only
+    sign that fifty ticked accounts were being cleared was a toast that had already gone: the
+    table showed nothing, the username is not a column, and *did it actually clear?* had to
+    be answered by opening fifty drawers. ``queued`` is a task the worker has not reached;
+    ``running`` is one it is on.
+    """
+    phones = {account.phone: account.id for account in accounts}
+    if not phones:
+        return {}
+    by_id = {account_id: phone for phone, account_id in phones.items()}
+    rows = session.execute(
+        select(Task.account_id, Task.state).where(
+            Task.kind == "scrub_account",
+            Task.account_id.in_(list(by_id)),
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ).all()
+    return {
+        by_id[account_id]: ("running" if state is TaskState.LEASED else "queued")
+        for account_id, state in rows
+        if account_id in by_id
+    }
+
+
 def guard(account: Account) -> None:
     """Refuse the accounts a clear must never touch. Raises :class:`ConflictError`."""
     refusal = REFUSED.get(account.availability)
@@ -169,6 +197,7 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
     with session_scope() as session:
         account = inventory.get_account(session, phone)
         _record(session, account, report, actor=actor)
+        _reread(session, account)
         result = {"phone": phone, "ok": report.ok, **report.as_dict()}
 
     log.info(
@@ -219,6 +248,13 @@ def _record(session, account: Account, report: ScrubReport, *, actor: str) -> No
 
     account.scrubbed_at = now
     account.updated_at = now
+    # The row says it, where the operator reads rows. The pass was written to the audit trail
+    # and the account's history since it existed and to the Note column never — so a cleared
+    # number looked exactly like an uncleared one on the list, and the operator asked whether
+    # the button had done anything. Appended, never assigned (§198), in the shape every other
+    # note line on the row uses.
+    line = f"{now:%Y-%m-%d %H:%M}Z — Cleared: {_sentence(report)}; re-reading the chats"
+    account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
 
     detail = {
         "steps": [step.as_dict() for step in report.steps],
@@ -255,6 +291,28 @@ def _record(session, account: Account, report: ScrubReport, *, actor: str) -> No
         # Nothing in the scrub calls `log_out`, so this cannot happen by design — which is
         # exactly why it is checked and shouted about rather than assumed.
         log.error("scrub.left_unauthorised", phone=account.phone)
+
+
+def _reread(session, account: Account) -> None:
+    """Ask Telegram what the account looks like now, chats included.
+
+    A clear empties the chats *at Telegram*; the counts on the row are zeroed by `_record`, but
+    the conversation rows the import's scan wrote — the drawer's Chats tab, the export, the
+    classification — go on describing chats that no longer exist. The proof the operator asked
+    for after clearing fifty accounts is the account read back: a fresh snapshot (photo, chat
+    counts) and the classification scan run again over what is left. Both ride on one
+    `verify_account`, the way an import's do. Idempotent to the minute, so a clear retried by
+    the worker asks once.
+    """
+    from ..worker import enqueue
+
+    enqueue(
+        session,
+        "verify_account",
+        {"phone": account.phone, "scan_conversations": True},
+        idempotency_key=f"verify:cleared:{account.phone}:{utcnow():%Y%m%d%H%M}",
+        account_id=account.id,
+    )
 
 
 def _ran(report: ScrubReport, name: str) -> bool:

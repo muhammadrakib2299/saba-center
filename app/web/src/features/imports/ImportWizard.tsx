@@ -25,6 +25,7 @@ import {
   Pill,
   Progress,
   cx,
+  dayLabel,
   inputClass,
   plural,
 } from "../../components/ui";
@@ -147,7 +148,13 @@ export function ImportWizard({
     <>
       <StepRail stage={stage} prescanned={run.prescanned} />
       <div className="p-3">
-        {stage === "source" && <SourceStep run={run} />}
+        {stage === "source" && (
+          <SourceStep
+            run={run}
+            onOpenAccounts={onOpenAccounts}
+            onOpenTwofaWaiting={onOpenTwofaWaiting}
+          />
+        )}
         {stage === "prescan" && <PrescanStep path={run.path} />}
         {stage === "review" && run.preview && (
           <PreviewReview
@@ -179,11 +186,23 @@ export function ImportWizard({
 
 /* ------------------------------------------------------------------ 1 · folder */
 
-function SourceStep({ run }: { run: Run }) {
+function SourceStep({
+  run,
+  onOpenAccounts,
+  onOpenTwofaWaiting,
+}: {
+  run: Run;
+  onOpenAccounts: (importId: number) => void;
+  onOpenTwofaWaiting: () => void;
+}) {
   const ready = run.path.trim().length > 0;
+  const folders = run.folders.data ?? [];
 
   return (
     <div className="flex flex-col gap-3">
+      {run.finished !== null && (
+        <FinishedStrip run={run} onOpenAccounts={onOpenAccounts} onOpenTwofaWaiting={onOpenTwofaWaiting} />
+      )}
       <div className="flex flex-wrap items-end gap-2.5">
         <div className="min-w-[300px] flex-1">
           <Field label="Folder" hint="A folder of .session and .json pairs, e.g. D:\Deliveries\Batch08">
@@ -223,6 +242,108 @@ function SourceStep({ run }: { run: Run }) {
         </Button>
       </div>
 
+      {/* The deliveries' own neighbours, newest first — picked, not typed (§237). Every import
+          on the operator's laptop came from the same parent folder, typed by hand each time,
+          and a typed path was the one mistake this step still had. One choice pre-scans:
+          choosing a folder *is* asking what it holds. A folder already taken in is marked
+          rather than hidden, because re-importing after files were added is the normal way
+          to work (B1). */}
+      {folders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+          <span>or pick a recent delivery</span>
+          <select
+            className={cx(inputClass, "h-[30px] w-auto max-w-full py-0 text-[12px]")}
+            value=""
+            aria-label="Recent deliveries"
+            disabled={run.prescan.isPending}
+            onChange={(event) => {
+              const chosen = event.target.value;
+              if (!chosen) return;
+              run.setPath(chosen);
+              run.prescan.mutate(chosen);
+            }}
+          >
+            <option value="">Recent deliveries…</option>
+            {folders.map((folder) => (
+              <option key={folder.path} value={folder.path}>
+                {folder.name} · {dayLabel(folder.modified_at)} · {plural(folder.pairs, "pair")}
+                {folder.imported_as ? ` · imported #${folder.imported_as}` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The run that settled last, over the folder box: its verdict, the four counts, and the
+ *  three places to go — where the After step's footer used to be, without occupying the
+ *  panel the next delivery starts from. */
+function FinishedStrip({
+  run,
+  onOpenAccounts,
+  onOpenTwofaWaiting,
+}: {
+  run: Run;
+  onOpenAccounts: (importId: number) => void;
+  onOpenTwofaWaiting: () => void;
+}) {
+  const id = run.finished as number;
+  const report = run.finishedReport.data ?? null;
+  const scan = run.finishedScan.data;
+  const verdict = verdictOf(report, scan);
+  const locked = scan?.outcomes?.needs_2fa ?? 0;
+  const admitted = scan?.admitted ?? report?.imported ?? 0;
+  const tone = {
+    good: "border-good-soft bg-good-soft text-good",
+    warn: "border-warn-soft bg-warn-soft text-warn",
+    bad: "border-bad-soft bg-bad-soft text-bad",
+    neutral: "border-line bg-sunken text-muted",
+  }[verdict.tone];
+
+  return (
+    <div className={cx("rise flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[8px] border px-3 py-2", tone)}>
+      <span className="shrink-0">{verdict.icon}</span>
+      <div className="min-w-[200px] flex-1">
+        <p className="text-[12.5px] font-semibold">
+          Import #{id} · {verdict.title}
+        </p>
+        <p className="text-[11.5px] leading-snug opacity-90">{verdict.body}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 text-[11.5px]">
+        <Outcome label="admitted" value={admitted} tone="good" />
+        <Outcome label="sellable now" value={scan?.sellable ?? 0} tone="accent" />
+        {locked > 0 && <Outcome label="cloud password" value={locked} tone="warn" />}
+        {(scan?.rejected ?? 0) > 0 && <Outcome label="refused" value={scan?.rejected ?? 0} tone="bad" />}
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button size="sm" variant="ghost" onClick={() => run.showReport(id)}>
+          <Icon.History size={11} {...ICON} />
+          Full report
+        </Button>
+        {admitted > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => onOpenAccounts(id)}>
+            <Icon.Inventory size={11} {...ICON} />
+            Open these accounts
+          </Button>
+        )}
+        {locked > 0 && (
+          <Button size="sm" variant="ghost" onClick={onOpenTwofaWaiting}>
+            2FA Waiting
+            <Icon.ChevronRight size={11} {...ICON} />
+          </Button>
+        )}
+        <button
+          type="button"
+          aria-label="Dismiss"
+          title="Dismiss — the run stays in the history below"
+          onClick={run.dismissFinished}
+          className="press rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
+        >
+          <Icon.Fail size={12} {...ICON} />
+        </button>
+      </div>
     </div>
   );
 }

@@ -432,6 +432,8 @@ export const api = {
   imports: () => request<ImportSummary[]>("/imports"),
   /** Unfinished import runs + their live task, for reconnecting after a refresh. */
   activeImports: () => request<ActiveImport[]>("/imports/active"),
+  /** The folders beside the deliveries already imported, newest first — to pick, not type. */
+  importFolders: () => request<DeliveryFolder[]>("/imports/folders"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
   /** The import report as a spreadsheet. A URL, because the browser downloads it. */
   importReportCsvUrl: (id: number, errorsOnly = false) =>
@@ -1308,6 +1310,10 @@ export type AccountSummary = {
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
   hand_sale_offer_id: number | null;
+  /** A *Clear all data* pass still open on this account — `queued` until the worker
+   *  reaches it, `running` while it is on it, null otherwise. Minutes per number, two at a
+   *  time; the Status cell says so and the note says what went afterwards (§237). */
+  clearing: "queued" | "running" | null;
   /** The operator's own short note. Editable straight from the table. */
   notes: string | null;
 
@@ -1782,6 +1788,20 @@ export type ActiveImport = {
   status: string;
   task_id: number | null;
   task_state: string | null;
+};
+
+/** A folder the operator can pick instead of typing its path (§237). Found beside the
+ *  deliveries already imported; `imported_as` marks one already taken in rather than hiding
+ *  it, because re-importing after files were added is the normal way to work. */
+export type DeliveryFolder = {
+  path: string;
+  name: string;
+  parent: string;
+  modified_at: string;
+  /** `.session` files at the folder's top level. */
+  pairs: number;
+  imported_as: number | null;
+  imported_at: string | null;
 };
 
 export type ImportSummary = {

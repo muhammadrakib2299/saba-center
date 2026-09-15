@@ -282,7 +282,11 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     # Phase 9: an import can ask that every account which *proves it signs in* also get a
     # conversation-classification scan. The scan is a separate task — its failure is a scan
     # failure, never a verification failure.
-    if payload.get("scan_conversations") and report.availability == "sellable":
+    #
+    # *Signs in*, not *sellable*: a held number and one parked behind a cloud password are
+    # alive, and a clear (§237) re-reads their chats the same as any other's. Only a dead or
+    # unreachable account is not dialled a second time.
+    if payload.get("scan_conversations") and report.liveness == "alive":
         from .domain.errors import ConflictError
         from .services.conversations import create_scan
 

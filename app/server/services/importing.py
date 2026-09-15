@@ -1793,6 +1793,90 @@ _REVEAL: dict[str, list[str]] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class DeliveryFolder:
+    path: str
+    name: str
+    parent: str
+    modified_at: datetime
+    pairs: int
+    imported_as: int | None = None
+    imported_at: datetime | None = None
+
+
+#: How many folders the picker offers. Newest first, so the delivery that arrived today is at
+#: the top; anything older than the fortieth is a folder the operator types, as before.
+DELIVERY_FOLDERS = 40
+
+
+def recent_deliveries(session: Session, settings: Settings | None = None) -> list[DeliveryFolder]:
+    """The folders an operator can *pick* instead of typing — the deliveries' own neighbours.
+
+    Every import on this laptop came from `…\\TG-ACC-Files\\<batch>`, typed by hand into the
+    folder box each time, and a typed path is the one mistake that step still had. The roots
+    searched are the parents of every folder a recorded import came from, plus the configured
+    import roots; their immediate subfolders are the candidates. **Nothing here is operator
+    input** — the same argument as `reveal_in_file_manager`: the paths are ones this
+    application wrote, or was configured with, so the endpoint cannot be pointed anywhere.
+
+    A folder already imported is marked, not hidden: re-running a delivery after files were
+    added to it is the documented way to work (**B1**). A root that has since been unplugged
+    is skipped — these deliveries arrive on removable drives.
+    """
+    settings = settings or get_settings()
+    runs = session.execute(
+        select(ImportRun.source_path, ImportRun.id, ImportRun.started_at).order_by(ImportRun.id)
+    ).all()
+    imported: dict[str, tuple[int, datetime]] = {}
+    roots: dict[str, Path] = {}
+    for source_path, run_id, started_at in runs:
+        if not source_path:
+            continue
+        folder = Path(source_path)
+        imported[_folder_key(folder)] = (int(run_id), started_at)  # ordered by id: newest wins
+        roots.setdefault(_folder_key(folder.parent), folder.parent)
+    for root in settings.import_allowed_roots:
+        if root:
+            expanded = Path(root).expanduser()
+            roots.setdefault(_folder_key(expanded), expanded)
+
+    found: dict[str, DeliveryFolder] = {}
+    for root in roots.values():
+        try:
+            entries = [entry for entry in root.iterdir() if entry.is_dir()]
+        except OSError:
+            continue  # unplugged, moved, or never this machine's
+        for entry in entries:
+            if entry.name.lower() in _SKIP_DIRS or _is_filesystem_noise(entry.name):
+                continue
+            try:
+                modified = datetime.fromtimestamp(entry.stat().st_mtime, tz=UTC)
+                pairs = sum(1 for f in entry.iterdir() if f.suffix.lower() == SESSION_EXT)
+            except OSError:
+                continue
+            key = _folder_key(entry)
+            run = imported.get(key)
+            found[key] = DeliveryFolder(
+                path=str(entry),
+                name=entry.name,
+                parent=str(root),
+                modified_at=modified,
+                pairs=pairs,
+                imported_as=run[0] if run else None,
+                imported_at=run[1] if run else None,
+            )
+    ordered = sorted(found.values(), key=lambda f: f.modified_at, reverse=True)
+    return ordered[:DELIVERY_FOLDERS]
+
+
+def _folder_key(path: Path) -> str:
+    """One spelling per folder: `D:\\x\\` and `d:/X` are the same delivery."""
+    try:
+        return str(path.resolve()).lower()
+    except OSError:  # pragma: no cover - a path that cannot be resolved is still a key
+        return str(path).lower()
+
+
 def reveal_in_file_manager(path: Path) -> None:
     """Show ``path`` in this machine's file manager. Never called with operator input.
 

@@ -47,6 +47,7 @@ from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
+    DeliveryFolderOut,
     ImportItemOut,
     ImportPreviewItemOut,
     ImportPreviewOut,
@@ -270,6 +271,27 @@ def open_import_folder(
     importing.reveal_in_file_manager(path)
     log.info("import.folder_opened", import_id=import_id, actor=actor)
     return {"import_id": import_id, "path": str(path), "opened": True}
+
+
+@router.get("/imports/folders", response_model=list[DeliveryFolderOut])
+def delivery_folders(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[DeliveryFolderOut]:
+    """The folders beside the deliveries already imported, newest first — a list to pick from
+    instead of a path to type (§237). Read-only, and never from a path the browser sent."""
+    return [
+        DeliveryFolderOut(
+            path=folder.path,
+            name=folder.name,
+            parent=folder.parent,
+            modified_at=folder.modified_at,
+            pairs=folder.pairs,
+            imported_as=folder.imported_as,
+            imported_at=folder.imported_at,
+        )
+        for folder in importing.recent_deliveries(session)
+    ]
 
 
 @router.get("/imports/active", response_model=list[ActiveImportOut])

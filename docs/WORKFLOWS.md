@@ -528,6 +528,22 @@ unavailable in this build, or refused for this account, must not abandon the oth
 task result names every step, what it did, and what it could not — and a column is only cleared
 when the step that clears it at Telegram actually ran.
 
+### 4d. Clear all data, and what follows it (§237)
+
+```
+tick N rows → Clear all data → the word typed → one scrub_account task per number
+   row: Status reads "clear queued", then "clearing…"           (interactive lane, 2 wide)
+        │
+        ▼  the pass: photos · bio and last name · username · contacts · drafts · chats · block list
+   row: Note gains "Cleared: …; re-reading the chats" · profile columns emptied · scrubbed_at
+        │
+        ▼  verify_account {scan_conversations} — one per cleared number, idempotent to the minute
+   fresh snapshot (photo, chat counts) · conversation scan over what is left (alive only)
+```
+
+Nothing here signs anything out (**B37**); the re-read is the proof the operator asked for
+after clearing fifty numbers, and it is Telegram's own answer rather than the app's assumption.
+
 ## 5. Pre-flight
 
 Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight

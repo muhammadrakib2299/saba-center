@@ -627,6 +627,13 @@ POST   /imports/{id}/open-folder show this import's delivery folder in the machi
                                  has since been tidied away answers `import.folder_missing`
                                  naming the path it looked for, which is the operator's real
                                  question — *which drive to plug back in* — not a 500
+GET    /imports/folders          the deliveries' own neighbours, newest first (≤40): the
+                                 immediate subfolders of every parent a recorded import came
+                                 from, plus the configured import roots — `{path, name,
+                                 parent, modified_at, pairs, imported_as, imported_at}` (§237).
+                                 A list to pick from instead of a path to type; a folder
+                                 already imported is marked, not hidden (B1). **Nothing in it
+                                 comes from the browser** — the same argument as open-folder
 GET    /imports/active           unfinished runs, newest first (≤5), each with its live
                                  worker task when one exists — `task_id: null` for a run a
                                  crashed process abandoned. This is the refresh-recovery

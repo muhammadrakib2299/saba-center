@@ -133,6 +133,12 @@ class AccountSummary(BaseModel):
     waiting_kind: str | None = None
     """What it waits for: ``sessions`` · ``twofa_reset`` · null for a date the operator typed."""
     hand_sale_offer_id: int | None = None
+    clearing: str | None = None
+    """``queued`` · ``running`` · null — a *Clear all data* pass still open on this account.
+
+    Minutes of work per number, two at a time, and until §237 invisible from the list: the
+    toast had gone and nothing on the row moved until the username (not a column) emptied.
+    The Status cell reads it; the note line the pass writes says what went afterwards."""
     notes: str | None = None
     """The operator's own words about this account.
 
@@ -210,9 +216,11 @@ class AccountSummary(BaseModel):
         blocker: str | None = None,
         hand_sale_offer_id: int | None = None,
         sale: Any = None,
+        clearing: str | None = None,
     ) -> AccountSummary:
         return cls(
             notes=account.notes,
+            clearing=clearing,
             sold_at=getattr(sale, "sold_at", None),
             sold_to=getattr(sale, "buyer_key", None),
             sold_price_cents=getattr(sale, "price_cents", None),
@@ -542,6 +550,25 @@ class ImportPreviewItemOut(BaseModel):
     """`held` (the sidecar carries the cloud password) · `protected` (the registrator says one
     stands and did not hand it over — a week in 2FA Waiting after verification, **D84**) ·
     null. The sidecar's word, never the password (**I7**)."""
+
+
+class DeliveryFolderOut(BaseModel):
+    """A folder the operator can pick instead of typing its path (§237).
+
+    Found beside the deliveries already imported — the immediate subfolders of every parent
+    that a recorded import came from, plus the configured import roots — never from anything
+    the browser sent. ``imported_as`` names the newest import of exactly this path, so a
+    delivery already taken in is marked rather than hidden: re-importing is the documented way
+    to pick up files added later (**B1**)."""
+
+    path: str
+    name: str
+    parent: str
+    modified_at: Utc
+    pairs: int
+    """``.session`` files at the folder's top level — what the pre-scan would count as pairs."""
+    imported_as: int | None = None
+    imported_at: Utc | None = None
 
 
 class ImportPreviewOut(BaseModel):

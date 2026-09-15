@@ -1097,7 +1097,21 @@ export function InventoryPage() {
                   : undefined
             }
           />
-          {row.waiting_until ? (
+          {row.clearing ? (
+            /* A clear in flight, said on the row (§237): minutes of work per number, two at a
+               time, and until now nothing on the list moved while it ran — the toast had gone
+               and the username it empties is not a column. */
+            <span
+              className="text-[10px] text-accent"
+              title={
+                row.clearing === "running"
+                  ? "Clear all data is running on this account now — photos, name, contacts, chats, at Telegram. When it is done the note says what went and the chats are read back."
+                  : "Clear all data is queued for this account; the worker takes two at a time."
+              }
+            >
+              {row.clearing === "running" ? "clearing…" : "clear queued"}
+            </span>
+          ) : row.waiting_until ? (
             <span
               className="max-w-[110px] truncate text-[10px] text-faint"
               title={`${

@@ -156,7 +156,7 @@ export function ImportsPage() {
               <ImportHistory
                 query={run.imports}
                 onOpenReport={run.showReport}
-                activeImportId={run.importId}
+                activeImportId={run.importId ?? run.finished}
                 controlsPortal={tabBarControls}
               />
             </div>

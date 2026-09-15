@@ -205,6 +205,10 @@ def list_accounts(
     # Which of these an operator is already selling by hand — one query for the page, so the row
     # can tell "a run is offering this" from "you left this sale open".
     reserved = manual_sales.open_reservations_for(session, rows)
+    # And which are mid-clear — queued or running — so fifty ticked rows say so themselves.
+    from ...services import scrubbing
+
+    clears = scrubbing.open_clears_for(session, rows)
     # What each sold account sold for. One grouped query for the page, like the two above —
     # never one per row. Newest first so an account sold twice (a re-sale after a return)
     # shows the sale that is current rather than whichever the database happened to return.
@@ -219,6 +223,7 @@ def list_accounts(
                 blocker=ready_map[a.id][1],
                 hand_sale_offer_id=reserved.get(a.phone),
                 sale=sales_by_phone.get(a.phone),
+                clearing=clears.get(a.phone),
             )
             for a in rows
         ],
@@ -435,6 +440,8 @@ def get_account(
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     row = session.get(Proxy, account.proxy_id) if account.proxy_id else None
     held = manual_sales.open_reservation(session, account)
+    from ...services import scrubbing
+
     # The drawer never carried the sale: the list joined it (§147) and the detail did not, so
     # opening a sold row showed a buyer-less, price-less account (§171).
     base = AccountSummary.from_account(
@@ -443,6 +450,7 @@ def get_account(
         proxy_health=row.health if row is not None else None,
         hand_sale_offer_id=held.id if held is not None else None,
         sale=_sales_for(session, [account], any_state=True).get(account.phone),
+        clearing=scrubbing.open_clears_for(session, [account]).get(account.phone),
     )
     proxy = (
         ProxyOut(

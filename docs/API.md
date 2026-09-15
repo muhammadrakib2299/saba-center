@@ -600,6 +600,14 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  ran with `verify_after=false`: there is nothing to wait for,
                                  so the screen says so instead of spinning
 POST   /imports/{id}/rescan      re-prove every account from this import and dial the exits
+POST   /imports/{id}/open-folder show this import's delivery folder in the machine's own file
+                                 manager (§234). **Takes no path** — the server reads the
+                                 row's own `source_path`, so the endpoint cannot be pointed
+                                 anywhere; a path in the body would be file-manager-as-a-
+                                 service on a host holding a credential vault. A folder that
+                                 has since been tidied away answers `import.folder_missing`
+                                 naming the path it looked for, which is the operator's real
+                                 question — *which drive to plug back in* — not a 500
 GET    /imports/active           unfinished runs, newest first (≤5), each with its live
                                  worker task when one exists — `task_id: null` for a run a
                                  crashed process abandoned. This is the refresh-recovery

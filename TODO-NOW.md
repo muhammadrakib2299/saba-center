@@ -47,12 +47,31 @@ dated the previous evening, long since `done`. Nothing new has joined it.
 **Health:** `ruff` · `ruff format` clean. **No migration** — head is still `d4e9b3a71c58`.
 **12 new tests across 3 files**, all watched red first.
 
-`[!]` **The full suite is running now and is the gate on this.** Group 1/7 was green (219
-passed) before the last two files landed, so it needs the one clean end-to-end run that §231
-never got. `scripts/run_suite_chunked.py > run.suite.log` — **not** piped through `tail`.
+`[!]` **The full suite is STILL the gate, and it is still owed.** It was started and ran
+**groups 1–3 of 7 — 806 passed, 5 skipped, 1 failed** — then was stopped at the operator's
+request when the session was shut down. So this is a third session in a row where the gate was
+not completed, which is now the standing risk on this project rather than an incident:
 
-`[!]` **The app was restarted mid-session** to pick up the claim fix, and needs one more restart
-to pick up the stall reporting and the scheduler guard, which landed after it came up.
+* Group 3's one failure was **real and is fixed** — `test_docs_match_the_build`, catching that
+  §234 shipped `POST /imports/{id}/open-folder` undocumented (`76f30d5`).
+* Groups 1–3 ran against code **older than the last three commits**, and groups **4–7 never ran
+  at all**. Nothing here is evidence that the tail of the suite is green.
+* **Run it before the next piece of work, not after.** `scripts/run_suite_chunked.py >
+  run.suite.log` — **not** piped through `tail`. Budget ~25 minutes with the app stopped; it is
+  slower with the app running beside it.
+
+The two faults this session cost — a queue dead for 1h29m, and an endpoint documented nowhere —
+were **both** things this suite catches. Neither needed new tests to be caught. They needed the
+run.
+
+`[x]` **The app was restarted** to pick up the claim fix, and then restarted a second time for
+the stall reporting and the scheduler guard. Verified after the second restart:
+`worker_running: true`, `worker_stall_reason: ""`, 0 pending, 0 crashes, `sellable` 0 → **14**
+(the operator's import went in and verified end to end).
+
+`[!]` **The app is stopped now**, at the operator's request, and **the vault will be locked when
+it next starts.** Unlock it before importing: import #28 this session ran against a locked vault
+and quarantined all 15 accounts instead of importing them. #29, after unlocking, imported 14.
 
 ---
 

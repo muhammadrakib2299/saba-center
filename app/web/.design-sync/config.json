@@ -1,0 +1,168 @@
+{
+  "pkg": "tgsell-ui",
+  "globalName": "TGSell",
+  "shape": "package",
+  "entry": ".design-sync/package/index.ts",
+  "buildCmd": "node .design-sync/package/build.mjs",
+  "srcDir": "../../src/components",
+  "cssEntry": "dist/ledger.css",
+  "extraFonts": [
+    "../../node_modules/@fontsource-variable/ibm-plex-sans/wdth.css",
+    "../../node_modules/@fontsource/ibm-plex-mono/400.css",
+    "../../node_modules/@fontsource/ibm-plex-mono/500.css",
+    "../../node_modules/@fontsource/ibm-plex-mono/600.css"
+  ],
+  "docsDir": "../docs",
+  "provider": {
+    "component": "ThemeProvider",
+    "inner": {
+      "component": "ToastProvider"
+    }
+  },
+  "componentSrcMap": {
+    "Page": "../../src/components/ui.tsx",
+    "PageHeader": "../../src/components/ui.tsx",
+    "PageBody": "../../src/components/ui.tsx",
+    "PageFill": "../../src/components/ui.tsx",
+    "Footer": "../../src/components/ui.tsx",
+    "Grid": "../../src/components/ui.tsx",
+    "Split": "../../src/components/ui.tsx",
+    "Tabs": "../../src/components/ui.tsx",
+    "Segmented": "../../src/components/ui.tsx",
+    "Steps": "../../src/components/ui.tsx",
+    "CopyButton": "../../src/components/ui.tsx",
+    "SecretInput": "../../src/components/ui.tsx",
+    "Toggle": "../../src/components/ui.tsx",
+    "FilterChips": "../../src/components/ui.tsx",
+    "Dropdown": "../../src/components/ui.tsx",
+    "Popover": "../../src/components/ui.tsx",
+    "ConfirmDialog": "../../src/components/ui.tsx",
+    "Row": "../../src/components/ui.tsx",
+    "IdentityCell": "../../src/components/ui.tsx",
+    "CountryCell": "../../src/components/ui.tsx",
+    "CopyValue": "../../src/components/ui.tsx",
+    "Age": "../../src/components/ui.tsx",
+    "BrandMark": "../../src/components/ui.tsx",
+    "Banner": "../../src/components/ui.tsx",
+    "Callout": "../../src/components/ui.tsx",
+    "Progress": "../../src/components/ui.tsx",
+    "PageStepper": "../../src/components/table.tsx",
+    "PageRange": "../../src/components/table.tsx",
+    "Bars": "../../src/components/charts.tsx",
+    "AreaLine": "../../src/components/charts.tsx",
+    "HBars": "../../src/components/charts.tsx",
+    "Donut": "../../src/components/charts.tsx",
+    "Sparkline": "../../src/components/charts.tsx",
+    "PriceHeat": "../../src/components/charts.tsx",
+    "MiniStack": "../../src/components/charts.tsx",
+    "VerifiedPill": "../../src/components/sale.tsx",
+    "SaidCell": "../../src/components/sale.tsx",
+    "SourceCell": "../../src/components/sale.tsx",
+    "NotStated": "../../src/components/sale.tsx",
+    "WhenCell": "../../src/components/sale.tsx",
+    "Window": "../../src/components/sale.tsx"
+  },
+  "dtsPropsFor": {
+    "Button": "  /** Visual weight: `primary` for the one main action on a surface, `danger` for destructive ones, `default` otherwise. */\n  variant?: \"primary\" | \"default\" | \"soft\" | \"danger\" | \"subtle\" | \"ghost\" | \"link\";\n  /** sm is 26px tall, md 30px (default), lg 36px. */\n  size?: \"sm\" | \"md\" | \"lg\";\n  /** Shows a spinner and disables the button while the action is in flight. */\n  loading?: boolean;\n  disabled?: boolean;\n  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;\n  /** \"button\" unless you pass \"submit\". */\n  type?: \"button\" | \"submit\" | \"reset\";\n  title?: string;\n  className?: string;\n  style?: React.CSSProperties;\n  /** Label, optionally led by an icon: <Icon.Download size={13} {...ICON} /> Export */\n  children?: React.ReactNode;",
+    "IconButton": "  /** The accessible name; also the tooltip. Required. */\n  label: string;\n  /** The pressed or selected look (accent tint). */\n  active?: boolean;\n  /** sm is 24px square, md 30px (default). */\n  size?: \"sm\" | \"md\";\n  /** The button's own colour. Pass this rather than a text-* class; `danger` stays muted until hover. */\n  tone?: \"good\" | \"warn\" | \"bad\" | \"danger\";\n  disabled?: boolean;\n  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;\n  className?: string;\n  style?: React.CSSProperties;\n  /** The icon: <Icon.Refresh size={14} {...ICON} /> */\n  children?: React.ReactNode;",
+    "SecretInput": "  value: string;\n  onChange: (next: string) => void;\n  /** Start revealed, for a password an owner types to hand over rather than one of their own. */\n  defaultShown?: boolean;\n  /** Say so when Caps Lock is on. */\n  capsHint?: boolean;\n  placeholder?: string;\n  autoFocus?: boolean;\n  autoComplete?: string;\n  disabled?: boolean;\n  name?: string;\n  id?: string;\n  onBlur?: (event: React.FocusEvent<HTMLInputElement>) => void;\n  className?: string;",
+    "SearchInput": "  value: string;\n  onChange: (next: string) => void;\n  placeholder?: string;\n  className?: string;\n  autoFocus?: boolean;\n  /** A key hint drawn at the right-hand end, e.g. \"/\". */\n  shortcut?: string;\n  inputRef?: React.Ref<HTMLInputElement>;",
+    "Drawer": "  title: React.ReactNode;\n  subtitle?: React.ReactNode;\n  onClose: () => void;\n  children: React.ReactNode;\n  /** Right-aligned action row, e.g. Cancel and a primary Button. */\n  footer?: React.ReactNode;\n  /** A Tailwind max-width class for the panel; default \"max-w-xl\". */\n  width?: string;\n  icon?: React.ReactNode;\n  /** Controls drawn beside the close button. */\n  header?: React.ReactNode;\n  /** The scrolling body, for a caller that needs to drive it. */\n  bodyRef?: React.Ref<HTMLDivElement>;\n  /** Replaces the body padding (default \"p-4\"). */\n  bodyClassName?: string;",
+    "FilterChips": "  /** The filters currently applied; each chip removes itself. */\n  chips: { key: string; label: string; value: string; onRemove: () => void }[];\n  /** Shown as \"Clear all\" once two or more chips are applied. */\n  onClear?: () => void;\n  /** The \"add a filter\" control, drawn after the chips. */\n  children?: React.ReactNode;",
+    "Stat": "  /** The caption, drawn in mono capitals above the figure. */\n  label: string;\n  /** The figure, set in the mono at display size. */\n  value: React.ReactNode;\n  sub?: React.ReactNode;\n  icon?: React.ReactNode;\n  tone?: \"neutral\" | \"good\" | \"warn\" | \"bad\" | \"accent\";\n  loading?: boolean;\n  /** Makes the whole tile a button. */\n  onClick?: () => void;\n  /** A sparkline or similar, drawn along the bottom. */\n  chart?: React.ReactNode;\n  /** Signed change against the previous period, in percent. Hidden when zero. */\n  delta?: { value: number; label: string } | null;\n  /** Two or three lines under the number, saying what it is made of. */\n  breakdown?: { label: string; value: React.ReactNode; tone?: \"good\" | \"warn\" | \"bad\" }[];\n  tourId?: string;",
+    "Tabs": "  /** A tab's count is drawn only when it is above zero. */\n  tabs: { value: string; label: string; icon?: React.ReactNode; count?: number }[];\n  value: string;\n  onChange: (next: string) => void;\n  /** Controls drawn at the right-hand end of the strip. */\n  right?: React.ReactNode;",
+    "Segmented": "  options: { value: string; label: React.ReactNode; title?: string; count?: number }[];\n  value: string;\n  onChange: (next: string) => void;\n  size?: \"sm\" | \"md\";\n  /** What the group is choosing between. Needed when no visible label sits beside it. */\n  ariaLabel?: string;",
+    "Steps": "  steps: { title: React.ReactNode; body?: React.ReactNode; done?: boolean }[];\n  /** Index of the step in progress. */\n  active?: number;",
+    "Dropdown": "  /** Render the trigger and call toggle() from its onClick. */\n  trigger: (props: { open: boolean; toggle: () => void }) => React.ReactNode;\n  /** Render the menu, usually MenuLabel, MenuItem and MenuDivider; call close() after a choice. */\n  children: (close: () => void) => React.ReactNode;\n  align?: \"left\" | \"right\";\n  side?: \"bottom\" | \"top\";\n  /** Menu width in px; default 260. */\n  width?: number;",
+    "Window": "  /** A sale row: ISO timestamps, integer cents. */\n  sale: { sold_at: string; verified_at: string | null; rejected_at: string | null; blocked_at: string | null; verification_deadline_at: string | null; price_cents: number; quoted_price_cents: number | null; unpriced: boolean };\n  /** Now, in epoch ms. Pass a ticking value so the countdown stays honest. */\n  nowMs: number;",
+    "VerifiedPill": "  /** A sale row: ISO timestamps, integer cents. The pill reads verified, waiting, blocked or refused from it. */\n  sale: { sold_at: string; verified_at: string | null; rejected_at: string | null; blocked_at: string | null; verification_deadline_at: string | null; price_cents: number; quoted_price_cents: number | null; unpriced: boolean };\n  size?: \"sm\" | \"md\";",
+    "Bars": "  /** One bar per point, in order; `hint` replaces the label in the hover box. */\n  data: { label: string; value: number; id?: string; hint?: string; display?: string }[];\n  height?: number;\n  format?: (value: number) => string;\n  /** A colour or a var(--c-*) token; default var(--c-accent). */\n  color?: string;\n  emptyLabel?: string;",
+    "AreaLine": "  /** One point per step, in time order. Needs at least two. */\n  data: { label: string; value: number; id?: string; hint?: string; display?: string }[];\n  height?: number;\n  format?: (value: number) => string;\n  /** Line colour; default var(--c-accent). */\n  color?: string;\n  /** Flat area fill; default var(--c-accent-soft). */\n  fill?: string;",
+    "HBars": "  data: { label: string; value: number; id?: string; hint?: string; display?: string }[];\n  format?: (value: number) => string;\n  /** The value a full-width bar stands for; default the largest in data. */\n  max?: number;\n  colorFor?: (point: { label: string; value: number; id?: string; hint?: string; display?: string }, index: number) => string;\n  /** Drawn before each label, e.g. a Flag. */\n  leading?: (point: { label: string; value: number; id?: string; hint?: string; display?: string }) => React.ReactNode;\n  labelWidth?: number;\n  /** Makes each row a button that opens the thing the bar is about. */\n  onBar?: (point: { label: string; value: number; id?: string; hint?: string; display?: string }, index: number) => void;",
+    "Donut": "  /** Parts that genuinely sum to a whole. */\n  data: { label: string; value: number; id?: string; hint?: string; display?: string }[];\n  size?: number;\n  thickness?: number;\n  centerLabel?: string;\n  centerValue?: React.ReactNode;\n  colorFor?: (point: { label: string; value: number; id?: string; hint?: string; display?: string }, index: number) => string;\n  onSlice?: (point: { label: string; value: number; id?: string; hint?: string; display?: string }) => void;",
+    "PriceChart": "  /** One line per series. Points are epoch ms and integer cents, in time order; a value holds until the next point. */\n  series: { key: string; label: string; color: string; points: { t: number; value: number }[] }[];\n  /** The window, epoch milliseconds. The chart fits to it when `fitKey` changes. */\n  from: number;\n  to: number;\n  /** A fixed height; without one the chart fills its container, which must have a height. */\n  height?: number;\n  /** Change this to refit the view. */\n  fitKey: string;\n  className?: string;",
+    "DataTable": "  /** Stable id, so density, striping and hidden columns are remembered for this table. */\n  id?: string;\n  rows: any[];\n  /** `value` makes a column sortable, searchable and filterable; `render` draws the cell (defaults to value). */\n  columns: {\n    key: string;\n    header: React.ReactNode;\n    /** Longer description: the tooltip, and the name in the column chooser. */\n    title?: string;\n    /** Fixed width, e.g. \"96px\". Give one to every column holding a number, a pill or a date. */\n    width?: string;\n    /** Take the table's slack; for free text such as a note or a path. */\n    grow?: boolean;\n    align?: \"left\" | \"right\" | \"center\";\n    value?: (row: any) => string | number | null | undefined;\n    sortValue?: (row: any) => string | number | null | undefined;\n    filterValue?: (row: any) => string[];\n    render?: (row: any, index: number) => React.ReactNode;\n    sortable?: boolean;\n    filter?: \"text\" | \"select\" | \"multi\";\n    filterKey?: string;\n    serverFilter?: boolean;\n    serverSort?: boolean;\n    options?: (string | { value: string; label: string })[];\n    filterLabel?: string;\n    /** Hide below this breakpoint rather than scroll. */\n    hideBelow?: \"sm\" | \"md\" | \"lg\" | \"xl\";\n    /** Keep visible while the table scrolls sideways. */\n    pin?: boolean | \"left\";\n    /** A footer cell, usually a sum, given every row displayed. */\n    total?: (rows: any[]) => React.ReactNode;\n    group?: string;\n    required?: boolean;\n    defaultHidden?: boolean;\n    ellipsis?: boolean;\n  }[];\n  getKey: (row: any) => string | number;\n  loading?: boolean;\n  error?: unknown;\n  onRetry?: () => void;\n  /** Drawn when there are no rows, e.g. an EmptyState. */\n  empty?: React.ReactNode;\n  /** Row numbers. */\n  sl?: boolean;\n  slStart?: number;\n  onRowClick?: (row: any) => void;\n  rowTone?: (row: any) => \"bad\" | \"warn\" | undefined;\n  /** The row currently open somewhere else (a drawer), drawn highlighted. */\n  activeKey?: string | number | null;\n  /** Pass both to get a checkbox column; keys are String(getKey(row)). */\n  selected?: Set<string>;\n  onSelectedChange?: (next: Set<string>) => void;\n  /** Buttons for the bar that floats over the table while rows are selected. */\n  selectionActions?: (selected: Set<string>) => React.ReactNode;\n  selectionNote?: (selected: Set<string>) => React.ReactNode;\n  /** Controlled sort; pass onSortChange only when the server sorts. */\n  sort?: { key: string; dir: \"asc\" | \"desc\" } | null;\n  onSortChange?: (next: { key: string; dir: \"asc\" | \"desc\" } | null) => void;\n  filters?: Record<string, string>;\n  onFiltersChange?: (next: Record<string, string>) => void;\n  search?: string;\n  onSearchChange?: (next: string) => void;\n  searchPlaceholder?: string;\n  /** Draw the search box; off for small embedded lists. */\n  searchable?: boolean;\n  /** Quick tabs for the one dimension everyone filters by, drawn in the toolbar. */\n  quick?: { value: string; onChange: (next: string) => void; options: { value: string; label: React.ReactNode; count?: number; title?: string }[] };\n  /** Chips for filters that live outside the table. */\n  extraChips?: { key: string; label: string; value: string; onRemove: () => void }[];\n  onClearAll?: () => void;\n  /** The pinned right-hand actions column: return the buttons for one row. */\n  actions?: (row: any) => React.ReactNode;\n  actionsWidth?: string;\n  filterPanel?: boolean;\n  /** Extra controls at the right-hand end of the toolbar. */\n  toolbar?: React.ReactNode;\n  /** Extra controls after the search box. */\n  toolbarLeft?: React.ReactNode;\n  dense?: boolean;\n  striped?: boolean;\n  /** The view menu: columns, density, stripes, numbers. */\n  controls?: boolean;\n  controlsPortal?: Element | null;\n  /** Draw the totals row; only columns with a `total` contribute. */\n  totals?: boolean;\n  pageSize?: number;\n  onPageSize?: (next: number) => void;\n  title?: React.ReactNode;\n  footer?: React.ReactNode;\n  /** j / k / Enter row navigation. */\n  keyboard?: boolean;\n  tourId?: string;\n  /** Scroll sideways rather than squeeze columns below this width. */\n  minWidth?: string;",
+    "Icon": "  /** Icon is a namespace, not a component: render a member, <Icon.Search size={14} {...ICON} />. Every member takes these Lucide props. */\n  size?: number | string;\n  strokeWidth?: number | string;\n  absoluteStrokeWidth?: boolean;\n  color?: string;\n  className?: string;\n  style?: React.CSSProperties;"
+  },
+  "overrides": {
+    "Page": {
+      "cardMode": "column"
+    },
+    "PageHeader": {
+      "cardMode": "column"
+    },
+    "PageBody": {
+      "cardMode": "column"
+    },
+    "PageFill": {
+      "cardMode": "column"
+    },
+    "Footer": {
+      "cardMode": "column"
+    },
+    "Grid": {
+      "cardMode": "column"
+    },
+    "Split": {
+      "cardMode": "column",
+      "viewport": "1100x520"
+    },
+    "Tabs": {
+      "cardMode": "column"
+    },
+    "Pagination": {
+      "cardMode": "column"
+    },
+    "Dropdown": {
+      "cardMode": "single",
+      "primaryStory": "Open"
+    },
+    "Modal": {
+      "cardMode": "single"
+    },
+    "Drawer": {
+      "cardMode": "single"
+    },
+    "ConfirmDialog": {
+      "cardMode": "single"
+    },
+    "ToastProvider": {
+      "cardMode": "single"
+    },
+    "DataTable": {
+      "cardMode": "column",
+      "viewport": "1100x640"
+    },
+    "Stat": {
+      "cardMode": "column"
+    },
+    "Popover": {
+      "cardMode": "column"
+    },
+    "Icon": {
+      "cardMode": "column"
+    },
+    "Banner": {
+      "cardMode": "column"
+    },
+    "PriceChart": {
+      "cardMode": "column"
+    },
+    "Sparkline": {
+      "cardMode": "column"
+    },
+    "PriceHeat": {
+      "cardMode": "column"
+    },
+    "ThemeProvider": {
+      "cardMode": "column"
+    },
+    "Toggle": {
+      "cardMode": "column"
+    },
+    "Segmented": {
+      "cardMode": "column"
+    }
+  },
+  "readmeHeader": ".design-sync/conventions.md"
+}

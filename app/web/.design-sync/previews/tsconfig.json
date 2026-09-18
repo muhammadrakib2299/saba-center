@@ -1,0 +1,13 @@
+{
+  // Type-checks the previews against the components' real signatures:
+  //   node node_modules/typescript/bin/tsc -p .design-sync/previews   (from app/web)
+  // "tgsell-ui" is the sync-only package's entry. design-sync itself never reads this file;
+  // its preview compile maps the same import to the shipped bundle's global.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "noUnusedLocals": false,
+    "paths": { "tgsell-ui": ["../package/index.ts"] }
+  },
+  "include": ["*.tsx"]
+}

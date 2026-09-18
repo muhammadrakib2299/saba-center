@@ -1,0 +1,16 @@
+{
+  // Declarations only, for design-sync's props extraction. The app's own compiler options
+  // (strict, react-jsx, bundler resolution) come from the app's tsconfig, so these .d.ts
+  // files say what `tsc -b` already checks. rootDir is app/web because the entry lives
+  // beside the components rather than among them, so the output mirrors that:
+  // dist/types/.design-sync/package/index.d.ts and dist/types/src/components/*.d.ts.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "../..",
+    "outDir": "dist/types"
+  },
+  "include": ["index.ts"]
+}

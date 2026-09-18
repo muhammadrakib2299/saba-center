@@ -91,3 +91,12 @@ data.demo/
 # writes, never the capture.
 *.har
 *.har.gz
+
+# ── design-sync (the shared components, synced to Claude Design) ─────────────
+# app/web/.design-sync/ is committed (config, notes, previews, the sync-only package source);
+# these are its machine state and build output. The package's dist/ is caught by `dist/` above.
+app/web/.ds-sync/
+app/web/ds-bundle/
+app/web/.design-sync/.cache/
+app/web/.design-sync/learnings/
+app/web/.design-sync/node_modules

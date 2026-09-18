@@ -279,6 +279,21 @@ DEFINITIONS: tuple[Definition, ...] = (
         env_var="TGSELL_CLEAR_CLOUD_PASSWORDS_AUTOMATICALLY",
     ),
     Definition(
+        key="clear_new_stock_automatically",
+        kind="bool",
+        section="selling",
+        label="Clear an account as it joins Active Stock",
+        description=(
+            "Clear all data — photos, the last name and bio, the username, contacts, drafts, "
+            "chats and the block list, at Telegram — for every account that reaches Active "
+            "Stock and has not been cleared here before, and send nothing to a buyer until its "
+            "clear has run. It stays signed in; it is not a sign-out. Off leaves clearing to "
+            "you, one account or one selection at a time. A number back from 2FA Waiting is "
+            "cleared on Telegram's ok either way."
+        ),
+        env_var="TGSELL_CLEAR_NEW_STOCK_AUTOMATICALLY",
+    ),
+    Definition(
         key="sign_out_other_devices_during_runs",
         kind="bool",
         section="selling",

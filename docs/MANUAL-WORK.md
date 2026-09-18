@@ -34,7 +34,7 @@ a failure that has to be dealt with again.
 | 2 | **Signing in, and the vault that locks behind the operator** | 79 sign-ins and 72 vault unlocks, in 68 and 67 sittings. The app started 81 times, and a restart signs everyone out. After 60 idle minutes the last session ends and the vault locks with it; background work that needs the vault then waits | **The operator's decision** (item 2): the vault's lifetime is a security choice, and it decides whether anything can run unattended — the schedule page included | **The operator decides first** |
 | 3 | *Accounts verification cannot reach* — **built** | 482 *unreachable* verifications; 96 accounts stuck at *unknown*; 240 unverified accounts marked dead by hand ahead of a verdict, 98 of them still unreachable today. Exit refreshes failed 205 times and worked 84 | §260: the ladder (a fresh exit and a re-verify at 1 h, 3 h, 6 h, 12 h, then daily, for 14 days) and **one** proposal after 7 days and 3 real attempts, with the evidence | Retries automatic; the verdict stays a person's |
 | 4 | *The hand-sale drawer used to look, not to sell* — **fixed before this audit** | Opened and closed 25 times, every one within 47 s; each opening reserved the account and wrote two audit events | Already done by §221 (2026-09-15): the drawer reserves at the first step that commits. The 25 are the pre-fix openings §221 counted (§256) | Done |
-| 5 | **Clear all data, by hand, per account** | 69 requests in 15 sittings; 13 finished incomplete | A per-buyer policy ("this buyer wants accounts cleared"), after which clearing is part of preparing the account, and an incomplete clear retries itself | **Yes, once a person sets the policy** — clearing destroys chats |
+| 5 | *Clear all data, by hand, per account* — **built as a switch** | 69 requests in 15 sittings; 13 finished incomplete | §261: one installation-wide switch, off, rather than per buyer — the laptop's cleared accounts sold to all three buyers, and a clear must happen before a buyer is known. On, new stock is cleared and nothing goes out before its clear has run. The incomplete clears were verdicts, not transients (§258) | Once a person switches it on |
 | 6 | *Password resets, by hand, per account* — **already the policy** | 34 requests in 8 sittings; 21 failed — 13 frozen, 3 empty password, 5 where Telegram did not finish | Already automatic since §222: the hourly sweep starts a reset for every locked account and re-queues one whose task died, behind *Clear cloud passwords automatically*; frozen ones are filed (§224). All 5 hand resets on the laptop are dated the day before §222 (§256) | Done |
 | 7 | *Price drops nobody can close* — **fixed** | 31 of 54 alerts open: 23 *delisted*, 7 *price_drop*, 1 *no_reply*. No screen can acknowledge an alert, and a *price_drop* never closes itself | §259: a price drop closes when the price recovers, a short list when a whole one arrives, and marking the notice read acknowledges the alerts behind it | Done |
 | 8 | **A fate undone in bulk** | 301 accounts marked dead by hand in 9 sittings; on 2026-09-15, 282 of them moved back to plain *set aside* in ten minutes | **A question for the operator** before anything is built: why? | — |
@@ -153,6 +153,13 @@ accounts one at a time.
 **What to do.** Clearing destroys chats, so a person decides it — **once, per buyer**, as a
 policy: "accounts for this buyer are cleared before they are offered". After that the app clears
 as part of preparing an account, and retries an incomplete clear by itself.
+
+*Built in §261 (D89), and not per buyer.* On the laptop the cleared accounts that sold went to all
+three buyers, and a clear is minutes of Telegram work that cannot share a session file with a sale
+— it has to happen before anybody knows the buyer. So it is one switch, off, which clears new stock
+and holds each account back until its clear has run. As for *an incomplete clear retries itself*:
+of the laptop's 18 incomplete clears, 12 were a username fault fixed on 2026-09-11 and 5 were
+Telegram's *frozen* refusal, which no retry changes — §258 files that as the verdict it is.
 
 ### 6. Password resets
 

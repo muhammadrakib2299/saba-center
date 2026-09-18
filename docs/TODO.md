@@ -632,9 +632,12 @@ schedule page, last and largest.
 - [x] **The hand-sale drawer reserves on opening** (item 4) — *already done by §221* on
   2026-09-15, before the audit ran: the drawer reserves at the first committing step
   (`ensureReserved`). The audit's 25 openings are the pre-fix ones §221 counted (§256).
-- [ ] **Clearing and password resets as per-buyer policies** (items 5 and 6). *Password resets
+- [x] **Clearing and password resets as per-buyer policies** (items 5 and 6). *Password resets
   are already the policy* — the hourly `twofa_sweep` since §222, behind *Clear cloud passwords
-  automatically*; all five hand resets on the laptop predate it (§256). Clearing is open.
+  automatically*; all five hand resets on the laptop predate it (§256). *Clearing — done, §261,
+  D89*: one installation-wide switch, off, not per buyer (the cleared accounts that sold went to
+  all three buyers, and a clear has to happen before any buyer is known); on, the ten-minute
+  `clear_sweep` clears new stock and nothing goes out before its clear has run.
 - [x] **Price drops that can never close** (item 7) — *done, §259*. A `price_drop` closes when
   the price is back at or above where it fell from, a `short_list` when a whole list arrives, and
   marking the bell's notice read acknowledges the alerts it stands for (`POST

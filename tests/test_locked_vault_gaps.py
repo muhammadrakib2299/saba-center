@@ -165,6 +165,8 @@ VAULT_JOBS = {
     # §260: it queues re-verifications, which read the sealed api_hash — a pass against a
     # locked vault would mark itself ran and then defer every retry it queued.
     "unreachable_sweep",
+    # §261: every clear it queues dials with the sealed api_hash, like the ladder's retries.
+    "clear_sweep",
 }
 
 

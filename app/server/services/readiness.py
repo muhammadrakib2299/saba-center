@@ -126,6 +126,14 @@ def _spent_index(session: Session, account_ids: list[int]) -> dict[int, set[int]
     return out
 
 
+def _clears(session: Session, accounts: list[Account]) -> dict[str, str]:
+    """Which of these have a clear queued or running — one query for the page, and none at all
+    while new stock is not cleared automatically, because nothing reads it then (§261)."""
+    from . import scrubbing
+
+    return scrubbing.open_clears_for(session, accounts) if scrubbing.automatic() else {}
+
+
 def for_account(
     session: Session,
     account: Account,
@@ -133,9 +141,15 @@ def for_account(
     prices: dict[str, list[tuple[Buyer, BuyerCountryPrice]]] | None = None,
     full: dict[tuple[int, str], str | None] | None = None,
     spent: dict[int, set[int]] | None = None,
+    clears: dict[str, str] | None = None,
     now=None,
 ) -> Readiness:
-    """The seven checks for one account, in the order worth fixing them."""
+    """The seven checks for one account, in the order worth fixing them — eight while new
+    stock is cleared automatically (§261).
+
+    ``clears`` is :func:`scrubbing.open_clears_for` over the page, taken once by the batch
+    callers; a single call asks for its one account.
+    """
     from ..infra.db import utcnow
 
     now = now or utcnow()
@@ -274,6 +288,21 @@ def for_account(
         twofa_detail = "none set"
     report.checks.append(Check("twofa", "2FA", not (gap or walled), twofa_detail))
 
+    # 4b. Cleared — only while *Clear an account as it joins Active Stock* is on (§261). The
+    #     switch is a promise about what a buyer receives, so a number still waiting for its
+    #     clear is not ready, and the words are the ones the run's pre-flight stops with.
+    from . import scrubbing
+
+    if scrubbing.automatic():
+        state = (
+            clears if clears is not None else scrubbing.open_clears_for(session, [account])
+        ).get(account.phone)
+        waiting = scrubbing.clear_blocker(account, state)
+        cleared_detail = waiting or (
+            f"cleared {account.scrubbed_at:%Y-%m-%d %H:%M}Z" if account.scrubbed_at else "cleared"
+        )
+        report.checks.append(Check("cleared", "Cleared", waiting is None, cleared_detail))
+
     # 5. Country — routing is per country, so an unresolved one can never be priced.
     iso = (account.country_iso or "").lower()
     report.checks.append(
@@ -387,12 +416,15 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
     prices = _price_index(session)
     full = _full_pairs(session, now)
     spent = _spent_index(session, [a.id for a in accounts])
+    clears = _clears(session, accounts)
     out: dict[int, tuple[bool, str | None]] = {}
     for account in accounts:
         if account.availability is not Availability.SELLABLE:
             out[account.id] = (False, None)
             continue
-        report = for_account(session, account, prices=prices, full=full, spent=spent, now=now)
+        report = for_account(
+            session, account, prices=prices, full=full, spent=spent, clears=clears, now=now
+        )
         out[account.id] = (report.ready, report.blocker.key if report.blocker else None)
     return out
 
@@ -411,6 +443,7 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
     prices = _price_index(session)
     full = _full_pairs(session, now)
     spent = _spent_index(session, [a.id for a in accounts])
+    clears = _clears(session, accounts)
 
     out = ReadinessSummary(total=len(accounts))
     for account in accounts:
@@ -427,7 +460,9 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
             # the list underneath as something to fix first.
             out.set_aside += 1
             continue
-        report = for_account(session, account, prices=prices, full=full, spent=spent, now=now)
+        report = for_account(
+            session, account, prices=prices, full=full, spent=spent, clears=clears, now=now
+        )
         if report.ready:
             out.ready += 1
             out.revenue_cents += report.best_price_cents or 0

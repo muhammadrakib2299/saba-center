@@ -126,8 +126,12 @@ def test_every_readiness_check_has_a_word_the_browser_can_show(world, client) ->
     service can emit are asserted against the file the browser reads, which is the only way
     the two can be kept honest without a person remembering to.
     """
-    from app.server.services import readiness
+    from app.server.services import app_settings, readiness
 
+    with session_scope() as session:
+        # Every key the service *can* emit, so the conditional ones too: `cleared` exists only
+        # while new stock is cleared automatically (§261).
+        app_settings.set_value(session, "clear_new_stock_automatically", True, actor="test")
     with session_scope() as session:
         account = inventory.get_account(session, PHONES[0])
         keys = {check.key for check in readiness.for_account(session, account).checks}

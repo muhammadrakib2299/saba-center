@@ -160,6 +160,8 @@ LANES: tuple[Lane, ...] = (
                 # §260's ladder: the same shape — it reads, decides and queues one
                 # `reproxy_and_verify` per account; the dials run in their own lane.
                 "unreachable_sweep",
+                # §261's clear of new stock: reads, decides, queues one `scrub_account` each.
+                "clear_sweep",
                 "triage_dead_tasks",
                 "consistency_sweep",
                 "reconcile_buyer",

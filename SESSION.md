@@ -21574,8 +21574,68 @@ miss charging nothing; the ladder's waits, its de-duplication, its fourteen days
 accounts it takes and the five kinds of row it leaves alone; the switch; the proposal and three
 reasons a row is not in it; the bell's notice; the evidence on the route; the mark; and a number
 that answered between the list and the button. Plus one in §258's file: a verify or re-proxy
-reaching a sold account answers without dialling. `tsc -b` and `npm run build` clean.
+reaching a sold account answers without dialling. Neighbours — every file touching verification,
+the re-proxy, the jobs, the lanes, the notices, the settings or inventory, 79 files: **860 passed,
+2 failed**, both `test_locked_vault_gaps.py` pinning the set of jobs that need the vault, which a
+new one *"joins on purpose"* — it does now; 11 passed. `tsc -b` and `npm run build` clean.
 
 **Documents.** `docs/API.md`, `docs/DATABASE.md` (the three columns), `docs/WORKFLOWS.md` (the
 ladder after the import's one retry), `docs/env.md` (`TGSELL_RETRY_UNREACHABLE_ACCOUNTS`),
 `docs/DECISIONS.md` **D88**, `docs/MANUAL-WORK.md`, `docs/TODO.md`.
+
+## §261 — Clearing new stock is a switch, not a chore · 2026-09-18
+
+**Asked.** The audit's item 5 (`docs/MANUAL-WORK.md`): *Clear all data* asked for one account at a
+time — 69 requests on the other machine, 41 for 36 accounts on this one — and the audit's proposal,
+*a per-buyer policy, after which clearing is part of preparing the account, and an incomplete clear
+retries itself*.
+
+**Read first, and two parts of the proposal did not survive it.**
+
+- **Not per buyer.** Of the accounts cleared by hand here that later sold, the sales went to **all
+  three** buyers (TG-LioN 10, TG GET 4, NewOne 3). And a clear cannot happen at the moment of an
+  offer: it is minutes of Telegram work per number, and a run or a buyer on the same session file
+  meanwhile is the two-clients fault **B23** exists for. It has to happen before anybody knows the
+  buyer — so it is one switch for the installation.
+- **No retry of an incomplete clear.** Of the 18 incomplete clears here, 12 were the username fault
+  fixed on 2026-09-11 and 5 were Telegram's frozen refusal, which no retry changes; §258 already
+  files that as the verdict it is. A retry built for transients would have had nothing to retry.
+
+**What was built (D89).**
+
+- **Site Settings → Selling → *Clear an account as it joins Active Stock*** —
+  `clear_new_stock_automatically`, **off**, and never a default: a clear deletes photos, contacts
+  and chats at Telegram.
+- **`clear_sweep`**, every ten minutes (the *Housekeeping* lane, `needs_vault`): for every sellable,
+  alive, dialable account with no fate that this app has never cleared (`scrubbed_at IS NULL`), one
+  pass through `scrubbing.queue` — the button's own door, as `system` — at most twenty a pass,
+  never beside a clear already open. A number back from *2FA Waiting* was cleared on Telegram's
+  *ok* (§229) and one cleared by hand has its date, so neither is cleared twice.
+- **Nothing goes out uncleared.** While the switch is on, the run's pre-flight stops at an account
+  still waiting for its clear — free, an aborted row **B6** does not count — and readiness adds an
+  eighth check, `cleared`, so the *Ready* column says *clearing first*. One set of words for both,
+  `scrubbing.clear_blocker`. Readiness takes the open clears once per page (`_clears`) and asks
+  nothing at all while the switch is off. Rehearsals stop too: a dry run that sends a number the live
+  run would hold back rehearses a different run.
+- `components/readiness.ts` names the new key; the test that holds every emitted key to a word in
+  the browser now evaluates with the switch on, so it sees the conditional one.
+
+**Tests.** `test_new_stock_is_cleared_when_the_switch_is_on.py`, **16**, written before the code —
+on HEAD the setting, the sweep and the check did not exist: off by default and doing nothing;
+queueing as `system`; nothing cleared twice or queued twice; six availabilities and an unknown
+liveness left alone; the job, its handler and its lane; the run held back and let through once
+cleared; the row's check, and its absence with the switch off. `test_locked_vault_gaps.py` names
+the new vault job, as its own comment asks of one.
+
+Neighbours — every file touching readiness, the pre-flight, the clear, the settings, the jobs or the
+lanes, 68 files: **751 passed, 1 failed**. The failure was
+`test_a_finished_slot_is_refilled_without_waiting_for_its_neighbours`, which gives the real worker
+loop 0.9 s to move more than four quick tasks through three free slots. Measured rather than
+assumed, in a worktree of `a56b185` beside this tree: interleaved, **16/16 passed on each**; over
+every run, **2 of 27 failed here and 0 of 24 there**, both failures in runs that took 9 s instead of
+3.5 s. Recorded as a timing test that fails under load, not changed. `tsc -b`, `npm run build`
+clean.
+
+**Documents.** `docs/WORKFLOWS.md` (the switch, the pre-flight row, and what a clear does with
+Telegram's refusals since §258), `docs/env.md` (`TGSELL_CLEAR_NEW_STOCK_AUTOMATICALLY`),
+`docs/DECISIONS.md` **D89**, `docs/MANUAL-WORK.md`, `docs/TODO.md`.

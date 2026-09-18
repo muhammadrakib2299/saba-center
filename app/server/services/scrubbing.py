@@ -81,6 +81,93 @@ def open_clears_for(session, accounts) -> dict[str, str]:
     }
 
 
+#: How many clears one pass of ``clear_sweep`` queues. A clear is minutes of Telegram work per
+#: number, two at a time in the interactive lane; a backlog — the switch turned on over a full
+#: inventory — drains over hours rather than filling the lane in one tick.
+SWEEP_LIMIT = 20
+
+
+def automatic() -> bool:
+    """Site Settings → Selling → *Clear an account as it joins Active Stock* (§261). Off."""
+    from . import app_settings
+
+    return bool(app_settings.value("clear_new_stock_automatically"))
+
+
+def clear_blocker(account: Account, state: str | None) -> str | None:
+    """Why this account may not go out yet while clearing is a requirement — or ``None``.
+
+    ``state`` is the account's open clear, as :func:`open_clears_for` reports it. One set of
+    words for the run's pre-flight and the *Ready* column, so the two cannot disagree about why
+    a number is waiting. Only asked while the switch is on: off, nothing waits for a clear.
+    """
+    if state == "running":
+        return "being cleared now — it goes out once the clear has run"
+    if state == "queued":
+        return "a clear is queued — it goes out once that has run"
+    if account.scrubbed_at is None:
+        return "not cleared yet — automatic clearing is on, and it is on its way"
+    return None
+
+
+def awaiting_clear(session, account: Account) -> str | None:
+    """The run's question: with the switch on, is this account still waiting for its clear?"""
+    if not automatic():
+        return None
+    return clear_blocker(account, open_clears_for(session, [account]).get(account.phone))
+
+
+def sweep(session, *, limit: int = SWEEP_LIMIT) -> dict:
+    """The ten-minute ``clear_sweep``: clear new stock, when the operator has said so once (§261).
+
+    Every account in Active Stock — sellable, alive, dialable, no fate — that this app has never
+    cleared (``scrubbed_at IS NULL``) gets one pass through :func:`queue`, the button's own door:
+    it dedupes against an unfinished clear and refuses what a clear must never touch. A number
+    that comes back from *2FA Waiting* was cleared on Telegram's *ok* already (§229), and one
+    cleared by hand has its date, so neither is cleared twice.
+
+    Off by default and never a default: a clear deletes photos, contacts and chats at Telegram
+    (the header of this module), and that is a decision a person makes once, not a side effect.
+    """
+    from ..domain.states import Liveness
+
+    if not automatic():
+        return {"queued": [], "skipped": "switched off"}
+    candidates = list(
+        session.scalars(
+            select(Account)
+            .where(
+                Account.deleted_at.is_(None),
+                Account.availability == Availability.SELLABLE,
+                Account.liveness == Liveness.ALIVE,
+                Account.scrubbed_at.is_(None),
+                Account.api_id.is_not(None),
+                Account.api_id != 0,
+                Account.api_hash_enc.is_not(None),
+                # Active Stock carries no fate; a set-aside row is not new stock.
+                Account.disposition.is_(None),
+            )
+            .order_by(Account.id)
+        )
+    )
+    busy = open_clears_for(session, candidates)
+    queued: list[str] = []
+    for account in candidates:
+        if len(queued) >= limit:
+            break
+        if account.phone in busy:
+            continue
+        try:
+            queue(session, account.phone, actor="system")
+        except ConflictError as exc:
+            log.info("scrub.sweep_refused", phone=account.phone, reason=exc.message)
+            continue
+        queued.append(account.phone)
+    if queued:
+        log.info("scrub.sweep", queued=len(queued))
+    return {"queued": queued, "skipped": ""}
+
+
 def guard(account: Account) -> None:
     """Refuse the accounts a clear must never touch. Raises :class:`ConflictError`.
 

@@ -338,6 +338,15 @@ def preflight(
     if account.last_verified_at < utcnow() - timedelta(days=stale_days):
         return PreflightResult(False, Verdict.FAILED, f"last verified over {stale_days} days ago")
 
+    # §261 — with *Clear an account as it joins Active Stock* on, nothing goes to a buyer before
+    # its clear has run. A stop here is free (an aborted row, which **B6** does not count), and
+    # the words are the ones the *Ready* column shows. Rehearsals too: a dry run that sends a
+    # number the live run would hold back rehearses a different run.
+    from . import scrubbing
+
+    if (waiting := scrubbing.awaiting_clear(session, account)) is not None:
+        return PreflightResult(False, Verdict.FAILED, waiting)
+
     # D57 — a buyer that requires sole possession will not pay for an account another device
     # is signed in to. With the policy on, the run signs those devices out right before the
     # hand-over (`_offer_one`); this is only a stop when that cannot happen.

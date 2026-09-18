@@ -585,6 +585,20 @@ tick N rows → Clear all data → the word typed → one scrub_account task per
 Nothing here signs anything out (**B37**); the re-read is the proof the operator asked for
 after clearing fifty numbers, and it is Telegram's own answer rather than the app's assumption.
 
+**What the pass does with Telegram's refusals (§258).** A step refused with *a method that is
+not available for frozen accounts* files the account `frozen`, as the reset and the sign-out do
+(§224), and skips the re-read. Every step refused with *the key is not registered*, the account no
+longer signed in, is a session somebody else ended: verification is queued and no clear is written.
+A clear reached after its account sold, went to a buyer or was filed frozen finishes `skipped`.
+
+**Clearing new stock without being asked — a switch, off (§261, D89).** *Site Settings → Selling →
+Clear an account as it joins Active Stock.* On, the ten-minute `clear_sweep` queues this same pass
+(through the button's own door, as `system`) for every sellable, alive account this app has never
+cleared — at most twenty a pass — and **nothing goes to a buyer before its clear has run**: a run's
+pre-flight stops at such an account for free, and the *Ready* column reads *clearing first*. A
+number back from *2FA Waiting* was cleared on Telegram's *ok* already (§229); one cleared by hand
+has its date. Off by default and never a default: a clear deletes chats at Telegram.
+
 ## 5. Pre-flight
 
 Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight
@@ -598,6 +612,7 @@ is free.*
 | Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
 | Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
 | Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
+| Cleared, while clearing new stock is switched on | `failed` (aborted — not spent) | The switch promises the buyer a cleared account (§261) |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
 | Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |
 

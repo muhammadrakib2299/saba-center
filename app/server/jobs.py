@@ -183,6 +183,15 @@ JOBS: tuple[Job, ...] = (
         "once, as one decision; nothing is marked dead here. One task per account.",
     ),
     Job(
+        kind="clear_sweep",
+        every=timedelta(minutes=10),
+        payload={},
+        needs_vault=True,
+        description="Clear new stock when Site Settings say so (§261): a Clear all data for each "
+        "account in Active Stock this app has never cleared, through the button's own door. Off "
+        "by default — a clear deletes chats at Telegram. One task per account.",
+    ),
+    Job(
         kind="possession_sweep",
         every=timedelta(hours=1),
         payload={},

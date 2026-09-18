@@ -560,6 +560,16 @@ def _unreachable_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("clear_sweep")
+def _clear_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every ten minutes, when the operator has switched it on: clear new stock (§261). Nothing
+    dials here — each account gets its own `scrub_account`."""
+    from .services.scrubbing import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("possession_sweep")
 def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: release the Waiting accounts whose day is up, and queue the reset for every

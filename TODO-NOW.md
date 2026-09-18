@@ -54,8 +54,9 @@ here are real cuts, still below where they fell from. `NoticeOut` now carries `p
 D88: a streak on the account, the hourly ladder (1 h → daily, 14 days), one proposal after 7 days
 and 3 real attempts. Rehearsed here: 89 streaks, 87 retried, 0 proposed (all already hand-dead).
 Plus: a verify that reaches a sold account answers instead of dying (11 died at 07:31 today)
-`[~]` **5 · Clearing as a switch, not a chore** (item 5) — one installation-wide setting, off
-`[ ]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243)
+`[x]` **5 · Clearing as a switch, not a chore** (item 5) — §261, D89: *Clear an account as it
+joins Active Stock*, off; on, a ten-minute sweep clears new stock and nothing goes out uncleared
+`[~]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243)
 `[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the
 Claude Design connection is down this session)
 `[ ]` **8 · The notes that were out of date** — this file's §244 block, `docs/TODO.md:17`,

@@ -2729,3 +2729,30 @@ the laptop's own data the first passes queue 87 — the 86 and one more.
 **Reconsider if:** Telegram rate-limits verification across the installation (one `api_id` is
 shared by the stock, **V5**) — the ladder is the first thing to slow down, not the operator's own
 *Verify now*.
+
+### D89 — Clearing new stock is one installation-wide switch, off, and it holds a sale back
+
+*2026-09-18, §261. The manual-work audit's item 5 (§255) proposed a per-buyer policy.*
+
+**The rule.** *Clear an account as it joins Active Stock* (Site Settings → Selling) is one
+switch for the installation, **off** by default. On, the ten-minute `clear_sweep` queues *Clear
+all data* — through `scrubbing.queue`, the button's own door — for every sellable, alive, dialable
+account this app has never cleared, and **no account goes to a buyer before its clear has run**:
+the run's pre-flight stops at it (an aborted row, which **B6** does not count) and readiness adds a
+`cleared` check, so the *Ready* column says why.
+
+**Why not per buyer.** Read against the laptop's record, the work is not buyer-shaped: 36 accounts
+cleared by hand, and the ones that sold went to all three buyers (TG-LioN 10, TG GET 4, NewOne 3).
+And a clear cannot be done at the moment of an offer — it is minutes of Telegram work per number,
+and a run or a buyer on the same session file at the same time is the two-clients fault **B23**
+exists for — so it has to happen ahead of any buyer being known.
+
+**Why it holds a sale back.** Without the stop, the switch would promise a cleared account and
+deliver one only when the sweep happened to win the race against a run. A promise kept at random
+is not one.
+
+**Why off.** A clear deletes photos, contacts and chats at Telegram, irreversibly. That is a
+decision a person makes once, knowingly — the audit's own words: *a destructive policy, set once*.
+
+**Reconsider if:** a buyer turns out to want accounts **un**cleared (their registration chats,
+say) — then the switch needs an exception per buyer, which is the per-buyer policy after all.

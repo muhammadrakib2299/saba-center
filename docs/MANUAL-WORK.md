@@ -31,7 +31,7 @@ a failure that has to be dealt with again.
 | # | Where the manual work is | Measured, 11 days | What to do | Automate? |
 |---|---|---|---|---|
 | 1 | **The selling itself happens outside the app** | 980 of 1,017 sales (96%) were read back from the buyers' chats; the app's runs made 30. 28 runs: 9 failed with an error; of 71 offers, 21 sold and 18 failed | Make runs worth trusting, then the schedule page: consent given once per plan, bounded | **Yes, within consent the operator gives in advance** |
-| 2 | **Signing in, and the vault that locks behind the operator** | 79 sign-ins and 72 vault unlocks, in 68 and 67 sittings. The app started 81 times, and a restart signs everyone out. After 60 idle minutes the last session ends and the vault locks with it; background work that needs the vault then waits | **The operator's decision** (item 2): the vault's lifetime is a security choice, and it decides whether anything can run unattended — the schedule page included | **The operator decides first** |
+| 2 | **Signing in, and the vault that locks behind the operator** | 79 sign-ins and 72 vault unlocks, in 68 and 67 sittings. The app started 81 times, and a restart signs everyone out. After 60 idle minutes the last session ends and the vault locks with it; background work that needs the vault then waits | **The operator's decision** (item 2): the vault's lifetime is a security choice, and it decides whether anything can run unattended — the schedule page included. Deferred with that page to the end of the project (2026-09-18) | **The operator decides first** |
 | 3 | *Accounts verification cannot reach* — **built** | 482 *unreachable* verifications; 96 accounts stuck at *unknown*; 240 unverified accounts marked dead by hand ahead of a verdict, 98 of them still unreachable today. Exit refreshes failed 205 times and worked 84 | §260: the ladder (a fresh exit and a re-verify at 1 h, 3 h, 6 h, 12 h, then daily, for 14 days) and **one** proposal after 7 days and 3 real attempts, with the evidence | Retries automatic; the verdict stays a person's |
 | 4 | *The hand-sale drawer used to look, not to sell* — **fixed before this audit** | Opened and closed 25 times, every one within 47 s; each opening reserved the account and wrote two audit events | Already done by §221 (2026-09-15): the drawer reserves at the first step that commits. The 25 are the pre-fix openings §221 counted (§256) | Done |
 | 5 | *Clear all data, by hand, per account* — **built as a switch** | 69 requests in 15 sittings; 13 finished incomplete | §261: one installation-wide switch, off, rather than per buyer — the laptop's cleared accounts sold to all three buyers, and a clear must happen before a buyer is known. On, new stock is cleared and nothing goes out before its clear has run. The incomplete clears were verdicts, not transients (§258) | Once a person switches it on |
@@ -224,7 +224,7 @@ account filed frozen, greyed in the menus and the drawer with the reason, and a 
 Telegram's frozen refusal files the fate the way the reset and the sign-out do — on the laptop,
 five clears had met it and been recorded as *incomplete*, three of them after §224.
 
-### 10. Rows that cannot be dialled — mostly fixed
+### 10. Rows that cannot be dialled — fixed since
 
 The importer has refused a pair whose sidecar has no API credentials since 2026-08-25. The 193
 such rows today are the refused numbers **D69** gave back (2026-09-10), set aside as dead on
@@ -259,7 +259,9 @@ N* and the menus leave such rows out — *Scan again* counts them in its answer.
 - **How long the vault stays open** (item 2). It decides whether anything runs unattended.
 - **The *dead* verdict on an account that may be alive**, as one batch decision with evidence
   (item 3).
-- **A destructive policy**, set once per buyer: clearing an account, signing it out on sale.
+- **A destructive policy**, set once: clearing new stock — one switch for the installation since
+  §261, not one per buyer, because a clear has to happen before a buyer is known — and signing
+  an account out on sale.
 - **Bringing the files.** Deliveries arrive by hand. All 33 imports were a folder chosen on
   screen, and the *verify after* and *check exits* defaults were already on for every one.
 - **A buyer's refusal in its own words.** The app records it; it does not argue with it.
@@ -286,6 +288,11 @@ jobs:
 The books reconcile themselves (1,002 of 1,017 sales verified, 8 refused, 7 inside their window),
 prices are read without anyone asking, and since §224 a task that dies of a known cause files the
 answer itself. The work that is left is the list above.
+
+*Since the audit:* the failures marked *item 10* answer instead of failing (§258), and a
+verification that reaches a sold account answers too (§260; eleven had died on 2026-09-18). Two
+jobs have joined the table — `unreachable_sweep` (hourly, §260) and `clear_sweep` (every ten
+minutes, behind its switch, §261).
 
 ## Appendix: the queries
 

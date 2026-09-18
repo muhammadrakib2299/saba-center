@@ -21683,3 +21683,35 @@ the end of this session is the gate for the second half.**
 **Documents.** `docs/API.md` (what `admitted` and `rejected` are), `docs/DECISIONS.md` (D69's
 *found afterwards* list gains this one), `docs/UI-UX.md` and `README.md` (the verdict's words;
 the README still said a refusal *removes* the row, which D69 undid on 2026-09-10), `TODO-NOW.md`.
+
+## §263 — The notes that were out of date · 2026-09-18
+
+**Asked.** Item 8 of this session's list: *the notes that were out of date* — this file's §244
+block, `docs/TODO.md:17` and `docs/MANUAL-WORK.md` items 4 and 6. All three had been put right by
+§256, which the read confirmed line by line; so the item became a read of the documents for
+anything else §256–§262 had made untrue. Seven places, all words:
+
+- **`TODO-NOW.md`, item 12** still said the schedule page was *next* and to *fix
+  `sell_runs.sold` first (it counts nothing)*. It is deferred by the operator to the end of the
+  project, and §257 made the column count.
+- **`MANUAL-WORK.md`, the ranked table's item 2** — the vault's lifetime — now says it is
+  deferred with the schedule page, since the operator moved them together.
+- **`MANUAL-WORK.md`, item 10's heading** read *mostly fixed* above a body saying §258 fixed the
+  rest. *Fixed since*, like item 9's.
+- **`MANUAL-WORK.md`, *What genuinely needs a person*** still listed clearing as a policy *set
+  once per buyer*. §261 made it one switch for the installation, and says why (**D89**).
+- **`MANUAL-WORK.md`, *What is already automatic*** is a snapshot and keeps its numbers; a note
+  under the table says what changed since: the *item 10* failures answer instead of failing
+  (§258), a verify that reaches a sold account answers (§260), and two jobs joined the table —
+  `unreachable_sweep` and `clear_sweep`.
+- **`docs/ARCHITECTURE.md`'s tree** said *41 revisions, head `f2a9c4d7e1b3`*. There are 62, and the
+  head is `6e2156a08d53` (§260).
+- **`docs/UI-UX.md`** described an unreachable account as retryable *from Inventory's Fresh exit*,
+  which is still true and no longer the whole of it: §260's ladder retries it, and a week on, the
+  operator is asked once (**D88**).
+
+§262 had already corrected the four that were about the import report (`README.md`, `UI-UX.md`,
+D69's *found afterwards* list, `API.md`). `docs/ASSESSMENT.md`'s *57 migrations* was left alone on
+purpose: it is a dated assessment, and its numbers are what it measured.
+
+**Tests.** None changed; `test_docs_match_the_build.py` green (links, routes, tables).

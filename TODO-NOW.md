@@ -61,8 +61,10 @@ joins Active Stock*, off; on, a ten-minute sweep clears new stock and nothing go
 say *on Inventory under Dead* instead of *in quarantine*
 `[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the
 Claude Design connection is down this session)
-`[ ]` **8 · The notes that were out of date** — this file's §244 block, `docs/TODO.md:17`,
-`docs/MANUAL-WORK.md` items 4 and 6
+`[x]` **8 · The notes that were out of date** — §263. The three named here were already put
+right by §256; the read for others found seven more — this file's item 12 line, `MANUAL-WORK.md`
+(item 2 deferred, item 10's heading, *once per buyer*, the automatic-work table), the migration
+count in `ARCHITECTURE.md` (41 → 62) and `UI-UX.md` on who retries an unreachable account
 `[ ]` **9 · The full suite again, every gate, and the record** — `SESSION.md`, `docs/TODO.md`
 
 `[!]` **Still the operator's:** the vault's lifetime (goes with the schedule page), and why 282
@@ -117,8 +119,9 @@ when its data changes after the screen has opened (a screen clock the shell wind
 `[x]` **11.** The audit — §255, `docs/MANUAL-WORK.md`: 96% of sales happen outside the app; the
 vault locks behind the operator (60 idle minutes), so nothing runs unattended — **a decision for
 the operator before item 12**; ten findings ranked, follow-ups in `docs/TODO.md`
-`[!]` **12.** The schedule page — **next, and waiting on the operator's vault decision**
-(MANUAL-WORK.md item 2); fix `sell_runs.sold` first (it counts nothing)
+`[!]` **12.** The schedule page — **deferred by the operator to the end of the project**
+(2026-09-18), and still waiting on the vault decision (MANUAL-WORK.md item 2). `sell_runs.sold`
+counts since §257, so the page's *sold today* can read it
 
 **Paused 2026-09-18 at the operator's request, after item 11; committed and pushed.** The
 design-sync of the shared components (`app/web/.design-sync/`, not uploaded) is committed with

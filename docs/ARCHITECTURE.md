@@ -496,7 +496,7 @@ app/server/
 │   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
 │   │                        #   ← the ONLY place Telethon is imported
 │   ├── vault.py  secrets.py  logging.py
-└── migrations/              # alembic — 41 revisions, head f2a9c4d7e1b3
+└── migrations/              # alembic — 62 revisions, head 6e2156a08d53
 ```
 
 ### Two contracts that live below every layer

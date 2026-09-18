@@ -317,16 +317,9 @@ def stats(session: Session) -> dict[str, Any]:
     ready = readiness_service.summarise(session).ready
     # Accounts whose last dial never reached Telegram. Counted over the whole inventory
     # rather than the page in view, because the header's *Fresh exit* acts on all of them:
-    # a delivery whose unreachable accounts span three pages needed a click per page.
-    unreachable = (
-        session.scalar(
-            select(func.count(Account.id)).where(
-                Account.deleted_at.is_(None),
-                Account.verify_result == "unreachable",
-            )
-        )
-        or 0
-    )
+    # a delivery whose unreachable accounts span three pages needed a click per page. Counted
+    # over exactly the set the button acts on (`fresh_exit_can_reach`), or the two drift apart.
+    unreachable = session.scalar(select(func.count(Account.id)).where(*fresh_exit_can_reach())) or 0
     # Can anything actually *sell* this stock? Readiness answers six questions about the
     # account and none about the app: with nothing connected, every sellable account still
     # reads `ready`, the rail badges it, and the run refuses at the last moment. The rule
@@ -592,6 +585,80 @@ SESSION_FATES: frozenset[AccountDisposition] = frozenset(
 #: the ledger's facts; whatever Telegram says about the session afterwards, the record of
 #: what we did with the number stays where the books can find it.
 NEVER_REJECT: frozenset[Availability] = frozenset({Availability.OFFERED, Availability.SOLD})
+
+
+def refuse_frozen(account: Account, act: str) -> None:
+    """Refuse a Telegram act on an account filed **frozen**, before anything is queued (§258).
+
+    Telegram refuses a frozen account the calls this app makes of one — the cloud-password
+    reset, *sign the other devices out*, and every step of *Clear all data* that writes — with
+    *"a method that is not available for frozen accounts"*. §224 taught the reset and the
+    sign-out to file that verdict when they meet it; this stops offering the act at all once it
+    is filed, where every door used to queue a task bound to fail and file the account again.
+
+    The fate has two writers — Telegram's own freeze and a buyer's spam refusal (**D62**) — and
+    this does not try to tell them apart: an account in either is out of the pool, and nothing
+    here is worth doing to stock nobody will sell. The sentence names the way back instead.
+    """
+    if account.disposition is AccountDisposition.FROZEN:
+        raise ConflictError(
+            f"This account is filed as frozen, and Telegram refuses {act} on a frozen account — "
+            "nothing was queued. If the freeze has lifted, put it back to sellable first.",
+            code="account.frozen",
+        )
+
+
+def refuse_undialable(account: Account) -> None:
+    """Refuse to queue a dial for a row no Telegram client can be built for (§258).
+
+    The same sentence ``verification.build_credential`` raises at dial time, said at the door
+    instead — where it used to be learned three times over, one failed attempt at a time.
+    """
+    if not account.dialable:
+        raise ConflictError(
+            f"{account.phone} has no API credentials in its sidecar; it cannot be dialled.",
+            code="account.undialable",
+        )
+
+
+def fresh_exit_can_reach() -> tuple:
+    """The accounts *Fresh exit · N* counts and acts on — whose last dial never reached Telegram.
+
+    The same set in both places, and without the three a fresh exit cannot help (§258): a sold
+    account (terminal — the re-proxy refuses it by raising, three times, into a dead task), an
+    offered one (its exit would move out from under the sale dialling it), and a row with no
+    credentials (no exit changes what the sidecar never carried). ``dialable`` restated as SQL.
+    """
+    return (
+        Account.deleted_at.is_(None),
+        Account.verify_result == "unreachable",
+        Account.availability.notin_([Availability.SOLD, Availability.OFFERED]),
+        Account.api_id.is_not(None),
+        Account.api_id != 0,
+        Account.api_hash_enc.is_not(None),
+    )
+
+
+def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
+    """The door every *Verify now*, *Try a fresh exit* and *Change proxy* goes through (§258).
+
+    A sold account is terminal — the task has always refused it, by raising, three times, into a
+    dead task — and a row with no credentials cannot be dialled at all. ``new_exit`` adds the
+    offered account: a fresh exit is written onto the row *before* the verify that follows it
+    takes the account's lease, so pointing one mid-sale would move the exit out from under the
+    run or the hand sale that is dialling it.
+    """
+    if account.availability is Availability.SOLD:
+        raise ConflictError(
+            "That account is sold — there is nothing left to dial.", code="account.sold"
+        )
+    if new_exit and account.availability is Availability.OFFERED:
+        raise ConflictError(
+            "That account is being offered to a buyer right now; its exit stays as it is until "
+            "the offer ends.",
+            code="account.offered",
+        )
+    refuse_undialable(account)
 
 
 def refuse_account(

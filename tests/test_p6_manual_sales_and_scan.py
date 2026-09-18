@@ -228,7 +228,8 @@ def test_rescan_endpoint(gateway: FakeGateway, client: TestClient, tmp_path: Pat
     # The whole answer, as `docs/API.md` states it. `wall_named` joined it with §240 — how many
     # sessions a re-scan found saved at the cloud-password wall — and this assertion still
     # described the answer from before, so it failed on every full run from then on (§256).
-    assert body == {"verify_queued": 1, "proxy_check": 1, "wall_named": 0}
+    # `undialable` joined it with §258: the rows left out because nothing can dial them.
+    assert body == {"verify_queued": 1, "proxy_check": 1, "wall_named": 0, "undialable": 0}
 
 
 # ------------------------------------------------------------ login codes

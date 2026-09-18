@@ -1603,11 +1603,31 @@ export function InventoryPage() {
      which of the ticked rows an action can even reach, and a rule spelled out in two places
      is a rule that drifts. Each is the server's own guard said early — the batch refuses the
      same numbers by name, this only stops offering an action that would be all refusals. */
+  /* Two more rows the server now refuses at the door (§258), asked here for the same reason:
+     one filed **frozen**, whose sign-out and every clearing step Telegram refuses — the menus
+     went on offering both, and a clear on one used to end as *incomplete* and nothing more —
+     and one with **no API credentials**, which nothing can dial at all. */
+  const isFrozen = (row: AccountSummary) => row.disposition === "frozen";
   const canEndSessions = (row: AccountSummary) =>
-    row.availability !== "sold" && !!(row.other_sessions ?? 0) && !row.sessions_endable_at;
+    row.availability !== "sold" &&
+    !!(row.other_sessions ?? 0) &&
+    !row.sessions_endable_at &&
+    !isFrozen(row) &&
+    row.dialable;
   const canClearAll = (row: AccountSummary) =>
-    row.availability !== "sold" && row.availability !== "offered";
-  const canDial = (row: AccountSummary) => row.availability !== "sold";
+    row.availability !== "sold" && row.availability !== "offered" && !isFrozen(row) && row.dialable;
+  /** Verify, a fresh exit, a typed exit. A new exit is written before the verify takes the
+   *  account's lease, so none is pointed at a number mid-offer (§258). */
+  const canDial = (row: AccountSummary) =>
+    row.availability !== "sold" && row.availability !== "offered" && row.dialable;
+  const canVerify = (row: AccountSummary) => row.availability !== "sold" && row.dialable;
+  /** Why a Telegram act is not on offer for this row — the server's own sentences, shortened. */
+  const refusedBecause = (row: AccountSummary): string | null =>
+    isFrozen(row)
+      ? "Filed as frozen — Telegram refuses this on a frozen account. Put it back to sellable first if the freeze has lifted."
+      : !row.dialable
+        ? "No API credentials in its sidecar — nothing can dial this account."
+        : null;
 
   /* The state tabs. Still hoisted out of the table's props: they were shared with a second
      table (*Refused*) until **D69** folded that population into the **Dead** tab, and the shape
@@ -1964,14 +1984,30 @@ export function InventoryPage() {
              * sign-out *is* the sale, so the item beside it opens the sale instead. */
             selectionActions={(chosen) => (
               <>
-                <Button
-                  size="sm"
-                  onClick={() => bulk.mutate({ action: "verify", phones: [...chosen] })}
-                  loading={bulk.isPending}
-                >
-                  <Icon.Verify size={12} {...ICON} />
-                  Verify
-                </Button>
+                {(() => {
+                  /* Only the rows a verify can reach: a sold one is terminal and one with no
+                     credentials cannot be dialled — both used to be queued and come back three
+                     failed attempts later (§258). */
+                  const verifiable = rows
+                    .filter((row) => chosen.has(row.phone) && canVerify(row))
+                    .map((row) => row.phone);
+                  return (
+                    <Button
+                      size="sm"
+                      onClick={() => bulk.mutate({ action: "verify", phones: verifiable })}
+                      loading={bulk.isPending}
+                      disabled={!verifiable.length}
+                      title={
+                        verifiable.length
+                          ? undefined
+                          : "None of these can be verified — sold, or no API credentials to dial with."
+                      }
+                    >
+                      <Icon.Verify size={12} {...ICON} />
+                      Verify
+                    </Button>
+                  );
+                })()}
                 <Button size="sm" variant="primary" onClick={() => setSellingBatch([...chosen])}>
                   <Icon.Sell size={12} {...ICON} />
                   Sell
@@ -2020,8 +2056,19 @@ export function InventoryPage() {
                         <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
                         <MenuItem
                           icon={<Icon.Refresh size={13} {...ICON} />}
-                          title="A new exit IP in each account's own country, then a re-verify."
-                          onClick={run("refresh_exit")}
+                          disabled={!dialable.length}
+                          title={
+                            dialable.length
+                              ? `A new exit IP in each account's own country, then a re-verify — ${plural(dialable.length, "account")}.`
+                              : "None of these can take a new exit — sold, mid-offer, or no API credentials to dial with."
+                          }
+                          onClick={() => {
+                            close();
+                            bulk.mutate({
+                              action: "refresh_exit",
+                              phones: dialable.map((row) => row.phone),
+                            });
+                          }}
                         >
                           Try a fresh exit
                         </MenuItem>
@@ -2035,7 +2082,7 @@ export function InventoryPage() {
                           title={
                             withDevices.length
                               ? `Every other device signed out of ${plural(withDevices.length, "account")}. Ours keeps working.`
-                              : "None of these has another device to sign out — or Telegram is still holding the day it makes a new session wait."
+                              : "None of these can do it now — no other device to sign out, Telegram still holding the day it makes a new session wait, filed as frozen, or no API credentials to dial with."
                           }
                           onClick={() => {
                             close();
@@ -2077,7 +2124,7 @@ export function InventoryPage() {
                           title={
                             clearable.length
                               ? "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. They stay signed in."
-                              : "Every ticked account is sold or is being offered to a buyer right now."
+                              : "None of the ticked accounts can be cleared — sold, being offered to a buyer, filed as frozen, or no API credentials to dial with."
                           }
                           onClick={() => {
                             close();
@@ -2235,9 +2282,10 @@ export function InventoryPage() {
                         icon={<Icon.LogOut size={13} {...ICON} />}
                         disabled={!canEndSessions(row)}
                         title={
-                          row.sessions_endable_at
+                          refusedBecause(row) ??
+                          (row.sessions_endable_at
                             ? `Telegram lets this session sign the others out from ${new Date(row.sessions_endable_at).toLocaleString()}`
-                            : "Sign every other device out of this account, from its own connection. Done before a hand-over anyway (D57)."
+                            : "Sign every other device out of this account, from its own connection. Done before a hand-over anyway (D57).")
                         }
                         onClick={() => {
                           close();
@@ -2255,7 +2303,13 @@ export function InventoryPage() {
                       <MenuItem
                         icon={<Icon.Link size={13} {...ICON} />}
                         disabled={!canDial(row)}
-                        title="Type the exit this account should dial through — host:port, or host:port:user:pass."
+                        title={
+                          !row.dialable
+                            ? "No API credentials in its sidecar — no exit makes this account dialable."
+                            : row.availability === "offered"
+                              ? "This account is being offered to a buyer right now; its exit stays until the offer ends."
+                              : "Type the exit this account should dial through — host:port, or host:port:user:pass."
+                        }
                         onClick={() => {
                           close();
                           setChangingExit([row.phone]);
@@ -2279,7 +2333,8 @@ export function InventoryPage() {
                             ? "A sold account is not ours to clear."
                             : row.availability === "offered"
                               ? "This account is being offered to a buyer right now."
-                              : "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in."
+                              : (refusedBecause(row) ??
+                                "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in.")
                         }
                         onClick={() => {
                           close();

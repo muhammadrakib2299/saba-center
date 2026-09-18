@@ -236,6 +236,41 @@ def release_lease_held_by(phone: str, owner: str) -> None:
             _release_lease(account)
 
 
+#: What a row with no credentials is told, here and at every door that would dial it.
+UNDIALABLE = "has no API credentials in its sidecar; it cannot be dialled"
+
+
+def _undialable(session: Session, account: Account, owner: str) -> VerificationReport:
+    """The verdict on a row nothing can dial: out of the pool, with the sentence on it.
+
+    A row that cannot be dialled cannot be sold either — a run builds the same credential, and a
+    hand sale reads its login code through it — so one still in the pool (unverified or
+    sellable) is set aside, with no fate: it is not dead, nobody asked Telegram. A row already
+    held, parked or set aside keeps where it is; the answer is the whole of it.
+    """
+    sentence = f"{account.phone} {UNDIALABLE}"
+    if account.availability in (Availability.UNVERIFIED, Availability.SELLABLE):
+        line = f"{utcnow():%Y-%m-%d %H:%M}Z — {UNDIALABLE[0].upper()}{UNDIALABLE[1:]}"
+        existing = (account.notes or "").rstrip()
+        if UNDIALABLE not in existing:
+            account.notes = f"{existing}\n{line}" if existing else line
+        inventory.set_availability(
+            session,
+            account,
+            Availability.QUARANTINED,
+            reason="no API credentials in its sidecar; it cannot be dialled",
+            actor=owner,
+        )
+    log.info("verify.undialable", phone=account.phone)
+    return VerificationReport(
+        account.phone,
+        "undialable",
+        account.liveness.value,
+        account.availability.value,
+        sentence,
+    )
+
+
 async def verify_account(phone: str, *, owner: str = "worker") -> VerificationReport:
     """Verify one account. Safe to call concurrently for different accounts."""
     with session_scope() as session:
@@ -246,6 +281,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             raise NotFoundError(f"No account with the number {phone}.")
         if account.availability is Availability.SOLD:
             raise ConflictError("A sold account is terminal and is never re-verified.")
+        if not account.dialable:
+            # An answer, not a failure (§258). `build_credential` below raised this sentence,
+            # and the worker retried it twice more into a dead task — 81 failed attempts for 27
+            # rows on the operator's other machine, and nothing filed. No attempt can find
+            # credentials the sidecar never carried.
+            return _undialable(session, account, owner)
         if not _acquire_lease(session, account, owner, seconds=verify_lease_seconds()):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = build_credential(session, account)

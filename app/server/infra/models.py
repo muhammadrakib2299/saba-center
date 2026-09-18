@@ -385,6 +385,23 @@ class Account(Base):
         """
         return bool(self.twofa_wall) and self.twofa_password_enc is None
 
+    @property
+    def dialable(self) -> bool:
+        """Can a Telegram client be built for this account at all?
+
+        Not without an ``api_id`` and an ``api_hash``: ``verification.build_credential`` refuses,
+        and every dial — a verify, a clear, a reset, a sign-out, a login-code read — goes through
+        it. The importer has refused such a pair since 2026-08-25, so the rows that fail this are
+        the refused numbers **D69** gave back (2,054 on the operator's laptop, all set aside as
+        dead). Read off the columns rather than by decrypting the hash, so a list of fifty rows
+        costs nothing; readiness's *credentials* check asks the same two columns.
+
+        One question for every door that would otherwise queue a task bound to fail three times
+        (§258): *Scan again*, *Verify now*, *Fresh exit*, the retry ladder, and the menus that
+        offer them.
+        """
+        return bool(self.api_id) and self.api_hash_enc is not None
+
     cost_cents: Mapped[int | None] = mapped_column(Integer)
     """[Q1] — null until the production cost is known. The column exists from day one."""
 

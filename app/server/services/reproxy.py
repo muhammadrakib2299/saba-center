@@ -52,6 +52,12 @@ async def reproxy_and_verify(
         account = inventory.get_account(session, phone)
         if account.availability is Availability.SOLD:
             raise ConflictError("A sold account is terminal and is never re-proxied.")
+        dialable = account.dialable
+
+    if not dialable:
+        # No exit makes up for credentials the sidecar never carried, so no fresh one is
+        # composed or probed: verification gives the row its answer and nothing more (§258).
+        return await verify_account(phone, owner=owner)
 
     template = _sidecar_proxy(phone)
     if template is None or not proxy_service.is_kookeey(template.host):

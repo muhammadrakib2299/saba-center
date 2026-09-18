@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import ConflictError, NotFoundError
+from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
@@ -400,7 +400,6 @@ def reproxy_unreachable(
     """
     from ...domain.states import TaskState
     from ...infra.models import Task
-    from ...infra.telegram import VerifyOutcome
 
     waiting = {
         str((task.payload or {}).get("phone") or "")
@@ -411,14 +410,9 @@ def reproxy_unreachable(
             )
         )
     }
-    rows = list(
-        session.scalars(
-            select(Account).where(
-                Account.deleted_at.is_(None),
-                Account.verify_result == VerifyOutcome.UNREACHABLE.value,
-            )
-        )
-    )
+    # The set the header's count is taken over, and nothing else: no sold account, none
+    # mid-offer, no row without credentials (§258).
+    rows = list(session.scalars(select(Account).where(*inventory.fresh_exit_can_reach())))
     queued = 0
     for account in rows:
         if account.phone in waiting:
@@ -646,8 +640,13 @@ def verify(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> TaskOut:
-    """Queue a proof-of-sign-in. Never runs inside the request — it dials Telegram."""
+    """Queue a proof-of-sign-in. Never runs inside the request — it dials Telegram.
+
+    Refused, in words, for a sold account and for a row with no credentials (§258): both used to
+    be queued and then fail three times over into a dead task.
+    """
     account = inventory.get_account(session, phone)
+    inventory.refuse_dial(account)
     task = enqueue(
         session,
         "verify_account",
@@ -706,10 +705,8 @@ def set_exit(
     from ...services import proxies as proxy_service
 
     account = inventory.get_account(session, phone)
-    if account.availability is Availability.SOLD:
-        from ...domain.errors import ConflictError
-
-        raise ConflictError("That account is sold; there is nothing left to dial.")
+    # Sold, mid-offer, or nothing to dial with — the same door as *Verify now* (§258).
+    inventory.refuse_dial(account, new_exit=True)
 
     value = proxy_service.parse_line(payload.line, kind=payload.kind)
     row = proxy_service.assign_to_account(session, account, value, actor=actor)
@@ -1199,23 +1196,25 @@ def bulk(
     actor: str = Depends(require_operator),
     principal: Principal = Depends(require_principal),
 ) -> dict:
-    if payload.action == "verify":
-        queued = []
+    if payload.action in {"verify", "refresh_exit"}:
+        # `refresh_exit`, for an unreachable account: give it a fresh kookeey exit (a new IP in
+        # its own country) and re-verify. A proved sign-in promotes it to `sellable` on its own.
+        #
+        # A row that cannot be dialled is a skip with its reason, as every other bulk action
+        # reports one (§258) — these two used to queue whatever they were handed, and a sold or
+        # credential-less row came back three failed attempts later as a dead task.
+        kind = "verify_account" if payload.action == "verify" else "reproxy_and_verify"
+        queued, skipped = [], []
         for phone in payload.phones:
-            account = inventory.get_account(session, phone)
-            enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
+            try:
+                account = inventory.get_account(session, phone)
+                inventory.refuse_dial(account, new_exit=payload.action == "refresh_exit")
+            except Exception as exc:  # a refused number must not abort the batch
+                skipped.append({"phone": phone, "reason": str(exc)})
+                continue
+            enqueue(session, kind, {"phone": account.phone}, account_id=account.id)
             queued.append(phone)
-        return {"action": "verify", "changed": len(queued), "skipped": []}
-
-    if payload.action == "refresh_exit":
-        # For an unreachable account: give it a fresh kookeey exit (a new IP in its own
-        # country) and re-verify. A proved sign-in promotes it to `sellable` on its own.
-        queued = []
-        for phone in payload.phones:
-            account = inventory.get_account(session, phone)
-            enqueue(session, "reproxy_and_verify", {"phone": account.phone}, account_id=account.id)
-            queued.append(phone)
-        return {"action": "refresh_exit", "changed": len(queued), "skipped": []}
+        return {"action": payload.action, "changed": len(queued), "skipped": skipped}
 
     if payload.action in {"set_exit", "end_sessions", "scrub"}:
         return _console_actions(session, payload, actor=actor, principal=principal)
@@ -1316,8 +1315,7 @@ def _console_actions(
                 from ...services import proxies as proxy_service
 
                 account = inventory.get_account(session, phone)
-                if account.availability is Availability.SOLD:
-                    raise ConflictError("That account is sold; there is nothing left to dial.")
+                inventory.refuse_dial(account, new_exit=True)
                 proxy_service.assign_to_account(session, account, value, actor=actor)
                 enqueue(
                     session,

@@ -98,6 +98,10 @@ class FakeAccount:
     scrub_revokes: bool = False
     """A scrub that leaves the account unauthorised. Nothing in the real adapter does this on
     purpose, and the report exists to catch it if the API ever starts to."""
+    scrub_revoked: bool = False
+    """A session somebody else already ended, met by a clear: every step refused with Telegram's
+    *the key is not registered*, and not signed in at the end — the shape the operator's laptop
+    recorded on 2026-09-11. Unlike ``scrub_revokes``, the clear did not do this (§258)."""
     scrubbed: bool = False
     """Set by ``scrub()``. What a test asserts when it wants to know the pass reached the end."""
     photo: bytes | None = None
@@ -338,16 +342,29 @@ class FakeAccountSession:
         self._gateway.calls.append(("scrub", self._credential.phone))
         state = self._state
         report = ScrubReport()
-        steps = (
-            "photos",
-            "bio and last name",
-            "username",
-            "contacts",
-            "drafts",
-            "conversations",
-            "block list",
-        )
-        for name in steps:
+        #: Each step and the request Telethon names when Telegram refuses it — the adapter
+        #: records a refusal as ``f"{type(exc).__name__}: {exc}"``, and so does this.
+        steps = {
+            "photos": "GetUserPhotosRequest",
+            "bio and last name": "UpdateProfileRequest",
+            "username": "GetUsersRequest",
+            "contacts": "GetContactsRequest",
+            "drafts": "ClearAllDraftsRequest",
+            "conversations": "GetDialogsRequest",
+            "block list": "GetBlockedRequest",
+        }
+        for name, request in steps.items():
+            if state.scrub_revoked:
+                said = f"The key is not registered in the system (caused by {request})"
+                report.steps.append(ScrubStep(name, False, f"AuthKeyUnregisteredError: {said}"))
+                continue
+            if state.account_frozen:
+                said = (
+                    "You tried to use a method that is not available for frozen accounts "
+                    f"(caused by {request})"
+                )
+                report.steps.append(ScrubStep(name, False, f"FrozenMethodInvalidError: {said}"))
+                continue
             if state.scrub_fails == name:
                 report.steps.append(ScrubStep(name, False, "refused by Telegram"))
                 continue
@@ -369,6 +386,10 @@ class FakeAccountSession:
                 state.conversations = []
 
         try:
+            if state.scrub_revoked:
+                raise TelegramError(
+                    "The key is not registered in the system (caused by ResetAuthorizationsRequest)"
+                )
             report.sessions_ended = await self.end_other_sessions()
             report.steps.append(ScrubStep("other devices", True))
         except SessionTooYoung as exc:
@@ -376,9 +397,15 @@ class FakeAccountSession:
             report.steps.append(
                 ScrubStep("other devices", True, "Telegram refuses this within a day of signup")
             )
+        except Exception as exc:
+            # As the adapter does: the last step's refusal is recorded, not raised — a frozen
+            # account's `ResetAuthorizationsRequest` used to escape the fake's pass entirely.
+            report.steps.append(
+                ScrubStep("other devices", False, f"{type(exc).__name__}: {exc}"[:200])
+            )
 
-        state.scrubbed = True
-        report.still_signed_in = not state.scrub_revokes
+        state.scrubbed = not state.scrub_revoked
+        report.still_signed_in = not (state.scrub_revokes or state.scrub_revoked)
         return report
 
     async def log_out(self) -> None:

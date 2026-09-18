@@ -255,6 +255,10 @@ def end_other_sessions_now(session: Session, phone: str, *, actor: str) -> Task:
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("A sold account is not ours to touch.")
+    # Said at the door rather than learned from a dead task (§258): Telegram refuses the call on
+    # a frozen account, and nothing can dial a row with no credentials.
+    inventory.refuse_frozen(account, "signing the other devices out")
+    inventory.refuse_undialable(account)
     reservation = open_reservation(session, account)
     key = _possession_key(reservation.id) if reservation is not None else None
     audit.record(

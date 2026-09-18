@@ -79,6 +79,17 @@ export function ActionRow({
   const walled = account.twofa_wall && !account.twofa_password_stored;
   const gap = account.twofa_present && !account.twofa_password_stored && !walled;
   const resetQueued = account.waiting_kind === "twofa_reset";
+  /* What Telegram will not do for this account, said on the button instead of learned from a
+     dead task (§258). A frozen account refuses the sign-out, the reset and every clearing step;
+     a row with no API credentials cannot be dialled for anything. The server refuses both at
+     the door; the buttons stay, greyed, so the reason can be read. */
+  const noCredentials = !account.dialable;
+  const refused =
+    account.disposition === "frozen"
+      ? "Filed as frozen — Telegram refuses this on a frozen account. Put it back to sellable first if the freeze has lifted."
+      : noCredentials
+        ? "No API credentials in its sidecar — nothing can dial this account."
+        : null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -88,8 +99,12 @@ export function ActionRow({
           variant={reader.phase === "idle" ? "primary" : undefined}
           onClick={reader.request}
           loading={reader.requesting}
-          disabled={reader.phase === "waiting"}
-          title="Telegram sends a code once the buyer starts the sign-in. Reading early finds nothing."
+          disabled={reader.phase === "waiting" || noCredentials}
+          title={
+            noCredentials
+              ? "No API credentials in its sidecar — nothing can dial this account to read a code."
+              : "Telegram sends a code once the buyer starts the sign-in. Reading early finds nothing."
+          }
         >
           <Icon.Otp size={12} {...ICON} />
           {reader.phase === "idle"
@@ -104,8 +119,14 @@ export function ActionRow({
       <Button
         size="sm"
         onClick={() => setExitOpen(true)}
-        disabled={sold}
-        title="Point this account at a different exit line. It is verified through it afterwards."
+        disabled={sold || offered || noCredentials}
+        title={
+          noCredentials
+            ? "No API credentials in its sidecar — no exit makes this account dialable."
+            : offered
+              ? "This account is being offered to a buyer right now; its exit stays until the offer ends."
+              : "Point this account at a different exit line. It is verified through it afterwards."
+        }
       >
         <Icon.Refresh size={12} {...ICON} />
         Change exit
@@ -115,11 +136,12 @@ export function ActionRow({
           size="sm"
           onClick={onEndSessions}
           loading={endingSessions}
-          disabled={!!account.sessions_endable_at}
+          disabled={!!account.sessions_endable_at || !!refused}
           title={
-            account.sessions_endable_at
+            refused ??
+            (account.sessions_endable_at
               ? `Telegram allows it from ${dayLabel(account.sessions_endable_at)} ${timeLabel(account.sessions_endable_at)} — the hourly sweep does it then, on its own.`
-              : "Sign every other device out, from this account's own connection. The sweep does this on its next pass; this is sooner."
+              : "Sign every other device out, from this account's own connection. The sweep does this on its next pass; this is sooner.")
           }
         >
           <Icon.LogOut size={12} {...ICON} />
@@ -131,7 +153,11 @@ export function ActionRow({
           size="sm"
           onClick={onResetPassword}
           loading={resettingPassword}
-          title="Telegram removes the password seven days after it is asked; the account waits and comes back on its own. The hourly sweep asks for this by itself; this is sooner."
+          disabled={!!refused}
+          title={
+            refused ??
+            "Telegram removes the password seven days after it is asked; the account waits and comes back on its own. The hourly sweep asks for this by itself; this is sooner."
+          }
         >
           <Icon.Lock size={12} {...ICON} />
           Reset the cloud password
@@ -151,7 +177,7 @@ export function ActionRow({
         size="sm"
         variant="danger"
         onClick={() => setClearing(true)}
-        disabled={sold || offered || !!account.clearing}
+        disabled={sold || offered || !!account.clearing || !!refused}
         title={
           sold
             ? "A sold account is not ours to clear."
@@ -159,7 +185,8 @@ export function ActionRow({
               ? "This account is being offered to a buyer right now."
               : account.clearing
                 ? "A clear is already queued for this account."
-                : "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in; this is not a sign-out."
+                : (refused ??
+                  "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in; this is not a sign-out.")
         }
       >
         <Icon.Alert size={12} {...ICON} />

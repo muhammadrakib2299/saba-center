@@ -789,9 +789,15 @@ def schedule_scan(
     # so the re-dial that follows lands under a note that says why. It is handed the rows
     # this pass already holds rather than selecting the same set a second time.
     wall_named = name_wall_sessions(session, import_id, accounts=accounts) if rerun else 0
+    # A row nothing can dial is left out and counted (§258). *Scan again* re-queued every
+    # unsold row of an import, and the numbers **D69** gave back have no credentials: on the
+    # operator's other machine that was 27 rows and 81 failed attempts, three each, nothing filed.
+    undialable = sum(1 for account in accounts if not account.dialable)
     queued = 0
     if verify:
         for account in accounts:
+            if not account.dialable:
+                continue
             # The first scan is idempotent per account, so a retried import task cannot
             # queue the same proof twice. A deliberate re-scan gets fresh tasks.
             enqueue(
@@ -836,9 +842,15 @@ def schedule_scan(
             "proxy_ids": proxy_ids,
             "scan_conversations": scan_conversations,
             "wall_named": wall_named,
+            "undialable": undialable,
         },
     )
-    return {"verify_queued": queued, "proxy_check": exits, "wall_named": wall_named}
+    return {
+        "verify_queued": queued,
+        "proxy_check": exits,
+        "wall_named": wall_named,
+        "undialable": undialable,
+    }
 
 
 #: The two quarantine reasons that are about a **number** rather than a file. The rest —

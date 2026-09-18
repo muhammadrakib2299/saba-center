@@ -169,6 +169,10 @@ def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
 
     if account.twofa_wall:
         return False
+    # Telegram refuses the reset on a frozen account, and nothing can dial a row with no
+    # credentials — the same answers the drawer's door gives, without the sentence (§258).
+    if account.disposition is AccountDisposition.FROZEN or not account.dialable:
+        return False
     open_task = session.scalar(
         select(Task).where(
             Task.kind == "reset_cloud_password",
@@ -217,6 +221,8 @@ def request_reset(session: Session, phone: str, *, actor: str) -> Task:
         )
     if not account.twofa_present:
         raise ConflictError("Telegram lists no cloud password on this account.")
+    inventory.refuse_frozen(account, "a password reset")
+    inventory.refuse_undialable(account)
     open_task = session.scalar(
         select(Task).where(
             Task.kind == "reset_cloud_password",

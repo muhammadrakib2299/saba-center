@@ -117,6 +117,10 @@ class AccountSummary(BaseModel):
     disposition: str | None = None
     """Why a set-aside account was set aside — ``frozen`` · ``banned`` · ``dead`` ·
     ``deleted`` — or null. Only ever set while ``availability`` is ``quarantined``."""
+    dialable: bool = True
+    """A Telegram client can be built for it — the sidecar carried an ``api_id`` and an
+    ``api_hash``. False is a row nothing can dial (§258): the screens stop offering *Verify*,
+    *Fresh exit* and the other Telegram acts on it rather than queueing one to fail."""
     is_stale: bool
     ready: bool = False
     """Derived server-side from the seven readiness checks. ``sellable`` says the account is
@@ -275,6 +279,7 @@ class AccountSummary(BaseModel):
             verify_result=account.verify_result,
             held_reason=account.held_reason,
             disposition=str(account.disposition) if account.disposition else None,
+            dialable=bool(account.dialable),
             is_stale=(account.last_verified_at is None or account.last_verified_at < stale_before),
             ready=ready,
             blocker=blocker,

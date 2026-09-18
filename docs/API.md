@@ -275,13 +275,11 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  same endpoint — a number that signs in again loses that fate
                                  and becomes sellable, while any *other* fate (a buyer's
                                  refusal, **D62**) outranks a fresh sign-in and stands.
-                                 Telegram's own refusal (`dead`, `banned`) **sets the account
-                                 aside** rather than deleting its row (**D69**): `quarantined`
-                                 with `disposition = dead`/`banned` and Telegram's own sentence
-                                 in `notes`, the pair still in the vault. The way back is this
-                                 same endpoint — a number that signs in again loses that fate
-                                 and becomes sellable, while any *other* fate (a buyer's
-                                 refusal, **D62**) outranks a fresh sign-in and stands
+                                 409 for a sold account (terminal) and for a row with no API
+                                 credentials (`account.undialable`): both used to be queued and
+                                 fail three times into a dead task (§258). A task that reaches
+                                 such a row anyway answers `undialable` instead of failing, and
+                                 sets a row still in the pool aside with the sentence on it
 POST   /accounts/{phone}/sessions/end
                                  → 202 task. Signs every other device out of the account
                                  from its own connection and re-reads the list (**D57**).
@@ -289,7 +287,10 @@ POST   /accounts/{phone}/sessions/end
                                  and — when Telegram refused because our own session is
                                  under a day old — from when it will allow it
                                  (`too_young_until`). Before a hand-over only; a sold
-                                 account is 409. Needs `sell.run`
+                                 account is 409, and so is one filed **frozen**
+                                 (`account.frozen` — Telegram refuses the call on a frozen
+                                 account) or one with no API credentials (§258). Needs
+                                 `sell.run`
 POST   /accounts/{phone}/exit    {line, kind?, verify?} → the exit this account dials
                                  through, typed by hand. `line` is `host:port` or
                                  `host:port:username:password` — the shape the providers
@@ -299,7 +300,9 @@ POST   /accounts/{phone}/exit    {line, kind?, verify?} → the exit this accoun
                                  configuration where the credential differs, and a
                                  verification is queued, because a proved sign-in is the only
                                  thing that says an exit works for this account (**B3**).
-                                 409 for a sold account. Needs `inventory.write`
+                                 409 for a sold account, one `offered` to a buyer right now
+                                 (the exit would move under the sale), or a row with no API
+                                 credentials (§258). Needs `inventory.write`
 DELETE /accounts/{phone}/exit    stop dialling this account through anything. A real thing to
                                  want — an exit that no longer exists is worse than none — and
                                  the account is then reached from this machine's own address,
@@ -314,7 +317,15 @@ POST   /accounts/{phone}/scrub   → 202 task. *Clear all data*: photos, bio and
                                  credential is untouched, the account stays signed in and as
                                  sellable as it was, and the task's result asserts it —
                                  `still_signed_in`, plus every step and what it did. 409 for a
-                                 sold account, or one `offered` to a buyer right now. A double
+                                 sold account, one `offered` to a buyer right now, one filed
+                                 **frozen** (Telegram refuses every writing step on a frozen
+                                 account) and a row with no API credentials (§258). The task
+                                 answers what it meets: a step refused with Telegram's *frozen*
+                                 sentence files the account `frozen` (as the reset and the
+                                 sign-out have since §224); every step refused with *the key is
+                                 not registered* queues a verification and writes no clear; a
+                                 clear reached after its account sold, went to a buyer or was
+                                 filed frozen finishes `skipped` rather than failing. A double
                                  click is one pass — an unfinished `scrub_account` for the number
                                  is handed back rather than queued twice — and a finished one is
                                  no longer in the way, so a partly-refused clear can be retried
@@ -325,8 +336,9 @@ POST   /accounts/{phone}/cloud-password/reset
                                  answer starts Telegram's seven-day timer and parks the
                                  account as Waiting · `twofa_reset` with the date; the hourly
                                  sweep asks again on the day, and Telegram's *ok* puts it
-                                 back sellable and re-verified. 409 for a sold account or one
-                                 with no password. Needs `inventory.write`
+                                 back sellable and re-verified. 409 for a sold account, one
+                                 with no password, one filed **frozen** or one with no API
+                                 credentials (§258). Needs `inventory.write`
 POST   /accounts/{phone}/cloud-password/cancel
                                  → 202 task. Withdraws a pending reset; the account goes back
                                  to `locked_2fa`. 409 when nothing is pending
@@ -365,6 +377,10 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  phone, so the guards, the audit line and the queued task are
                                  the same ones — a sold or `offered` number comes back named
                                  under `skipped` and the rest of the batch still goes.
+                                 `verify` and `refresh_exit` skip the same way since §258: a
+                                 sold account, a row with no API credentials and — for
+                                 `refresh_exit` — one `offered` right now, each named with the
+                                 reason, where they used to be queued and fail three times.
                                  `line` (`host:port` or `host:port:user:pass`) and `kind` are
                                  read by `set_exit` alone: required there, refused elsewhere,
                                  and parsed once before anything is written, so a malformed
@@ -379,7 +395,10 @@ POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreach
                                  whatever page it is on — no phone list, because the query is
                                  the set, so the header button's count and its action cannot
                                  describe different accounts. Answers {unreachable, queued};
-                                 a number already waiting for one is not queued twice
+                                 a number already waiting for one is not queued twice. The set
+                                 is the unreachable accounts a fresh exit can help — not sold,
+                                 not `offered`, not without API credentials (§258) — and
+                                 `stats.unreachable` counts exactly it
 GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
                                  by_country, twofa_gap, stale, country_ambiguous, unreachable,
                                  sellers_ready, open_quarantine, imports}. `by_liveness` is the
@@ -636,7 +655,10 @@ POST   /imports/{id}/rescan      re-prove every account from this import and dia
                                  account's sidecar is read from the vault and a session the
                                  registrator saved at the cloud-password wall gets its note
                                  line, its item detail and its flag — `wall_named` says how
-                                 many — before the re-dial lands under it
+                                 many — before the re-dial lands under it. A row with no API
+                                 credentials is left out of the re-dial and counted,
+                                 `undialable` (§258). Answers {verify_queued, proxy_check,
+                                 wall_named, undialable}
 POST   /imports/{id}/open-folder show this import's delivery folder in the machine's own file
                                  manager (§234). **Takes no path** — the server reads the
                                  row's own `source_path`, so the endpoint cannot be pointed

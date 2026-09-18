@@ -1303,6 +1303,9 @@ export type AccountSummary = {
   /** Why a set-aside account was set aside — `frozen` · `banned` · `dead` · `deleted` — or
    *  null. Only ever set while `availability` is `quarantined`. */
   disposition: string | null;
+  /** A Telegram client can be built for it — the sidecar carried an api_id and api_hash. False
+   *  is a row nothing can dial, and the screens stop offering the acts that dial it (§258). */
+  dialable: boolean;
   is_stale: boolean;
   /** Server-derived: the seven readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;

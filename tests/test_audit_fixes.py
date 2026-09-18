@@ -243,6 +243,19 @@ class TestALockedVaultDefersRatherThanDies:
     operator typed the passphrase. The ordinary backoff — 2s, 4s, 8s — spent the whole
     retry budget in seven seconds on a condition that takes a person minutes."""
 
+    @pytest.fixture(autouse=True)
+    def _forget_the_handlers_these_register(self):
+        """``zz_locked`` and ``zz_broken`` go on the process-wide handler table. Left behind,
+        they are kinds of work with no lane, and ``test_every_kind_of_work_has_a_lane`` fails
+        for a reason that is not its own whenever it shares a process with this file — which
+        the chunked run never happens to do, and a plain ``pytest`` over the suite does (§258).
+        """
+        from app.server import worker
+
+        yield
+        for kind in ("zz_locked", "zz_broken"):
+            worker._handlers.pop(kind, None)
+
     def test_a_locked_vault_gives_the_attempt_back(self, data_dir) -> None:
         from app.server import worker
 

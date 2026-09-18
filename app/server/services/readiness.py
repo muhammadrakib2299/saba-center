@@ -146,7 +146,7 @@ def for_account(
     report = Readiness(phone=account.phone)
 
     # 1. Can a Telegram client be built for it at all?
-    has_creds = bool(account.api_id) and account.api_hash_enc is not None
+    has_creds = account.dialable
     report.checks.append(
         Check(
             "credentials",

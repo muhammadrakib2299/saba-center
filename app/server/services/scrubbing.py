@@ -35,10 +35,10 @@ from ..domain.states import AccountEventKind, Availability, TaskState
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
-from ..infra.telegram import ScrubReport, get_gateway
+from ..infra.telegram import ScrubReport, account_frozen, get_gateway
 from ..infra.telegram.gateway import iso_utc
 from ..infra.vault import Vault
-from . import audit, inventory, possession
+from . import audit, inventory, outcomes, possession
 
 log = get_logger("scrubbing")
 
@@ -82,10 +82,18 @@ def open_clears_for(session, accounts) -> dict[str, str]:
 
 
 def guard(account: Account) -> None:
-    """Refuse the accounts a clear must never touch. Raises :class:`ConflictError`."""
+    """Refuse the accounts a clear must never touch. Raises :class:`ConflictError`.
+
+    Two more since §258, both said before anything is queued: an account filed **frozen**,
+    whose every writing step Telegram refuses (five clears on the operator's laptop met exactly
+    that, three of them after §224 had taught the reset and the sign-out to file it), and a row
+    with no credentials, which nothing can dial.
+    """
     refusal = REFUSED.get(account.availability)
     if refusal is not None:
         raise ConflictError(refusal, code="account.not_scrubbable")
+    inventory.refuse_frozen(account, "clearing its data")
+    inventory.refuse_undialable(account)
 
 
 def queue(session, phone: str, *, actor: str):
@@ -149,7 +157,15 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
 
     with session_scope() as session:
         account = inventory.get_account(session, phone)
-        guard(account)
+        try:
+            guard(account)
+        except ConflictError as exc:
+            # Queued while the account could be cleared, reached after it could not: a run took
+            # the number, it sold, or it was filed frozen. The guard is right, and it is an
+            # answer rather than a failure — raising made the worker try twice more and file a
+            # dead task for a clear nobody is owed any more (§258).
+            log.info("scrub.not_owed", phone=phone, reason=exc.message)
+            return {"phone": phone, "ok": False, "skipped": True, "reason": exc.message}
         if not verification._acquire_lease(session, account, owner):
             raise ConflictError(f"{phone} is already in use by {account.lease_owner}.")
         credential = verification.build_credential(session, account)
@@ -161,26 +177,7 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
     except Exception as exc:
         if not possession.session_revoked(exc):
             raise
-        # The credential is gone — somebody else terminated it, or it was never registered.
-        # Not this module's verdict to record: verification is what takes a dead account out
-        # of inventory (**D41**), so queue it and say so.
-        with session_scope() as session:
-            account = inventory.get_account(session, phone)
-            from ..worker import enqueue
-
-            enqueue(
-                session,
-                "verify_account",
-                {"phone": phone},
-                idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
-                account_id=account.id,
-            )
-        log.warning("scrub.session_revoked", phone=phone, error=str(exc)[:160])
-        return {
-            "phone": phone,
-            "ok": False,
-            "detail": f"the session is revoked ({str(exc)[:120]}); verification queued",
-        }
+        return _revoked(phone, str(exc))
     finally:
         if client is not None:
             await client.close()
@@ -194,11 +191,37 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
             if held is not None:
                 verification._release_lease(held)
 
+    # Telegram's own verdicts, read off the steps it refused (§258). The adapter reports each
+    # step for itself — one refused call must not abandon the other eleven — which is right for
+    # a step this Telethon build cannot make, and wrong for an answer about the *account*:
+    #
+    #   * *the key is not registered* on every step is a session somebody else already ended.
+    #     Nothing was cleared and nothing here signed it out; the pass used to end on its own
+    #     last check and write THE ACCOUNT IS NO LONGER SIGNED IN on the row, the alarm for a
+    #     clear that had. Verification's verdict, as it is for the whole call (**D41**).
+    #   * *a method that is not available for frozen accounts* is Telegram's freeze. The reset
+    #     and the sign-out have filed it since §224; the clear recorded *incomplete* and left
+    #     the row in Active Stock to be cleared again.
+    revoked = next(
+        (s.detail for s in report.steps if not s.ok and possession.session_revoked(s.detail)),
+        None,
+    )
+    if revoked is not None and not report.still_signed_in:
+        return _revoked(phone, revoked)
+    frozen = next((s.detail for s in report.steps if not s.ok and account_frozen(s.detail)), None)
+
     with session_scope() as session:
         account = inventory.get_account(session, phone)
         _record(session, account, report, actor=actor)
-        _reread(session, account)
+        if frozen is not None:
+            outcomes.file_telegram_freeze(session, account, frozen, actor=actor)
+        else:
+            # Not after a freeze: the re-read is a verify and a chat scan through the same
+            # account, and Telegram has just said what it will and will not do for this one.
+            _reread(session, account)
         result = {"phone": phone, "ok": report.ok, **report.as_dict()}
+        if frozen is not None:
+            result["filed"] = "frozen"
 
     log.info(
         "scrub.done",
@@ -210,6 +233,32 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
         sessions_ended=report.sessions_ended,
     )
     return result
+
+
+def _revoked(phone: str, said: str) -> dict:
+    """The session is gone — somebody else ended it, or it was never registered.
+
+    Not this module's verdict to record: verification is what files a dead session (**D41**),
+    so it is queued, once an hour at most, and the pass says so. Nothing is written on the row
+    as a clear, because nothing was cleared.
+    """
+    from ..worker import enqueue
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        enqueue(
+            session,
+            "verify_account",
+            {"phone": phone},
+            idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+            account_id=account.id,
+        )
+    log.warning("scrub.session_revoked", phone=phone, error=said[:160])
+    return {
+        "phone": phone,
+        "ok": False,
+        "detail": f"the session is revoked ({said[:120]}); verification queued",
+    }
 
 
 def _record(session, account: Account, report: ScrubReport, *, actor: str) -> None:

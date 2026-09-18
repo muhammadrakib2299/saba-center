@@ -33,13 +33,13 @@ a failure that has to be dealt with again.
 | 1 | **The selling itself happens outside the app** | 980 of 1,017 sales (96%) were read back from the buyers' chats; the app's runs made 30. 28 runs: 9 failed with an error; of 71 offers, 21 sold and 18 failed | Make runs worth trusting, then the schedule page: consent given once per plan, bounded | **Yes, within consent the operator gives in advance** |
 | 2 | **Signing in, and the vault that locks behind the operator** | 79 sign-ins and 72 vault unlocks, in 68 and 67 sittings. The app started 81 times, and a restart signs everyone out. After 60 idle minutes the last session ends and the vault locks with it; background work that needs the vault then waits | **The operator's decision** (item 2): the vault's lifetime is a security choice, and it decides whether anything can run unattended — the schedule page included | **The operator decides first** |
 | 3 | **Accounts verification cannot reach** | 482 *unreachable* verifications; 96 accounts stuck at *unknown*; 240 unverified accounts marked dead by hand ahead of a verdict, 98 of them still unreachable today. Exit refreshes failed 205 times and worked 84 | A retry ladder (fresh exit, back-off, a daily re-verify); after a set time, **one** proposal — "these N have been unreachable for D days through working exits; mark them dead?" | **Retries yes; the verdict stays a person's**, as one batch decision with the evidence |
-| 4 | **The hand-sale drawer used to look, not to sell** | Opened and closed 25 times, every one within 47 s; each opening reserves the account and writes two audit events | Reserve at the first step that commits (copying the number, fetching the code), not on opening | **Yes**, safe |
+| 4 | *The hand-sale drawer used to look, not to sell* — **fixed before this audit** | Opened and closed 25 times, every one within 47 s; each opening reserved the account and wrote two audit events | Already done by §221 (2026-09-15): the drawer reserves at the first step that commits. The 25 are the pre-fix openings §221 counted (§256) | Done |
 | 5 | **Clear all data, by hand, per account** | 69 requests in 15 sittings; 13 finished incomplete | A per-buyer policy ("this buyer wants accounts cleared"), after which clearing is part of preparing the account, and an incomplete clear retries itself | **Yes, once a person sets the policy** — clearing destroys chats |
-| 6 | **Password resets, by hand, per account** | 34 requests in 8 sittings; 21 failed — 13 frozen, 3 empty password, 5 where Telegram did not finish | The same shape: a policy, then automatic, retrying what Telegram did not finish | **Yes, as a policy** |
+| 6 | *Password resets, by hand, per account* — **already the policy** | 34 requests in 8 sittings; 21 failed — 13 frozen, 3 empty password, 5 where Telegram did not finish | Already automatic since §222: the hourly sweep starts a reset for every locked account and re-queues one whose task died, behind *Clear cloud passwords automatically*; frozen ones are filed (§224). All 5 hand resets on the laptop are dated the day before §222 (§256) | Done |
 | 7 | **Price drops nobody can close** | 31 of 54 alerts open: 23 *delisted*, 7 *price_drop*, 1 *no_reply*. No screen can acknowledge an alert, and a *price_drop* never closes itself | Close a price drop when the price recovers, and let marking the notice read acknowledge the alerts behind it | **Yes** |
 | 8 | **A fate undone in bulk** | 301 accounts marked dead by hand in 9 sittings; on 2026-09-15, 282 of them moved back to plain *set aside* in ten minutes | **A question for the operator** before anything is built: why? | — |
-| 9 | *Frozen accounts* — **fixed since** | 40 failed actions, all on 2026-09-10, each on an account not yet known frozen | Since §224 (2026-09-15) Telegram's error files the fate. Left: the menus still offer a reset or a sign-out on an account already filed frozen (no case in the data) | Small |
-| 10 | *Rows that cannot be dialled, verified anyway* — **mostly fixed** | 27 rows with no API credentials, verified on 2026-09-15, three failures each | The importer has refused such pairs since 2026-08-25. Left: treat the error as a verdict, and keep *Scan again* off those rows | Small |
+| 9 | *Frozen accounts* — **fixed** | 40 failed actions, all on 2026-09-10, each on an account not yet known frozen | Since §224 Telegram's error files the fate. §258 closed what was left: the menus, the drawer and the API no longer offer a reset, a sign-out or a clear on an account filed frozen, and a clear that meets the freeze files it | Done |
+| 10 | *Rows that cannot be dialled, verified anyway* — **fixed** | 27 rows with no API credentials, verified on 2026-09-15, three failures each | The importer has refused such pairs since 2026-08-25, and §258 closed the rest: the verification answers instead of failing, *Scan again*, *Verify now*, *Fresh exit* and the menus leave those rows out | Done |
 
 ## Item by item
 
@@ -137,6 +137,10 @@ writes a *started* and a *cancelled* event. These are looks, not sales.
 **What to do.** Reserve at the first step that commits: copying the number or fetching the login
 code. Opening the drawer to read an account then costs nothing and leaves no trail.
 
+*Already done when this was written — found in §256.* §221 (2026-09-15) moved the reservation to
+the first committing step (`ManualSell.tsx`, `ensureReserved`). The 25 openings above are the
+same 25 §221 measured before its fix; none is after it.
+
 ### 5. Clear all data
 
 69 requests in 15 sittings; 54 finished and 13 finished incomplete. The operator is preparing
@@ -154,6 +158,12 @@ wall today.
 
 **What to do.** A policy, then automatic, as in item 5. Retry what Telegram did not finish. The
 seven-day wait is already tracked (`waiting_until`).
+
+*Already the policy — found in §256.* Since §222 the hourly `twofa_sweep` starts the reset for every
+account Telegram says has a password nobody here holds, and queues it again when the last one
+died; *Clear cloud passwords automatically* (Site Settings → Selling, on by default) is the
+policy. Frozen ones are filed by §224 and wall sessions refused by §240. On the laptop all five
+hand resets are dated 2026-09-14, the day before §222.
 
 ### 7. Price drops nobody can close
 
@@ -195,6 +205,11 @@ for older dead tasks. **Left:** the row menu, the bulk menu and the drawer still
 a sign-out on an account already filed frozen, and the API accepts it. There is no such case in
 the data. When there is, it costs one task that fails and files the account again.
 
+*Fixed in §258.* The reset, the sign-out and *Clear all data* are refused at the door for an
+account filed frozen, greyed in the menus and the drawer with the reason, and a clear that meets
+Telegram's frozen refusal files the fate the way the reset and the sign-out do — on the laptop,
+five clears had met it and been recorded as *incomplete*, three of them after §224.
+
 ### 10. Rows that cannot be dialled — mostly fixed
 
 The importer has refused a pair whose sidecar has no API credentials since 2026-08-25. The 193
@@ -205,6 +220,10 @@ sidecar; it cannot be dialled"*, 81 failures in all, and nothing was filed.
 
 **Left:** treat that error as a verdict rather than retrying it, and keep *Scan again* and a
 manual verify off rows that cannot be dialled.
+
+*Fixed in §258.* The verification answers `undialable` instead of raising (a row still in the pool
+is set aside with the sentence), and *Scan again*, *Verify now*, *Try a fresh exit*, *Fresh exit ·
+N* and the menus leave such rows out — *Scan again* counts them in its answer.
 
 ## Noticed on the way
 

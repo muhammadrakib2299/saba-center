@@ -223,7 +223,16 @@ export function AccountDrawer({
       footer={
         data && (
           <>
-            <Button onClick={() => verify.mutate()} loading={verify.isPending} disabled={data.availability === "sold"}>
+            <Button
+              onClick={() => verify.mutate()}
+              loading={verify.isPending}
+              disabled={data.availability === "sold" || !data.dialable}
+              title={
+                data.dialable
+                  ? undefined
+                  : "No API credentials in its sidecar — nothing can dial this account, so there is nothing to verify with."
+              }
+            >
               <Icon.Verify size={12} {...ICON} />
               Verify now
             </Button>

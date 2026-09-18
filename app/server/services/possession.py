@@ -406,9 +406,17 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
                 verification._release_lease(account)
 
 
-def session_revoked(exc: BaseException) -> bool:
-    """Telegram's own words for a session that no longer exists, as Telethon raises them."""
-    name = exc.__class__.__name__
+def session_revoked(exc: BaseException | str) -> bool:
+    """Telegram's own words for a session that no longer exists, as Telethon raises them.
+
+    Also takes the text a clear's step recorded — ``"AuthKeyUnregisteredError: The key is not
+    registered …"``, the adapter's ``f"{type(exc).__name__}: {exc}"`` — the way
+    ``account_frozen`` does, because a step reports its refusal rather than raising it (§258).
+    """
+    if isinstance(exc, BaseException):
+        name = exc.__class__.__name__
+    else:
+        name = str(exc).split(":", 1)[0].strip()
     text = str(exc).lower()
     return (
         name

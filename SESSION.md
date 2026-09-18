@@ -21378,3 +21378,83 @@ schedule page's note no longer waits on it).
 
 **Takes effect on the next start**, when the migration runs: the laptop's 15 stale rows are
 recounted then, and every reconcile pass after keeps them current.
+
+## §258 — No act a frozen or credential-less row cannot take · 2026-09-18
+
+**Asked.** The audit's small items 9 and 10 (`docs/MANUAL-WORK.md`): *the menus still offer a
+reset or a sign-out on a frozen account*, and *treat "no API credentials" as a verdict and keep
+Scan again off those rows*.
+
+**Read first, on this laptop's record.** Of 40 clears (*Clear all data*), **18 ended incomplete**:
+12 on the username fault fixed on 2026-09-11 (all dated 09-10), **5 on Telegram's frozen refusal**
+— every writing step refused with *"a method that is not available for frozen accounts"*, three of
+them *after* §224 had taught the reset and the sign-out to file exactly that — and 1 on a session
+somebody else had ended. No incomplete clear was ever completed by a second pass. **2,054** rows
+here have no API credentials, all set aside as dead (the numbers **D69** gave back); no dead task
+names them yet, so here it is prevention.
+
+**What was wrong.**
+
+- **Frozen.** `manual_sales.end_other_sessions_now`, `cloud_password.request_reset` and
+  `scrubbing.queue` refused only a sold account (and the clear an offered one), so every menu, the
+  drawer and the API queued acts Telegram refuses on a frozen account. The clear, meeting the
+  freeze, recorded *incomplete* and nothing else: no fate, and the row stayed in the pool to be
+  cleared again. The fake's clear could not even model it — its sign-out step raised straight out
+  of the pass on a frozen account.
+- **A revoked session met by a clear** ended on the pass's own last check (*are we still signed
+  in?*) and wrote **THE ACCOUNT IS NO LONGER SIGNED IN — this should not happen** on the row: the
+  alarm for a clear that signed an account out, about one somebody else had.
+- **A clear reached after its account changed** — a run took the number, it sold, it was filed
+  frozen — raised from the guard, and the worker tried twice more and filed a dead task.
+- **No credentials.** *Scan again* re-queued every unsold row of an import, *Verify now* and the
+  selection bar's *Verify* and *Try a fresh exit* queued whatever they were handed, and *Fresh exit
+  · N* acted on every `unreachable` row — sold ones included, which the re-proxy refuses by raising.
+  Each became a task that failed three times into a dead one (81 attempts for 27 rows on the other
+  machine). *Change proxy* on an offered account would write a new exit under the sale dialling it:
+  the re-proxy writes the exit before the verify takes the lease.
+
+**The fix.**
+
+- **`Account.dialable`** — an `api_id` and an `api_hash` on the row, read off the columns (the
+  rule readiness's *credentials* check already used, which now asks the property). On
+  `AccountSummary` too, so the screens can ask it.
+- **Refused at the door, in words.** `inventory.refuse_frozen` (`account.frozen`, naming the way
+  back — *put it back to sellable first if the freeze has lifted*), `refuse_undialable`
+  (`account.undialable`) and `refuse_dial` (sold; undialable; and, for a new exit, offered) are
+  called by the sign-out, the reset (and the sweep's `queue_reset`, silently), the clear, *Verify
+  now*, *Change proxy* and both bulk forms, where a refused row is a named skip.
+  `fresh_exit_can_reach()` is the one set *Fresh exit · N* counts **and** acts on.
+- **The tasks answer instead of failing.** `verify_account` answers `undialable` without taking the
+  lease, and sets a row still in the pool aside with the sentence on it (no fate: nobody asked
+  Telegram). `reproxy_and_verify` probes no exits for such a row. `scrub_account` returns
+  `skipped` with the guard's sentence when the account changed after the clear was queued.
+- **The clear files Telegram's verdicts.** A step refused with the frozen sentence files the
+  account frozen (`outcomes.file_telegram_freeze`, as §224's reset and sign-out do), and the
+  re-read is skipped; every step refused with *the key is not registered* while the account is
+  no longer signed in queues a verification and writes no clear.
+  `possession.session_revoked` takes a step's recorded text as well as an exception.
+- ***Scan again*** leaves undialable rows out and counts them — the answer gains `undialable`.
+- **The screens.** `InventoryPage`'s rules (`canEndSessions`, `canClearAll`, `canDial`, a new
+  `canVerify`) ask the fate and `dialable`; the row menu, the selection bar (*Verify*, *Try a fresh
+  exit*, *Sign other devices out*, *Clear all data*) and the drawer's action row and footer grey
+  what cannot be done and say why.
+- **The fake** fails every clearing step the way Telegram does for a frozen account and for a
+  revoked session (`scrub_revoked`), and records a refused last step instead of raising it.
+
+**Tests.** `test_a_row_is_not_offered_what_telegram_must_refuse.py`, **15** — 14 watched red first;
+the fifteenth is the premise that the list already carries the fate. `test_rescan_endpoint`
+asserts the answer with `undialable`. Neighbours — every file touching the clear, the sign-out,
+the reset, the re-proxy, *Scan again*, verification, the bulk route, possession or readiness, 66
+files in two processes: **712 passed, 1 failed** — and the failure was not this change.
+
+**A test that leaked into another.** `test_audit_fixes.py` registers two throwaway task kinds,
+`zz_locked` and `zz_broken`, on the process-wide handler table and never takes them off, so
+`test_two_workflows_run_at_the_same_time.py::test_every_kind_of_work_has_a_lane` finds two kinds
+with no lane whenever the two files share a process. The chunked run never puts them together
+(alphabetical groups of thirty), which is how it stayed hidden; a plain `pytest` over the suite —
+what `docs/TODO.md`'s build sequence prescribes — does. The class now forgets both after each test.
+The two files in one process: 31 passed. `tsc -b` and `npm run build` clean.
+
+**Documents.** `docs/API.md` (the six routes' refusals, the bulk skips, *Fresh exit*'s set, the
+rescan answer — and a paragraph the verify entry carried twice, now once), `docs/MANUAL-WORK.md`
+(items 4, 6, 9 and 10 say what is now true), `docs/TODO.md`.

@@ -623,14 +623,21 @@ schedule page, last and largest.
   already written: on this laptop 15 of 35, `sold` across the runs **3 → 32**, `earned_cents`
   **$0.00 → $23.85**.
 - [ ] **Unreachable accounts**: a retry ladder, then one batch proposal after D days (item 3).
-- [ ] **The hand-sale drawer reserves on opening**: reserve at the first committing step
-  (item 4).
-- [ ] **Clearing and password resets as per-buyer policies** (items 5 and 6).
+- [x] **The hand-sale drawer reserves on opening** (item 4) — *already done by §221* on
+  2026-09-15, before the audit ran: the drawer reserves at the first committing step
+  (`ensureReserved`). The audit's 25 openings are the pre-fix ones §221 counted (§256).
+- [ ] **Clearing and password resets as per-buyer policies** (items 5 and 6). *Password resets
+  are already the policy* — the hourly `twofa_sweep` since §222, behind *Clear cloud passwords
+  automatically*; all five hand resets on the laptop predate it (§256). Clearing is open.
 - [ ] **Price drops that can never close**: close on recovery, and acknowledge through the
   notice (item 7).
 - [ ] **Ask the operator** why 282 dead accounts were set aside on 2026-09-15 (item 8).
-- [ ] Small: the menus still offer a reset or a sign-out on a frozen account (item 9); treat
-  *no API credentials* as a verdict and keep *Scan again* off those rows (item 10).
+- [x] Small: the menus still offer a reset or a sign-out on a frozen account (item 9); treat
+  *no API credentials* as a verdict and keep *Scan again* off those rows (item 10) — *done,
+  §258*. Refused at the door with a sentence (`account.frozen`, `account.undialable`), greyed
+  with the reason in the menus and the drawer, and a clear that meets Telegram's freeze files
+  it (five on the laptop had been recorded *incomplete*). The verification answers `undialable`
+  instead of failing three times; *Scan again*, *Verify now*, *Fresh exit* leave such rows out.
 
 ---
 

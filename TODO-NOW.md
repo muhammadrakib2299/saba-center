@@ -43,9 +43,11 @@ a stale assertion — `test_rescan_endpoint` never learned §240's `wall_named` 
 `[x]` **1 · A run's `sold` follows the buyer's later word** — §257, **D87**: one recount from the
 offers for the closing block, the startup recovery and every late verdict; money from the sale.
 Migration `473c16eecb5b` rehearsed on a snapshot: 15 of 35 rows, `sold` 3 → 32, $0 → $23.85
-`[~]` **2 · No action a frozen or credential-less row cannot take** (items 9, 10) — and a clear
-that meets Telegram's *frozen* files the fate
-`[ ]` **3 · A price drop closes itself** (item 7) — on recovery; a short list on a whole one;
+`[x]` **2 · No action a frozen or credential-less row cannot take** (items 9, 10) — §258: refused
+at the door in words, greyed with the reason on screen, the tasks answer instead of failing, and
+a clear files Telegram's *frozen* (5 here had been left *incomplete*). Plus a test that leaked a
+handler into another file's process — fixed
+`[~]` **3 · A price drop closes itself** (item 7) — on recovery; a short list on a whole one;
 reading the notice acknowledges what it stands for
 `[ ]` **4 · Unreachable accounts are retried by the app, and proposed once** (item 3)
 `[ ]` **5 · Clearing as a switch, not a chore** (item 5) — one installation-wide setting, off

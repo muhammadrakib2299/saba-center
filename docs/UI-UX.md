@@ -1477,8 +1477,10 @@ retryable from Inventory's *Fresh exit*, and explicitly **not** a dead account.
 
 **The verdict, in words.** The step closes with the truth rather than a green tick: *"5 of 62
 admitted — Telegram refused 57. Custody and admission are separate: the pairs were copied
-safely, and the refused ones are in quarantine with the verdict."* An import that kept nothing
-says so; a cancellation says *Cancelled*, not *failed*.
+safely, and the refused ones are on Inventory under Dead, with Telegram's words on each row."*
+An import that kept nothing says so; a cancellation says *Cancelled*, not *failed*. Both counts
+are read off the rows by the History table's own rule (§262): until then *refused* came from the
+quarantine table **D69** stopped writing, and a delivery with 36 dead read *All 43 admitted*.
 
 **The report modal** — the one dialog that is not a confirmation (§1.6), because the operator
 asked for it and it deserves to be read rather than noticed. Same verdict headline, the four

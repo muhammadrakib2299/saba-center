@@ -303,6 +303,10 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       body: report.error || "The run stopped part way. Anything already copied was kept.",
     };
   }
+  // Since §262 `admitted` and `rejected` are counted off the rows, by the History table's
+  // own rule: a refused number keeps its row (D69), set aside under Dead — it used to be read
+  // from the quarantine table D69 stopped writing, and the verdict said "All 43 admitted"
+  // beside 36 dead.
   const admitted = scan?.admitted ?? report?.imported ?? 0;
   const custody = scan?.total ?? report?.found ?? 0;
   const rejected = scan?.rejected ?? 0;
@@ -341,7 +345,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "bad" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
       title: `None of the ${custody} could be kept`,
-      body: `Telegram refused ${rejected || custody}.${atTheWall} The files were copied and are in quarantine with the verdict on them — nothing was lost, but there is no new stock.`,
+      body: `Telegram refused ${rejected || custody}.${atTheWall} Each is on Inventory under Dead, with Telegram's words on the row and its files kept — nothing was lost, but there is no new stock.`,
     };
   }
   if (rejected > 0) {
@@ -349,7 +353,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "warn" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
       title: `${admitted} of ${custody} admitted`,
-      body: `Telegram refused ${rejected}.${atTheWall} Custody and admission are separate: the pairs were copied safely, and the refused ones are in quarantine with the verdict.${parked}`,
+      body: `Telegram refused ${rejected}.${atTheWall} Custody and admission are separate: the pairs were copied safely, and the refused ones are on Inventory under Dead, with Telegram's words on each row.${parked}`,
     };
   }
   return {

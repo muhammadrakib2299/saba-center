@@ -154,7 +154,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Delete** a connected account from its card — its scans, conversations, buyer record and books go with it; Telegram is never signed out (the session file is quarantined, not destroyed)
 
 **Inventory holds only what can be sold**
-- [x] **Custody and admission are separate** (**D41**) — every readable pair is copied into the vault, then Telegram decides: a session it accepts becomes inventory, a session it refuses is removed and its pair kept in quarantine with the verdict, and a network failure changes nothing at all
+- [x] **Custody and admission are separate** (**D41**) — every readable pair is copied into the vault, then Telegram decides: a session it accepts becomes inventory, a session it refuses is set aside under *Dead* with Telegram's words on the row and its pair still in the vault (**D69**), and a network failure changes nothing at all
 - [x] **A Ready tab that means it** — sellable *and* unblocked today; a sellable account with a dead exit is drawn neutral, and the table names the blocker instead of repeating "blocked"
 - [x] First-sync on connect queues the four tasks that make an account useful
 

@@ -643,6 +643,11 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
                                  proxies[{host,port,health,accounts,countries,code,detail}],
                                  duplicates, twofa_wall, done, verification_skipped}
+                                 `rejected` is the rows set aside as `dead` or `banned` and
+                                 `admitted` every other row, so the two add up to `total` —
+                                 the History table's own rule, counted off the accounts since
+                                 §262 (it read the quarantine table, which **D69** stopped
+                                 writing, and said 0 beside 36 dead).
                                  `twofa_wall` is how many of this delivery the registrator
                                  had saved at the cloud-password wall — never signed in —
                                  which `GET /imports` also carries per row (§240). Counted

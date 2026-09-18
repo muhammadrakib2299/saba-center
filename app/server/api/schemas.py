@@ -645,8 +645,8 @@ class ImportScanOut(BaseModel):
 
     import_id: int
     total: int
-    """Accounts this import took custody of — including any since removed by **D41**, so the
-    denominator does not shrink while the scan is running."""
+    """Accounts this import took custody of. Since **D69** a refused number keeps its row, so
+    the rows are the custody and the denominator cannot shrink while the scan runs."""
     checked: int
     pending: int
     retrying: int = 0
@@ -654,11 +654,14 @@ class ImportScanOut(BaseModel):
     was `unreachable` — a fact about the network, not the account — so it is being superseded
     rather than reported. Counted inside `pending`: the scan is not finished while one is."""
     admitted: int = 0
-    """Still inventory: Telegram either accepted them or has not answered yet."""
+    """Still inventory: Telegram either accepted them or has not answered yet — every row this
+    import brought in that is not set aside as `dead` or `banned`."""
     rejected: int = 0
-    """Telegram refused them, so they are not sellable stock (**D41**). Since **D69** they are
-    still *rows*: set aside as `dead` or `banned`, with Telegram's own sentence in the note and
-    the pair still in the vault. `admitted` and this add up to what the import produced."""
+    """Set aside as `dead` or `banned` — Telegram's refusal (**D41**), or the same fate filed by
+    hand. Since **D69** they are still *rows*, with the verdict in the note and the pair still in
+    the vault, and they are counted **off the rows** by the History table's own rule (§262): this
+    read the quarantine table, which D69 stopped writing, and said 0 beside 36 dead. `admitted`
+    and this add up to `total`."""
     sellable: int
     outcomes: dict[str, int]
     proxies: list[dict]

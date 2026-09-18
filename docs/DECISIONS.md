@@ -1751,6 +1751,11 @@ arithmetic that does not add up.
 - **`AccountDisposition`'s own docstring** still said Telegram's refusal *"removes the row
   outright (**D41**); this keeps it, as a record"* — backwards about the thing the class is now
   the home of.
+- **The import report's own count, found 2026-09-18 (§262).** `GET /imports/{id}/scan` still
+  counted *refused* from the quarantine table, so it read 0 for every delivery after D69 and
+  counted the refused rows as admitted — *"All 43 admitted · Refused 0"* beside *36 dead* on the
+  History row one click away. It counts the rows now, by the History's rule, and its sentences
+  send the operator to Inventory's *Dead* rather than to a quarantine nobody writes.
 
 ### D70 — A buyer that says it is under maintenance stops the run, before the number goes out
 

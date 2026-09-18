@@ -991,29 +991,18 @@ def scan_status(session: Session, import_id: int) -> dict:
         )
         or 0
     )
-    # Accounts this import created that Telegram then refused (D41). Their rows are gone, so
-    # they are counted from the evidence: the quarantined pair carries the import it came
-    # from and the reason *is* the verdict. Without this the report would quietly shrink —
-    # "7 imported" becoming "4 accounts" with nothing on screen saying where three went.
-    rejected_by_reason: Counter[str] = Counter()
-    for reason, verdict in (
-        (QuarantineReason.DEAD_SESSION, "dead"),
-        (QuarantineReason.BANNED_ACCOUNT, "banned"),
-    ):
-        rejected_by_reason[verdict] = (
-            session.scalar(
-                select(func.count(func.distinct(QuarantineItem.phone))).where(
-                    QuarantineItem.import_id == import_id,
-                    QuarantineItem.reason == reason,
-                )
-            )
-            or 0
-        )
-    rejected = sum(rejected_by_reason.values())
-    for verdict, count in rejected_by_reason.items():
-        if count:
-            outcomes[verdict] += count
-            checked += count
+    # Accounts this import brought in that were refused — counted off the **accounts**, by the
+    # History row's own rule, so the report and the row one click apart say the same thing
+    # (§262). This counted `QuarantineItem` rows, which is where a refusal went while a refusal
+    # deleted the account (**D41**); **D69** keeps the row, sets it aside as `dead` or `banned`
+    # and writes nothing to quarantine, so from then on the count was always 0 and the refused
+    # rows were counted as *admitted*: "All 43 admitted · Refused 0" beside 36 dead. The rows
+    # D69's migration gave back are counted here too, which is why the old table is not also
+    # read — it would count them twice. Each refused row is already in `outcomes` under the
+    # verdict its own dial wrote.
+    from . import inventory
+
+    rejected = sum(1 for account in accounts if account.disposition in inventory.SESSION_FATES)
 
     sellable = sum(1 for a in accounts if a.availability is Availability.SELLABLE)
     quarantined = (
@@ -1052,15 +1041,15 @@ def scan_status(session: Session, import_id: int) -> dict:
 
     return {
         "import_id": import_id,
-        # Custody, not surviving rows: an account removed by D41 was still taken in, still
-        # dialled and still answered, so it belongs in the denominator. Counting only the
-        # rows left would make the progress bar run backwards as accounts are rejected.
-        "total": len(accounts) + rejected,
+        # Custody: every number this import took in. Since D69 a refused one keeps its row, so
+        # the rows *are* the custody and the progress bar cannot run backwards as Telegram
+        # refuses them — `admitted + rejected` is this.
+        "total": len(accounts),
         "checked": checked,
         "pending": pending,
         # How many are being re-dialled through a fresh exit right now (**D43**).
         "retrying": len(retrying),
-        "admitted": len(accounts),
+        "admitted": len(accounts) - rejected,
         "rejected": rejected,
         "sellable": sellable,
         "outcomes": dict(outcomes),
@@ -1081,7 +1070,7 @@ def scan_status(session: Session, import_id: int) -> dict:
         # The scan is done when nothing is left queued. Requiring `checked == len(accounts)`
         # too would hang forever on a verification task that went DEAD without a verdict —
         # the account then legitimately stays "waiting", and the operator can scan again.
-        "done": verification_skipped or (len(accounts) == 0 and rejected == 0) or pending == 0,
+        "done": verification_skipped or not accounts or pending == 0,
     }
 
 

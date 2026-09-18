@@ -21639,3 +21639,47 @@ clean.
 **Documents.** `docs/WORKFLOWS.md` (the switch, the pre-flight row, and what a clear does with
 Telegram's refusals since §258), `docs/env.md` (`TGSELL_CLEAR_NEW_STOCK_AUTOMATICALLY`),
 `docs/DECISIONS.md` **D89**, `docs/MANUAL-WORK.md`, `docs/TODO.md`.
+
+## §262 — The import report counts a refusal where a refusal is kept · 2026-09-18
+
+**Asked.** Left open by the §239–§243 session, in `TODO-NOW.md`: *the report modal's verdict still
+says "All 43 admitted · Refused 0" beside "36 dead" — `scan.rejected` is the pre-D69 count and is
+always 0 now*.
+
+**What was wrong.** `importing.scan_status` counted **refused** from `quarantine_items` — the
+`dead_session` and `banned_account` rows a refusal wrote while a refusal deleted the account
+(**D41**). **D69** stopped deleting it: `inventory.refuse_account` keeps the row, sets it aside as
+`dead` or `banned`, and writes nothing to quarantine. From then on the count was always 0, and the
+refused rows — still accounts — were counted as **admitted**. The History table had moved to the
+rows in §237 and read *7 admitted · 36 refused* for the same delivery. The sentences under the
+count said the refused numbers were *in quarantine*, which D69 also made untrue: they are on
+Inventory, under *Dead*.
+
+**The fix.** One rule, the History's: a row set aside as `dead` or `banned` is refused
+(`inventory.SESSION_FATES`), every other row is admitted, and the two add up to `total`, which is
+the rows. The quarantine table is not read as well — the refusals **D69**'s migration gave back
+their rows would be counted twice — and the old step that added its count into `outcomes` on top
+of the rows' own verdicts is gone for the same reason. `ImportScanOut`'s field notes, the report's
+two verdict sentences and the wizard's *Refused* tile say *on Inventory under Dead*.
+
+**Tests.** `test_the_import_report_counts_what_telegram_refused.py`, **5**, 4 red first: a delivery
+of three with two refused reads 1 admitted · 2 refused of 3; the report and the History row agree
+through the API; a number set aside as dead by hand counts where the History counts it; the
+verdict's words no longer say *quarantine*. The fifth is the premise — D69 keeps the refused rows.
+`tsc -b`, `npm run build` clean.
+
+**Neighbours: incomplete, and said so.** The 74 test files that touch an import or its report ran
+in two halves. The first, 37 files: **365 passed · 5 skipped**. The second was stopped part-way by
+the session's memory guard — 1.1 GB of 7.9 GB free, with Chrome, Slack and VS Code open — and
+was **not** re-run: the guard's own instruction is to wait to be asked. Of its 37 files, the ones
+that read the report were read against the change instead: `test_p6_manual_sales_and_scan` and
+`test_the_health_scan_reports_this_scan` assert `total`, `checked`, `pending`, `done` and
+`outcomes` on deliveries nothing refused, which the change leaves as they were (`done` is the
+same expression whenever nothing is refused), and no test anywhere builds a quarantine row for
+an import and then reads the report — the one file that builds such rows, `test_import_active`,
+was in the half that passed. This section's own five passed on their own. **The full suite owed at
+the end of this session is the gate for the second half.**
+
+**Documents.** `docs/API.md` (what `admitted` and `rejected` are), `docs/DECISIONS.md` (D69's
+*found afterwards* list gains this one), `docs/UI-UX.md` and `README.md` (the verdict's words;
+the README still said a refusal *removes* the row, which D69 undid on 2026-09-10), `TODO-NOW.md`.

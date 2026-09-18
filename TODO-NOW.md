@@ -56,7 +56,9 @@ and 3 real attempts. Rehearsed here: 89 streaks, 87 retried, 0 proposed (all alr
 Plus: a verify that reaches a sold account answers instead of dying (11 died at 07:31 today)
 `[x]` **5 · Clearing as a switch, not a chore** (item 5) — §261, D89: *Clear an account as it
 joins Active Stock*, off; on, a ten-minute sweep clears new stock and nothing goes out uncleared
-`[~]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243)
+`[x]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243) —
+§262: `scan_status` counts refused rows the way the History row does, and the sentences under it
+say *on Inventory under Dead* instead of *in quarantine*
 `[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the
 Claude Design connection is down this session)
 `[ ]` **8 · The notes that were out of date** — this file's §244 block, `docs/TODO.md:17`,
@@ -195,7 +197,8 @@ the file-by-file log (*§239–§243 — The session, end to end*).
 
 `[!]` **Next start:** unlock the vault. Then decide Germany for TG-LioN on Prices. The report
 modal's verdict still says *All 43 admitted · Refused 0* beside *36 dead* — `scan.rejected` is
-the pre-D69 count and is always 0 now; small, separate, not done.
+the pre-D69 count and is always 0 now; small, separate, not done. *(Done in §262: counted off
+the rows, by the History table's rule.)*
 
 ---
 

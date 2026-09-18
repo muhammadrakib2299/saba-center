@@ -583,7 +583,7 @@ function AfterStep({
           label="Refused"
           value={scan?.rejected ?? 0}
           tone={(scan?.rejected ?? 0) > 0 ? "warn" : "faint"}
-          sub="in quarantine with the verdict"
+          sub="on Inventory under Dead, with the verdict"
         />
       </div>
 

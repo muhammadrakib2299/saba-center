@@ -462,6 +462,8 @@ export function Stat({
   delta,
   breakdown,
   tourId,
+  active,
+  hint,
 }: {
   label: string;
   value: ReactNode;
@@ -470,10 +472,16 @@ export function Stat({
   tone?: "neutral" | "good" | "warn" | "bad" | "accent";
   loading?: boolean;
   onClick?: () => void;
+  /** The tile is the control for what is showing below it, and this is the one showing. Drawn
+   *  as pressed, and said as pressed. Only means something with `onClick`. */
+  active?: boolean;
+  /** What pressing the tile does, for the hover and for a screen reader. */
+  hint?: string;
   /** A sparkline or similar, drawn along the bottom. */
   chart?: ReactNode;
-  /** Signed change against the previous period. */
-  delta?: { value: number; label: string } | null;
+  /** Signed change against the previous period — a percentage, unless `text` says it another
+   *  way (a difference in sales or in money reads better than +633% over a quiet week). */
+  delta?: { value: number; label: string; text?: string } | null;
   /** Two or three lines under the number, saying what it is made of. A headline with no
    *  composition is a number you have to go somewhere else to understand. */
   breakdown?: { label: string; value: ReactNode; tone?: "good" | "warn" | "bad" }[];
@@ -524,7 +532,7 @@ export function Stat({
                 ) : (
                   <Icon.Down size={11} {...ICON} />
                 )}
-                {Math.abs(delta.value)}%
+                {delta.text ?? `${Math.abs(delta.value)}%`}
               </span>
             </Tooltip>
           )}
@@ -573,16 +581,27 @@ export function Stat({
      Dashboard's headline row were on three different baselines. An explicit flex column
      is the one display in which a button lays its children out normally. */
   const base = "panel flex flex-col px-3.5 py-3 text-left";
-  return onClick ? (
-    <button
-      type="button"
-      onClick={onClick}
-      data-tour={tourId}
-      className={cx(base, "press hover:border-line-strong hover:bg-sunken")}
-    >
-      {body}
-    </button>
-  ) : (
+  if (onClick) {
+    const button = (
+      <button
+        type="button"
+        onClick={onClick}
+        data-tour={tourId}
+        aria-pressed={active === undefined ? undefined : active}
+        className={cx(
+          base,
+          "press",
+          active
+            ? "border-accent-line bg-accent-soft/40 shadow-[inset_0_-2px_0_var(--c-accent)]"
+            : "hover:border-line-strong hover:bg-sunken",
+        )}
+      >
+        {body}
+      </button>
+    );
+    return hint ? <Tooltip tip={hint}>{button}</Tooltip> : button;
+  }
+  return (
     <div className={base} data-tour={tourId}>
       {body}
     </div>

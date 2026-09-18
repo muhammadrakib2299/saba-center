@@ -1211,9 +1211,23 @@ it into a live-price screen made a current-price surface read as half a stock re
   what the buyer confirmed; *Pending* is agreed, still inside its window, and still refusable.
   A single *Net* tile answered *what was agreed* and was read as *what came in* — on the
   operator's own books that is $430.14 against $414.94 received, and on the dashboard $17.00
-  against $1.80. Tiles: **Sales · Verified · Pending · Refused · Paid under quote · Not
-  stated** — *Refused* since **D63**: a sale the buyer handed back is void, not pending, and
-  until **D62** nothing wrote the state it counts.
+  against $1.80. Tiles: **Sales · Verified · Waiting · Refused** — *Refused* since **D63**: a
+  sale the buyer handed back is void, not pending, and until **D62** nothing wrote the state it
+  counts. (*Paid under quote* went in §199 and *Not stated* in §218, both by request.)
+- **Each tile answers the question its figure raises, and opens its own rows** (2026-09-18,
+  §266, asked: *"make it more informative and more useful and user friendly"*). Four tiles
+  across the width of the page. **Sales** — the count, *$17.25 agreed* (verified + waiting +
+  blocked), and a bar split *verified · waiting · refused* (and *blocked*, when there is any)
+  with the counts under it. **Verified** — the money in, *20 of 22 confirmed · 91%* as a bar,
+  and the average over the one population that makes it honest: confirmed sales whose buyer
+  named an amount. **Waiting** — the money still coming and **when**: the next two sales due,
+  each with its buyer, its flag and its own live clock (`components/clock.tsx`), overdue ones
+  said apart (*worth a reconcile*). **Refused** — *None*, in green, when nothing was, which is
+  the news; otherwise the money, the count, the share of the window, and the buyers' own words
+  counted (*spam 2 · frozen 1*). Sales and Verified carry the change against the same length of
+  time just before, as a **difference** (*▲ 19*, *▲ $16.15*) — a percentage over a quiet period
+  read *+633%* on the first try. Pressing a tile opens its slice of the table below (the
+  segments do the same and both show it); pressing the open one again goes back to *All*.
 - **"Not stated" is a state, not a zero.** BOT - STAR confirms a sale on an inline button,
   which is not message text, so 144 real confirmed sales here carry no amount. They count as
   sales and move no money total. *Average sale* stood where *Not stated* now does and was

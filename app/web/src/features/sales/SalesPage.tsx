@@ -38,6 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { Composition, NextDue, Reasons, Share, change, periodWords } from "./tiles";
 import {
   Button,
   CountryCell,
@@ -294,6 +295,55 @@ export function SalesPage() {
   // clock, and calling it overdue points the operator at the buyer instead of at the fix.
   const overdue = summary.data?.overdue_count ?? 0;
   const pending = Math.max(0, (summary.data?.pending_count ?? 0) - overdue);
+
+  /* What the tiles compare against, and what they draw under their figures (§266).
+     The same length of time just before this window — the question an operator asks of any
+     number on a money page is *is that more or less than usual* — and never for *All*, which
+     has no period before it. */
+  const period = periodWords(days);
+  const previous = useQuery({
+    queryKey: ["sales-summary", "before", days, account],
+    queryFn: () =>
+      api.salesSummary({
+        from_: new Date(Date.parse(from) - days * DAY_MS).toISOString(),
+        to: from,
+        seller,
+      }),
+    enabled: period !== null,
+  });
+  /* The sales still waiting, for the Waiting tile's clocks, and the refused ones for the
+     Refused tile's reasons. Each is the very query the table runs when that slice is open —
+     same key, same answer — so a tile's detail and the rows behind it cannot disagree, and
+     opening the slice after reading the tile costs nothing. Asked only when there is
+     something to ask about. */
+  const waitingRows = useQuery({
+    queryKey: ["sales", days, account, "waiting"],
+    queryFn: () =>
+      api.sales({ from_: from, page_size: 200, seller, status: STATUS_PARAM.waiting }),
+    enabled: (summary.data?.pending_count ?? 0) > 0,
+  });
+  const refusedRows = useQuery({
+    queryKey: ["sales", days, account, "refused"],
+    queryFn: () =>
+      api.sales({ from_: from, page_size: 200, seller, status: STATUS_PARAM.refused }),
+    enabled: (summary.data?.rejected_count ?? 0) > 0,
+  });
+  const s = summary.data;
+  const before = period ? previous.data : undefined;
+  const verifiedCents = (s?.verified_cents ?? 0) + (s?.adjustments_cents ?? 0);
+  // Blocked is counted by the server apart from waiting, and may overlap a later credit — so
+  // the bar takes it as what is left once the three verdicts are counted, and never twice.
+  const blockedOnly = s
+    ? Math.max(0, s.count - s.verified_count - s.pending_count - s.rejected_count)
+    : 0;
+  const agreedCents = verifiedCents + (s?.pending_cents ?? 0) + (s?.blocked_cents ?? 0);
+  const pricedVerified = (s?.verified_count ?? 0) - (s?.unpriced_verified_count ?? 0);
+  const average = pricedVerified > 0 ? Math.round((s?.verified_cents ?? 0) / pricedVerified) : null;
+  const confirmedShare = s && s.count > 0 ? Math.round((s.verified_count / s.count) * 100) : 0;
+  const refusedShare = s && s.count > 0 ? Math.round((s.rejected_count / s.count) * 100) : 0;
+  /** A tile opens its slice of the table below; the open one pressed again goes back to all. */
+  const openSlice = (slice: typeof show) =>
+    setShow((current) => (current === slice && slice !== "all" ? "all" : slice));
 
   /* No column filters, and so no **Filters** button — removed at the operator's request.
      Nothing this table filtered by needed a panel to reach. Country, Buyer, Verified and
@@ -677,107 +727,167 @@ export function SalesPage() {
           left the table a handful of rows tall and nothing ever overflowed to scroll. */}
       <PageFill>
         <div className="flex flex-col gap-3">
-          <Grid cols={6}>
+          {/* Four tiles, the width of the page, and each one a door (§266).
+              Asked 2026-09-18: "make it more informative and more useful and user friendly".
+              Each figure keeps its one question — how many, how much is in, how much is still
+              coming, how much will not — and draws the answer to the question it raises under
+              it. Pressing a tile opens its slice of the table below (the segments above do the
+              same, and both show the same state); pressing the open one again goes back to all.
+              Every figure is set against the same length of time just before this window.
+
+              Kept from before, on purpose: *Paid under quote* is not a tile (§199 — its honest
+              answer was always $0.00; a short sale still warms its own row and prints its Paid
+              amber), and *Not stated* is not a tile (§218 — the Sales tile says `N name no
+              amount` when there are any, and `?status=unstated` still narrows to them). The
+              average is back only as a line under *Verified*, and over the one population that
+              makes it honest: confirmed sales whose buyer named an amount (§169's objection was
+              an average over two). */}
+          <Grid cols={4}>
             <Stat
               label="Sales"
-              value={summary.data?.count ?? 0}
+              value={s?.count ?? 0}
               icon={<Icon.Sales size={13} {...ICON} />}
               loading={summary.isLoading}
-              // The count is every sale on the books in this window, priced or not — an
-              // unpriced sale is a sold account. What is *money* is on the two tiles beside
-              // it, so this one no longer repeats the pending count they own.
+              onClick={() => openSlice("all")}
+              active={show === "all"}
+              hint="Every sale in this window — show them all below"
+              delta={
+                before && s
+                  ? change(
+                      s.count,
+                      before.count,
+                      String,
+                      `${s.count} sales against ${before.count} in ${period}`,
+                    )
+                  : null
+              }
               sub={
-                summary.data
-                  ? `${summary.data.verified_count} confirmed${
-                      summary.data.unpriced_count
-                        ? ` · ${summary.data.unpriced_count} name no amount`
-                        : ""
+                s
+                  ? `${money(agreedCents)} agreed${
+                      s.unpriced_count ? ` · ${s.unpriced_count} name no amount` : ""
                     }`
                   : undefined
               }
+              chart={
+                s && s.count > 0 ? (
+                  <Composition
+                    parts={[
+                      { key: "verified", label: "verified", count: s.verified_count, tone: "good" },
+                      { key: "waiting", label: "waiting", count: s.pending_count, tone: "warn" },
+                      ...(blockedOnly > 0
+                        ? [{ key: "blocked", label: "blocked", count: blockedOnly, tone: "neutral" as const }]
+                        : []),
+                      { key: "refused", label: "refused", count: s.rejected_count, tone: "bad" },
+                    ]}
+                  />
+                ) : undefined
+              }
             />
-            {/* Received, and not-yet-received, as two figures rather than one.
-                `net` was the sum of every sale in the window, which answers *what was agreed*
-                and gets read as *what came in* — they differ by every sale still inside its
-                verification window, which is money a buyer can still refuse. One tile cannot
-                say both, so it stopped trying. Adjustments ride with the verified figure
-                because a correction is only ever made against money already counted. */}
+            {/* Received, and not-yet-received, as two figures rather than one — `net` answered
+                *what was agreed* and was read as *what came in*. Adjustments ride with the
+                verified figure because a correction is only ever made against money counted. */}
             <Stat
               label="Verified"
-              value={money((summary.data?.verified_cents ?? 0) + (summary.data?.adjustments_cents ?? 0))}
+              value={money(verifiedCents)}
               tone="good"
               icon={<Icon.Money size={13} {...ICON} />}
               loading={summary.isLoading}
-              sub={
-                summary.data
-                  ? `${summary.data.verified_count} sale${summary.data.verified_count === 1 ? "" : "s"} the buyer confirmed${
-                      summary.data.adjustments_cents !== 0
-                        ? ` · adjustments ${money(summary.data.adjustments_cents)}`
-                        : ""
-                    }`
-                  : undefined
+              onClick={() => openSlice("verified")}
+              active={show === "verified"}
+              hint="The sales the buyer has confirmed — show only those below"
+              delta={
+                before
+                  ? change(
+                      verifiedCents,
+                      before.verified_cents + before.adjustments_cents,
+                      money,
+                      `${money(verifiedCents)} confirmed against ${money(
+                        before.verified_cents + before.adjustments_cents,
+                      )} in ${period}`,
+                    )
+                  : null
               }
-            />
-            <Stat
-              label="Waiting"
-              value={money(summary.data?.pending_cents ?? 0)}
-              tone={overdue > 0 ? "warn" : undefined}
-              icon={<Icon.Clock size={13} {...ICON} />}
-              loading={summary.isLoading}
               sub={
-                summary.data
+                s
                   ? [
-                      // `pending_count` is every unsettled sale, overdue ones included, so
-                      // printing it beside *overdue* counted the late ones twice and said
-                      // they were inside a window they had already left.
-                      `${pending} still inside the window`,
-                      overdue > 0 ? `${overdue} overdue` : null,
-                      summary.data.blocked_count > 0
-                        ? `${summary.data.blocked_count} blocked (${money(summary.data.blocked_cents)})`
-                        : null,
+                      `${s.verified_count} of ${s.count} confirmed · ${confirmedShare}%`,
+                      s.adjustments_cents !== 0 ? `adjusted ${money(s.adjustments_cents)}` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")
                   : undefined
               }
-            />
-            {/* *Paid under quote* stood here and is gone at the operator's request
-                (2026-09-08, §199), for the same reason *Average sale* went before it: a tile
-                whose honest answer is always **$0.00** is a tile that has stopped being
-                read. Every one of the 797 sales on this installation that carried both a
-                quote and a payment was paid exactly what was quoted, so the tile spent a
-                fifth of the row saying *"every sale paid what was quoted"*.
-
-                The fact itself is not lost, and that is why this could go: a sale credited
-                under its quote still warms its own row and prints its **Paid** figure in
-                amber (`underQuote`, §171), which is where an operator would look anyway —
-                beside the sale it is about, rather than as a total of a thing that has not
-                happened. `shortfallCents` and `quotedCount` are computed above and still
-                feed that. */}
-            {/* A refusal is money that will not come, and until D62 nothing wrote it, so this
-                tile would always have read zero. It is its own bucket: not pending (it is
-                over), not verified (nothing landed), and it must not hide inside either. */}
-            <Stat
-              label="Refused"
-              value={money(summary.data?.rejected_cents ?? 0)}
-              tone={(summary.data?.rejected_count ?? 0) > 0 ? "bad" : undefined}
-              icon={<Icon.Alert size={13} {...ICON} />}
-              loading={summary.isLoading}
-              sub={
-                summary.data?.rejected_count
-                  ? `${summary.data.rejected_count} sale${summary.data.rejected_count === 1 ? "" : "s"} the buyer handed back — void, not waiting`
-                  : "no sale in this window was refused"
+              chart={
+                s && s.count > 0 ? (
+                  <div className="space-y-1">
+                    <Share part={s.verified_count} whole={s.count} />
+                    {average !== null && (
+                      <p className="text-xs text-muted">
+                        <span className="font-mono tabular-nums text-ink">{money(average)}</span> a
+                        sale, on average
+                      </p>
+                    )}
+                  </div>
+                ) : undefined
               }
             />
-            {/* Two tiles stood here and both are gone at the operator's request.
-                *Average sale* (§169) was one number over two populations — real money divided
-                by a count that included every sale whose buyer never named a figure — and the
-                honest version needed a footnote longer than the tile.
-                *Not stated* (§218) spent a fifth of this row saying **0** on a page where the
-                figure is almost always 0, and where the rows it counts already say so
-                themselves in the *Paid* column. When it is not 0 it is on *Sales* — whose
-                sub-line already reads `N name no amount` — and the rows are still one click
-                away at `?status=unstated`. */}
+            {/* Money still coming, and **when**. `pending_count` is every unsettled sale,
+                overdue ones included, so the late ones are said apart and not counted twice.
+                Blocked is its own bucket: waiting on a sign-out, not on the clock. */}
+            <Stat
+              label="Waiting"
+              value={money(s?.pending_cents ?? 0)}
+              tone={overdue > 0 ? "warn" : undefined}
+              icon={<Icon.Clock size={13} {...ICON} />}
+              loading={summary.isLoading}
+              onClick={() => openSlice("waiting")}
+              active={show === "waiting"}
+              hint="Agreed, and still inside the buyer's window — show only those below"
+              sub={
+                s
+                  ? s.pending_count === 0 && s.blocked_count === 0
+                    ? "nothing waiting — every sale here has its answer"
+                    : [
+                        pending > 0 ? `${pending} inside the window` : null,
+                        overdue > 0 ? `${overdue} overdue — worth a reconcile` : null,
+                        s.blocked_count > 0
+                          ? `${s.blocked_count} blocked (${money(s.blocked_cents)})`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                  : undefined
+              }
+              chart={
+                pending > 0 && waitingRows.data ? (
+                  <NextDue rows={waitingRows.data.items} buyerName={buyerName} />
+                ) : undefined
+              }
+            />
+            {/* A refusal is money that will not come. Its own bucket: not waiting (it is over),
+                not verified (nothing landed). A zero is said as the good news it is, in a word;
+                anything else says how much, how many, what share — and why, in the buyers' own
+                words. */}
+            <Stat
+              label="Refused"
+              value={s && s.rejected_count > 0 ? money(s.rejected_cents) : "None"}
+              tone={(s?.rejected_count ?? 0) > 0 ? "bad" : "good"}
+              icon={<Icon.Alert size={13} {...ICON} />}
+              loading={summary.isLoading}
+              onClick={() => openSlice("refused")}
+              active={show === "refused"}
+              hint="Sales the buyer refused after the hand-over — show only those below"
+              sub={
+                s && s.rejected_count > 0
+                  ? `${s.rejected_count} sale${s.rejected_count === 1 ? "" : "s"} handed back · ${refusedShare}% of ${s.count}`
+                  : "no buyer refused a sale in this window"
+              }
+              chart={
+                (s?.rejected_count ?? 0) > 0 && refusedRows.data ? (
+                  <Reasons rows={refusedRows.data.items} />
+                ) : undefined
+              }
+            />
           </Grid>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.6fr_1fr]">

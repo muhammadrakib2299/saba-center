@@ -21879,3 +21879,52 @@ line reads *15h 37m left*. The rolling itself was not seen in a screenshot: the 
 window was behind another one (`document.visibilityState = hidden`), which stops both the
 screenshots and the animations. The three tests that read these files: 31 passed. No Python
 changed.
+
+## §266 — The Sales tiles say more, and each one opens its rows · 2026-09-18, night
+
+**Asked**, from `/sales`, quoting the row as it stood — *Sales 22 · 20 confirmed · Verified
+$16.75 · 20 sales the buyer confirmed · Waiting $0.50 · 2 still inside the window · Refused $0.00
+· no sale in this window was refused*: *"make it more informative and more useful and user
+friendly"*.
+
+**What was wrong with it.** Two tiles said one count (*20 confirmed*, *20 sales the buyer
+confirmed*). The money agreed was on none of them. The tile about money still coming could not
+say *when* it would land — the one question an operator has about it. A zero cost a sentence.
+Four tiles sat in a six-column grid, so a third of the row was empty. And nothing on a tile could
+be pressed, though the slice control two lines up filtered the table by exactly the four
+populations the tiles counted.
+
+**What was built.**
+
+- **Four tiles across the page, each a door.** Pressing one opens its slice of the table (the
+  segments above do the same, and both show which is open); pressing the open one again goes
+  back to *All*. `Stat` gained `active` (drawn and said as pressed) and `hint` (what pressing
+  does, on the hover).
+- **Sales** — the count, *$17.25 agreed*, and a bar split *verified · waiting · refused* (plus
+  *blocked* when there is any, taken as the remainder so a blocked sale later credited is not
+  counted twice), the counts under it in the same colours.
+- **Verified** — the money in, *20 of 22 confirmed · 91%* as a bar, and *$0.84 a sale, on
+  average* — over confirmed sales whose buyer named an amount, the one population that makes an
+  average honest (§169 removed an average over two).
+- **Waiting** — the next two sales due, each with its flag, its buyer and its own live clock
+  (§265's `Countdown`), from the very query the table runs for its *Waiting* slice; overdue ones
+  said apart, *worth a reconcile*.
+- **Refused** — *None*, in green, when nothing was: the good news said as news. Otherwise the
+  money, the count, the share of the window, and the buyers' own words counted (*spam 2 ·
+  frozen 1*, from `saidWord`).
+- **Against the period before** — the same length of time just before this window, never for
+  *All*. As a **difference**: the first build printed *+633%* for 22 sales against 3, which is
+  true and says nothing, so `Stat.delta` gained `text` and the tiles print *▲ 19* and *▲ $16.15*.
+
+`features/sales/tiles.tsx` holds what the tiles draw (`Composition`, `Share`, `NextDue`,
+`Reasons`, `periodWords`, `change`). The tiles themselves stay in `SalesPage.tsx`, where
+`test_the_sales_page_says_waiting_too` reads them.
+
+**Verified.** `tsc -b` and `npm run build` clean. Live on :8765, read from the page: *Sales 22
+▲19 · $17.25 agreed · 20 verified · 2 waiting · 0 refused*; *Verified $16.75 ▲$16.15 · 20 of 22
+confirmed · 91% · $0.84 a sale, on average*; *Waiting $0.50 · 2 inside the window* with TG GET at
+`03:26:08` and TG-LioN at `15:27:56`, both ticking; *Refused None*. **Not verified live: pressing
+a tile.** The operator's Chrome window was behind another one, and Chrome had paused the hidden
+tab — a click dispatched into it changed nothing and the next script timed out. The code path
+was read instead (nothing resets the slice; the tooltip wrapper passes clicks through), and it
+is the first thing to look at when the window is in front.

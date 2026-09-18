@@ -17,7 +17,7 @@ database already at `a9d3f1c72e64`); this file's older blocks saying *stopped* a
 Full list and what *done* means: `docs/TODO.md` → *Five things off the running app*.
 
 `[x]` **1.** Window column → a live `HH:MM:SS` clock, the seconds rolling down (Sales, Sold tab, drawer) — §265, and §264 wrote up the evening audit
-`[ ]` **2.** Sales tiles → informative, clickable, the next confirmation as a live clock
+`[x]` **2.** Sales tiles → informative, clickable, the next confirmation as a live clock — §266 (a tile press still to be seen live)
 `[ ]` **3.** Note column → short dated tags, the whole sentence on the hover
 `[ ]` **4.** Start a run with one tick instead of typing the buyer's name (**D90**)
 `[ ]` **5.** Run console → a phone-style chat, short messages, a cartoon vibe, animated

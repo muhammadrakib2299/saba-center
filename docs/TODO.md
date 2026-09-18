@@ -535,7 +535,8 @@ built others". One commit each, in this order; the rest of this file follows aft
   every second; one shared one-second clock drives every countdown on a screen, so the table
   itself does not re-render each second; amber inside the last hour; the ended, blocked and
   overdue branches say what they said; reduced motion gets the numbers without the roll.
-- [ ] **2. The Sales tiles say more, and lead somewhere.** *Sales 22 · 20 confirmed*, *Verified
+- [x] **2. The Sales tiles say more, and lead somewhere.** *Done — SESSION §266; pressing a tile
+  still to be seen live (the browser tab was hidden and paused).* *Sales 22 · 20 confirmed*, *Verified
   $16.75 · 20 sales the buyer confirmed*, *Waiting $0.50 · 2 still inside the window*, *Refused
   $0.00 · no sale in this window was refused*: two tiles repeat one count, the total agreed is on
   none of them, the Waiting tile cannot say *when* the money lands, and a zero costs a sentence.

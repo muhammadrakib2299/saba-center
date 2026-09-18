@@ -21978,3 +21978,41 @@ paragraph. Run over every note line on the laptop, all 61 shapes read short, the
 **Found on the way.** This browser had the Note column switched off in the table's *View* menu
 (`tgsell.table.inventory` → `hidden: ["notes"]`) — plausibly because of the paragraphs. It was
 switched back on to check the change; *View* puts it away again.
+
+## §268 — A run is started with one tick, not the buyer's name typed · 2026-09-18, night
+
+**Asked**, about the sell dialog: *"when user started firstly user need to type the buyer bot
+name, this so disturbing — think another and simple way like user confirm by click a checkbox or
+others, make this simple and fast so user don't feel boring and disturbing"*.
+
+**Read first.** The typed name was checked in one place: `armed = ready && typed === phrase` in
+`SellSelection.tsx`. The server never sees it — `POST /sell/runs` enforces the buyer's
+`live_runs_enabled` and a single-use confirm token minted over exactly the previewed numbers and
+verified against the set the run takes (**B15**). The preview also refetches whenever the window
+regains focus (`refetchOnWindowFocus`), minting a new token over the same set each time.
+
+**What was built (D90).**
+
+- **One tick** that says what it arms — *Sell 9 accounts to TG-LioN | API* over *each is signed
+  out on the buyer's receipt — its session file is deleted, and that cannot be undone* — on a
+  red-tinted card that deepens when ticked. *Start selling 9* stays dead until it is.
+- **Taken back whenever what it named changes** — the buyer, the connected account speaking, the
+  re-offer switch, or the set of numbers the preview will take — and **not** on every preview,
+  which would have unticked it each time the operator glanced at another window.
+- Space ticks it, Enter then starts; it takes the focus when it appears. The consequence is said
+  once, on the tick, instead of in a paragraph above a second control; until a run can go at all
+  the sentence stands alone and faint.
+- The server is untouched: the switch and the token still gate a live run, and
+  `confirmation_phrase` is still sent (nothing asks for it). **D90** records the change; README,
+  API, DECISIONS (D48's third act, the old *typed name stays*), UI-UX (§1 principle 3, the
+  selection bar, the dialog, §9's comparison with the hand sale), WORKFLOWS, PRODUCT, MANUAL-WORK
+  and the schedule-page note in TODO all say *tick* now.
+
+**Also, from checking §265 on screen:** the rolling digits smudged — at twelve pixels a 420ms roll
+with an overshoot kept the seconds in motion nearly half of every second, and a screenshot caught
+two digits in one slot. Seen with the animations paused, the faces were clean, so it was the roll
+and not the layout. Now 300ms in and 220ms out, no overshoot.
+
+**Verified.** `tsc -b` and `npm run build` clean; the docs test green. **Not seen live**: there
+is no sellable stock on this machine (*Active Stock 0*), so the dialog cannot reach the state in
+which the tick is offered. The first import that brings stock shows it.

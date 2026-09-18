@@ -858,7 +858,8 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                     live_blockers[] (a dry run still can), skipped[] (each ticked
                                     account the run will not take, with its reason — the set the
                                     token does not cover), confirm_token?, confirm_expires_at?,
-                                    confirmation_phrase?}. The token is issued over exactly the
+                                    confirmation_phrase?} — the phrase is still sent and no screen asks
+                                    for it since D90 (a tick names the buyer instead). The token is issued over exactly the
                                     accounts `selling.eligible` would take, and the run verifies
                                     it against the same set (B15). Safe mode is not a blocker: a
                                     confirmed run opens the door for its own accounts (D48)

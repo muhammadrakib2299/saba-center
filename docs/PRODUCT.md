@@ -301,7 +301,7 @@ Numbered so code and tests can cite them.
 ## 7. Primary use cases
 
 1. **Sell today's stock at the best price** — filter sellable, see the live buyer × country
-   price matrix, tick the rows, type the buyer's name in the one dialog that asks, watch the
+   price matrix, tick the rows, tick the one box that names the buyer (**D90**), watch the
    run, handle a country-full switch, read the result.
 2. **Take delivery** — point at any local path; import one pair at a time, skip duplicates,
    quarantine broken artefacts, and finish with a **report modal**.

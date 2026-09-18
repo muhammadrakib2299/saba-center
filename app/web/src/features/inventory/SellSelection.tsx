@@ -15,7 +15,17 @@
  * Safe mode stays on. A live run opens the door for exactly the accounts confirmed here,
  * one at a time, for as long as each is being sold — the same account-scoped window a
  * hand-sale uses (**D48**) — so what stands between a reviewed dry run and a sale is the
- * buyer's live-runs switch, the token, and the buyer's name typed here.
+ * buyer's live-runs switch, the token, and one tick here that names the buyer and the count.
+ *
+ * **One tick, not a typed name** (**D90**, 2026-09-18, the operator: *"firstly user need to
+ * type the buyer bot name, this so disturbing … confirm by click a checkbox … simple and
+ * fast"*). The typed name was only ever checked here, in the browser; what the server enforces
+ * is the buyer's switch and a single-use token over exactly the numbers previewed, and both
+ * stand. The tick says what it arms — *Sell 9 accounts to TG-LioN | API*, and that each is
+ * signed out on the buyer's receipt — and it is taken back whenever the buyer, the account
+ * that speaks or the set of numbers changes, so it can never arm a run it did not describe.
+ * The hand sale made the same trade in 2026-08 for the same reason: the first operator to meet
+ * a typed phrase typed `RG GET` for `TG GET` — a phrase buys a retry, not care.
  *
  * **One dialog, one deliberate act, no rehearsal step.** This used to be three: a page of
  * explanation with a *Dry run* button beside *Start selling*, then a
@@ -48,7 +58,6 @@ import {
   Field,
   Modal,
   cx,
-  inputClass,
   money,
   problemOf,
   selectClass,
@@ -86,9 +95,9 @@ export function SellSelectionModal({
      and can hand over an account that is already gone. */
   const [retryTried, setRetryTried] = useState(false);
   const retryId = useId();
-  //: What the operator has typed to arm the run. Reset whenever the buyer changes, so a
-  //: name typed for one buyer can never arm a run against another.
-  const [typed, setTyped] = useState("");
+  //: The one deliberate act: a tick that names the buyer and the count. Taken back whenever
+  //: what it named changes (below), so a tick given for one run can never arm another.
+  const [confirmed, setConfirmed] = useState(false);
   const confirmId = useId();
 
   const buyers = useQuery({ queryKey: ["buyers", true], queryFn: () => api.buyers(true) });
@@ -117,11 +126,10 @@ export function SellSelectionModal({
     if (!buyer && sellable.length) setBuyer(sellable[0].key);
   }, [sellable, buyer]);
 
-  // A name typed for one buyer must never arm a run against another. Nor may a re-offer
-  // agreed for one buyer's numbers carry over to the next — "already offered" is a fact
-  // about a *pair*, so the answer to it cannot outlive the buyer it was given for.
+  // A re-offer agreed for one buyer's numbers must not carry over to the next — "already
+  // offered" is a fact about a *pair*, so the answer to it cannot outlive the buyer it was
+  // given for.
   useEffect(() => {
-    setTyped("");
     setRetryTried(false);
   }, [buyer]);
 
@@ -190,10 +198,18 @@ export function SellSelectionModal({
   const ready =
     !!data && blockers.length === 0 && data.count > 0 && liveBlockers.length === 0
     && !!data.confirm_token;
-  /** The deliberate act: the buyer's own name, typed. `ready` says the run *could* go; this
-   *  says somebody meant it. Both, or the button stays dead. */
-  const phrase = data?.confirmation_phrase ?? null;
-  const armed = ready && (!phrase || typed.trim() === phrase);
+  /** The deliberate act: the tick. `ready` says the run *could* go; this says somebody meant
+   *  it. Both, or the button stays dead. */
+  const armed = ready && confirmed;
+  /* Taken back whenever what it named changes: another buyer, another account speaking, the
+     re-offer switched, or the numbers the preview will take. Not on every preview — the preview
+     refetches when the window regains focus and mints a fresh token each time, over the same
+     set, and a tick that vanished whenever the operator glanced at another window would be a
+     tick that has to be given twice. */
+  const namedSet = `${buyer}|${sellerPhone}|${retryTried}|${(data?.candidates ?? []).join(",")}`;
+  useEffect(() => setConfirmed(false), [namedSet]);
+  const buyerName = data?.display_name ?? buyer;
+  const count = data?.count ?? phones.length;
 
   return (
     <>
@@ -213,13 +229,13 @@ export function SellSelectionModal({
               title={
                 ready
                   ? armed
-                    ? `Sell ${data?.count ?? phones.length} account(s) to ${data?.display_name ?? buyer}.`
-                    : `Type “${phrase}” below to arm this.`
+                    ? `Sell ${count} account(s) to ${buyerName}.`
+                    : "Tick the box above to confirm."
                   : liveBlockers[0] ?? blockers[0] ?? "Working out what can be sold"
               }
               onClick={() => start.mutate()}
             >
-              Start selling
+              {ready ? `Start selling ${count}` : "Start selling"}
             </Button>
           </>
         }
@@ -405,43 +421,51 @@ export function SellSelectionModal({
             </ul>
           ) : null}
 
-          {/* ---- the consequence, said once -------------------------------- */}
-          <p className={cx("text-sm leading-relaxed", ready ? "text-bad" : "text-faint")}>
-            Each account {data?.display_name ?? "the buyer"} takes is archived and{" "}
-            <span className={ready ? "font-medium" : undefined}>signed out permanently</span> —
-            its session file is deleted and that cannot be undone. The buyers will not pay while
-            our session is still live on the number. Stop after the current account at any time
-            from the console.
-          </p>
-
-          {/* ---- the deliberate act, where the list it guards already is -----
-              It used to be a second modal stacked on this one, repeating the count, the worth
-              and this warning before asking the same question. The operator read all three
-              twice and pressed the same button twice — and a warning shown twice is a warning
-              read once. The typing stays (the run is the only irreversible thing here, D48 /
-              UI-UX §9); the second reading does not. */}
-          {ready && phrase && (
-            <div className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2.5">
-              <label
-                htmlFor={confirmId}
-                className="mb-1.5 block text-sm font-medium text-bad"
-              >
-                Type “{phrase}” to sell {data?.count} account{data?.count === 1 ? "" : "s"}
-              </label>
+          {/* ---- the consequence and the deliberate act, in one place ----------
+              The consequence is said once, on the tick that accepts it — not in a paragraph
+              above a second control. Space ticks it, Enter then starts: two keys from the
+              keyboard, two clicks from the mouse. Until the run can go at all, the sentence
+              stands alone and faint, so what a tick would mean is readable before it is
+              offered. */}
+          {ready ? (
+            <label
+              htmlFor={confirmId}
+              className={cx(
+                "flex cursor-pointer items-start gap-2.5 rounded-[8px] border px-3 py-2.5 transition-colors",
+                confirmed
+                  ? "border-bad bg-bad-soft"
+                  : "border-bad-line bg-bad-soft/50 hover:bg-bad-soft",
+              )}
+            >
               <input
                 id={confirmId}
+                type="checkbox"
                 autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                className={inputClass}
-                value={typed}
-                placeholder={phrase}
-                onChange={(event) => setTyped(event.target.value)}
+                className="mt-[2px] h-4 w-4 shrink-0 cursor-pointer accent-[var(--c-bad)]"
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && armed && !start.isPending) start.mutate();
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  if (!confirmed) setConfirmed(true);
+                  else if (armed && !start.isPending) start.mutate();
                 }}
               />
-            </div>
+              <span className="text-sm leading-snug">
+                <span className="font-medium text-ink">
+                  Sell {count} account{count === 1 ? "" : "s"} to {buyerName}
+                </span>
+                <span className="mt-0.5 block text-muted">
+                  Each is signed out on the buyer&apos;s receipt — its session file is deleted,
+                  and that cannot be undone. Stop after any account from the console.
+                </span>
+              </span>
+            </label>
+          ) : (
+            <p className="text-sm leading-relaxed text-faint">
+              Each account {data?.display_name ?? "the buyer"} takes is signed out on its
+              receipt — its session file is deleted, and that cannot be undone.
+            </p>
           )}
         </div>
       </Modal>

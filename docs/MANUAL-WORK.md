@@ -74,7 +74,7 @@ and consent that does not have to be given at the moment of selling.
   building on.
 - **The schedule page (item 12 of the gap review) moves consent earlier and bounds it.** A plan
   names the buyer, the countries, the most accounts, a floor price and a window, and is armed by
-  typing the buyer's name, as a live run is today. At fire time every guard a manual run checks
+  one tick that names the buyer, as a live run is since **D90**. At fire time every guard a manual run checks
   is checked again, and the confirm token is minted through the same code path. The person
   decides *what may be sold, to whom, and for no less than what*; the app decides *when*. It
   cannot fire while the vault is locked (item 2).

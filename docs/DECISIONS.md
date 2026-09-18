@@ -881,7 +881,7 @@ crash or no crash. Settlement is unchanged: it still asks `safety.active(phone)`
 without a window. What makes the run a deliberate act is everything upstream of the window: the
 buyer's live-runs switch (typed name on the Buyers page, reset by any marker change — **C1**),
 the confirm token issued over exactly this set (**B15**), and the buyer's name typed again in
-the sell modal. Three acts, all in the app, none of them an environment variable.
+the sell modal — a tick naming the buyer and the count since **D90**. Three acts, all in the app, none of them an environment variable.
 
 **What `TGSELL_SAFE_MODE` means now.** The *middle* rung of three. Since §106 the baseline
 resolves **database override → `TGSELL_SAFE_MODE` → `True`**, and the operator moves it from
@@ -1030,7 +1030,8 @@ count, the worth and the warning and asked for the buyer's name. The operator re
 three facts twice and pressed the same button twice, and said the double stop was disturbing
 the work. It was — and worse: **a warning shown twice is a warning read once.**
 
-**The typed name stays.** It is the guard on the only irreversible thing this app does
+**The typed name stays** *(superseded by **D90**, 2026-09-18: a tick that names the buyer and
+the count)*. It is the guard on the only irreversible thing this app does
 (**D48**, UI-UX §9). It now sits in the dialog that already lists what it is guarding, in a red
 panel directly above the button it arms.
 
@@ -2761,3 +2762,34 @@ decision a person makes once, knowingly — the audit's own words: *a destructiv
 
 **Reconsider if:** a buyer turns out to want accounts **un**cleared (their registration chats,
 say) — then the switch needs an exception per buyer, which is the per-buyer policy after all.
+
+### D90 — A run is armed by one tick that names the buyer and the count, not by typing the buyer's name
+
+*2026-09-18, §268. Asked by the operator: "when user started firstly user need to type the buyer
+bot name, this so disturbing — think another and simple way like user confirm by click a checkbox
+… make this simple and fast so user don't feel boring and disturbing".*
+
+**The rule.** The sell dialog's deliberate act is a checkbox that says what it arms — *Sell 9
+accounts to TG-LioN | API · each is signed out on the buyer's receipt; its session file is
+deleted, and that cannot be undone* — and **Start selling** is dead until it is ticked. The tick
+is taken back whenever what it named changes: the buyer, the connected account speaking, the
+re-offer switch, or the set of numbers the preview will take. Space ticks it, Enter then starts.
+
+**Why the guard is not weaker where it counts.** The typed name was checked only in the browser.
+What the server enforces — and still does, unchanged — is **D48**'s first two acts: the buyer's
+own live-runs switch, and a single-use confirm token minted over exactly the numbers the preview
+named and verified against the numbers the run takes (**B15**). The third act was a browser
+convention, and it stays a deliberate, named one: the tick names the buyer and the count, sits on
+the sentence that says the account is destroyed, and cannot outlive the set it described.
+
+**Why a tick and not a phrase.** The hand sale made this trade in August for the reason recorded
+in UI-UX §9: the first operator to meet a typed phrase typed `RG GET` for `TG GET`. A phrase
+produces a retry, not care, and it was the one step in selling the operator called disturbing.
+
+**Not changed.** `confirmation_phrase` is still in the preview's answer (a contract; nothing asks
+for it now). *Clear all data*, *Sign out* and the other single-account destroyers keep their own
+dialogs.
+
+**Reconsider if:** a run is ever started by a mis-tick — then a press-and-hold on *Start
+selling* is the next step up, not the typed name back.
+

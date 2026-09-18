@@ -263,7 +263,7 @@ tick rows on Inventory → Sell → one dialog
             confirm_token bound to exactly that set                          [B15]
         ▼  the dialog states the loss in plain words, once
    "Each account TG-Lion takes is archived and signed out permanently — its session
-    file is deleted and that cannot be undone."      type the buyer name, just below
+    file is deleted and that cannot be undone."      one tick naming buyer + count [D90]
         ▼  POST /sell/runs {..., confirm_token}
    refused unless: seller authorised · peer pinned and matching (B13) ·
                    buyer.live_runs_enabled · token valid and matching the

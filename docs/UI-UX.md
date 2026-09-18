@@ -13,7 +13,8 @@ one irreversible button feel deliberate. Everything else is subtraction.
    reserved for meaning — green `sold`, amber `unknown`/pending/stale, red `failed`/
    destructive, grey `held`. If everything is coloured, the red button stops meaning anything.
 3. **Destructive actions look different and cost more.** Red, separated from safe actions, and
-   above a threshold they require typing the buyer's name.
+   above a threshold they require one deliberate act that names what it destroys — a tick
+   reading *Sell 9 accounts to TG-LioN | API* (**D90**; a typed name until 2026-09-18).
 4. **Every screen states what it is showing — in the working area, not the title bar.**
    "107 sellable · filtered to TH · 21 shown · prices 4 min old" beats an unlabelled table. The
    predecessor hid history behind a config date (**C8**) — never again.
@@ -554,7 +555,8 @@ that belong to that view: a poll must never tick back a row the operator has jus
 `placeholderData` keeps the previous page on screen while the next one loads, so seeding from it
 would tick numbers nobody is looking at. Ticking is not a decision — nothing on the selection
 bar acts without a further click, and *Sell* still passes the buyer's live-runs switch, a
-server-issued token over the exact set, and the buyer's name typed out (**D48**).
+server-issued token over the exact set, and a tick naming the buyer and the count (**D48**,
+**D90**).
 
 Beside the count, the bar says what the ticks have in common — *ready to sell*, or *N cannot be
 sold yet* the moment a blocked row is ticked by hand — because a count the page produced with no
@@ -1067,8 +1069,11 @@ buyer, a full country, a dead exit), and why a *failed* run failed.
 this can run:"*, or *"Nothing can run yet"* when even a preview is impossible — the modal used
 to paint both as "this run cannot start" and send the operator away from the button that was
 the next step. Ticked accounts that will not go are named with their reasons, not counted.
-**Start selling** is armed by the buyer's name typed in the panel above it (§9: a run destroys
-a batch, so the phrase is proportionate). Safe mode is not mentioned, because it is not a
+**Start selling** is armed by **one tick** that says what it arms — *Sell 9 accounts to
+TG-LioN | API · each is signed out on the buyer's receipt* — and is taken back whenever the
+buyer, the account speaking or the set of numbers changes (**D90**, 2026-09-18, §268: the
+operator found typing the buyer's name *"so disturbing"*). Space ticks it and Enter then
+starts; the button reads *Start selling 9*. Until then the phrase was typed here. Safe mode is not mentioned, because it is not a
 precondition — a confirmed run opens the door for its own accounts only (**D48**).
 
 The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's
@@ -2294,8 +2299,9 @@ unconditionally and fired it from an always-armed footer button with no confirma
 all — while the *automated* path made you type the buyer's name. The sign-out is a choice
 now, defaulted from the buyer's own `requires_sign_out`, and destroying a credential asks.
 
-**It asks with yes/cancel, not a typed phrase**, and the difference from a run is
-deliberate. A run destroys a batch chosen by a filter, so typing the buyer's name is
+**It asks with yes/cancel, not a typed phrase**, and the difference from a run was
+deliberate until **D90** (2026-09-18), when a run's phrase became a tick for the same reason
+given here. A run destroys a batch chosen by a filter, so typing the buyer's name is
 proportionate: it is the only moment anyone reads the list. A hand-sale is one account the
 operator picked, is looking at, and whose number is printed in the dialog — the phrase there
 bought no safety and cost real friction. The first operator to meet it typed `RG GET` for

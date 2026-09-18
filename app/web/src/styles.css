@@ -899,11 +899,14 @@
     align-items: center;
     justify-content: center;
   }
+  /* Short, and the old digit leaves first. The first cut rolled for 420ms with an overshoot, so
+     the seconds were in motion nearly half of every second and read smudged at twelve pixels;
+     the new digit now settles in 300ms and the old one is gone in 220. */
   .roll-in {
-    animation: roll-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+    animation: roll-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
   .roll-out {
-    animation: roll-out 420ms cubic-bezier(0.45, 0, 0.7, 1) both;
+    animation: roll-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
   }
   @keyframes roll-in {
     from {

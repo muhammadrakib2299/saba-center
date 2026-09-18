@@ -552,12 +552,20 @@ built others". One commit each, in this order; the rest of this file follows aft
   *2FA reset → 25 Sep*, *Cleared · 3 chats*, *TG-LioN: duplicate* — with the whole sentence on
   the hover; a line the operator typed is shown as typed, two lines at most. The note itself is
   not rewritten: the edit box and the drawer still carry every word.
-- [ ] **4. Starting a run is one tick, not a typed name.** The buyer's name typed into the dialog
+- [x] **4. Starting a run is one tick, not a typed name.** *Done — SESSION §268, **D90**; not
+  seen live (no sellable stock to open it on).* The buyer's name typed into the dialog
   is the third of **D48**'s three acts, and it is checked only in the browser — the server's
   guards are the buyer's live-runs switch and the one-use token over exactly these numbers, and
   both stay. **Done:** a checkbox that says what it arms (*Sell N accounts to the buyer — each is
   signed out on the buyer's receipt*), unticked again whenever the buyer, the account or the set
   changes, then *Start selling*. **D90** records the change.
+- [ ] **6. The Inventory tabs say which one is open.** *Asked mid-build:* "Active Stock 0 ·
+  2FA Waiting 12 · Sold 83 · Frozen 11 · Dead 2251 · Duplicate 3 · Set aside 2 · All — add all of
+  them like active tab button, right now confusing which tab I am, make it more modern UI and add
+  little animation". Today the open tab differs from the rest only by its ink and its count's
+  tint. **Done:** every tab a button, the open one on a raised pill that slides to the tab you
+  pick, the count in the tab's own tone; built before item 5 because it is small and on the
+  screen the operator works in.
 - [ ] **5. The run console is a phone.** Today it is a table of stages, four boxes of state and a
   transcript of raw bot text (a TG-LioN receipt alone is six lines). **Done:** the run's accounts
   as a strip of stickers with a paper plane flying to the one in flight; the conversation drawn on
@@ -660,7 +668,7 @@ schedule page, last and largest.
   long the vault stays open before this is built. *(`sell_runs.sold` is kept up to date since
   §257, so the page's *sold today* can read it — or `booked_by_run`, which counts the
   hand-overs.)* The note below, built to the shape it settles: consent moved
-  earlier and bounded, a mandatory floor price, armed by typing the buyer's name, every guard a
+  earlier and bounded, a mandatory floor price, armed by one named tick (**D90**), every guard a
   manual run checks re-checked at fire time and the confirm token minted then, one line per plan
   saying why it will or will not fire, sold-today against the cap, the last fire linked to its
   run, and a kill switch.
@@ -801,7 +809,8 @@ All three then do one thing: pick stock → offer to the buyer → stop at a cap
 **A plan carries:** buyer · countries (optional) · **a floor price, mandatory** · how many per
 fire · a total cap · an expiry · which connected account talks.
 
-**Arming is the deliberate act** — the buyer's name typed once, as the run modal asks for it.
+**Arming is the deliberate act** — one tick naming the buyer and the bounds, as the run modal
+asks for it since **D90**.
 
 **At fire time** the server re-checks every guard a manual run checks and refuses on any of:
 a price older than `DEFAULT_MAX_AGE` (6h — the limit routing already enforces), an

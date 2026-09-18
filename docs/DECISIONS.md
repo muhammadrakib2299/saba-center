@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-61 migrations, schema head `473c16eecb5b`; the test count is in `README.md`.
+62 migrations, schema head `6e2156a08d53`; the test count is in `README.md`.
 
 ---
 
@@ -2697,3 +2697,35 @@ migration's own statement beside the service and requires them to agree.
 
 **Reconsider if:** a screen needs a run's tally *as it stood when the run ended* — that is the
 `run.finished` audit row's `counts`, which is kept, not the run row.
+
+### D88 — An unreachable account is retried by the app and proposed to a person once
+
+*2026-09-18, §260. The manual-work audit's item 3 (§255).*
+
+**The rule.** *Unreachable* — a dial that never reached Telegram's answer — is a fact about the
+network (**D41**), so retrying it is the app's job; *dead* is a verdict about the account, and an
+unreachable account may be alive, so that stays a person's. The app retries on a ladder — a fresh
+exit and a re-verify 1 h after a miss, then 3, 6, 12 h, then daily, for fourteen days from the
+streak's start — and after **seven days and three real attempts** puts the accounts still in the
+pool to a person **once**, as one list with the evidence and one button.
+
+**Why a streak with columns of its own.** It has three writers — verification (a miss starts or
+extends it, any answer clears it), the re-proxy (no working exit moves the clock and charges
+nothing), and the ladder (queueing a try moves the clock) — so it is not re-derived from
+`verify_result` (**D86**).
+
+**Why "real attempts".** A week in which the provider's pool was down is not evidence about the
+account. Only dials that went through an exit and got no answer count.
+
+**Why the hand-dead ones are retried.** On the laptop every account stuck at *unknown* — 86 — had
+been marked dead by hand ahead of any verdict; on the other machine 240 were, and 126 of those were
+later refused by Telegram (right) while the rest were never answered. Telegram's own *alive*
+clears a hand-dead fate (**D69**), so retrying them inside the same fourteen days can only recover
+stock; they are not proposed, because somebody has already decided them.
+
+**What it costs.** One `reproxy_and_verify` per account per try, at most twenty queued a pass. On
+the laptop's own data the first passes queue 87 — the 86 and one more.
+
+**Reconsider if:** Telegram rate-limits verification across the installation (one `api_id` is
+shared by the stock, **V5**) — the ladder is the first thing to slow down, not the operator's own
+*Verify now*.

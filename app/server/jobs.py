@@ -173,6 +173,16 @@ JOBS: tuple[Job, ...] = (
         "already ran itself. One task per account; nothing dials here.",
     ),
     Job(
+        kind="unreachable_sweep",
+        every=timedelta(hours=1),
+        payload={},
+        needs_vault=True,
+        description="Retry the accounts Telegram could not be reached for (§260): a fresh exit "
+        "and a re-verify for each whose wait is up — 1h after a miss, then 3h, 6h, 12h, daily — "
+        "for fourteen days. After a week the ones still in the pool are proposed to a person "
+        "once, as one decision; nothing is marked dead here. One task per account.",
+    ),
+    Job(
         kind="possession_sweep",
         every=timedelta(hours=1),
         payload={},

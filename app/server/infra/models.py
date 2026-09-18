@@ -411,6 +411,20 @@ class Account(Base):
     imported_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     last_verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     verify_result: Mapped[str | None] = mapped_column(String(24))
+    unreachable_since: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """The first dial of the current streak that never reached Telegram's answer (§260).
+
+    Set by the first ``unreachable`` verification and kept by the ones after it; **any** answer
+    from Telegram — alive, dead, banned, a password — ends the streak and clears all three of
+    these. A streak is a fact with several writers (verification, the re-proxy, the ladder), so
+    it has columns of its own rather than being re-derived from ``verify_result`` (**D86**)."""
+    unreachable_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """Dials in the streak that went through an exit and did not get an answer. A fresh exit
+    that finds no working exit at all is the network's miss and does not count — this is the
+    evidence the proposal to mark an account dead rests on."""
+    unreachable_last_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """The last try in the streak — a dial, a fresh exit that found none, or the ladder queueing
+    one. What the ladder's back-off counts from."""
     other_sessions: Mapped[int | None] = mapped_column(Integer)
     """How many authorizations besides ours were live at the last verification.
 

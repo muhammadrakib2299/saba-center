@@ -280,7 +280,18 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if account is None:
             raise NotFoundError(f"No account with the number {phone}.")
         if account.availability is Availability.SOLD:
-            raise ConflictError("A sold account is terminal and is never re-verified.")
+            # An answer too, since §260: raising here was retried twice more into a dead task —
+            # eleven of them on the operator's laptop at 07:31 on 2026-09-18, a *Verify* over a
+            # selection that held sold rows. The door refuses that now (§258); this is for work
+            # queued before it, or before the account sold.
+            log.info("verify.sold", phone=phone)
+            return VerificationReport(
+                phone,
+                "sold",
+                account.liveness.value,
+                account.availability.value,
+                "A sold account is terminal and is never re-verified.",
+            )
         if not account.dialable:
             # An answer, not a failure (§258). `build_credential` below raised this sentence,
             # and the worker retried it twice more into a dead task — 81 failed attempts for 27
@@ -380,6 +391,11 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             # Never demote. A network failure is not a fact about the account.
             account.verify_result = VerifyOutcome.UNREACHABLE.value
             account.updated_at = utcnow()
+            # …but it is a fact about the *streak*, which the ladder retries by and the
+            # proposal to mark the account dead rests on (§260). The first miss starts it.
+            account.unreachable_since = account.unreachable_since or account.updated_at
+            account.unreachable_attempts = (account.unreachable_attempts or 0) + 1
+            account.unreachable_last_at = account.updated_at
             audit.record(
                 session,
                 action="account.verify_unreachable",
@@ -404,6 +420,10 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         from .proxies import record_dial_success
 
         record_dial_success(session, account.proxy_id)
+        # Telegram answered, whatever it said: the streak is over (§260).
+        account.unreachable_since = None
+        account.unreachable_attempts = 0
+        account.unreachable_last_at = None
 
         liveness, availability = OUTCOME_MAP[result.outcome]
         previous = account.availability

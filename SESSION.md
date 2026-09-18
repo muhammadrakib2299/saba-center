@@ -21512,3 +21512,70 @@ again after the every-look change: 65 passed. `tsc -b`, `npm run build` clean.
 
 **Takes effect** when the app restarts; the 8 cuts here stay open until the bell's notice is read or
 their prices come back.
+
+## §260 — An unreachable account is retried by the app and proposed to a person once · 2026-09-18
+
+**Asked.** The audit's item 3 (`docs/MANUAL-WORK.md`): *a retry ladder (fresh exit, back-off, a
+daily re-verify); after a set time, one proposal — "these N have been unreachable for D days
+through working exits; mark them dead?"* — retries automatic, the verdict a person's.
+
+**Read first.** On the other machine: 482 *unreachable* verifications in eleven days, 96 accounts at
+*unknown*, **240 unverified accounts marked dead by hand** ahead of any verdict (126 later refused
+by Telegram, 98 never answered). On this laptop, 2026-09-18: all **86** accounts at *unknown* are
+that shape — marked dead by hand, never answered, each with credentials and an exit. The import
+retries an unreachable account once (**D43**); after that the only recovery was the *Fresh exit ·
+N* button, and nothing ever proposed a decision.
+
+**What was built (D88).**
+
+- **The streak** — `accounts.unreachable_since`, `unreachable_attempts`, `unreachable_last_at`
+  (migration `6e2156a08d53`). Verification starts or extends it on an `unreachable` dial and clears
+  all three on **any** answer from Telegram. The re-proxy, finding no working exit at all, moves
+  the clock and charges no attempt — the provider's outage is not evidence about the account.
+  Columns of their own because the fact has three writers (**D86**).
+- **The ladder** — `services/unreachable.py`, run by the hourly `unreachable_sweep` job (the
+  *Housekeeping* lane, `needs_vault`): for each account in a streak whose wait is up — **1 h** after
+  a miss, then **3, 6, 12 h**, then **daily** — for **14 days** from the streak's start, one
+  `reproxy_and_verify`, at most 20 a pass, never beside a verify or re-proxy already queued. It
+  takes accounts in the pool and those **marked dead by hand** (a late *alive* clears that fate,
+  **D69**), and never a sold, offered, frozen, banned, waiting or duplicate one, a `locked_2fa` one,
+  or a row with no credentials. Site Settings → Workers → *Keep asking about accounts Telegram
+  could not be reached for*, **on** by default: it only ever asks Telegram.
+- **The proposal** — accounts still in the pool after **7 days and 3 real attempts**.
+  `GET /accounts/unreachable:proposal` carries the evidence per account (since, attempts, last try,
+  the exit as `host:port`); `POST /accounts/unreachable:mark-dead` checks every number against the
+  proposal again at the moment it is pressed, sets aside as `dead` with the evidence in the note,
+  and skips — with the reason — one Telegram answered in the meantime. The bell carries one notice,
+  `unreachable_week`, linking to `/inventory?review=unreachable`; Inventory carries one banner and a
+  review dialog (`features/inventory/UnreachableReview.tsx`).
+
+**Rehearsed on a copy of the live database** (the app's own upgrade path, on a copy taken with the
+SQLite backup API): **89** accounts given a streak — 88 set aside as dead, 1 waiting; attempts 1–4
+(2, 44, 41, 2); ages 0–10 days, most 8–10. **The ladder would queue 87** (20 a pass, so a
+little over four hours to go round once); **the proposal is empty** — every account in a streak
+here is already set aside, so on this machine the ladder can only put numbers back. The first
+draft of the backfill also gave **28 sold** accounts a streak — their last dial had been
+unreachable, and a sold account is never dialled again, so nothing could ever have ended it. The
+backfill leaves sold rows out.
+
+**Found beside it, in `run.logs`.** At 07:31 today **eleven `verify_account` tasks died on sold
+accounts**, three attempts each: *"A sold account is terminal and is never re-verified."* — a
+*Verify* over a selection that held sold rows. §258 already refuses that at the door; the
+verification and the re-proxy now **answer** `sold` instead of raising, so work queued before the
+door, or before the account sold, finishes once.
+
+**Also observed, not caused here.** `run.logs` shows the app stopped at 09:04 and started at 09:05,
+applying §257's `473c16eecb5b` to the live database, then shut down cleanly six seconds later. The
+live database is at `473c16eecb5b`; `6e2156a08d53` runs on the next start.
+
+**Tests.** `test_an_unreachable_account_is_retried_and_proposed_once.py`, **23**, collected against
+a module that did not exist: the streak starting, counting and ending on any answer; the network's
+miss charging nothing; the ladder's waits, its de-duplication, its fourteen days, the hand-dead
+accounts it takes and the five kinds of row it leaves alone; the switch; the proposal and three
+reasons a row is not in it; the bell's notice; the evidence on the route; the mark; and a number
+that answered between the list and the button. Plus one in §258's file: a verify or re-proxy
+reaching a sold account answers without dialling. `tsc -b` and `npm run build` clean.
+
+**Documents.** `docs/API.md`, `docs/DATABASE.md` (the three columns), `docs/WORKFLOWS.md` (the
+ladder after the import's one retry), `docs/env.md` (`TGSELL_RETRY_UNREACHABLE_ACCOUNTS`),
+`docs/DECISIONS.md` **D88**, `docs/MANUAL-WORK.md`, `docs/TODO.md`.

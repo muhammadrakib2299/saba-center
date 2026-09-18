@@ -399,6 +399,22 @@ POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreach
                                  is the unreachable accounts a fresh exit can help — not sold,
                                  not `offered`, not without API credentials (§258) — and
                                  `stats.unreachable` counts exactly it
+GET    /accounts/unreachable:proposal   the one question the retry ladder puts to a person
+                                 (§260): the accounts still in the pool whose dials have not
+                                 reached Telegram's answer for 7 days and 3 real attempts. →
+                                 {days, min_attempts, accounts[{phone, phone_masked,
+                                 country_iso, country_name, availability, since, attempts,
+                                 last_at, exit, exit_health}]} — the evidence, per account;
+                                 `exit` is `host:port`, never the credential. Accounts already
+                                 marked dead by hand are not listed: they are decided, and the
+                                 hourly `unreachable_sweep` keeps asking Telegram about them
+POST   /accounts/unreachable:mark-dead  {phones[]} → {marked, skipped[{phone, reason}]}. The
+                                 answer to the proposal: each number is checked against it
+                                 again **now**, so one Telegram answered in the meantime is
+                                 skipped with the reason rather than filed dead from a list a
+                                 minute old. Marked ones are set aside as `dead` with the
+                                 evidence in `notes` — reversed like any fate, or by a later
+                                 sign-in (**D69**). Needs `inventory.write`
 GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
                                  by_country, twofa_gap, stale, country_ambiguous, unreachable,
                                  sellers_ready, open_quarantine, imports}. `by_liveness` is the

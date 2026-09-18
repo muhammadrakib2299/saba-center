@@ -164,6 +164,28 @@ has the **Fresh exit** button, and turning the nightly sweep into a re-proxy pas
 that guard exists to prevent. While a retry is queued the report counts the account under
 `retrying` — neither a settled verdict nor "waiting" — and the scan is not `done`.
 
+**After the import's one retry, the ladder (§260, D88).** An account left *unreachable* is in a
+**streak** — `unreachable_since`, `unreachable_attempts`, `unreachable_last_at`, written by
+verification and cleared by any answer from Telegram — and the hourly `unreachable_sweep` gives it a
+fresh exit and a re-verify when its wait is up:
+
+```
+miss 1 ──1h── miss 2 ──3h── miss 3 ──6h── miss 4 ──12h── miss 5 ──24h── … daily, for 14 days
+                                          │
+                   7 days and 3 real attempts, still in the pool
+                                          ▼
+          one proposal: "these N have not answered for a week — mark them dead?"
+```
+
+A fresh exit that finds **no** working exit is the provider's miss: the clock moves, the attempt
+count does not, because that count is the evidence the proposal rests on. The ladder retries an
+account already marked dead **by hand** too — a late *alive* clears that fate and puts the number
+back (**D69**) — but never a sold, offered, frozen, banned, waiting or duplicate one, and never a
+row with no credentials. The proposal is a banner on Inventory and a notice in the bell; its one
+button checks every number again at the moment it is pressed. *Keep asking about accounts Telegram
+could not be reached for* (Site Settings → Workers) turns the ladder off; the *Fresh exit* button
+stays either way.
+
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,
 which outlives the row. Re-delivering the folder re-imports the number and asks again — the

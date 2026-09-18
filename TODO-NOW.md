@@ -50,8 +50,11 @@ handler into another file's process — fixed
 `[x]` **3 · A price drop closes itself** (item 7) — §259: on recovery (asked on every look),
 a short list on a whole one, and reading the bell's notice acknowledges its alerts. The 8 open
 here are real cuts, still below where they fell from. `NoticeOut` now carries `phones` too
-`[~]` **4 · Unreachable accounts are retried by the app, and proposed once** (item 3)
-`[ ]` **5 · Clearing as a switch, not a chore** (item 5) — one installation-wide setting, off
+`[x]` **4 · Unreachable accounts are retried by the app, and proposed once** (item 3) — §260,
+D88: a streak on the account, the hourly ladder (1 h → daily, 14 days), one proposal after 7 days
+and 3 real attempts. Rehearsed here: 89 streaks, 87 retried, 0 proposed (all already hand-dead).
+Plus: a verify that reaches a sold account answers instead of dying (11 died at 07:31 today)
+`[~]` **5 · Clearing as a switch, not a chore** (item 5) — one installation-wide setting, off
 `[ ]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243)
 `[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the
 Claude Design connection is down this session)
@@ -61,6 +64,11 @@ Claude Design connection is down this session)
 
 `[!]` **Still the operator's:** the vault's lifetime (goes with the schedule page), and why 282
 dead accounts were set aside on 2026-09-15 on the other machine (MANUAL-WORK.md item 8).
+
+`[!]` **The app was stopped at 09:04 UTC and started at 09:05**, which ran §257's migration
+`473c16eecb5b` on the live database (rehearsed first), then shut down cleanly six seconds later.
+It is **stopped** now. The next start runs the migrations committed after it — take a snapshot
+first if you want to compare, and unlock the vault afterwards.
 
 ---
 

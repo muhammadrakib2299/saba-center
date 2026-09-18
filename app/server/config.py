@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     #: sale needs, it is reversible until the seventh day (`cancel_cloud_password_reset`),
     #: and the alternative is stock sitting in a worklist nobody gets to.
     clear_cloud_passwords_automatically: bool = True
+    #: Retry an account Telegram could not be reached for, on a ladder, and propose it to a
+    #: person once after a week (§260). On: it only ever asks Telegram — a late *alive* puts
+    #: the number back (D69) — and marks nothing dead by itself.
+    retry_unreachable_accounts: bool = True
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
     backup_interval_seconds: int = 3600

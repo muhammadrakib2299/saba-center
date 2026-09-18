@@ -288,6 +288,30 @@ def collect(session: Session) -> list[dict]:
         )
 
     # -- work waiting on a person -------------------------------------------
+    # The one question the unreachable ladder puts to a person (§260): a week of misses
+    # through fresh exits, still in the pool. One notice for all of them — the decision is one
+    # decision — naming the numbers, and the Inventory screen that answers it.
+    from . import unreachable
+
+    week = unreachable.proposal(session, now=now)
+    if week:
+        days = unreachable.PROPOSE_AFTER.days
+        out.append(
+            Notice(
+                key="unreachable_week",
+                severity="warning",
+                title="Accounts Telegram has not answered for a week",
+                detail=(
+                    f"{len(week)} account(s) have not reached Telegram in {days} days of "
+                    "retries through fresh exits. Decide whether they are dead — nothing is "
+                    "marked without you."
+                ),
+                to="/inventory?review=unreachable",
+                count=len(week),
+                phones=_unique(account.phone for account in week),
+            )
+        )
+
     needs_attention = session.scalars(
         select(Offer.account_phone)
         .where(Offer.state == OfferState.NEEDS_ATTENTION)

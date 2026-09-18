@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import json
 
-from ..domain.errors import ConflictError
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability
 from ..infra.db import session_scope, utcnow
@@ -50,13 +49,14 @@ async def reproxy_and_verify(
     """Rotate an unreachable account onto a fresh reachable exit, then verify it."""
     with session_scope() as session:
         account = inventory.get_account(session, phone)
-        if account.availability is Availability.SOLD:
-            raise ConflictError("A sold account is terminal and is never re-proxied.")
+        sold = account.availability is Availability.SOLD
         dialable = account.dialable
 
-    if not dialable:
-        # No exit makes up for credentials the sidecar never carried, so no fresh one is
-        # composed or probed: verification gives the row its answer and nothing more (§258).
+    if sold or not dialable:
+        # A sold account is terminal, and no exit makes up for credentials the sidecar never
+        # carried, so no fresh one is composed or probed: verification gives the row its answer
+        # and nothing more (§258, §260). A sold one used to raise here, and the worker retried
+        # it twice more into a dead task.
         return await verify_account(phone, owner=owner)
 
     template = _sidecar_proxy(phone)
@@ -92,6 +92,10 @@ async def reproxy_and_verify(
             )
         with session_scope() as session:
             account = inventory.get_account(session, phone)
+            # The network's miss, not the account's: the ladder backs off from it, and the
+            # attempt count — the evidence the dead proposal rests on — does not move (§260).
+            if account.unreachable_since is not None:
+                account.unreachable_last_at = utcnow()
             audit.record(
                 session,
                 action="account.exit_refresh_failed",

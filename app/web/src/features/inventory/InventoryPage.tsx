@@ -79,6 +79,7 @@ import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
+import { UnreachableReview } from "./UnreachableReview";
 import { Tooltip } from "../../components/tooltip";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
@@ -1872,6 +1873,11 @@ export function InventoryPage() {
           a Telegram account first — it is the one that talks to the buyer.
         </Banner>
       )}
+
+      {/* The unreachable ladder's one question (§260): a week of misses through fresh exits,
+          put to a person once, with the evidence — where there used to be a hand-marked *dead*
+          per account. The bell's notice opens it with `?review=unreachable`. */}
+      <UnreachableReview />
 
       {/* Flush, and the panel gives up its frame with it.
           This page is one table filling the window, not a set of cards floating on the

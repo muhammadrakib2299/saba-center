@@ -157,6 +157,9 @@ LANES: tuple[Lane, ...] = (
                 # `DEFAULT_LANE`, because this module's rule is that falling through is a test
                 # failure and not a default (§222, §224).
                 "twofa_sweep",
+                # §260's ladder: the same shape — it reads, decides and queues one
+                # `reproxy_and_verify` per account; the dials run in their own lane.
+                "unreachable_sweep",
                 "triage_dead_tasks",
                 "consistency_sweep",
                 "reconcile_buyer",

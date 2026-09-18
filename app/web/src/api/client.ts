@@ -266,6 +266,14 @@ export const api = {
       "/accounts/reproxy:unreachable",
       { method: "POST" },
     ),
+  /** The accounts the retry ladder has not reached Telegram for in a week (§260). */
+  unreachableProposal: () => request<UnreachableProposal>("/accounts/unreachable:proposal"),
+  /** The person's answer to that proposal. Each number is checked again when this is sent. */
+  markUnreachableDead: (phones: string[]) =>
+    request<{ marked: string[]; skipped: { phone: string; reason: string }[] }>(
+      "/accounts/unreachable:mark-dead",
+      { method: "POST", body: JSON.stringify({ phones }) },
+    ),
   /** The current filter as a spreadsheet. A URL, because the browser downloads it. */
   accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
     `${BASE}/accounts/export.csv${qs(params)}`,
@@ -1408,6 +1416,29 @@ export type OtherDevice = {
   country?: string;
   created_at?: string | null;
   active_at?: string | null;
+};
+
+/** One account the retry ladder has not reached Telegram for, with the evidence (§260). */
+export type UnreachableAccount = {
+  phone: string;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  availability: string;
+  /** The first dial of the streak — when Telegram last had a chance to answer and did not. */
+  since: string;
+  /** Dials through an exit that got no answer. A fresh exit that found none is not counted. */
+  attempts: number;
+  last_at: string | null;
+  /** `host:port`, never the credential. */
+  exit: string | null;
+  exit_health: string | null;
+};
+
+export type UnreachableProposal = {
+  days: number;
+  min_attempts: number;
+  accounts: UnreachableAccount[];
 };
 
 export type AccountDetail = AccountSummary & {

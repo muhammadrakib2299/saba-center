@@ -64,6 +64,7 @@ from ..schemas import (
     ManualSalePreviewRequest,
     ManualSaleRequest,
     ManualSaleReservationOut,
+    MarkDeadRequest,
     Page,
     ProxyOut,
     ReadinessCheckOut,
@@ -71,6 +72,8 @@ from ..schemas import (
     ReadinessSummaryOut,
     SecretOut,
     TaskOut,
+    UnreachableAccountOut,
+    UnreachableProposalOut,
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
@@ -426,6 +429,68 @@ def reproxy_unreachable(
         after={"unreachable": len(rows), "queued": queued},
     )
     return {"action": "refresh_exit", "unreachable": len(rows), "queued": queued}
+
+
+@router.get("/unreachable:proposal", response_model=UnreachableProposalOut)
+def unreachable_proposal(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> UnreachableProposalOut:
+    """The accounts the retry ladder has not reached Telegram for in a week, with the evidence.
+
+    One question where there used to be a click per account (§260): *these have not answered in
+    seven days, through fresh exits — mark them dead?* Only accounts still in the pool; the ones
+    already marked dead by hand are decided, and the ladder keeps asking Telegram about them.
+    """
+    from ...services import unreachable
+
+    rows = unreachable.proposal(session)
+    exits = {
+        proxy.id: proxy
+        for proxy in session.scalars(
+            select(Proxy).where(Proxy.id.in_([a.proxy_id for a in rows if a.proxy_id]))
+        )
+    }
+    return UnreachableProposalOut(
+        days=unreachable.PROPOSE_AFTER.days,
+        min_attempts=unreachable.PROPOSE_MIN_ATTEMPTS,
+        accounts=[
+            UnreachableAccountOut(
+                phone=account.phone,
+                phone_masked=mask(account.phone),
+                country_iso=account.country_iso,
+                country_name=country_name(account.country_iso),
+                availability=str(account.availability),
+                since=account.unreachable_since,
+                attempts=account.unreachable_attempts,
+                last_at=account.unreachable_last_at,
+                exit=(
+                    f"{exits[account.proxy_id].host}:{exits[account.proxy_id].port}"
+                    if account.proxy_id in exits
+                    else None
+                ),
+                exit_health=exits[account.proxy_id].health if account.proxy_id in exits else None,
+            )
+            for account in rows
+        ],
+    )
+
+
+@router.post(
+    "/unreachable:mark-dead",
+    response_model=dict,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def unreachable_mark_dead(
+    payload: MarkDeadRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """The person's answer to the proposal. Each number is checked against the proposal again at
+    the moment this is pressed, and one Telegram has answered since is skipped with the reason."""
+    from ...services import unreachable
+
+    return unreachable.mark_dead(session, payload.phones, actor=actor)
 
 
 @router.get("/{phone}", response_model=AccountDetail)

@@ -157,7 +157,15 @@ def test_a_genuinely_verified_account_still_passes(data_dir):
 
 #: Every job that can do nothing while the vault is locked. A new one joins this set on
 #: purpose, or the startup tick marks it ran against a locked vault and it waits a cycle.
-VAULT_JOBS = {"check_proxies", "backup", "possession_sweep", "twofa_sweep"}
+VAULT_JOBS = {
+    "check_proxies",
+    "backup",
+    "possession_sweep",
+    "twofa_sweep",
+    # §260: it queues re-verifications, which read the sealed api_hash — a pass against a
+    # locked vault would mark itself ran and then defer every retry it queued.
+    "unreachable_sweep",
+}
 
 
 def test_vault_dependent_jobs_are_declared():

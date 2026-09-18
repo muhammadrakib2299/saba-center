@@ -13,8 +13,9 @@ One migration (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched r
 the fault was reachable from a test. Nothing else in this file was touched.
 
 Last updated: **2026-09-18.** `ruff`, the format check, `tsc -b --force` and `npm run build`
-are clean. **61 migrations, head `473c16eecb5b`** — §257's recount of the runs; before it
-§244's `c3f7a1e94b26`, §242's `b8e1d5c2f7a4` and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
+are clean. **62 migrations, head `6e2156a08d53`** — §260's unreachable streak, after §257's
+recount of the runs (`473c16eecb5b`); before them §244's `c3f7a1e94b26`, §242's `b8e1d5c2f7a4`
+and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
 said one was); §256 ran the suite first thing on 2026-09-18, on `a56b185` as committed: 197
 files, **2,090 passed · 5 skipped · 1 failed** — a stale assertion, fixed there. The run before
 that was §243's, **2,065 passed**.
@@ -622,7 +623,12 @@ schedule page, last and largest.
   count the same way (`selling.recount`), and migration `473c16eecb5b` recounted the rows
   already written: on this laptop 15 of 35, `sold` across the runs **3 → 32**, `earned_cents`
   **$0.00 → $23.85**.
-- [ ] **Unreachable accounts**: a retry ladder, then one batch proposal after D days (item 3).
+- [x] **Unreachable accounts** (item 3) — *done, §260, D88*. A streak on the account
+  (`unreachable_since/attempts/last_at`, migration `6e2156a08d53`), the hourly `unreachable_sweep`
+  (a fresh exit and a re-verify at 1 h, 3 h, 6 h, 12 h, then daily, for 14 days), and one proposal
+  after 7 days and 3 real attempts — a banner on Inventory, a notice in the bell, one button that
+  checks every number again. Rehearsed on the laptop's data: 89 streaks, 87 retried, 0 proposed
+  yet (all 86 at *unknown* were already marked dead by hand; the ladder can only put them back).
 - [x] **The hand-sale drawer reserves on opening** (item 4) — *already done by §221* on
   2026-09-15, before the audit ran: the drawer reserves at the first committing step
   (`ensureReserved`). The audit's 25 openings are the pre-fix ones §221 counted (§256).

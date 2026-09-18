@@ -32,7 +32,7 @@ a failure that has to be dealt with again.
 |---|---|---|---|---|
 | 1 | **The selling itself happens outside the app** | 980 of 1,017 sales (96%) were read back from the buyers' chats; the app's runs made 30. 28 runs: 9 failed with an error; of 71 offers, 21 sold and 18 failed | Make runs worth trusting, then the schedule page: consent given once per plan, bounded | **Yes, within consent the operator gives in advance** |
 | 2 | **Signing in, and the vault that locks behind the operator** | 79 sign-ins and 72 vault unlocks, in 68 and 67 sittings. The app started 81 times, and a restart signs everyone out. After 60 idle minutes the last session ends and the vault locks with it; background work that needs the vault then waits | **The operator's decision** (item 2): the vault's lifetime is a security choice, and it decides whether anything can run unattended — the schedule page included | **The operator decides first** |
-| 3 | **Accounts verification cannot reach** | 482 *unreachable* verifications; 96 accounts stuck at *unknown*; 240 unverified accounts marked dead by hand ahead of a verdict, 98 of them still unreachable today. Exit refreshes failed 205 times and worked 84 | A retry ladder (fresh exit, back-off, a daily re-verify); after a set time, **one** proposal — "these N have been unreachable for D days through working exits; mark them dead?" | **Retries yes; the verdict stays a person's**, as one batch decision with the evidence |
+| 3 | *Accounts verification cannot reach* — **built** | 482 *unreachable* verifications; 96 accounts stuck at *unknown*; 240 unverified accounts marked dead by hand ahead of a verdict, 98 of them still unreachable today. Exit refreshes failed 205 times and worked 84 | §260: the ladder (a fresh exit and a re-verify at 1 h, 3 h, 6 h, 12 h, then daily, for 14 days) and **one** proposal after 7 days and 3 real attempts, with the evidence | Retries automatic; the verdict stays a person's |
 | 4 | *The hand-sale drawer used to look, not to sell* — **fixed before this audit** | Opened and closed 25 times, every one within 47 s; each opening reserved the account and wrote two audit events | Already done by §221 (2026-09-15): the drawer reserves at the first step that commits. The 25 are the pre-fix openings §221 counted (§256) | Done |
 | 5 | **Clear all data, by hand, per account** | 69 requests in 15 sittings; 13 finished incomplete | A per-buyer policy ("this buyer wants accounts cleared"), after which clearing is part of preparing the account, and an incomplete clear retries itself | **Yes, once a person sets the policy** — clearing destroys chats |
 | 6 | *Password resets, by hand, per account* — **already the policy** | 34 requests in 8 sittings; 21 failed — 13 frozen, 3 empty password, 5 where Telegram did not finish | Already automatic since §222: the hourly sweep starts a reset for every locked account and re-queues one whose task died, behind *Clear cloud passwords automatically*; frozen ones are filed (§224). All 5 hand resets on the laptop are dated the day before §222 (§256) | Done |
@@ -127,6 +127,10 @@ long as the account is unknown. The verdict *dead* does not, because an unreacha
 be alive. After a set time — say seven days unreachable through exits that answer — the app makes
 **one** proposal: "these N accounts have been unreachable for D days; mark them dead?", with the
 evidence per account. That is one decision where there were 240.
+
+*Built in §260 (D88)* — the streak on the account, the hourly `unreachable_sweep`, and the proposal
+as an Inventory banner and a bell notice. A fresh exit that finds no working exit is not counted as
+an attempt: a week of the provider's outage is not evidence about the account.
 
 ### 4. The hand-sale drawer
 

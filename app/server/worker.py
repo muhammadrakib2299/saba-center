@@ -550,6 +550,16 @@ def _twofa_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("unreachable_sweep")
+def _unreachable_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: a fresh exit and a re-verify for every account in an unreachable streak whose
+    wait is up (§260). Nothing dials here — each account gets its own task."""
+    from .services.unreachable import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("possession_sweep")
 def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: release the Waiting accounts whose day is up, and queue the reset for every

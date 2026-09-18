@@ -2542,6 +2542,37 @@ class AlertAckRequest(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=200)
 
 
+class UnreachableAccountOut(BaseModel):
+    """One account the ladder has not been able to reach Telegram for, with the evidence (§260)."""
+
+    phone: str
+    phone_masked: str
+    country_iso: str | None
+    country_name: str | None = None
+    availability: str
+    since: Utc
+    """The first dial of the streak — when Telegram last had a chance to answer and did not."""
+    attempts: int
+    """Dials through an exit that got no answer. A fresh exit that found no working exit at all
+    is not counted: that is the provider's outage, not evidence about the account."""
+    last_at: Utc | None = None
+    exit: str | None = None
+    """``host:port`` of the exit it dials through now. Never the credential (**I7**)."""
+    exit_health: str | None = None
+
+
+class UnreachableProposalOut(BaseModel):
+    """The one question the ladder puts to a person: these have not answered for a week."""
+
+    days: int
+    min_attempts: int
+    accounts: list[UnreachableAccountOut]
+
+
+class MarkDeadRequest(BaseModel):
+    phones: list[str] = Field(min_length=1, max_length=2000)
+
+
 # --------------------------------------------------------------------------
 # People: who is signed in, what they may do, and every time they tried.
 #

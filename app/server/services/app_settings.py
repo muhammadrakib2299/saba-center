@@ -480,6 +480,20 @@ DEFINITIONS: tuple[Definition, ...] = (
         maximum=8,
         unit="at once",
     ),
+    Definition(
+        key="retry_unreachable_accounts",
+        kind="bool",
+        section="workers",
+        label="Keep asking about accounts Telegram could not be reached for",
+        description=(
+            "An account whose dial never reached Telegram's answer is given a fresh exit and "
+            "asked again — an hour after the miss, then 3, 6 and 12 hours, then daily — for "
+            "fourteen days. After a week and three real attempts it is put to you once, with "
+            "the evidence, to mark dead or not; nothing is marked dead without you. Off leaves "
+            "it to the Fresh exit button."
+        ),
+        env_var="TGSELL_RETRY_UNREACHABLE_ACCOUNTS",
+    ),
 )
 
 BY_KEY: dict[str, Definition] = {d.key: d for d in DEFINITIONS}

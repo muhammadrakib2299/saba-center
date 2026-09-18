@@ -325,3 +325,22 @@ def test_the_row_says_whether_it_can_be_dialled(selling_world, client) -> None:
     with session_scope() as session:
         account = session.scalar(select(Account).where(Account.phone == SELL_PHONE))
         assert account.dialable is False
+
+
+@pytest.mark.asyncio
+async def test_a_verify_that_reaches_a_sold_account_answers_instead_of_failing(
+    selling_world,
+) -> None:
+    """Eleven of these died at 07:31 on 2026-09-18 on the laptop, three attempts each: a *Verify*
+    over a selection that held sold rows. The door refuses them now; a task queued before it, or
+    before the account sold, answers once and is done (§260)."""
+    from app.server.services.reproxy import reproxy_and_verify
+
+    with session_scope() as session:
+        inventory.get_account(session, SELL_PHONE).availability = Availability.SOLD
+
+    report = await verification.verify_account(SELL_PHONE, owner="worker-1")
+    again = await reproxy_and_verify(SELL_PHONE, owner="worker-1")
+
+    assert report.outcome == again.outcome == "sold"
+    assert ("whoami", SELL_PHONE) not in selling_world.calls, "nothing was dialled"

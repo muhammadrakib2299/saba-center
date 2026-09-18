@@ -13,8 +13,8 @@ One migration (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched r
 the fault was reachable from a test. Nothing else in this file was touched.
 
 Last updated: **2026-09-18.** `ruff`, the format check, `tsc -b --force` and `npm run build`
-are clean. **60 migrations, head `c3f7a1e94b26`** — §244's, and the only one since §236's
-`e7b3c9d1a2f4` and §242's `b8e1d5c2f7a4`. **No full run was recorded after §244** (this line
+are clean. **61 migrations, head `473c16eecb5b`** — §257's recount of the runs; before it
+§244's `c3f7a1e94b26`, §242's `b8e1d5c2f7a4` and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
 said one was); §256 ran the suite first thing on 2026-09-18, on `a56b185` as committed: 197
 files, **2,090 passed · 5 skipped · 1 failed** — a stale assertion, fixed there. The run before
 that was §243's, **2,065 passed**.
@@ -601,10 +601,12 @@ schedule page, last and largest.
   findings ranked; its follow-ups are the list below this section.* The standing brief below, done: measured against
   the code and this installation's own data, where the manual work actually is, ranked, and what
   to do about each — which of it is safe to automate, and which genuinely needs a person.
-- [ ] **12. The schedule page.** **Blocked on a decision (MANUAL-WORK.md item 2):** the vault
+- [ ] **12. The schedule page.** **Deferred by the operator to the end of the project
+  (2026-09-18), and still blocked on a decision (MANUAL-WORK.md item 2):** the vault
   locks when the last session ends, so a plan cannot fire unattended. The operator chooses how
-  long the vault stays open before this is built. Also first: `sell_runs.sold` is never kept up
-  to date, and the page's *sold today* would read it. The note below, built to the shape it settles: consent moved
+  long the vault stays open before this is built. *(`sell_runs.sold` is kept up to date since
+  §257, so the page's *sold today* can read it — or `booked_by_run`, which counts the
+  hand-overs.)* The note below, built to the shape it settles: consent moved
   earlier and bounded, a mandatory floor price, armed by typing the buyer's name, every guard a
   manual run checks re-checked at fire time and the confirm token minted then, one line per plan
   saying why it will or will not fire, sold-today against the cap, the last fire linked to its
@@ -614,7 +616,12 @@ schedule page, last and largest.
 
 - [ ] **The vault's lifetime — the operator's decision** (item 2): open for the life of the
   process, tied to a signed-in person (today), or unlocked by the Windows account at start-up.
-- [ ] **`sell_runs.sold` counts nothing**: 0 on all 28 runs, 21 of whose offers sold.
+- [x] **`sell_runs.sold` counts nothing** — *done, §257.* It counted, once, when the run ended,
+  and TG-LioN credits eighteen hours later. Reconciliation now recounts a finished run whenever a
+  buyer's later word lands on one of its offers, the run's closing block and the startup recovery
+  count the same way (`selling.recount`), and migration `473c16eecb5b` recounted the rows
+  already written: on this laptop 15 of 35, `sold` across the runs **3 → 32**, `earned_cents`
+  **$0.00 → $23.85**.
 - [ ] **Unreachable accounts**: a retry ladder, then one batch proposal after D days (item 3).
 - [ ] **The hand-sale drawer reserves on opening**: reserve at the first committing step
   (item 4).

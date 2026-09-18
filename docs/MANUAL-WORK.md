@@ -211,6 +211,9 @@ manual verify off rows that cannot be dialled.
 - **A run's own summary does not count its sales.** `sell_runs.sold` reads 0 for all 28 runs,
   although 21 of their offers were sold and 30 sales name one of them. Whatever reads that column
   says a run sold nothing when it sold. Fix it before the schedule page reports "sold today".
+  *Fixed in §257:* the column was written once, when the run ended, and the buyers credit later.
+  A finished run is now recounted whenever reconciliation writes a buyer's later word onto one of
+  its offers, and a migration recounted the rows already written.
 - **Not manual work, though it looks like it:** `seller.first_sync_requested` is the connect
   dialog starting the first sync by itself (`ConnectAccount.tsx`), under the person's name.
 - **Error texts can carry a buyer's words.** Some offer errors quote the buyer's reply. They were

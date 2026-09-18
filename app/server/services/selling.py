@@ -51,6 +51,7 @@ from ..infra.models import (
     CountryCapacity,
     Offer,
     Proxy,
+    Sale,
     SellRun,
     Transcript,
 )
@@ -1662,7 +1663,6 @@ async def run_offers(
     with session_scope() as session:
         run = session.get(SellRun, run_id)
         assert run is not None
-        counts = outcome.counts()
         if outcome.stop_reason == "completed":
             run.state = RunState.COMPLETED
         elif outcome.stop_reason == "error":
@@ -1671,12 +1671,12 @@ async def run_offers(
         else:
             run.state = RunState.STOPPED
         run.stop_reason = outcome.stop_reason
-        run.offered = len(outcome.offers)
-        run.sold = counts.get("sold", 0)
-        run.duplicate = counts.get("duplicate", 0)
-        run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
-        run.unknown = counts.get("unknown", 0)
-        run.earned_cents = outcome.earned_cents
+        # From the offers, not from what this loop held in memory (§257). The two agree about
+        # everything the run itself decided — every offer it makes is a row — and the offers
+        # also carry what a buyer said *during* the run about a number the run had already
+        # passed: a credit read by the five-minute sync, a refusal read back. The tally in
+        # memory would write over that; the rows cannot.
+        counts = recount(session, run)
         run.ended_at = utcnow()
         audit.record(
             session,
@@ -1686,11 +1686,12 @@ async def run_offers(
             entity_id=run_id,
             after={
                 "counts": counts,
-                "earned_cents": outcome.earned_cents,
+                "earned_cents": run.earned_cents,
                 "stop": outcome.stop_reason,
                 "error": failure,
             },
         )
+        earned_cents = run.earned_cents
 
     log.info(
         "run.finished",
@@ -1698,8 +1699,8 @@ async def run_offers(
         buyer=buyer_key,
         dry_run=dry_run,
         state=str(run.state),
-        counts=str(outcome.counts()),
-        earned_cents=outcome.earned_cents,
+        counts=str(counts),
+        earned_cents=earned_cents,
     )
     return outcome
 
@@ -1748,6 +1749,98 @@ def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> S
 LIVE_RUN_STATES = (RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING)
 
 
+def recount(session: Session, run: SellRun) -> dict[str, int]:
+    """Write the run's counters from its offers as they stand now. Returns the verdict tally.
+
+    **One arithmetic, three writers** (§257): the run's own closing block, the startup recovery
+    of a run whose process died, and a buyer's *later* word landing on a run that has already
+    ended. The third is why this exists. A buyer does not answer on the run's clock — TG-LioN
+    credits eighteen hours after its receipt, TG GET can edit a receipt into a spam refusal a
+    minute after the run has moved on — and reconciliation writes that answer onto the offer.
+    Nothing carried it to the run, so a run's ``sold`` said what the buyer had said *by the time
+    the run finished*: for TG-LioN, nothing, for ever. On this machine, 2026-09-18: 30 runs, a
+    stored ``sold`` totalling 3, and 31 of their offers since credited.
+
+    Every offer a run makes is a row — a pre-flight stop writes an ``aborted`` one — so the
+    count of rows is what ``len(outcome.offers)`` always said, and the verdicts are the ones the
+    run wrote plus whatever the buyer said since.
+
+    ``earned_cents`` is read from the **sale** where one stands. A credit that matches the
+    booked price leaves ``offer.price_cents`` as the run left it — NULL on a TG-LioN hand-over,
+    whose receipt the run classifies as *unknown* — so the offer alone would count the sale and
+    none of its money. A refused sale earned nothing, whatever its offer says; an offer the run
+    classified as sold and that never reached the door has only its own price to go on.
+    """
+    offers = session.scalars(select(Offer).where(Offer.run_id == run.id)).all()
+    counts: dict[str, int] = {}
+    for offer in offers:
+        if offer.verdict is not None:
+            counts[offer.verdict.value] = counts.get(offer.verdict.value, 0) + 1
+    sold = [offer for offer in offers if offer.verdict is Verdict.SOLD]
+    # The newest sale per offer, which is also what the migration's SQL takes (`max(id)`).
+    sales = (
+        {
+            sale.offer_id: sale
+            for sale in session.scalars(
+                select(Sale).where(Sale.offer_id.in_([o.id for o in sold])).order_by(Sale.id)
+            )
+        }
+        if sold
+        else {}
+    )
+
+    def money(offer: Offer) -> int:
+        sale = sales.get(offer.id)
+        if sale is None:
+            return offer.price_cents or 0
+        return 0 if sale.rejected_at is not None else sale.price_cents or 0
+
+    run.offered = len(offers)
+    run.sold = len(sold)
+    run.duplicate = counts.get("duplicate", 0)
+    run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
+    run.unknown = counts.get("unknown", 0)
+    run.earned_cents = sum(money(offer) for offer in sold)
+    return counts
+
+
+def follow_late_verdicts(session: Session, offer_ids) -> list[int]:
+    """Recount every *finished* run one of these offers belongs to. Returns the runs that moved.
+
+    A run still going is left to its own task, which writes its counters after every account;
+    its closing block recounts from the offers, so a word that lands mid-run is in the final
+    tally all the same. Offers with no run — a sale rebuilt from a buyer's chat — are nobody's.
+    """
+    ids = [offer_id for offer_id in offer_ids if offer_id is not None]
+    if not ids:
+        return []
+    run_ids = set(
+        session.scalars(
+            select(Offer.run_id).where(Offer.id.in_(ids), Offer.run_id.is_not(None))
+        ).all()
+    )
+    if not run_ids:
+        return []
+    moved: list[int] = []
+    for run in session.scalars(
+        select(SellRun).where(SellRun.id.in_(run_ids), SellRun.state.notin_(LIVE_RUN_STATES))
+    ):
+        before = (run.offered, run.sold, run.duplicate, run.failed, run.unknown, run.earned_cents)
+        recount(session, run)
+        after = (run.offered, run.sold, run.duplicate, run.failed, run.unknown, run.earned_cents)
+        if after != before:
+            moved.append(run.id)
+            log.info(
+                "run.recounted",
+                run_id=run.id,
+                sold=run.sold,
+                failed=run.failed,
+                unknown=run.unknown,
+                earned_cents=run.earned_cents,
+            )
+    return moved
+
+
 def recover_abandoned_runs() -> list[int]:
     """Startup recovery: close the runs a dead process left standing.
 
@@ -1788,10 +1881,6 @@ def recover_abandoned_runs() -> list[int]:
         closed: list[int] = []
         for run in runs:
             offers = session.scalars(select(Offer).where(Offer.run_id == run.id)).all()
-            counts: dict[str, int] = {}
-            for offer in offers:
-                if offer.verdict is not None:
-                    counts[offer.verdict.value] = counts.get(offer.verdict.value, 0) + 1
             last = [
                 stamp
                 for offer in offers
@@ -1805,17 +1894,11 @@ def recover_abandoned_runs() -> list[int]:
             # itself, and this one did neither. The audit keeps `run.stop_requested` where it
             # happened, so nothing about what was asked is lost by saying what occurred.
             run.stop_reason = "interrupted"
-            run.offered = len(offers)
-            run.sold = counts.get("sold", 0)
-            run.duplicate = counts.get("duplicate", 0)
-            run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
-            run.unknown = counts.get("unknown", 0)
-            # `is Verdict.SOLD`, the same identity test the closing block's `earned_cents`
-            # uses — one arithmetic, written twice only because the outcome object this would
-            # have read is gone with the process.
-            run.earned_cents = sum(
-                offer.price_cents or 0 for offer in offers if offer.verdict is Verdict.SOLD
-            )
+            # The counters from the offers — `recount`, the same arithmetic the closing block
+            # and a buyer's later word use. It used to be written out here a second time,
+            # "only because the outcome object this would have read is gone with the process",
+            # and the copy counted money off the offer, where a matched credit never writes it.
+            counts = recount(session, run)
             run.ended_at = max(last) if last else run.started_at
             audit.record(
                 session,

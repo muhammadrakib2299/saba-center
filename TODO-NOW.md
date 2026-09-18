@@ -40,8 +40,10 @@ Read against the code and this machine's database before anything was planned (c
 `[x]` **0 · The gate owed since §243** — §256: the full suite on `a56b185`, before any code
 change, **2,090 passed · 5 skipped · 1 failed** (197 files, 35 min, app running). The failure was
 a stale assertion — `test_rescan_endpoint` never learned §240's `wall_named` — fixed; 25/25
-`[~]` **1 · A run's `sold` follows the buyer's later word** — recount on a late verdict, backfill
-`[ ]` **2 · No action a frozen or credential-less row cannot take** (items 9, 10) — and a clear
+`[x]` **1 · A run's `sold` follows the buyer's later word** — §257, **D87**: one recount from the
+offers for the closing block, the startup recovery and every late verdict; money from the sale.
+Migration `473c16eecb5b` rehearsed on a snapshot: 15 of 35 rows, `sold` 3 → 32, $0 → $23.85
+`[~]` **2 · No action a frozen or credential-less row cannot take** (items 9, 10) — and a clear
 that meets Telegram's *frozen* files the fate
 `[ ]` **3 · A price drop closes itself** (item 7) — on recovery; a short list on a whole one;
 reading the notice acknowledges what it stands for

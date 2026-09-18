@@ -21312,3 +21312,69 @@ The run did not need the app stopped.
 * **`TODO-NOW.md`'s §244 block was stale** — *"nothing is committed"* and *"a migration runs on
   the next start"*: §244 is `4c7b6eb`, and `run.logs` has `schema.upgraded
   revision=c3f7a1e94b26` at 07:17:27Z today.
+
+## §257 — A run's `sold` follows the buyer's later word · 2026-09-18
+
+**Asked.** The audit's *"`sell_runs.sold` counts nothing"* (`docs/MANUAL-WORK.md`, noticed on the
+way; `docs/TODO.md` → the audit's follow-ups).
+
+**What was wrong — not that it counted nothing.** It counted, once. A run wrote its counters from
+its own loop's memory: after each account (`_publish_progress`) and when it ended. A buyer answers
+on the buyer's clock — TG-LioN credits eighteen hours after its receipt, TG GET can edit a receipt
+into a spam refusal a minute after the run has moved on — and reconciliation writes that answer
+onto the **offer** (`offer.verdict = sold`, `rejected`). Nothing carried it to the run, so a run's
+`sold` said what the buyer had said *by the time the run finished*: for TG-LioN, nothing, for ever.
+No screen was misled — the console and the Dashboard count `booked` from the sales since §131 —
+but the API is (`RunOut.sold`, the live stream, `GET /state`), and the schedule page will report
+*sold today*.
+
+Read on this laptop's database before the fix (counts only): **30 runs** plus 5 hand-sale rows;
+the stored `sold` across the runs totalled **3**, while their offers carried **31** sold verdicts;
+14 rows disagreed with their own offers — in `sold`, `unknown`, `failed` and `earned_cents`, never
+in `offered`.
+
+**A second fault behind the first: the money was read off the offer.** `earned_cents` summed
+`offer.price_cents` over the sold offers — the closing block from the loop's memory, the startup
+recovery (§215) from the rows. A credit that matches the booked price does not write the offer
+(`reconciliation._finalize_sale` corrects the offer only when the amounts differ), and a TG-LioN
+hand-over's offer carries no price at all — its receipt is classified *unknown*. So a recount off
+the offers would have moved a sale into *sold* and none of its money into *earned*.
+
+**The fix — one arithmetic, three writers (D87).**
+
+- `selling.recount(session, run)` writes the six counters from the run's offers as they stand:
+  verdict tallies as the run always counted them (`failed` = `failed` + `rejected`), and
+  `earned_cents` from the newest sale per sold offer — nothing if that sale was refused, the
+  offer's own price only where no sale was ever booked.
+- It is called by the run's **closing block** (from the rows, not the loop's memory — so a credit
+  read by the five-minute sync while the run is still going is in its final tally), by the
+  **startup recovery** of a run whose process died (which had its own copy of the arithmetic, with
+  the money fault in it), and by **`selling.follow_late_verdicts`**, which reconciliation calls
+  once at the end of every `ingest` pass for the offers it touched (`ReconcileReport.
+  offers_touched`). A run still going is left to its own task.
+- **Migration `473c16eecb5b`** recounts every finished run in one SQL statement, `RECOUNT`. A
+  migration cannot call the service — it is frozen the day it is written — so the arithmetic is
+  written twice, and a test runs the migration's own statement beside `recount` and requires the
+  two to agree.
+
+**Rehearsed on a snapshot of the live database** (SQLite backup API; the app was running on the
+file): **15 of 35 rows change** (the database had moved on by one credit since the count above).
+Across the runs: `sold` **3 → 32**, `unknown` 45 → 12, `failed` 33 → 38, `earned_cents` **0 →
+2,385** ($23.85); `offered` 108 → 108 and `duplicate` 21 → 21, unchanged — the check that every
+offer is a row. Two hand-sale rows change, both correctly: §210's mistaken-buyer sale, booked at
+$1.20 and credited at $0.90 after the rebooking (earned 120 → 90), and a hand sale its buyer
+refused (1 sold → 1 failed, $0.40 → $0). A second pass changes nothing.
+
+**Tests.** `test_a_run_hears_what_the_buyer_said_later.py`, **10, all watched red first**: a late
+credit, a credit paying more than quoted, a credit that leaves the offer's price NULL, a late
+refusal, the same credit read twice, a run still going, a hand sale's row following its refusal,
+the startup recovery's money, and the migration's own SQL against the service — twice, the second
+leaving a live run alone. Neighbours — every file touching run counters, `run_offers`,
+reconciliation or `recover_abandoned_runs`, 35 files: **413 passed**.
+
+**Documents.** `docs/DATABASE.md` §3.11 (what the counters are now), `docs/DECISIONS.md` **D87**,
+`schemas.RunOut.booked`, `docs/MANUAL-WORK.md` and `docs/TODO.md` (the follow-up closed; the
+schedule page's note no longer waits on it).
+
+**Takes effect on the next start**, when the migration runs: the laptop's 15 stale rows are
+recounted then, and every reconcile pass after keeps them current.

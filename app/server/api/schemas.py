@@ -1966,8 +1966,13 @@ class RunOut(BaseModel):
     ``sold`` counts a **sold verdict** — the buyer saying it has *paid* — and TG-Lion says
     that eighteen hours after the receipt. So a run that offered an account, was given
     "Account Received completed … Sell price: 0.20 USD", signed the credential out and wrote
-    a `sales` row scores `sold = 0`. Nine such runs on the operator's machine reported
-    `0 sold · $0.00` over sixteen accounts and $7.55 (§131).
+    a `sales` row scores `sold = 0` **until the credit is read**. Nine such runs on the
+    operator's machine reported `0 sold · $0.00` over sixteen accounts and $7.55 (§131).
+
+    Until §257 that zero was for ever: the run's counters were written while it was alive and
+    never again, so the credit landed on the offer and not on the run. Reconciliation now
+    recounts a finished run whenever the buyer's later word lands on one of its offers, so
+    ``sold`` and ``earned_cents`` become what the buyer confirmed, when the buyer confirms it.
 
     Both numbers are true about different things and both are kept. A screen reporting what a
     run *did* wants this one; a screen reporting confirmed money wants ``sold``.

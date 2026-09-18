@@ -82,6 +82,10 @@ class ReconcileReport:
     Money changed sides between two buyers' ledgers, so it is never done quietly."""
     revenue_cents: int = 0
     balance: dict | None = None
+    offers_touched: set[int] = field(default_factory=set)
+    """Every offer this pass wrote the buyer's word onto, so the runs they belong to can count
+    it too (§257). A run's counters used to stop at the moment the run ended, which is before
+    TG-LioN has said anything that is money."""
 
     @property
     def summary(self) -> str:
@@ -450,6 +454,14 @@ def ingest(
             seller_account_id=seller_account_id,
         )
 
+    # The run that offered a number hears what the buyer said about it, however late (§257):
+    # the credit eighteen hours after TG-LioN's receipt, a refusal after the sign-out. Once per
+    # pass and per run, after every event is on its offer, so a burst of ten credits for one
+    # run is one recount rather than ten.
+    from . import selling
+
+    selling.follow_late_verdicts(session, report.offers_touched)
+
     audit.record(
         session,
         action="reconcile.ingest",
@@ -599,6 +611,7 @@ def _apply(
     # that is the better fact than whoever happened to read the buyer's history afterwards.
     if offer.seller_account_id is None and seller_account_id is not None:
         offer.seller_account_id = seller_account_id
+    report.offers_touched.add(offer.id)
 
     # The sale this event is about, if we already recorded one. The buyer's later messages —
     # the receipt's window, a "wait 24 hours" block, the credit — all land on this same row,

@@ -398,8 +398,18 @@ for a retry, which would have started a **second** run over the same numbers; th
 carries `max_attempts = 1` and the run finishes its own row in a `finally` (§96).
 
 `sold` counts a **sold verdict** and nothing else, so a run that handed accounts over and booked
-pending sales legitimately reads `sold = 0`. What the operator sees is derived from the offers
-(UI-UX §4.3) — the ledger's counter is right about what it counts.
+pending sales legitimately reads `sold = 0` — until the buyer credits them. What the operator sees
+is derived from the offers (UI-UX §4.3) — the ledger's counter is right about what it counts.
+
+**The counters are a recount of the run's offers, not a snapshot of the run's memory** (§257).
+`offered` · `sold` · `duplicate` · `failed` (`failed` + `rejected`) · `unknown` · `earned_cents`
+are written by `selling.recount` at three moments: the run's own closing block, the startup
+recovery of a run whose process died, and — the reason it exists — whenever reconciliation writes
+a buyer's later word onto one of a *finished* run's offers (`selling.follow_late_verdicts`, once
+per pass). A run still going keeps its own counters. `earned_cents` sums the sold offers at the
+newest sale's price where one was booked, zero where that sale was refused, and the offer's own
+price only where no sale exists. Migration `473c16eecb5b` recounted the rows written before this:
+15 of 35 on the operator's laptop, `sold` 3 → 32 across the runs.
 
 ### 3.12 `offers`
 

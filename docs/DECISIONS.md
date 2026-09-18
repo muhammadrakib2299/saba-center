@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-60 migrations, schema head `c3f7a1e94b26`; the test count is in `README.md`.
+61 migrations, schema head `473c16eecb5b`; the test count is in `README.md`.
 
 ---
 
@@ -2657,3 +2657,35 @@ is a synchronisation problem nobody asked for.
 `newest_age_s is None` for *the chat is empty* and for *the read failed*, and a caller ended a
 run on the first of those. An absent fact and a failed read are not one fact either; `unreadable`
 is its own flag for the same reason.
+
+### D87 — A run's counters are a recount of its offers, and they follow the buyer's later word
+
+*2026-09-18, §257. The manual-work audit (§255) noticed `sell_runs.sold` reading 0 on every run
+while the runs had sold.*
+
+**The rule.** `offered` · `sold` · `duplicate` · `failed` · `unknown` · `earned_cents` on a run
+are a **recount of the run's offers**, written by one function, `selling.recount`, at three
+moments: the run's closing block, the startup recovery of a run whose process died (**D78**), and
+whenever reconciliation writes a buyer's later word onto an offer of a run that has already
+ended. A run that is still going keeps its own counters; its closing recount picks up whatever
+landed meanwhile.
+
+**Why the offers.** Every offer a run makes is a row — a pre-flight stop writes an `aborted` one
+— so the rows are the run's own record of what it did, plus everything a buyer has said since.
+A buyer does not answer on the run's clock: TG-LioN's credit comes eighteen hours after its
+receipt, TG GET can turn a receipt into a spam refusal a minute after the run moved on. A counter
+written from the loop's memory stopped at the moment the run ended, which for TG-LioN is before
+anything that is money. On the operator's laptop: 30 runs, a stored `sold` totalling 3, 32 of
+their offers credited.
+
+**Money is the sale's.** `earned_cents` counts the sold offers at the newest sale's price where
+one was booked, nothing where that sale was refused, and the offer's own price only where no sale
+exists. A credit that matches the booked price does not write the offer, so the offer alone
+counted the sale and none of its money.
+
+**What it costs.** One query per finished run touched by a reconcile pass, once per pass — not per
+message. A migration restates the arithmetic in SQL for the rows written before; a test runs the
+migration's own statement beside the service and requires them to agree.
+
+**Reconsider if:** a screen needs a run's tally *as it stood when the run ended* — that is the
+`run.finished` audit row's `counts`, which is kept, not the run row.

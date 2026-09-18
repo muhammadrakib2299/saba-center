@@ -105,6 +105,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
       set of words for the whole app, and a test fails if a check loses them
 - [x] **Fresh exit acts on every unreachable account**, not the page in view — the count on the
       button and the accounts it re-proxies are the same query
+- [x] **The app keeps asking, and asks you once** (**D88**) — an account whose dial never reached Telegram gets a fresh exit and a re-verify an hour after the miss, then 3, 6 and 12 hours, then daily, for fourteen days, on its own. After a week and three real attempts the ones still unanswered are put to you in one banner, with the evidence per number. *Unreachable* is the network's answer, so the app retries it; *dead* is a verdict, so a person gives it
+- [x] **Nothing is offered that Telegram must refuse** — an account filed *frozen*, or one with no API credentials to dial it with, is not offered a password reset, a sign-out, a clear, a verify or a fresh exit: the control is greyed with the reason, and the server refuses it in words
+- [x] **Clearing new stock is a switch** (**D89**) — *Clear an account as it joins Active Stock*, off by default; on, a ten-minute sweep clears each new account and nothing goes out before its clear has run
 - [x] Sell one account by hand from a row (copy number → get login code → record sale)
 - [x] Record a **fate** for a number that did not sell — *Frozen or banned · Dead or deleted* (a verdict), and *Waiting · Duplicate · Set aside* (not yet, or not its fault) — reversibly, from the drawer or a row action, with a tab per fate. **Waiting** is the one that is expected to end: a 2FA timer or an SMS recovery still running, which used to have nowhere to go but *dead*
 - [x] **A blocked account says what is in the way and whose problem it is** — *Can't sell → someone else is still signed in → wait for it to drop, or sell to a buyer that does not check*, instead of eleven words that were identical for every blocker
@@ -123,6 +126,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Received and owed are two figures** — a single *Net* answered *what was agreed* and was read as *what came in*; they differ by every sale still inside its verification window. $430.14 agreed against **$414.94 received** on the operator's own books, and *Earned today* $17.00 against **$1.80**
 - [x] **"Not stated" is a state, not a zero** — a buyer that confirms on an inline button names no price, and 144 real sales here carry none. They count as sales and move no money total
 - [x] **The whole ledger by default** — the page opened on three days (79 of 734 sales) and the API on thirty; both mean all of it now, with the narrow windows one click away
+- [x] **A run's count follows the buyer's later word** (**D87**) — buyers credit hours after a run ends; each time reconciliation writes a buyer's verdict onto one of a finished run's offers, the run's *sold* and *earned* are counted again
 
 **Prices & routing**
 - [x] Best-price routing per country, in integer cents
@@ -133,6 +137,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **The buyers' chats every five minutes** — the record that verifies a sale or hands an account back is topped up on a Site Setting (was six hours), and a top-up asks Telegram only for what came after the newest stored message (**D63**)
 - [x] **The screens follow the connected account** — the live stream carries the record, the sales that settle, the accounts, the buyers' books and finished syncs, so the profile's Buyer history, the Sales tiles, the Buyers cards and Inventory refetch the moment the fact lands; the chat list is re-read hourly (**D63**)
 - [x] **A buyer's refusal after the hand-over is read** — TG GET edits its receipt into *rejected due to spam!* seconds after our sign-out; a run reads its chat back, the sale is void, the console reads *Refused*, the account is set aside as *frozen* with the buyer's words on it, and notices name their numbers (**D62**)
+- [x] **A price drop closes itself** — when the price is back where it fell from, a *short list* alert when a whole list arrives, and marking the bell's notice read acknowledges the alerts behind it
 
 **Buyers**
 - [x] Buyers are **data, not code** — two transports, five price formats, four rulebooks

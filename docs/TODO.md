@@ -7,10 +7,13 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-09-18 — the §239–§243 review is the first section below, and §244 closed it: all fifteen
-findings fixed, plus the six smaller items.** Five of them could send a number somewhere wrong.
-One migration (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where
-the fault was reachable from a test. Nothing else in this file was touched.
+**2026-09-18 — two sections lead.** *The UI gap review* comes first: items 1–11 built
+(§245–§255), the audit's follow-ups built or closed with evidence (§256–§261), and item 12, the
+schedule page, **deferred by the operator to the end of the project**, with the vault decision it
+waits on. *The §239–§243 review* is second, and §244 closed it: all fifteen findings fixed, plus
+the six smaller items — five of them could send a number somewhere wrong; one migration
+(`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where the fault was
+reachable from a test. The one thing that session left open, the report's *Refused 0*, is §262.
 
 Last updated: **2026-09-18.** `ruff`, the format check, `tsc -b --force` and `npm run build`
 are clean. **62 migrations, head `6e2156a08d53`** — §260's unreachable streak, after §257's
@@ -18,7 +21,9 @@ recount of the runs (`473c16eecb5b`); before them §244's `c3f7a1e94b26`, §242'
 and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
 said one was); §256 ran the suite first thing on 2026-09-18, on `a56b185` as committed: 197
 files, **2,090 passed · 5 skipped · 1 failed** — a stale assertion, fixed there. The run before
-that was §243's, **2,065 passed**.
+that was §243's, **2,065 passed**. **The full suite is owed again:** §257–§263 each ran their
+neighbouring files, and §262's second half was stopped by the session's memory guard (0.7–1.1 GB
+free, Chrome holding 3.6 GB). Close Chrome first — `TODO-NOW.md`, item 9.
 
 **§231 — the queue stops lying about work it already has.** Three faults read off the running
 queue in four minutes: the cloud-password reset sorted *below* bulk clears and sat pending for

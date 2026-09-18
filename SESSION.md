@@ -21715,3 +21715,88 @@ D69's *found afterwards* list, `API.md`). `docs/ASSESSMENT.md`'s *57 migrations*
 purpose: it is a dated assessment, and its numbers are what it measured.
 
 **Tests.** None changed; `test_docs_match_the_build.py` green (links, routes, tables).
+
+## §256–§263 — The session, end to end · 2026-09-18, DESKTOP-1USL5GS
+
+**How it went, in order.** The operator opened with *explore the project … tell me what next task
+we need to build*. Everything was read before anything was planned — the git history, this file,
+`TODO-NOW.md`, `docs/TODO.md`, `docs/MANUAL-WORK.md`, the code, and this machine's database
+read-only, counts only. Two of the audit's follow-ups turned out already done (§221's drawer,
+§222's password sweep) and were closed with that evidence. The operator then asked for everything
+left, *one by one*, **except the schedule page — deferred to the end of the project**, with the
+vault decision it waits on — each committed locally. The order: the gate owed since §243 first
+(§256); the audit's follow-ups by what they cost the operator (§257–§261); the one thing the
+§239–§243 session left open (§262); the notes (§263). Item 7 (the design-sync checks) and item 9
+(the closing full suite) were stopped for memory, and the operator paused the session for two to
+three hours with everything committed and pushed.
+
+**The commits.**
+
+| Commit | § | What |
+|---|---|---|
+| `6808d8e` | 256 | the full suite on `a56b185` first: 2,090 passed · 5 skipped · 1 stale assertion, fixed |
+| `95ed462` | 257 | **D87** — a run's `sold` and `earned_cents` follow the buyer's later word; migration `473c16eecb5b` recounted the old rows |
+| `a5e7002` | 258 | no act a frozen or credential-less row cannot take: refused at the door, greyed with the reason, answered by the tasks |
+| `7e9ad32` | 259 | a price drop closes itself on recovery; reading its notice acknowledges its alerts |
+| `a2a7216` | 260 | **D88** — the unreachable ladder and one proposal after a week; migration `6e2156a08d53` |
+| `c86d2f9` | 261 | **D89** — *Clear an account as it joins Active Stock*, a switch, off |
+| `0798d60` | 262 | the import report counts refusals off the rows, as the History does |
+| `3f6ce54` | 263 | seven notes the work above had made untrue |
+| `9c3ac17` | — | the checkpoint, stopped for memory |
+
+Up to `a2a7216` was pushed from this clone during the session (15:07 and 16:22 local); the rest
+went with the commit that carries this section.
+
+**What is new.** `services/unreachable.py` and `features/inventory/UnreachableReview.tsx` (§260);
+migrations `473c16eecb5b` (§257) and `6e2156a08d53` (§260). Two jobs, both in the maintenance
+lane, both needing the vault and pinned in `test_locked_vault_gaps.VAULT_JOBS`: `unreachable_sweep`
+(hourly) behind *Keep asking about accounts Telegram could not be reached for* (on), and
+`clear_sweep` (every ten minutes) behind *Clear an account as it joins Active Stock* (off). Three
+routes: `POST /prices/alerts:ack` (§259), `GET /accounts/unreachable:proposal` and
+`POST /accounts/unreachable:mark-dead` (§260). New fields: `AccountSummary.dialable` (§258),
+`NoticeOut.phones` and `alert_ids` (§259). Each section above lists its own files; across the
+session, 57 files, +4,393 / −260 before this section.
+
+**Tests: 83 new**, in six files — `test_a_run_hears_what_the_buyer_said_later.py` (10),
+`test_a_row_is_not_offered_what_telegram_must_refuse.py` (16),
+`test_a_price_drop_closes_itself.py` (13),
+`test_an_unreachable_account_is_retried_and_proposed_once.py` (23),
+`test_new_stock_is_cleared_when_the_switch_is_on.py` (16),
+`test_the_import_report_counts_what_telegram_refused.py` (5). Changed: `test_rescan_endpoint`
+(§256), a leak fixed in `test_audit_fixes.py` (§258), the words test in
+`test_inventory_ticks_what_can_be_sold.py` (§261), `VAULT_JOBS` (§260, §261).
+
+**Verified.** Each section's own tests red first, then its neighbouring files; `ruff`, `ruff
+format`, the secret scan (the hook, on every commit), `tsc -b`, `npm run build` and the docs test
+clean at every commit. One timing test, `test_a_finished_slot_is_refilled_without_waiting_for_its_neighbours`,
+failed under load 2 of 27 times on this tree and 0 of 24 on `a56b185`, 16/16 each when
+interleaved — recorded in §261, not changed. **Not verified yet:** the second half of §262's
+neighbours (37 files) and the full suite on the finished tree.
+
+**Stopped for memory.** Claude Code's low-memory guard stopped §262's second neighbour half at
+0.7–1.1 GB free of 7.9 GB — Chrome 3.6 GB across 31 processes, VS Code 1.3 GB, three Claude
+processes 1.1 GB. The guard's instruction is to wait to be asked before starting it again; the
+operator was told, and paused the session. For item 7, a build of `a56b185` to compare against
+is kept in `app/web/.design-sync/.cache/base/app/web/dist-base` (gitignored); the `node_modules`
+junction used to build it was removed, so a later clean-up cannot reach the real folder through
+it.
+
+**The live database.** Not touched by this session. `run.logs` shows the app stopped at 09:04 and
+started at 09:05, applying §257's `473c16eecb5b` (rehearsed on a snapshot first), then shutting
+down cleanly six seconds later. The app is stopped; its next start applies §260's `6e2156a08d53`,
+rehearsed too — 89 streaks written, after the first rehearsal caught 28 sold rows the backfill
+should not touch.
+
+**Found on the way.** Eleven `verify_account` tasks died on sold accounts that morning (§260 makes
+that an answer). The price drops open here are real cuts, not recovered prices — §259 corrected
+its own first claim before it was committed. A test in `test_audit_fixes.py` leaked two handlers
+into every file that shared its process (§258).
+
+**Left open.**
+
+- **Item 7:** the design-sync rebuild needs the operator (`/design-login`, then `/design-sync`);
+  the six demo checks can run without it, once there is memory.
+- **Item 9:** §262's second half, the full suite, the README's test count (2,105 across 198 files;
+  204 files now), and this file's closing numbers.
+- **The operator's:** the vault's lifetime (with the schedule page, at the end), and why 282 dead
+  accounts were set aside on 2026-09-15.

@@ -11,6 +11,19 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Where this stands — 2026-09-18, afternoon — the rest of the gap review, one by one
 
+**Paused at ~17:00 local (11:00 UTC) at the operator's request — "stop working for now, we will
+start working after 2/3 hours". Everything is committed and pushed to `origin/main`**, this
+checkpoint included. **The app is stopped.** When the work resumes, in this order:
+
+1. **Close Chrome** (3.6 GB here), and VS Code if possible. This machine has 7.9 GB, and the runs
+   left are the heavy ones; the last one was stopped by the memory guard.
+2. §262's second neighbour half (37 files), then item 7's six demo checks, then item 9's chunked
+   full suite — **one at a time**.
+3. Item 9's record: the README's test count, `SESSION.md`, `docs/TODO.md`; commit and push.
+4. Item 7's rebuild needs the operator: `/design-login`, then `/design-sync`.
+
+`SESSION.md` → *§256–§263 — The session, end to end* is the whole of it in one place.
+
 *Asked:* "go to built one by one, and complete all task … then update session and md files then
 commit locally, just skip this task for now, we will built this page at end of this project
 Schedule Page, rest of task please complete all one by one." **Item 12 (the schedule page) is
@@ -73,7 +86,7 @@ count in `ARCHITECTURE.md` (41 → 62) and `UI-UX.md` on who retries an unreacha
 `[ ]` **9 · The full suite again, every gate, and the record** — `SESSION.md`, `docs/TODO.md`,
 the README's test count (2,105 across 198 files; 204 files now)
 
-`[!]` **Stopped for memory, 2026-09-18 ~17:00 BST.** Claude Code's low-memory guard stopped the
+`[!]` **Stopped for memory, 2026-09-18 ~16:45 local (10:45 UTC).** Claude Code's low-memory guard stopped the
 second half of §262's neighbour run (37 of 74 files; the first half was 365 passed · 5 skipped),
 with **0.7–1.1 GB free of 7.9 GB** — Chrome 3.6 GB (31 processes), VS Code 1.3 GB. §262 was
 committed with its gate recorded as incomplete (its unrun files were read against the change).

@@ -9,6 +9,64 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-09-18, evening — Import Accounts & 2FA end-to-end audit (operator asked, then "fix all urgent")
+
+**What this was.** A deep, evidence-based trace of the whole Import Accounts workflow and the
+2FA handling — UI → API → services → worker → Telegram → DB → Inventory — cross-checked against
+the **live `data/app.db`**. Seven reports written to `Reports/`: `IMPORT_ACCOUNTS_FULL_WORKFLOW_AUDIT.md`
+(main), `_STEP_BY_STEP`, `IMPORT_2FA_WORKFLOW_AUDIT`, `_DATABASE_RELATIONSHIPS`, `_STATE_MACHINE`,
+`_FAILURE_RETRY_WORKFLOWS`, `_WORKFLOW_DIAGRAMS`.
+
+**The operator's question — "my 2FA numbers didn't go to 2FA Waiting / start a reset".** Traced
+to import run **#17** (`2FA - one 19-09-26`, 27 pairs): 23 were already-dead **duplicates**, 3 were
+new **cloud-password-wall** sessions (`twofa_state: session_dead`/`wall_only` → `twofa_wall=1`,
+never signed in → Telegram answers dead → **Dead** tab), and 1 was a live `Free` account that
+sold. **0 recoverable-2FA numbers**, so 0 went to 2FA Waiting — **correct by design (§240/D84):**
+a reset needs a signed-in session, and a wall session never had one. The recoverable path itself
+works (12 live rows in `quarantined·waiting·twofa_reset` from imports #3/#5/#6). **No critical bug.**
+
+Findings and disposition:
+
+`[x]` **A · Latent 2FA gap — a mislabelled wall that actually signs in never reached 2FA Waiting.**
+If a sidecar wrongly says `session_dead`/`wall_only` but Telegram proves the session *alive* with
+a cloud password nobody holds, `cloud_password_gap` excludes `twofa_wall`, so it landed `sellable`
+(a buyer would refuse it mid-sale) instead of `locked_2fa`. **Fixed:** `verification.verify_account`
+now clears `twofa_wall` when Telegram returns ALIVE/NEEDS_2FA (Telegram is the authority, same as
+`twofa_present`); a genuine wall verifies dead and is untouched. 2 tests added
+(`test_a_password_found_at_verification_parks_the_number.py`).
+`[x]` **B · Data integrity — `sold` rows kept a stale `waiting_kind`/`waiting_until`/`disposition`.**
+`reconciliation` (the buyer-message door to `sold`) cleared none of the parked fields; settlement
+and the hand sale cleared `disposition` but not the two dates. **17 live rows** affected: 9
+`sold·waiting·twofa_reset`, 1 `sold·dead·twofa_reset`, 7 `sold·dead` — and the 8 `*·dead` ones
+showed in **both** the Sold and Dead tabs (the Dead filter has no availability constraint). Plus
+the 10 `reset_cloud_password` tasks that died "A sold account is not ours to touch". **Fixed:** all
+three doors to `sold` now clear the four fields; repair migration `a9d3f1c72e64` (head, runs on
+next start) tidies the 17 — money and `sold_offer_id` untouched. 1 test added
+(`test_p1_reconciliation.py`).
+`[x]` **C · HIGH — a wall session was indistinguishable from ordinary dead stock. BUILT
+(operator delegated the decision).** Decided against recovery (a reset needs a signed-in
+session the wall never had — the registrator's own note says so; building a re-registration
+engine would reintroduce §240's dead-task storm or destroy accounts), against a separate tab
+(fragments Dead — the thing D69 merged), and against skipping the verify dial (trades away D41
++ fix A). Instead made `twofa_wall` **first-class and legible**: a **"never signed in" pill** on
+the row (Inventory Status cell), a **`?twofa_wall=true` filter** + removable chip + a `twofa_wall`
+count in `/accounts/stats`, and a **"See these" callout** on the post-import Health scan and the
+report modal that deep-links to the isolated set. `AccountSummary.twofa_wall` was already on the
+wire. Files: `inventory.py`, `accounts.py`, `schemas.py`, `client.ts`, `InventoryPage.tsx`,
+`HealthScan.tsx`, `ImportWizard.tsx`, `ImportsPage.tsx`, `ImportReportModal.tsx`. 2 tests
+(`test_the_2fa_lock_and_its_waiting_room_are_one_tab.py`). `ruff` + `tsc -b --noEmit` clean.
+`[ ]` **D · LOW — 12 historical `dead` reset tasks** (10 "sold account", 2 "key is not
+registered"), a burst at 06:36. Harmless; `triage_dead_tasks`/dismiss handles them. No code change.
+`[ ]` **E · LOW — the three `ImportRequest` switches are accepted-and-ignored** by `POST /imports`
+(hardcoded True). Documented in-code; cosmetic API-contract drift. No change unless you want the
+fields removed from the schema.
+
+**Gate owed:** the two fixes ran green against their own files + the reconciliation/2FA/verify set
+(foreground, targeted). The **full suite is still owed** (item 9 below) and now covers these too —
+run it with Chrome closed, one at a time, and record the count.
+
+---
+
 ## Where this stands — 2026-09-18, afternoon — the rest of the gap review, one by one
 
 **Paused at ~17:00 local (11:00 UTC) at the operator's request — "stop working for now, we will

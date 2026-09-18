@@ -1287,8 +1287,15 @@ there was one. The words are the point here.
 The provenance is kept rather than replaced: *run · by hand · buyer's chat* is the only thing
 that tells a sale this app made from one it read back out of a chat, and losing it to make room
 would have traded one fact for another.
-- **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
-  hour, then *overdue 2h* in red. **A window that ended says when** (2026-09-06, §174): a
+- **Window** is what the buyer said it would take, counted down — **as a clock, every second**
+  since 2026-09-18 (§265, at the operator's request): `15 : 51 : 07`, each pair of digits in a
+  cell of its own like a watch face, a digit that changes rolling over (the old one drops out of
+  the bottom, the new one in from the top), `1d 02:11:09` once a day is left in it. Amber under
+  an hour, then *overdue 2h* in red the second it runs out. One shared one-second clock
+  (`components/clock.tsx`) moves every countdown on a screen and re-renders nothing else — no
+  page ticker redraws the table — and the clock face is hidden from a screen reader, which is
+  told *15h 51m left* once instead of a new number every second. Reduced motion keeps the
+  ticking and drops the roll. **A window that ended says when** (2026-09-06, §174): a
   verified sale reads the clock it was confirmed at in green with *verified · 17h ago* under
   it, a refused one the same in red, a blocked one *since 5 Sep 08:15* under its red line —
   the cell read "—" for both, and the operator asked for the time. The Sold view and the

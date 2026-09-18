@@ -340,7 +340,7 @@ export function AccountDrawer({
               <Row label="Verified">
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <VerifiedPill sale={sale} size="sm" />
-                  <Window sale={sale} nowMs={Date.now()} />
+                  <Window sale={sale} />
                 </span>
               </Row>
               <Row label="Source">

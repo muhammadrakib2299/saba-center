@@ -824,6 +824,108 @@
     animation: ping-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
   }
 
+  /* ---------------------------------------------------------------- clocks
+     A countdown the operator asked to watch tick (2026-09-18): each pair of digits in a cell of
+     its own, like a watch face, and a digit that changes rolls over — the old one drops out of
+     the bottom of its slot, the new one drops in from the top. The slot is one mono character
+     wide, so nothing beside a turning digit moves. The reduced-motion rule in the base layer
+     cuts both animations to nothing, and a digit then simply changes. */
+  .clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--c-ink);
+    white-space: nowrap;
+  }
+  .clock-md {
+    font-size: var(--text-md);
+    gap: 3px;
+  }
+  .clock-cell {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 3px;
+    border: 1px solid var(--c-line);
+    border-radius: 4px;
+    background: var(--c-sunken);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--c-line-strong) 45%, transparent);
+  }
+  .clock-colon {
+    color: var(--c-faint);
+    font-weight: 600;
+  }
+  .clock-unit {
+    margin-left: -1px;
+    color: var(--c-faint);
+    font-size: var(--text-2xs);
+  }
+  .clock-warn {
+    color: var(--c-warn);
+  }
+  .clock-warn .clock-cell {
+    border-color: color-mix(in srgb, var(--c-warn) 40%, transparent);
+    background: var(--c-warn-soft);
+  }
+  .clock-bad {
+    color: var(--c-bad);
+  }
+  .clock-bad .clock-cell {
+    border-color: color-mix(in srgb, var(--c-bad) 40%, transparent);
+    background: var(--c-bad-soft);
+  }
+  .clock-good {
+    color: var(--c-good);
+  }
+  .clock-good .clock-cell {
+    border-color: color-mix(in srgb, var(--c-good) 40%, transparent);
+    background: var(--c-good-soft);
+  }
+  .roll-slot {
+    position: relative;
+    display: inline-block;
+    width: 1ch;
+    height: 1.15em;
+    overflow: hidden;
+  }
+  .roll-slot > span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .roll-in {
+    animation: roll-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  }
+  .roll-out {
+    animation: roll-out 420ms cubic-bezier(0.45, 0, 0.7, 1) both;
+  }
+  @keyframes roll-in {
+    from {
+      transform: translateY(-110%);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes roll-out {
+    from {
+      transform: none;
+      opacity: 1;
+    }
+    to {
+      transform: translateY(110%);
+      opacity: 0;
+    }
+  }
+
   /* A live dot: something is happening right now. */
   @keyframes live-pulse {
     0%, 100% { opacity: 1; }

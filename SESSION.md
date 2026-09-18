@@ -21800,3 +21800,82 @@ into every file that shared its process (§258).
   204 files now), and this file's closing numbers.
 - **The operator's:** the vault's lifetime (with the schedule page, at the end), and why 282 dead
   accounts were set aside on 2026-09-15.
+
+## §264 — Import Accounts and 2FA, traced end to end · 2026-09-18, evening
+
+*Written up afterwards: the work is `8c05ed1` (the fixes) and `a9069d7` (seven reports in
+`Reports/`), committed with no section here. This is that section.*
+
+**Asked.** *"My 2FA numbers didn't go to 2FA Waiting or start a reset"*, then *"fix all urgent"*.
+
+**Traced to import #17** (`2FA - one 19-09-26`, 27 pairs): 23 were already-dead **duplicates**,
+3 were new sessions the registrator had saved **at the cloud-password wall** (never signed in —
+Telegram answers dead, so they land on the Dead tab) and 1 was a live account that sold. **None
+was a recoverable 2FA number**, so none went to 2FA Waiting — correct by design (§240, **D84**):
+a reset needs a signed-in session, and a wall session never had one. The recoverable path works:
+12 live rows sit in `quarantined · waiting · twofa_reset` from imports #3, #5 and #6.
+
+**Fixed** (`8c05ed1`, 5 tests across three files):
+
+- **F1 — a mislabelled wall that proves alive reaches 2FA Waiting.** If a sidecar says
+  `session_dead` / `wall_only` but Telegram answers ALIVE with a cloud password nobody holds,
+  `cloud_password_gap` excluded `twofa_wall` and the number landed `sellable`, behind a password a
+  buyer refuses mid-sale. `verification.verify_account` now clears `twofa_wall` on an ALIVE or
+  NEEDS_2FA dial — Telegram is the authority, as it is for `twofa_present`.
+- **F2 — a sold row keeps no fate.** Reconciliation's door to `sold` cleared none of the parked
+  fields, and settlement and the hand sale cleared `disposition` but not the two dates. **17 live
+  rows** carried a stale fate (9 `sold · waiting · twofa_reset`, 1 `sold · dead · twofa_reset`,
+  7 `sold · dead`), and the 8 `* · dead` ones drew on **both** the Sold and the Dead tab. All
+  three doors now clear `disposition`, `held_reason`, `waiting_until` and `waiting_kind`;
+  migration **`a9d3f1c72e64`** tidied the 17 (money and `sold_offer_id` untouched).
+- **H1 — a wall session says so.** `twofa_wall` is first-class: a **never signed in** pill on
+  the Inventory row, a `?twofa_wall=true` filter with its chip, a `twofa_wall` count in
+  `/accounts/stats`, and a *See these* link on the post-import Health scan and the report modal.
+  Recovery was decided against (a reset needs a session the wall never had), and so was a tab of
+  its own (it would split the Dead tab **D69** merged).
+
+**Left, low:** 12 historical dead `reset_cloud_password` tasks (dismissable, no effect), and the
+three `ImportRequest` switches `POST /imports` accepts and ignores (documented in the code).
+
+**The live database** took `a9d3f1c72e64` at 12:45:05Z (`schema.upgraded` in `run.logs`): 63
+migrations, head `a9d3f1c72e64`. **The full suite is still owed** over this and everything after
+§256.
+
+## §265 — The Window column is a clock · 2026-09-18, night
+
+**Asked**, from `/inventory?availability=sold` and `/sales`: *"both page table have Window column
+… showing right now 16 h 4m left — make animated and modern, like show as a time like show in
+clock or watch, Hours Minutes Second — second will be reduce animated way … every second
+reducing."* The operator handed over the browser to check it live.
+
+**What it was.** `Window` drew `duration(left)` — minutes at best — from a `nowMs` each page
+computed on its own render, and the pages re-rendered once a minute (`useTicker(60_000)`). So the
+cell moved once a minute and the whole table was redrawn to move it.
+
+**What was built.**
+
+- **`components/clock.tsx`.** `useSecondClock()` — one timeout for the whole screen, set for the
+  next whole second, read through `useSyncExternalStore`, floored to the second so every clock
+  turns over in the same frame; it stops when the last clock leaves the screen. `Countdown` — a
+  watch face, `15 : 51 : 07`, each pair in a cell of its own, `1d 02:11:09` once there is a day
+  in it. `Rolling` — a digit that changes rolls over: the old one drops out of the bottom of its
+  slot, the new one in from the top; the slot is one mono character wide, so nothing beside it
+  moves.
+- **`Window` keeps its branches** — verified, refused, blocked, *no window* are untouched — and
+  hands the live one to `LiveWindow`, which alone asks the clock. A sale crossing its deadline
+  turns into *overdue* in that second, not at the next minute. The bar under it glides between
+  seconds. The clock face is `aria-hidden`; a screen reader is told *15h 51m left* once.
+- **`nowMs` is gone from all three callers** — the Sales table, Inventory's Sold tab and the
+  account drawer's sale — and with it the Inventory page's own `nowMs`.
+
+**Found while checking it live.** The outgoing digit stayed in the page after its roll: the
+cell's text read `15:39:154` to anything that read or copied it. It now leaves at the end of its
+animation. (In a hidden tab no animation runs, so one stale digit per slot waits, invisible,
+until the tab is shown.)
+
+**Verified.** `tsc -b` and `npm run build` clean. Live on :8765 in the operator's own browser:
+the two sales inside their windows read `15:36:53` and `03:35:05` and tick, and the screen-reader
+line reads *15h 37m left*. The rolling itself was not seen in a screenshot: the operator's Chrome
+window was behind another one (`document.visibilityState = hidden`), which stops both the
+screenshots and the animations. The three tests that read these files: 31 passed. No Python
+changed.

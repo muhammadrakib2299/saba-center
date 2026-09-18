@@ -689,8 +689,8 @@ export function InventoryPage() {
     setParams(next, { replace: true });
   }, [accounts.isPlaceholderData, total, page, pages, params, setParams]);
 
-  // The Window column counts the buyer's clock down; the page's ticker re-renders it.
-  const nowMs = Date.now();
+  // The Window column counts the buyer's clock down on its own now — one shared second, and
+  // only the countdown cells re-render (`components/clock.tsx`), not this page.
   const activeDisposition = params.getAll("disposition");
   const undispositioned = params.get("undispositioned") === "true";
   const readyOnly = params.get("ready") === "true";
@@ -1535,7 +1535,7 @@ export function InventoryPage() {
       sortable: true,
       value: (row) => windowSort(saleOf(row)),
       render: (row) =>
-        row.sold_at ? <Window sale={saleOf(row)} nowMs={nowMs} /> : <span className="text-faint">—</span>,
+        row.sold_at ? <Window sale={saleOf(row)} /> : <span className="text-faint">—</span>,
     },
     {
       key: "sold_how",

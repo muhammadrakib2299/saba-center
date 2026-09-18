@@ -522,6 +522,51 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ---
 
+## 🟠 Five things off the running app · asked 2026-09-18, evening · being built in order
+
+*Asked, from `/inventory?availability=sold`, `/sales`, `/inventory` and a live run, with the app
+running and the browser handed over to check each one live: "do this right now, then go for
+built others". One commit each, in this order; the rest of this file follows after them.*
+
+- [x] **1. The Window column is a clock.** *Done — SESSION §265: `components/clock.tsx`, seen
+  ticking live on :8765 (`15:36:53`, `03:35:05`).* On the Sales table, Inventory's Sold tab and the
+  account drawer's sale, a sale inside the buyer's window reads `16h 4m left`, redrawn once a
+  minute. **Done:** `HH:MM:SS`, each digit rolling as it changes and the seconds counting down
+  every second; one shared one-second clock drives every countdown on a screen, so the table
+  itself does not re-render each second; amber inside the last hour; the ended, blocked and
+  overdue branches say what they said; reduced motion gets the numbers without the roll.
+- [ ] **2. The Sales tiles say more, and lead somewhere.** *Sales 22 · 20 confirmed*, *Verified
+  $16.75 · 20 sales the buyer confirmed*, *Waiting $0.50 · 2 still inside the window*, *Refused
+  $0.00 · no sale in this window was refused*: two tiles repeat one count, the total agreed is on
+  none of them, the Waiting tile cannot say *when* the money lands, and a zero costs a sentence.
+  **Done:** each tile opens its own slice of the table and shows that it is open; *Sales* carries
+  the agreed total and a bar of verified · waiting · refused; *Verified* the share confirmed and
+  the average; *Waiting* the next confirmation as a live clock and the next buyers due; *Refused*
+  a plain *none* or the rate and the buyers' reasons; each against the period before it.
+- [ ] **3. The Note column says it short.** 2,258 accounts here carry a note; 2,214 of them are
+  the same 55-character sentence (*Telegram answered dead: Telegram holds no authorisation*), and
+  the longest runs to 384 characters over five lines — a rebuilt sidecar's line alone is 235.
+  **Done:** every line the app writes is drawn as a short dated tag — *Dead · never signed in*,
+  *2FA reset → 25 Sep*, *Cleared · 3 chats*, *TG-LioN: duplicate* — with the whole sentence on
+  the hover; a line the operator typed is shown as typed, two lines at most. The note itself is
+  not rewritten: the edit box and the drawer still carry every word.
+- [ ] **4. Starting a run is one tick, not a typed name.** The buyer's name typed into the dialog
+  is the third of **D48**'s three acts, and it is checked only in the browser — the server's
+  guards are the buyer's live-runs switch and the one-use token over exactly these numbers, and
+  both stay. **Done:** a checkbox that says what it arms (*Sell N accounts to the buyer — each is
+  signed out on the buyer's receipt*), unticked again whenever the buyer, the account or the set
+  changes, then *Start selling*. **D90** records the change.
+- [ ] **5. The run console is a phone.** Today it is a table of stages, four boxes of state and a
+  transcript of raw bot text (a TG-LioN receipt alone is six lines). **Done:** the run's accounts
+  as a strip of stickers with a paper plane flying to the one in flight; the conversation drawn on
+  a phone — ours on the right, the buyer's on the left, the app's own notes as small centred
+  pills — every message said short (*Send the code*, *Received · $0.20 · confirms in 18h*,
+  *Already has this number*) with the buyer's exact words on the hover; the login code a masked
+  bubble and never the code (**D44**); a typing indicator while the buyer is thinking; a small
+  celebration when a sale lands; nothing moves for anyone whose machine asks for reduced motion.
+
+---
+
 ## 🟠 The UI gap review — twelve items · asked 2026-09-18 · being built in order
 
 *Asked, after the design-sync pass had rendered the 73 shared components one by one and measured

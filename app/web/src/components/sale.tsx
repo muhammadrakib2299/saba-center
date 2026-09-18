@@ -16,6 +16,7 @@
  * read "1d ago".
  */
 
+import { Countdown, useSecondClock } from "./clock";
 import { Pill, RelativeTime, cx, dayLabel, timeLabel } from "./ui";
 import { Tooltip } from "./tooltip";
 
@@ -259,9 +260,14 @@ export function WhenCell({ value }: { value: string }) {
 /** What is left of the window the buyer named, counted down.
  *
  *  TG-Lion says "Country wait time: 6 hrs" and then either credits the account or marks it
- *  deleted; a sale still pending after that is the one that needs a person. Re-rendered by the
- *  page's ticker, so it stays honest without its own timer. */
-export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
+ *  deleted; a sale still pending after that is the one that needs a person.
+ *
+ *  **A clock, ticking** (2026-09-18, at the operator's request): a sale inside its window reads
+ *  `15:51:07` and the seconds run down, where it read `15h 51m left` and moved once a minute.
+ *  The live half keeps its own time — `LiveWindow` asks the shared one-second clock — so a page
+ *  no longer has to re-render its whole table to move one cell, and `nowMs` is gone from the
+ *  callers. The ended, refused and blocked branches do not move, and do not ask. */
+export function Window({ sale }: { sale: SaleLike }) {
   // A window that has ended says when, and how (§174). It read "—" for a verified or a
   // refused sale, and the operator asked for the time: "when rejected, when verified".
   if (sale.verified_at)
@@ -319,14 +325,23 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
       </Tooltip>
     );
 
-  const deadline = Date.parse(sale.verification_deadline_at);
+  return <LiveWindow sold_at={sale.sold_at} deadline_at={sale.verification_deadline_at} />;
+}
+
+/** The half of *Window* that moves: the countdown, and the moment it runs out.
+ *
+ *  Its own component so that it alone asks the one-second clock. A sale crossing its deadline
+ *  turns from the clock into *overdue* in the second it happens, not at the next minute. */
+function LiveWindow({ sold_at, deadline_at }: { sold_at: string; deadline_at: string }) {
+  const nowMs = useSecondClock();
+  const deadline = Date.parse(deadline_at);
   const left = deadline - nowMs;
-  const stamp = new Date(sale.verification_deadline_at).toLocaleString();
+  const stamp = new Date(deadline_at).toLocaleString();
 
   // How much of the buyer's *own* window has gone: "overdue 7h" against TG-Lion's eighteen
   // hours and against TG GET's one hour are different situations. Measured from `sold_at`,
   // so it is the buyer's promise on its own scale rather than a fixed one.
-  const opened = Date.parse(sale.sold_at);
+  const opened = Date.parse(sold_at);
   const total = deadline - opened;
   const elapsed = total > 0 ? Math.min(1, Math.max(0, (nowMs - opened) / total)) : 1;
 
@@ -344,19 +359,16 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
       </Tooltip>
     );
 
+  // The last hour is amber: inside it, the buyer's answer is due any minute.
   const urgent = left < 3_600_000;
   return (
-    <Tooltip tip={`The buyer's window closes at ${stamp}.`}>
-      <span className="flex flex-col gap-[3px]">
-        <span
-          className={cx(
-            "font-mono text-sm leading-none tabular-nums",
-            urgent ? "text-warn" : "text-muted",
-          )}
-        >
-          {duration(left)} left
-        </span>
-        <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
+    <Tooltip tip={`The buyer's window closes at ${stamp} — ${duration(left)} from now.`}>
+      <span className="flex flex-col gap-[4px]">
+        <Countdown ms={left} tone={urgent ? "warn" : "neutral"} />
+        {/* The words, once, for a screen reader: the clock face is hidden from it so it is not
+            handed a new number every second. Minutes are precise enough to be told. */}
+        <span className="sr-only">{duration(left)} left</span>
+        <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} live />
       </span>
     </Tooltip>
   );
@@ -380,16 +392,26 @@ function Ended({ at, word, tone, title }: { at: string; word: string; tone: stri
 }
 
 /** How far through the buyer's window this sale is. Three pixels; the number above it is the
- *  fact, this is the proportion. */
-function Bar({ fraction, tone }: { fraction: number; tone: "neutral" | "warn" | "bad" }) {
+ *  fact, this is the proportion. A `live` bar glides between the clock's seconds instead of
+ *  stepping, so the proportion creeps the way the clock above it counts. */
+function Bar({
+  fraction,
+  tone,
+  live = false,
+}: {
+  fraction: number;
+  tone: "neutral" | "warn" | "bad";
+  live?: boolean;
+}) {
   return (
     <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
       <span
         className={cx(
           "block h-full rounded-full",
           tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
+          live && "transition-[width] duration-1000 ease-linear",
         )}
-        style={{ width: `${Math.round(fraction * 100)}%` }}
+        style={{ width: `${(fraction * 100).toFixed(2)}%` }}
       />
     </span>
   );

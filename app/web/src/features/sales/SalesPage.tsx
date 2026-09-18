@@ -292,7 +292,6 @@ export function SalesPage() {
   // just money that has not landed yet. Blocked is its own bucket and in neither: a sale the
   // buyer will not verify while our session is live is waiting on our sign-out, not on the
   // clock, and calling it overdue points the operator at the buyer instead of at the fix.
-  const nowMs = Date.now();
   const overdue = summary.data?.overdue_count ?? 0;
   const pending = Math.max(0, (summary.data?.pending_count ?? 0) - overdue);
 
@@ -505,7 +504,7 @@ export function SalesPage() {
       // Sorts by how much time is left — overdue first, then the most urgent. `verified`
       // sorts last because it no longer has a deadline worth watching.
       value: (row) => windowSort(saleLikeOf(row)),
-      render: (row) => <Window sale={saleLikeOf(row)} nowMs={nowMs} />,
+      render: (row) => <Window sale={saleLikeOf(row)} />,
     },
     {
       key: "source",

@@ -9,6 +9,26 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-09-18, night — five things off the running app, then the rest
+
+*Asked:* "do this right now, then go for built others" — five screens, the browser handed over
+to check each one live on :8765. **The app is running** (pid 15216, started 19:38 local, the live
+database already at `a9d3f1c72e64`); this file's older blocks saying *stopped* are history.
+Full list and what *done* means: `docs/TODO.md` → *Five things off the running app*.
+
+`[x]` **1.** Window column → a live `HH:MM:SS` clock, the seconds rolling down (Sales, Sold tab, drawer) — §265, and §264 wrote up the evening audit
+`[ ]` **2.** Sales tiles → informative, clickable, the next confirmation as a live clock
+`[ ]` **3.** Note column → short dated tags, the whole sentence on the hover
+`[ ]` **4.** Start a run with one tick instead of typing the buyer's name (**D90**)
+`[ ]` **5.** Run console → a phone-style chat, short messages, a cartoon vibe, animated
+
+**Then the others**, in the order the whole-project read recommended: write the evening's
+Import/2FA audit into `SESSION.md` as §264 (its code is committed and not written up); the full
+suite and the records (needs the app stopped and Chrome closed — ask first); then the backlog.
+Web-only changes show on a reload (`npm run build`); nothing here needs a restart.
+
+---
+
 ## 2026-09-18, evening — Import Accounts & 2FA end-to-end audit (operator asked, then "fix all urgent")
 
 **What this was.** A deep, evidence-based trace of the whole Import Accounts workflow and the

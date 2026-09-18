@@ -629,8 +629,11 @@ schedule page, last and largest.
 - [ ] **Clearing and password resets as per-buyer policies** (items 5 and 6). *Password resets
   are already the policy* — the hourly `twofa_sweep` since §222, behind *Clear cloud passwords
   automatically*; all five hand resets on the laptop predate it (§256). Clearing is open.
-- [ ] **Price drops that can never close**: close on recovery, and acknowledge through the
-  notice (item 7).
+- [x] **Price drops that can never close** (item 7) — *done, §259*. A `price_drop` closes when
+  the price is back at or above where it fell from, a `short_list` when a whole list arrives, and
+  marking the bell's notice read acknowledges the alerts it stands for (`POST
+  /prices/alerts:ack`; the notice carries `alert_ids`). `NoticeOut` also declares `phones`, which
+  every response had been dropping.
 - [ ] **Ask the operator** why 282 dead accounts were set aside on 2026-09-15 (item 8).
 - [x] Small: the menus still offer a reset or a sign-out on a frozen account (item 9); treat
   *no API credentials* as a verdict and keep *Scan again* off those rows (item 10) — *done,

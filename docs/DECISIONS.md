@@ -1513,6 +1513,14 @@ be empty — which is the point. **Reconsider if:** a buyer's credits arrive one
 all day, so that *TG-LioN credited $x* comes back unread every few minutes; then the credit
 item should be keyed by the hour it was read in rather than by its count.
 
+**Amended 2026-09-18, §259 — a price cut's read is a fact.** The *Needs a look* strip went with
+§172 and nothing replaced its *Seen*, so from then on no screen could close a price alert and a
+`price_drop` never closed itself: the bell's *A buyer cut its price* stood for good, read or not,
+whether or not the price came back. Read state still lives in the browser for every
+other notice. A price-cut notice names the alerts it stands for (`alert_ids`), and marking it
+read acknowledges them (`POST /prices/alerts:ack`). A `price_drop` also closes itself when the
+price is back at or above where it fell from, and a `short_list` when a whole list arrives.
+
 ### D66 — A sale reads the same on every screen
 
 *2026-09-06. The operator, of `/inventory?availability=sold` and `/sales`: "explore and analyze

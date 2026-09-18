@@ -781,7 +781,16 @@ POST   /prices/refresh               ask every active buyer and read every chann
 POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected account
 POST   /buyers/{key}/prices          paste a /list or /cap reply in
 GET    /prices/alerts                drops, disappearances, parse failures
-POST   /prices/alerts/{id}/ack       acknowledge one, so the panel can be cleared
+POST   /prices/alerts/{id}/ack       acknowledge one. No screen calls it; the bell uses the
+                                     batch below
+POST   /prices/alerts:ack            {ids[]} → {acknowledged, ids}: the alerts a notice stood
+                                     for, sent when the notice is marked read in the bell
+                                     (§259). Ids already acknowledged are passed over and not
+                                     counted, an unknown one is ignored — the alert may have
+                                     closed itself a moment before. Needs `sell.run`, as the
+                                     single one does. A `price_drop` also closes itself when
+                                     the price is back where it fell from, and a `short_list`
+                                     when a whole list arrives
 GET    /prices/history               ?country=es&days=30&buyer=&seller=  one country, every
                                      buyer, as a step through time: consecutive equal
                                      observations collapse into one point, the last point is
@@ -1173,7 +1182,10 @@ GET    /notifications            everything currently asking for a person, worst
                                  about *this* installation: a sale reconstructed from a
                                  buyer's own chat is not work owed, quarantine is counted in
                                  numbers, exit counts are over exits in service, and a
-                                 notice about accounts names them (`phones`, **D62**)
+                                 notice about accounts names them (`phones`, **D62** — sent
+                                 since §259; the response model had not declared the field, so
+                                 it was dropped). A price-cut notice names the alerts it stands
+                                 for (`alert_ids`), which marking it read acknowledges
 GET    /onboarding               the five steps from an empty app to a live sale — seller,
                                  import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)

@@ -22,11 +22,15 @@
  * glanced at is a per-person convenience, not a fact about the business worth writing to an
  * append-only log. It is keyed by `key:count`, so a critical state that grows — two accounts
  * held becoming three — comes back unread, which is the behaviour you want.
+ *
+ * **One exception (§259): a price cut.** Its notice names the alerts under it (`alert_ids`),
+ * and reading it acknowledges them on the server — nothing else on any screen can close one,
+ * and a cut the price has since recovered from closes itself there too.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 import type { Notice } from "../api/client";
@@ -86,6 +90,7 @@ export function useNotifications() {
     refetchInterval: 60_000,
   });
   const [read, setRead] = useState<Set<string>>(readSet);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     const listener = (next: Set<string>) => setRead(new Set(next));
@@ -102,17 +107,41 @@ export function useNotifications() {
     (notice) => shown(notice) && countsAsNew(notice) && !read.has(stamp(notice)),
   );
 
+  /* The one kind of notice whose *read* is a fact (§259). Read state stays in this browser for
+     everything else (D65), but a price cut has an alert under it that nothing on any screen
+     could close — so the bell's own *A buyer cut its price* stood for days after it had been
+     read, and so did the alert a scheduled plan's guard reads. Reading the notice acknowledges
+     what it stands for. A role that may not (it needs `sell.run`) keeps the read here, as
+     before, and is told nothing: marking a notice read is not an act worth an error. */
+  const acknowledge = useCallback(
+    (read: Notice[]) => {
+      const ids = [...new Set(read.flatMap((notice) => notice.alert_ids ?? []))];
+      if (!ids.length) return;
+      api.acknowledgeAlerts(ids).then(
+        () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+        () => undefined,
+      );
+    },
+    [queryClient],
+  );
+
   const markAllRead = useCallback(() => {
     const next = new Set(readSet());
-    notices.filter(shown).forEach((notice) => next.add(stamp(notice)));
+    const marked = notices.filter(shown);
+    marked.forEach((notice) => next.add(stamp(notice)));
     publishRead(next);
-  }, [notices]);
+    acknowledge(marked);
+  }, [notices, acknowledge]);
 
-  const markRead = useCallback((notice: Notice) => {
-    const next = new Set(readSet());
-    next.add(stamp(notice));
-    publishRead(next);
-  }, []);
+  const markRead = useCallback(
+    (notice: Notice) => {
+      const next = new Set(readSet());
+      next.add(stamp(notice));
+      publishRead(next);
+      acknowledge([notice]);
+    },
+    [acknowledge],
+  );
 
   return {
     notices,

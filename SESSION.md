@@ -21458,3 +21458,57 @@ The two files in one process: 31 passed. `tsc -b` and `npm run build` clean.
 **Documents.** `docs/API.md` (the six routes' refusals, the bulk skips, *Fresh exit*'s set, the
 rescan answer — and a paragraph the verify entry carried twice, now once), `docs/MANUAL-WORK.md`
 (items 4, 6, 9 and 10 say what is now true), `docs/TODO.md`.
+
+## §259 — A price drop closes itself, and reading its notice closes it too · 2026-09-18
+
+**Asked.** The audit's item 7: *price drops nobody can close*.
+
+**What was wrong.** Three alert kinds close themselves — *delisted* when the country returns in a
+whole list, *no_reply* when the bot answers, *parse_failed* when a later pass reads the line (§172).
+Two never did: **`price_drop`**, and **`short_list`** — which guards the sweep against delisting
+half the world on a truncated answer, and stayed open after every whole answer since. And
+**nothing could close one by hand**: `POST /prices/alerts/{id}/ack` was built and the client
+defined it twice (`acknowledgeAlert`, `ackAlert`), and no screen had called either since the
+Prices page's *Needs a look* strip went. Marking the bell's notice read wrote to that browser's
+storage and nowhere else, so *A buyer cut its price* stood for good, read or not.
+
+Read on this laptop, 2026-09-18: **8 open `price_drop`** alerts, and **every one still below the
+price it fell from** — real cuts, not stale ones (the test file's first draft said otherwise and
+was corrected). 20 *delisted* open, working as meant; no `short_list`.
+
+**A fault found beside it.** `NoticeOut` declared neither `phones` nor anything like it, and
+pydantic drops what a model does not declare: `Notice.phones` — *"so it can be checked against a
+row rather than believed"* — has never reached a browser.
+
+**The fix.**
+
+- `pricing._close_recovered`: an open `price_drop` for that buyer and country is acknowledged
+  when the price is **at or above where it fell from** (`from_cents`); half-way back stays open.
+  Asked on **every** observation that stands, not only on a change — a price that came back
+  before this existed is observed unchanged from then on and would never be answered otherwise —
+  and **before** the drop check, so a new fall after a recovery is a new alert.
+- `pricing._too_short_to_sweep`: a whole answer acknowledges the buyer's open `short_list`.
+- `Notice.alert_ids`: the standing *A buyer cut its price* names every open drop behind it, and
+  each news item `price_drop:{id}` names its own. `NoticeOut` declares `alert_ids` **and
+  `phones`**.
+- `POST /prices/alerts:ack {ids}` → `{acknowledged, ids}`: the alerts a notice stood for. Already
+  acknowledged ids are passed over and not counted, an unknown one ignored (it may have closed
+  itself a moment before), one audit row per call. `sell.run`, as the single route has always
+  needed.
+- **The bell** (`components/notifications.tsx`): marking a notice read — one, or *Mark all read* —
+  also acknowledges the alerts it names, then refreshes the list. A role without `sell.run` keeps
+  the browser's read, as before, and is shown no error. The two unused single-alert client calls
+  are one batch call. **D65** amended: read state stays in the browser for every other notice.
+
+**Tests.** `test_a_price_drop_closes_itself.py`, **13**: recovery at and above the old price,
+half-way back staying open, a new fall after a recovery being a new alert, one country's recovery
+leaving another's cut alone, a price already back answered by the next look, the short list
+closing on a whole answer and staying open on another short one, both notices naming their alerts,
+`NoticeOut` carrying `phones` and `alert_ids`, and the batch route acknowledging — and doing
+nothing, harmlessly, the second time. 10 red first; the two short-list and half-way controls held
+on HEAD, and the already-back case is red against a change-only check. Neighbours — every file
+touching price alerts, the price engine or the notices, 27 files: **358 passed**; the five closest
+again after the every-look change: 65 passed. `tsc -b`, `npm run build` clean.
+
+**Takes effect** when the app restarts; the 8 cuts here stay open until the bell's notice is read or
+their prices come back.

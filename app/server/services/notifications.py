@@ -86,6 +86,13 @@ class Notice:
     than believed. Also written into `detail`, which is what the bell and the Dashboard show."""
     kind: str = "state"
     """``state`` — standing until fixed; ``event`` — news with a time (D65)."""
+    alert_ids: list[int] = field(default_factory=list)
+    """The price alerts a notice stands for, so reading the notice can acknowledge them (§259).
+
+    The bell's *read* has lived in the browser since D65 — which of these someone has glanced at
+    is a per-person convenience — and that is still right for everything else. A price cut is
+    the exception: nothing on any screen could close one, so a notice the operator had read for
+    days still stood, and so did the alert under it that the schedule page's guard will read."""
 
     def as_dict(self) -> dict:
         return {
@@ -98,6 +105,7 @@ class Notice:
             "count": self.count,
             "phones": list(self.phones),
             "kind": self.kind,
+            "alert_ids": list(self.alert_ids),
         }
 
 
@@ -379,6 +387,7 @@ def collect(session: Session) -> list[dict]:
                 to="/prices",
                 at=drops[0].created_at,
                 count=len(drops),
+                alert_ids=[alert.id for alert in drops],
             )
         )
     if unreadable:
@@ -898,6 +907,7 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
                 at=alert.created_at,
                 count=1,
                 kind="event",
+                alert_ids=[alert.id],
             )
         )
 

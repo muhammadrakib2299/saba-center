@@ -36,6 +36,7 @@ from ...services import price_history, pricing, selling
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
+    AlertAckRequest,
     BestPriceOut,
     LiveOfferOut,
     LiveRunOut,
@@ -1028,6 +1029,50 @@ def acknowledge_alert(
         raise NotFoundError(f"No price alert {alert_id}.")
     alert.acknowledged_at = utcnow()
     return {"alert_id": alert_id, "acknowledged_at": alert.acknowledged_at}
+
+
+@router.post(
+    "/prices/alerts:ack",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
+def acknowledge_alerts(
+    payload: AlertAckRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """Acknowledge the alerts a notice stood for — what marking it read in the bell sends (§259).
+
+    The single-alert route above has existed since the *Needs a look* strip, and nothing has
+    called it since that strip went (§172): the client defined it twice and drew it nowhere.
+    The bell names the alerts behind a price-cut notice (``NoticeOut.alert_ids``), so reading
+    the notice is the act. Ids already acknowledged are passed over and not counted — the bell
+    sends what it was shown, and a second tab shows the same — and an unknown id is ignored
+    rather than refused, because the alert may have closed itself a moment before.
+    """
+    now = utcnow()
+    acknowledged = [
+        alert.id
+        for alert in session.scalars(
+            select(PriceAlert).where(
+                PriceAlert.id.in_(payload.ids), PriceAlert.acknowledged_at.is_(None)
+            )
+        )
+    ]
+    for alert_id in acknowledged:
+        alert = session.get(PriceAlert, alert_id)
+        assert alert is not None
+        alert.acknowledged_at = now
+    if acknowledged:
+        audit_service.record(
+            session,
+            action="price_alerts.acknowledged",
+            actor=actor,
+            entity_type="price_alert",
+            entity_id=",".join(str(i) for i in acknowledged)[:120],
+            after={"ids": acknowledged},
+        )
+    return {"acknowledged": len(acknowledged), "ids": acknowledged}
 
 
 @router.get("/offers", response_model=list[dict])

@@ -309,6 +309,17 @@ def _too_short_to_sweep(
         or 0
     )
     if on_record < _MIN_LIST_FOR_TRUNCATION or len(listed) >= on_record * _SHORT_LIST_RATIO:
+        # A whole answer is the proof the short one was a delivery fault, so the alert it
+        # raised is answered — it used to stand for good beside a board that had long since
+        # been read in full again (§259).
+        for alert in session.scalars(
+            select(PriceAlert).where(
+                PriceAlert.buyer_id == buyer.id,
+                PriceAlert.code == "short_list",
+                PriceAlert.acknowledged_at.is_(None),
+            )
+        ):
+            alert.acknowledged_at = utcnow()
         return False
 
     detail = (
@@ -487,6 +498,9 @@ def _upsert(
         )
         report.updated += 1
     else:
+        # Before the drop check, so a fall straight after a recovery is a new alert rather than
+        # the old one kept open (§259).
+        _close_recovered(session, buyer, quote)
         if existing.price_cents != quote.price_cents:
             _maybe_alert(session, buyer, quote, existing.price_cents, report)
             report.updated += 1
@@ -518,6 +532,43 @@ def _upsert(
                 seen_at=moment,
             )
         )
+
+
+def _close_recovered(session: Session, buyer: Buyer, quote: PriceQuote) -> int:
+    """A cut the price has come back from is no longer a cut. Returns how many it closed (§259).
+
+    ``delisted``, ``no_reply`` and ``parse_failed`` have closed themselves since §172; a
+    ``price_drop`` never did, and nothing on any screen could close one by hand — so the bell's
+    *A buyer cut its price* stood for good, whether or not the price came back. (8 open on the
+    operator's laptop on 2026-09-18, every one still below where it fell from: real cuts, which
+    reading the notice now closes.) An alert says *fell from X*: it is answered when the price
+    is back at X or above. Half-way back is still a cut and stays open.
+
+    Asked on **every** observation that stands, not only on a change: a price that came back
+    before this existed is observed unchanged from then on, and would otherwise never answer.
+    """
+    closed = 0
+    now = utcnow()
+    for alert in session.scalars(
+        select(PriceAlert).where(
+            PriceAlert.buyer_id == buyer.id,
+            PriceAlert.country_iso == quote.country_iso,
+            PriceAlert.code == "price_drop",
+            PriceAlert.acknowledged_at.is_(None),
+            PriceAlert.from_cents.is_not(None),
+            PriceAlert.from_cents <= quote.price_cents,
+        )
+    ):
+        alert.acknowledged_at = now
+        closed += 1
+    if closed:
+        log.info(
+            "prices.drop_recovered",
+            buyer=buyer.key,
+            country=quote.country_iso,
+            price_cents=quote.price_cents,
+        )
+    return closed
 
 
 def _maybe_alert(

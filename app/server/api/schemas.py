@@ -2527,6 +2527,19 @@ class NoticeOut(BaseModel):
     count: int = 0
     kind: str = "state"
     """``state`` — standing until fixed; ``event`` — news with a time (D65)."""
+    phones: list[str] = Field(default_factory=list)
+    """The numbers a notice about accounts is about, so it can be checked against a row rather
+    than believed. ``Notice`` has carried them since it was written; this model did not declare
+    them, and pydantic drops what a model does not declare, so no response ever had them (§259)."""
+    alert_ids: list[int] = Field(default_factory=list)
+    """The price alerts a notice stands for. Reading the notice acknowledges them
+    (``POST /prices/alerts:ack``) — the one kind of notice whose *read* is a fact (§259)."""
+
+
+class AlertAckRequest(BaseModel):
+    """The alerts a notice stood for, when the person reading it marked it read."""
+
+    ids: list[int] = Field(min_length=1, max_length=200)
 
 
 # --------------------------------------------------------------------------

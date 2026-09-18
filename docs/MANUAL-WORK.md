@@ -36,7 +36,7 @@ a failure that has to be dealt with again.
 | 4 | *The hand-sale drawer used to look, not to sell* — **fixed before this audit** | Opened and closed 25 times, every one within 47 s; each opening reserved the account and wrote two audit events | Already done by §221 (2026-09-15): the drawer reserves at the first step that commits. The 25 are the pre-fix openings §221 counted (§256) | Done |
 | 5 | **Clear all data, by hand, per account** | 69 requests in 15 sittings; 13 finished incomplete | A per-buyer policy ("this buyer wants accounts cleared"), after which clearing is part of preparing the account, and an incomplete clear retries itself | **Yes, once a person sets the policy** — clearing destroys chats |
 | 6 | *Password resets, by hand, per account* — **already the policy** | 34 requests in 8 sittings; 21 failed — 13 frozen, 3 empty password, 5 where Telegram did not finish | Already automatic since §222: the hourly sweep starts a reset for every locked account and re-queues one whose task died, behind *Clear cloud passwords automatically*; frozen ones are filed (§224). All 5 hand resets on the laptop are dated the day before §222 (§256) | Done |
-| 7 | **Price drops nobody can close** | 31 of 54 alerts open: 23 *delisted*, 7 *price_drop*, 1 *no_reply*. No screen can acknowledge an alert, and a *price_drop* never closes itself | Close a price drop when the price recovers, and let marking the notice read acknowledge the alerts behind it | **Yes** |
+| 7 | *Price drops nobody can close* — **fixed** | 31 of 54 alerts open: 23 *delisted*, 7 *price_drop*, 1 *no_reply*. No screen can acknowledge an alert, and a *price_drop* never closes itself | §259: a price drop closes when the price recovers, a short list when a whole one arrives, and marking the notice read acknowledges the alerts behind it | Done |
 | 8 | **A fate undone in bulk** | 301 accounts marked dead by hand in 9 sittings; on 2026-09-15, 282 of them moved back to plain *set aside* in ten minutes | **A question for the operator** before anything is built: why? | — |
 | 9 | *Frozen accounts* — **fixed** | 40 failed actions, all on 2026-09-10, each on an account not yet known frozen | Since §224 Telegram's error files the fate. §258 closed what was left: the menus, the drawer and the API no longer offer a reset, a sign-out or a clear on an account filed frozen, and a clear that meets the freeze files it | Done |
 | 10 | *Rows that cannot be dialled, verified anyway* — **fixed** | 27 rows with no API credentials, verified on 2026-09-15, three failures each | The importer has refused such pairs since 2026-08-25, and §258 closed the rest: the verification answers instead of failing, *Scan again*, *Verify now*, *Fresh exit* and the menus leave those rows out | Done |
@@ -182,6 +182,9 @@ So the 7 price drops will stay open for good.
 **What to do.** Close a price drop when the price recovers to where it was. Let marking the
 notice read acknowledge the alerts it stands for. The 23 delisted alerts are working as meant:
 each waits for its country to come back.
+
+*Done in §259*, both halves, and `short_list` with them — it never closed either, and a whole
+list arriving is the proof the short one was a delivery fault.
 
 ### 8. A fate undone in bulk
 

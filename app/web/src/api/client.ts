@@ -480,9 +480,13 @@ export const api = {
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
   priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
-  /** The alert has been looked at; it leaves the Prices page and the feed (§170). */
-  acknowledgeAlert: (id: number) =>
-    request<{ alert_id: number }>(`/prices/alerts/${id}/ack`, { method: "POST" }),
+  /** The alerts a notice stood for, acknowledged when the notice is marked read (§259). One
+   *  batch, where there used to be two copies of a single-alert call and no caller for either. */
+  acknowledgeAlerts: (ids: number[]) =>
+    request<{ acknowledged: number; ids: number[] }>("/prices/alerts:ack", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
   /** One country, every buyer, as a step through time — plus the sales made there (D58). */
   priceHistory: (country: string, days: number, seller?: string, buyer?: string) =>
     request<PriceHistory>(`/prices/history${qs({ country, days, seller, buyer })}`),
@@ -764,10 +768,6 @@ export const api = {
     request<{ offer_id: number; messages: TranscriptLine[]; raw_reply: string | null }>(
       `/offers/${id}/transcript`,
     ),
-
-  /** Acknowledge a price alert, so "Needs a look" can be cleared. */
-  ackAlert: (id: number) =>
-    request<{ alert_id: number }>(`/prices/alerts/${id}/ack`, { method: "POST" }),
 
   /** Read a buyer's own messages and make our books agree with them.
    *  Both of these have existed since P1 and nothing in the UI called either, so every
@@ -2793,6 +2793,9 @@ export type Notice = {
   phones: string[];
   /** `state` — standing until fixed, the page's to fix; `event` — news with a time (D65). */
   kind: "state" | "event";
+  /** The price alerts this notice stands for; marking it read acknowledges them (§259).
+   *  Optional because a server older than the page sends none. */
+  alert_ids?: number[];
 };
 
 /** One append-only record of a change. */

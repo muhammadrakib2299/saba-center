@@ -47,9 +47,10 @@ Migration `473c16eecb5b` rehearsed on a snapshot: 15 of 35 rows, `sold` 3 → 32
 at the door in words, greyed with the reason on screen, the tasks answer instead of failing, and
 a clear files Telegram's *frozen* (5 here had been left *incomplete*). Plus a test that leaked a
 handler into another file's process — fixed
-`[~]` **3 · A price drop closes itself** (item 7) — on recovery; a short list on a whole one;
-reading the notice acknowledges what it stands for
-`[ ]` **4 · Unreachable accounts are retried by the app, and proposed once** (item 3)
+`[x]` **3 · A price drop closes itself** (item 7) — §259: on recovery (asked on every look),
+a short list on a whole one, and reading the bell's notice acknowledges its alerts. The 8 open
+here are real cuts, still below where they fell from. `NoticeOut` now carries `phones` too
+`[~]` **4 · Unreachable accounts are retried by the app, and proposed once** (item 3)
 `[ ]` **5 · Clearing as a switch, not a chore** (item 5) — one installation-wide setting, off
 `[ ]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243)
 `[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the

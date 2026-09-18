@@ -147,6 +147,7 @@ def _filter(
     disposition: list[str] | None = None,
     undispositioned: bool | None = None,
     twofa_waiting: bool | None = None,
+    twofa_wall: bool | None = None,
 ) -> AccountFilter:
     return AccountFilter(
         availability=availability or (),
@@ -154,6 +155,7 @@ def _filter(
         disposition=disposition or (),
         undispositioned=undispositioned,
         twofa_waiting=twofa_waiting,
+        twofa_wall=twofa_wall,
         country=country or (),
         q=q,
         stale=stale,
@@ -172,6 +174,9 @@ def list_accounts(
     undispositioned: bool | None = None,
     #: The **2FA Waiting** tab: the cloud-password problem and its waiting room, one set.
     twofa_waiting: bool | None = None,
+    #: Only the cloud-password-wall sessions (never signed in, unrecoverable — §240), so the
+    #: operator can isolate them from the genuinely-revoked numbers they sit beside in Dead.
+    twofa_wall: bool | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
@@ -198,6 +203,7 @@ def list_accounts(
         disposition,
         undispositioned,
         twofa_waiting,
+        twofa_wall,
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
@@ -244,6 +250,9 @@ def export_csv(
     undispositioned: bool | None = None,
     #: The **2FA Waiting** tab: the cloud-password problem and its waiting room, one set.
     twofa_waiting: bool | None = None,
+    #: Only the cloud-password-wall sessions (never signed in, unrecoverable — §240), so the
+    #: operator can isolate them from the genuinely-revoked numbers they sit beside in Dead.
+    twofa_wall: bool | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
@@ -279,6 +288,7 @@ def export_csv(
         disposition,
         undispositioned,
         twofa_waiting,
+        twofa_wall,
     )
     rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
     # Everything matching, not one page: 200 is the API's page cap, so walk the pages.

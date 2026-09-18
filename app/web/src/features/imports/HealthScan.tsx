@@ -37,6 +37,7 @@ export function HealthScan({
   rescanPending,
   onOpenAccounts,
   onOpenTwofaWaiting,
+  onOpenWall,
 }: {
   scan: ImportScan | undefined;
   /** The import's own count, for the bar before the first scan response lands. */
@@ -47,6 +48,8 @@ export function HealthScan({
   onOpenAccounts?: () => void;
   /** Inventory's 2FA Waiting tab, for the numbers the scan found a cloud password on. */
   onOpenTwofaWaiting?: () => void;
+  /** Inventory filtered to the cloud-password-wall sessions (`?twofa_wall=true`). */
+  onOpenWall?: () => void;
 }) {
   const outcomes = scan?.outcomes ?? {};
   /* `verification_skipped` is a CLI state, not a dead one.
@@ -167,6 +170,33 @@ export function HealthScan({
             nobody here holds — in <strong>2FA Waiting</strong>, with the reset queued. Telegram
             removes the password after seven days and the number comes back to Active Stock,
             re-verified, on its own.
+          </Callout>
+        )}
+
+        {/* Saved at the cloud-password wall, never signed in (§240). Telegram refuses these
+            (they count under *dead* in the bar above), and — unlike the recoverable gap right
+            above — there is **no way out**: a reset needs a signed-in session they never had.
+            Said here so a "2FA" folder that came in mostly dead is understood as *unrecoverable
+            walls*, not a system failure, at the moment it lands rather than off the Dead tab. */}
+        {(scan?.twofa_wall ?? 0) > 0 && (
+          <Callout
+            tone="warn"
+            compact
+            className="mt-2.5"
+            action={
+              onOpenWall && (
+                <Button size="sm" variant="ghost" onClick={onOpenWall}>
+                  See these
+                  <Icon.ChevronRight size={12} {...ICON} />
+                </Button>
+              )
+            }
+          >
+            {scan?.twofa_wall} {scan?.twofa_wall === 1 ? "was" : "were"} saved at the
+            cloud-password wall and never signed in — <strong>unrecoverable</strong>. A password
+            reset needs a signed-in session, so {scan?.twofa_wall === 1 ? "it" : "they"} cannot go
+            to 2FA Waiting; {scan?.twofa_wall === 1 ? "it is" : "they are"} in <strong>Dead</strong>,
+            marked <em>never signed in</em>. This is not a fault of the number.
           </Callout>
         )}
 

@@ -108,6 +108,11 @@ class AccountFilter:
     q: str | None = None
     stale: bool | None = None
     has_2fa: bool | None = None
+    twofa_wall: bool | None = None
+    """``True`` narrows to the **cloud-password-wall** sessions — the registrator saved them at
+    the wall and never signed in (§240), so Telegram refuses them (dead) and no reset can be
+    asked for. They are unrecoverable, and they land in **Dead** mixed with genuinely-revoked
+    numbers; this is how the operator tells the two apart and isolates the walls."""
     import_id: int | None = None
     country_ambiguous: bool | None = None
     ready: bool | None = None
@@ -146,6 +151,8 @@ def _apply(stmt: Select, flt: AccountFilter) -> Select:
         stmt = stmt.where(Account.import_id == flt.import_id)
     if flt.has_2fa is not None:
         stmt = stmt.where(Account.twofa_present.is_(flt.has_2fa))
+    if flt.twofa_wall is not None:
+        stmt = stmt.where(Account.twofa_wall.is_(flt.twofa_wall))
     if flt.country_ambiguous:
         stmt = stmt.where(Account.country_source == CountrySource.AMBIGUOUS)
     if flt.stale is True:
@@ -262,6 +269,18 @@ def stats(session: Session) -> dict[str, Any]:
         )
         or 0
     )
+    # Cloud-password-wall sessions: saved at the wall, never signed in (§240), so unrecoverable.
+    # Counted over all undeleted rows because that is the set the *never signed in* filter and
+    # pill act on — a fact about the file, independent of how the dial went (they verify dead).
+    twofa_wall = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None),
+                Account.twofa_wall.is_(True),
+            )
+        )
+        or 0
+    )
     stale = (
         session.scalar(
             select(func.count(Account.id)).where(
@@ -337,6 +356,7 @@ def stats(session: Session) -> dict[str, Any]:
         "ready": ready,
         "by_country": {(k or "??"): v for k, v in by_country.items()},
         "twofa_gap": twofa_gap,
+        "twofa_wall": twofa_wall,
         "stale": stale,
         "country_ambiguous": ambiguous,
         "unreachable": unreachable,
@@ -535,6 +555,11 @@ def record_manual_sale_state(
     account.availability = Availability.SOLD
     account.held_reason = None
     account.disposition = None
+    # A hand sale reaches `sold` from a sellable/unverified/held row (a quarantined one is
+    # refused above), so a *Waiting* fate's dates are already clear — cleared anyway so all
+    # three doors to `sold` leave a terminal row that carries nothing reading as parked stock.
+    account.waiting_until = None
+    account.waiting_kind = None
     # Which hand-over ended this account. Settlement and reconciliation have both written it
     # for years and this door did not, so an account sold by hand pointed at nothing — which
     # is what `notifications` reads to tell a stale offer from the one that actually sold it,

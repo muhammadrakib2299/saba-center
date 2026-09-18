@@ -440,6 +440,23 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             account.twofa_present = cloud_password
             log.info("verify.cloud_password", phone=phone, present=cloud_password)
 
+        # Telegram has just proved this session is authorised — and a wall session is not one.
+        # The file's word that it was "saved at the cloud-password wall, never signed in" (§240)
+        # is disproven by a live `whoami`/`get_me`, so the flag is cleared here and the ordinary
+        # cloud-password-gap routing below applies. Without this, a number the registrator
+        # mislabelled `session_dead`/`wall_only` that in fact signs in with a password nobody
+        # here holds would land `sellable` — never `locked_2fa` — because `cloud_password_gap`
+        # excludes `twofa_wall`: it would never reach 2FA Waiting, never start a reset, and a
+        # buyer would refuse it mid-sale for the password. Telegram is the authority here,
+        # exactly as it is for `twofa_present` immediately above. A genuine wall session verifies
+        # `dead` and never reaches this branch, so real walls are untouched.
+        if account.twofa_wall and result.outcome in (
+            VerifyOutcome.ALIVE,
+            VerifyOutcome.NEEDS_2FA,
+        ):
+            account.twofa_wall = False
+            log.info("verify.wall_cleared_alive", phone=phone)
+
         # A held account that proves alive stays held: holding is a decision, not a state
         # the network gets to overrule.
         if availability is Availability.SELLABLE and account.availability is Availability.HELD:

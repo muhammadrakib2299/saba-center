@@ -792,6 +792,18 @@ def _apply(
         account.availability = Availability.SOLD
         account.liveness = Liveness.DEAD
         account.sold_offer_id = offer.id
+        # Sold is terminal, so it must carry no leftover reason for having been *parked*: a
+        # buyer can pay for a number that was sitting in `2FA Waiting` (a reset that completed,
+        # or a hand sale off the tab), and this is the one door to `sold` that reached it while
+        # still `quarantined·waiting·twofa_reset`. Left set, `waiting_kind`/`waiting_until`/
+        # `disposition` made a sold row read as parked stock and drew a queued reset that then
+        # died "A sold account is not ours to touch" (the settlement and manual-sale doors clear
+        # `disposition`/`held_reason` for the same reason; they never reach a waiting row, so
+        # they did not need the two dates — this door does).
+        account.disposition = None
+        account.held_reason = None
+        account.waiting_until = None
+        account.waiting_kind = None
         account.updated_at = utcnow()
         audit.account_event(
             session,

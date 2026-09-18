@@ -174,3 +174,39 @@ def test_the_export_carries_the_same_filter(
     for phone in (SELLABLE, DEAD):
         assert mask(phone) not in csv
     assert csv.count("locked_2fa") == 1 and csv.count(",waiting,") == 2
+
+
+# --------------------------------------------- the wall: never signed in, unrecoverable (§240)
+
+
+def _wall_world(tmp_path: Path) -> None:
+    """The same world, with the DEAD account made a cloud-password-wall session — dead, and
+    unrecoverable because it was never signed in (a reset needs a signed-in session)."""
+    _world(tmp_path)
+    with session_scope() as session:
+        inventory.get_account(session, DEAD).twofa_wall = True
+
+
+def test_the_wall_filter_isolates_the_never_signed_in(data_dir: Path, tmp_path: Path) -> None:
+    """A wall session sits in Dead beside the genuinely-revoked. `?twofa_wall=true` is how the
+    operator tells the two apart — the pill on the row and the count come off the same fact."""
+    _wall_world(tmp_path)
+
+    with session_scope() as session:
+        assert _phones(session, twofa_wall=True) == [DEAD]
+        # It is still a dead account; the flag is an orthogonal fact, not a separate tab.
+        assert DEAD in _phones(session, disposition=["dead"])
+        assert inventory.stats(session)["twofa_wall"] == 1
+
+
+def test_the_list_route_answers_the_wall_filter(
+    client: TestClient, data_dir: Path, tmp_path: Path
+) -> None:
+    client.post("/api/v1/auth/unlock", json={"passphrase": TEST_PASSPHRASE}, headers=CSRF)
+    _wall_world(tmp_path)
+
+    body = client.get("/api/v1/accounts", params={"twofa_wall": "true"}).json()
+
+    assert body["total"] == 1
+    assert body["items"][0]["phone"] == DEAD
+    assert body["items"][0]["twofa_wall"] is True, "the row carries the fact the pill draws"

@@ -556,6 +556,12 @@ async def settle(
         # buyer's word rather than only the last one's, every buyer that signs out on a
         # duplicate reaches this line with one on the row.
         account.disposition = None
+        # …nor a *Waiting* fate's leftover dates. Settlement reaches `sold` from `offered`, which
+        # is not a waiting state, so these are normally already clear — cleared here anyway so
+        # the terminal row carries nothing that reads as parked stock, the same rule the
+        # reconciliation door needs (a sold row with `waiting_kind` set drew a reset that died).
+        account.waiting_until = None
+        account.waiting_kind = None
         account.updated_at = utcnow()
 
         # Earlier attempts at this number with this buyer are over. A sign-out that failed

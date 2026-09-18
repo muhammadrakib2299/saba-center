@@ -350,6 +350,10 @@ export function InventoryPage() {
       disposition: params.getAll("disposition"),
       undispositioned: params.get("undispositioned") === "true" ? true : undefined,
       twofa_waiting: params.get(TWOFA_WAITING) === "true" ? true : undefined,
+      // The **never signed in** filter (§240): isolate the cloud-password-wall sessions from
+      // the genuinely-revoked numbers they sit beside in Dead. Orthogonal to the tabs, like
+      // `has_2fa` and `import` — shown as a removable chip when it is on.
+      twofa_wall: params.get("twofa_wall") === "true" ? true : undefined,
       country: params.getAll("country"),
       q: params.get("q") ?? undefined,
       has_2fa: params.get("has_2fa") === "true" ? true : params.get("has_2fa") === "false" ? false : undefined,
@@ -857,6 +861,10 @@ export function InventoryPage() {
     extraChips.push({ key: "has_2fa", label: "2FA", value: "set", onRemove: drop("has_2fa") });
   if (params.get("has_2fa") === "false")
     extraChips.push({ key: "has_2fa", label: "2FA", value: "not set", onRemove: drop("has_2fa") });
+  /* The wall filter is orthogonal to the tabs, so — like `has_2fa` — a link or bookmark
+     carrying it would otherwise narrow the table with nothing on screen saying so. */
+  if (params.get("twofa_wall") === "true")
+    extraChips.push({ key: "twofa_wall", label: "", value: "never signed in", onRemove: drop("twofa_wall") });
   if (params.get("ambiguous") === "true") extraChips.push({ key: "ambiguous", label: "", value: "no country", onRemove: drop("ambiguous") });
   if (params.get("import")) extraChips.push({ key: "import", label: "import", value: `#${params.get("import")}`, onRemove: drop("import") });
 
@@ -1135,6 +1143,15 @@ export function InventoryPage() {
             </Tooltip>
           ) : (
             row.held_reason && <span className="max-w-[110px] truncate text-2xs text-faint">{row.held_reason}</span>
+          )}
+          {/* Why *this* dead row is dead: a cloud-password-wall session was saved at the wall
+              and never signed in (§240), so it is unrecoverable — a reset needs a signed-in
+              session it never had. Said on the row so the operator can tell it apart from a
+              number that was once good and later revoked, which reads the same bare "dead". */}
+          {row.twofa_wall && (
+            <Tooltip tip="Saved at the cloud-password wall — the registrator never signed in. Unrecoverable: a password reset needs a signed-in session, so this could never go to 2FA Waiting. Not a fault of the number; the session was captured before sign-in.">
+              <span className="text-2xs font-medium text-warn">never signed in</span>
+            </Tooltip>
           )}
         </span>
       ),

@@ -71,6 +71,8 @@ export function ImportsPage() {
   const openRefused = () => navigate("/inventory?disposition=dead");
   /** Where a number the scan found a cloud password on now is (D84): parked, reset queued. */
   const openTwofaWaiting = () => navigate("/inventory?twofa_waiting=true");
+  /** The cloud-password-wall sessions (§240): in Dead, marked *never signed in*, unrecoverable. */
+  const openWall = () => navigate("/inventory?twofa_wall=true");
 
   return (
     <Page>
@@ -112,6 +114,7 @@ export function ImportsPage() {
                 onOpenAccounts={openAccounts}
                 onOpenRefused={openRefused}
                 onOpenTwofaWaiting={openTwofaWaiting}
+                onOpenWall={openWall}
               />
             </div>
           </Panel>
@@ -173,6 +176,7 @@ export function ImportsPage() {
           onOpenAccounts={() => openAccounts(run.modalReport!.import_id)}
           onOpenRefused={openRefused}
           onOpenTwofaWaiting={openTwofaWaiting}
+          onOpenWall={openWall}
         />
       )}
     </Page>

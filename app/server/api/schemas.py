@@ -423,6 +423,10 @@ class AccountStats(BaseModel):
     `sellable` is stored state; this is the answer to what can be sold right now."""
     by_country: dict[str, int]
     twofa_gap: int
+    twofa_wall: int = 0
+    """Cloud-password-wall sessions: saved at the wall, never signed in (§240), so Telegram
+    refuses them and no reset can be asked for. Unrecoverable, and mixed into Dead with the
+    genuinely-revoked; the *never signed in* filter and the row pill count off this."""
     stale: int
     country_ambiguous: int
     unreachable: int = 0

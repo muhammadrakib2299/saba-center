@@ -45,6 +45,7 @@ export function ImportReportModal({
   onOpenAccounts,
   onOpenRefused,
   onOpenTwofaWaiting,
+  onOpenWall,
 }: {
   report: ImportReport;
   /** The health scan for *this* import. Polled by the caller so one query serves both the
@@ -56,6 +57,7 @@ export function ImportReportModal({
   onOpenAccounts: () => void;
   onOpenRefused: () => void;
   onOpenTwofaWaiting: () => void;
+  onOpenWall: () => void;
 }) {
   const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined" | "refused">("all");
   const data = scan.data;
@@ -257,6 +259,10 @@ export function ImportReportModal({
             onOpenTwofaWaiting={() => {
               onClose();
               onOpenTwofaWaiting();
+            }}
+            onOpenWall={() => {
+              onClose();
+              onOpenWall();
             }}
           />
         </div>

@@ -139,12 +139,15 @@ export function ImportWizard({
   onOpenAccounts,
   onOpenRefused,
   onOpenTwofaWaiting,
+  onOpenWall,
 }: {
   run: Run;
   onOpenAccounts: (importId: number) => void;
   onOpenRefused: () => void;
   /** Inventory's 2FA Waiting tab — where a number the scan found a cloud password on now is. */
   onOpenTwofaWaiting: () => void;
+  /** Inventory filtered to the cloud-password-wall sessions (`?twofa_wall=true`). */
+  onOpenWall: () => void;
 }) {
   const { stage } = run;
   return (
@@ -175,6 +178,7 @@ export function ImportWizard({
             onOpenAccounts={onOpenAccounts}
             onOpenRefused={onOpenRefused}
             onOpenTwofaWaiting={onOpenTwofaWaiting}
+            onOpenWall={onOpenWall}
           />
         )}
         {run.problem !== null && stage !== "review" && (
@@ -528,11 +532,13 @@ function AfterStep({
   onOpenAccounts,
   onOpenRefused,
   onOpenTwofaWaiting,
+  onOpenWall,
 }: {
   run: Run;
   onOpenAccounts: (importId: number) => void;
   onOpenRefused: () => void;
   onOpenTwofaWaiting: () => void;
+  onOpenWall: () => void;
 }) {
   const report = run.runReport;
   const scan = run.scan.data;
@@ -620,6 +626,7 @@ function AfterStep({
           rescanPending={run.rescan.isPending}
           onOpenAccounts={() => onOpenAccounts(importId)}
           onOpenTwofaWaiting={onOpenTwofaWaiting}
+          onOpenWall={onOpenWall}
         />
       )}
 

@@ -236,6 +236,37 @@ class TestReconcile:
             assert sale.source == "buyer_history"
             assert sale.raw_price_line.startswith("🎉")
 
+    def test_a_waiting_number_the_buyer_bought_keeps_no_waiting_fate(self, seeded) -> None:
+        """A number sitting in 2FA Waiting (`quarantined·waiting·twofa_reset`) that the buyer
+        then pays for becomes `sold` — and a terminal row must carry none of the parked fields.
+
+        Reconciliation was the one door to `sold` that reached a waiting row without clearing
+        them, so a sold number read as parked stock and its queued reset died "A sold account
+        is not ours to touch." (settlement and the hand sale never reach a waiting row)."""
+        from datetime import timedelta
+
+        from app.server.services import cloud_password
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == "34600333214"))
+            account.twofa_present = True
+            cloud_password.park(session, account, utcnow() + timedelta(days=6), actor="test")
+        with session_scope() as session:  # sanity: it really is parked in 2FA Waiting
+            account = session.scalar(select(Account).where(Account.phone == "34600333214"))
+            assert account.availability is Availability.QUARANTINED
+            assert account.waiting_kind == "twofa_reset"
+
+        report = self._ingest([TGLION_SOLD])
+        assert report.accounts_marked_sold == ["34600333214"]
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == "34600333214"))
+            assert account.availability is Availability.SOLD
+            assert account.disposition is None
+            assert account.waiting_until is None
+            assert account.waiting_kind is None
+            assert account.held_reason is None
+
     def test_ingest_is_idempotent(self, seeded) -> None:
         first = self._ingest([TGLION_SOLD])
         second = self._ingest([TGLION_SOLD])

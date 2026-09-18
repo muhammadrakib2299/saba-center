@@ -1264,6 +1264,9 @@ export type AccountQuery = {
    *  cloud-password mechanism (**D59**). A server-side `or` — the two fields above are
    *  ANDed, so no combination of them can express it. */
   twofa_waiting?: boolean;
+  /** Only the cloud-password-wall sessions — never signed in, unrecoverable (§240). Lets the
+   *  operator isolate them from the genuinely-revoked numbers they sit beside in Dead. */
+  twofa_wall?: boolean;
   country?: string[];
   q?: string;
   stale?: boolean;
@@ -1491,6 +1494,9 @@ export type AccountStats = {
   ready: number;
   by_country: Record<string, number>;
   twofa_gap: number;
+  /** Cloud-password-wall sessions: saved at the wall, never signed in (§240), unrecoverable.
+   *  Mixed into Dead with the genuinely-revoked; the *never signed in* pill and filter use this. */
+  twofa_wall: number;
   stale: number;
   country_ambiguous: number;
   /** Accounts whose last dial never reached Telegram, across the whole inventory — not the

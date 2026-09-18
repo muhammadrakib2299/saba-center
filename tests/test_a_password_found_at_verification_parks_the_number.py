@@ -158,6 +158,54 @@ async def test_the_sidecar_is_believed_when_telegram_will_not_say(selling_world)
     assert len(_reset_tasks()) == 1
 
 
+# ---------------------------------------------- a mislabelled wall that proves alive
+
+
+@pytest.mark.asyncio
+async def test_a_wall_session_that_proves_alive_is_no_longer_a_wall(selling_world) -> None:
+    """A file the registrator marked `session_dead`/`wall_only` imports as `twofa_wall`. If
+    Telegram then proves the session *does* sign in and carries a password nobody here holds,
+    the wall label was wrong — the number is a recoverable-2FA gap, not an unrecoverable wall.
+
+    Clearing the flag on Telegram's own word (the authority, exactly as for `twofa_present`)
+    lets the ordinary gap routing send it to 2FA Waiting and start the reset. Without the
+    clear, `cloud_password_gap` excludes `twofa_wall`, so the number would land `sellable`
+    behind a password a buyer refuses mid-sale — never 2FA Waiting, never a reset (§240/D84)."""
+    with session_scope() as session:
+        account = inventory.get_account(session, SELL_PHONE)
+        account.twofa_wall = True
+        account.twofa_present = True  # the registrator's "protected" word
+    _telegram_says(selling_world, password=True)
+
+    report = await verification.verify_account(SELL_PHONE)
+
+    assert report.availability == "locked_2fa"
+    account = _account()
+    assert account.twofa_wall is False, "a live sign-in disproves 'never signed in'"
+    assert account.availability is Availability.LOCKED_2FA
+    assert account.twofa_present is True
+    assert len(_reset_tasks()) == 1, "the recoverable path now runs for it"
+
+
+@pytest.mark.asyncio
+async def test_a_wall_session_that_verifies_dead_stays_a_wall(selling_world) -> None:
+    """The common case, and the guard on the test above: a genuine wall session was never
+    signed in, so it answers `dead` — the flag is untouched and the number lands in Dead,
+    never 2FA Waiting, and no reset is queued (a reset needs a signed-in session)."""
+    selling_world.set_account(SELL_PHONE, outcome=VerifyOutcome.DEAD)
+    with session_scope() as session:
+        inventory.get_account(session, SELL_PHONE).twofa_wall = True
+
+    report = await verification.verify_account(SELL_PHONE)
+
+    assert report.outcome == "dead"
+    account = _account()
+    assert account.twofa_wall is True, "a dead dial does not clear the wall"
+    assert account.availability is Availability.QUARANTINED
+    assert account.disposition is AccountDisposition.DEAD
+    assert _reset_tasks() == []
+
+
 @pytest.mark.asyncio
 async def test_a_held_account_stays_held(selling_world) -> None:
     """Holding is the operator's decision and outranks what the dial learned; the Ready

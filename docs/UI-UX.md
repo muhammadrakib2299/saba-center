@@ -420,6 +420,24 @@ none, and asked why.
 has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
 note is worth writing.
 
+**The cell reads the note short** (2026-09-18, §267, asked: *"the note text are too much long,
+too much big text like paragraph … make all note shortly with meaningful"*). The app writes most
+of what is in a note — Telegram's verdict, a buyer's answer, a clear, the 2FA path — and 2,214 of
+the laptop's 2,258 notes were the same 55-character sentence. Each line the app wrote is drawn as
+a **tag**: a dot in its tone, a few words, the day it happened —
+
+    ● Dead · not signed in                      ● 2FA reset → 17 Sep           15 Sep
+    ● Password wall · never signed in   15 Sep  ● Cleared · 4 chats, 67 contacts 18 Sep
+    ● TG-LioN: duplicate · 2 left       15 Sep  ● TG GET: spam · sale void     15 Sep
+
+— read by `components/notes.ts`; a line the operator typed is theirs and is shown as typed. Two
+lines at most, *+N more* for the rest, and **the whole note on the hover**. The words stay in the
+cell's own ink and only the dot carries the tone, so a Dead tab of two thousand rows reads calm.
+**The note itself is untouched**: a click still opens every word of it for editing, the drawer
+shows it whole, and the CSV carries it whole. `test_a_note_is_read_short` runs the server's own
+note writers through the browser's reader under Node, so a writer that changes its words cannot
+quietly turn its lines back into paragraphs.
+
 Sorting is a click on the heading; the chevron beside it opens the filter and *Hide column*.
 The toolbar's **Filters** button is off here — every column carries its own. Country and *Worth*
 build their choices from **the rows in view**, each with a count, because a filter offering a

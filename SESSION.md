@@ -21928,3 +21928,53 @@ a tile.** The operator's Chrome window was behind another one, and Chrome had pa
 tab — a click dispatched into it changed nothing and the next script timed out. The code path
 was read instead (nothing resets the slice; the tooltip wrapper passes clicks through), and it
 is the first thing to look at when the window is in front.
+
+## §267 — The Note column says it short · 2026-09-18, night
+
+**Asked**, from `/inventory`: *"every table had Note column — there showing note, but the note
+text are too much long, too much big text like paragraph, think about this column text, make all
+note shortly with meaningful"*.
+
+**Read first**, on the laptop's record (`mode=ro`, lines grouped with numbers masked): **2,258**
+accounts carry a note; **2,214** of them are the same 55-character sentence, *Telegram answered
+dead: Telegram holds no authorisation*; the longest note is 384 characters over five lines, and a
+rebuilt sidecar's line alone is 235. Sixty-one distinct line shapes in all, and every one of them
+written by the app, not the operator. Then the writers, in the source: `inventory.refuse_account`
+(*Telegram answered …*), `refusal_note`, `importing` (the wall line, *Sidecar rebuilt*, *Handed
+over before*), `cloud_password._note`, `outcomes.note_line` and `file_telegram_freeze`,
+`scrubbing._record`, `unreachable` (*Marked dead by …*) and `verification` (*Has no API
+credentials*).
+
+**Decided: the cell reads the note short; the note is not rewritten.** A line in a note is a
+record — Telegram's sentence, a buyer's own words (**D62**, §207), the date — and some of it is
+evidence. Rewriting it to be short would lose exactly that, and a migration over 2,258 rows to do
+it would be a second thing to trust. So:
+
+- **`components/notes.ts`** — `readLine` turns each line the app writes into a few words, a tone
+  and the day it happened: *Dead · not signed in*, *Password wall · never signed in*, *2FA found ·
+  reset queued*, *2FA reset → 17 Sep*, *Cleared · 4 chats, 67 contacts*, *TG-LioN: duplicate · 2
+  left*, *TG GET: spam · sale void*, *Sold before · $0.85*, *Sidecar rebuilt · api_id 6*, *Frozen
+  by Telegram*. A line it does not know is the operator's and is shown as typed. `readNote` puts
+  the operator's lines first, then the app's, newest first.
+- **The Note cell** draws two at most — the app's as a tag (a dot in the tone, the words in the
+  cell's own ink, the day), the operator's as text clamped to two lines — then *+N more*, and the
+  whole note on the hover. A click still opens every word for editing; the drawer and the CSV
+  still carry the note whole.
+
+**Tests.** `test_a_note_is_read_short.py`, **20**: the lines the server's own writers make —
+`outcomes.note_line`, `inventory.refusal_note`, `scrubbing._sentence`, `cloud_password._note`
+called for real, the rest in the exact shape of their f-strings — run through the browser's own
+`readLine` under Node (24 here; skipped where Node cannot strip types), none read as typed, none
+longer than 34 characters, and the expected words for each; the operator's own line kept as
+typed; the day; and seventeen anchors holding each writer's opening words to what the reader
+matches on. Red first on a real fault: *TG GET: duplicate · no one else buys* was 36 characters,
+now *· sole buyer*. `ruff` and the format check clean; `tsc -b`, `npm run build` clean.
+
+**Verified live** on :8765, Dead tab: the fifty cells read *Password wall · never signed in ·
+15 Sep* over *Dead · not signed in* (20), *Sidecar rebuilt · api_id 6 · 16 Sep* over *Dead · not
+signed in* (18), *Dead · not signed in* alone (9) — 21 to 40 pixels tall where a note had been a
+paragraph. Run over every note line on the laptop, all 61 shapes read short, the longest 33.
+
+**Found on the way.** This browser had the Note column switched off in the table's *View* menu
+(`tgsell.table.inventory` → `hidden: ["notes"]`) — plausibly because of the paragraphs. It was
+switched back on to check the change; *View* puts it away again.

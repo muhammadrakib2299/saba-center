@@ -544,7 +544,8 @@ built others". One commit each, in this order; the rest of this file follows aft
   the agreed total and a bar of verified · waiting · refused; *Verified* the share confirmed and
   the average; *Waiting* the next confirmation as a live clock and the next buyers due; *Refused*
   a plain *none* or the rate and the buyers' reasons; each against the period before it.
-- [ ] **3. The Note column says it short.** 2,258 accounts here carry a note; 2,214 of them are
+- [x] **3. The Note column says it short.** *Done — SESSION §267: `components/notes.ts`, seen
+  live on the Dead tab.* 2,258 accounts here carry a note; 2,214 of them are
   the same 55-character sentence (*Telegram answered dead: Telegram holds no authorisation*), and
   the longest runs to 384 characters over five lines — a rebuilt sidecar's line alone is 235.
   **Done:** every line the app writes is drawn as a short dated tag — *Dead · never signed in*,

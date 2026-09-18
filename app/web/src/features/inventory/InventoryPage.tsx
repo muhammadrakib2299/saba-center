@@ -73,6 +73,7 @@ import {
   windowSort,
   type SaleLike,
 } from "../../components/sale";
+import { readNote, type NoteLine, type NoteTone } from "../../components/notes";
 import { ChangeExitDialog, ClearAllDialog } from "./AccountActions";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
@@ -2966,13 +2967,21 @@ function HealthCell({ row }: { row: AccountSummary }) {
  * Read as wrapped text, edited on click. **Enter saves and Shift+Enter starts a line**, which
  * is the pairing every chat box in the world has taught: the common act is the bare key, and
  * the rarer one takes the modifier. Escape puts it back.
+ *
+ * **Read short** (§267, at the operator's request: *"the note text are too much long, too much
+ * big text like paragraph … make all note shortly with meaningful"*). Each line the app wrote is
+ * drawn as a tag — a dot in its tone, a few words, the day — *Dead · not signed in*, *2FA reset →
+ * 17 Sep*, *Cleared · 4 chats*, *TG-LioN: duplicate · 2 left* — read by `components/notes.ts`,
+ * and a line the operator typed is shown as typed. Two lines at most, the count of the rest, and
+ * the whole note on the hover. **The note itself is untouched:** clicking still opens every word
+ * of it for editing, and the drawer still shows it whole.
  */
 function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [draft, setDraft] = useState(note ?? "");
   const [editing, setEditing] = useState(false);
-  const lines = (note ?? "").split("\n").filter((line) => line.trim());
+  const read = useMemo(() => readNote(note), [note]);
 
   // A note changed elsewhere — the drawer, another tab — wins while this cell is idle.
   useEffect(() => {
@@ -2998,7 +3007,9 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   };
 
   if (!editing) {
-    return (
+    const shown = read.slice(0, 2);
+    const rest = read.length - shown.length;
+    const cell = (
       <span
         role="button"
         tabIndex={0}
@@ -3010,17 +3021,32 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
         onFocus={() => setEditing(true)}
         style={{ maxWidth: NOTE_WIDTH }}
         className={cx(
-          "block whitespace-pre-wrap break-words rounded border border-transparent px-1 py-0.5",
-          "text-sm leading-[1.35] hover:border-line focus:outline-none",
+          "flex flex-col gap-[3px] rounded border border-transparent px-1 py-0.5",
+          "text-sm leading-[1.3] hover:border-line focus:outline-none",
           note ? "text-muted" : "text-faint",
           save.isPending && "opacity-60",
         )}
       >
-        {/* Every line, wrapped — the column is sized for it and the row grows to fit. A note
-            is written to be read later, and a cell that shows one line of five is a cell that
-            looks like the whole note while hiding the part that mattered. */}
-        {lines.join("\n") || "—"}
+        {read.length === 0
+          ? "—"
+          : shown.map((line, index) =>
+              line.typed ? (
+                <span key={index} className="line-clamp-2 break-words text-ink">
+                  {line.short}
+                </span>
+              ) : (
+                <NoteTag key={index} line={line} />
+              ),
+            )}
+        {rest > 0 && <span className="text-2xs text-faint">+{rest} more</span>}
       </span>
+    );
+    // The whole note on the hover, every line as written — the tags are the note read short,
+    // and the words they were read from are one pointer-rest away.
+    return note ? (
+      <Tooltip tip={<span className="block whitespace-pre-wrap">{note.trim()}</span>}>{cell}</Tooltip>
+    ) : (
+      cell
     );
   }
 
@@ -3056,5 +3082,28 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
         save.isPending && "opacity-60",
       )}
     />
+  );
+}
+
+/** The dot in a note tag: the tone of what happened. The words stay in the cell's own ink, so a
+ *  Dead tab of two thousand rows reads calm — the red is a dot, not a paragraph. */
+const NOTE_DOT: Record<NoteTone, string> = {
+  good: "bg-good",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  info: "bg-accent",
+  neutral: "bg-line-strong",
+};
+
+/** One line of a note, read short: a dot, a few words, the day it happened. */
+function NoteTag({ line }: { line: NoteLine }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span aria-hidden className={cx("h-[6px] w-[6px] shrink-0 rounded-full", NOTE_DOT[line.tone])} />
+      <span className="min-w-0 truncate">{line.short}</span>
+      {line.day && (
+        <span className="shrink-0 font-mono text-2xs tabular-nums text-faint">{line.day}</span>
+      )}
+    </span>
   );
 }

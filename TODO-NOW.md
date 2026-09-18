@@ -18,7 +18,7 @@ Full list and what *done* means: `docs/TODO.md` → *Five things off the running
 
 `[x]` **1.** Window column → a live `HH:MM:SS` clock, the seconds rolling down (Sales, Sold tab, drawer) — §265, and §264 wrote up the evening audit
 `[x]` **2.** Sales tiles → informative, clickable, the next confirmation as a live clock — §266 (a tile press still to be seen live)
-`[ ]` **3.** Note column → short dated tags, the whole sentence on the hover
+`[x]` **3.** Note column → short dated tags, the whole sentence on the hover — §267
 `[ ]` **4.** Start a run with one tick instead of typing the buyer's name (**D90**)
 `[ ]` **5.** Run console → a phone-style chat, short messages, a cartoon vibe, animated
 

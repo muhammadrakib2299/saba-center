@@ -24,6 +24,7 @@ import {
 } from "../../components/ui";
 import { setChecklistHidden } from "./GettingStarted";
 import { MAIN_TOUR } from "./tourSteps";
+import { Tooltip } from "../../components/tooltip";
 
 const WELCOME_KEY = "tgsell.welcome.seen";
 
@@ -38,20 +39,21 @@ export function HelpMenu() {
       <Dropdown
         width={270}
         trigger={({ open, toggle }) => (
-          <button
-            type="button"
-            onClick={toggle}
-            data-tour="help-menu"
-            title="Help"
-            aria-label="Help"
-            className={
-              "press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium " +
-              (open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink")
-            }
-          >
-            <Icon.Help size={15} {...ICON} />
-            Help
-          </button>
+          <Tooltip tip="Help" describes={false}>
+            <button
+              type="button"
+              onClick={toggle}
+              data-tour="help-menu"
+              aria-label="Help"
+              className={
+                "press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] px-2 text-sm font-medium " +
+                (open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink")
+              }
+            >
+              <Icon.Help size={15} {...ICON} />
+              Help
+            </button>
+          </Tooltip>
         )}
       >
         {(close) => (
@@ -150,8 +152,8 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
             title: "Import — files become inventory",
             body: (
               <>
-                Each account is a pair: a <code className="font-mono text-[11px]">.session</code>{" "}
-                (the credential) and a <code className="font-mono text-[11px]">.json</code> sidecar
+                Each account is a pair: a <code className="font-mono text-xs">.session</code>{" "}
+                (the credential) and a <code className="font-mono text-xs">.json</code> sidecar
                 (phone, device, proxy). The importer copies them into the vault, skips numbers
                 already held, quarantines half-pairs, and reads the country from the number itself.
               </>
@@ -172,8 +174,8 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
             title: "Prices — know what every buyer pays",
             body: (
               <>
-                Each buyer publishes a country price list (<code className="font-mono text-[11px]">/list</code>,{" "}
-                <code className="font-mono text-[11px]">/cap</code>, a channel). Read hourly through
+                Each buyer publishes a country price list (<code className="font-mono text-xs">/list</code>,{" "}
+                <code className="font-mono text-xs">/cap</code>, a channel). Read hourly through
                 your account, into one matrix. The best payer per country is what routing uses;
                 the recorded sale price always comes from the buyer's own confirmation.
               </>
@@ -217,7 +219,7 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
       />
 
       <div className="mt-4 space-y-2">
-        <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-faint">
+        <p className="text-sm font-semibold uppercase tracking-[0.06em] text-faint">
           Before the first live run
         </p>
         <Callout tone="warn" compact>
@@ -265,7 +267,7 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
     >
       <ul className="divide-y divide-line">
         {SHORTCUTS.map((row) => (
-          <li key={row.what} className="flex items-center justify-between gap-4 py-2 text-[12.5px]">
+          <li key={row.what} className="flex items-center justify-between gap-4 py-2 text-base">
             <span className="text-ink">{row.what}</span>
             <span className="flex shrink-0 items-center gap-1">
               {row.keys.map((key) => (
@@ -350,7 +352,7 @@ export function WelcomeDialog() {
           body="Copy a number, paste it to the buyer, read the login code the app fetches for you, record the sale."
         />
       </div>
-      <p className="mt-4 text-[11.5px] text-muted">
+      <p className="mt-4 text-sm text-muted">
         The Dashboard keeps a six-step checklist until the first live sale. Help, top right,
         has this tour and more.
       </p>
@@ -373,8 +375,8 @@ function WelcomeRow({
         {icon}
       </span>
       <div>
-        <p className="text-[13px] font-semibold text-ink">{title}</p>
-        <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{body}</p>
+        <p className="text-base font-semibold text-ink">{title}</p>
+        <p className="mt-0.5 text-sm leading-relaxed text-muted">{body}</p>
       </div>
     </div>
   );

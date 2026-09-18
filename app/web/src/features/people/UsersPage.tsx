@@ -55,6 +55,7 @@ import {
 import { Avatar } from "../account/Avatar";
 import { LoginEventsTable, REASON_LABEL } from "../account/LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "../account/session";
+import { Tooltip } from "../../components/tooltip";
 
 type Tab = "people" | "log";
 const PAGE_SIZE = 50;
@@ -87,7 +88,7 @@ export function UsersPage() {
         }
       />
       <PageFill>
-        <Panel fill bodyClassName="p-0" rise={1}>
+        <Panel fill bodyClassName="p-0">
           <Tabs
             value={tab}
             onChange={setTab}
@@ -141,9 +142,9 @@ function PeopleTab() {
           <span className="min-w-0">
             <span className="block truncate leading-tight text-ink">
               {row.username}
-              {me?.id === row.id && <span className="ml-1.5 text-[10.5px] text-faint">(you)</span>}
+              {me?.id === row.id && <span className="ml-1.5 text-xs text-faint">(you)</span>}
             </span>
-            <span className="block truncate text-[11px] leading-tight text-faint">{row.full_name || row.email}</span>
+            <span className="block truncate text-xs leading-tight text-faint">{row.full_name || row.email}</span>
           </span>
         </span>
       ),
@@ -219,9 +220,11 @@ function PeopleTab() {
         <span className="font-mono tabular-nums text-muted">
           {row.login_count}
           {row.failed_login_count > 0 && (
-            <span className="ml-1 text-bad" title="failed attempts">
-              / {row.failed_login_count}
-            </span>
+            <Tooltip tip="failed attempts">
+              <span className="ml-1 text-bad">
+                / {row.failed_login_count}
+              </span>
+            </Tooltip>
           )}
         </span>
       ),
@@ -280,11 +283,11 @@ function PeopleTab() {
             { value: "inactive", label: "Deactivated" },
           ]}
         />
-        <span className="ml-auto text-[11px] text-faint">
+        <span className="ml-auto text-xs text-faint">
           {total} {total === 1 ? "person" : "people"}
         </span>
       </div>
-      <Panel fill bodyClassName="p-0" rise={1}>
+      <Panel fill bodyClassName="p-0">
         <DataTable
           id="users"
           rows={rows}
@@ -426,7 +429,7 @@ function UserDrawer({
           <div className="flex items-center gap-3">
             <Avatar user={row} src={api.userAvatarUrl(row.id, row.avatar_at)} size={48} />
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
+              <p className="flex flex-wrap items-center gap-2 text-base font-semibold text-ink">
                 {row.full_name || row.username}
                 <Pill value={ROLE_LABEL[row.role]} kind="plain" tone={ROLE_TONE[row.role]} />
                 {!row.active ? (
@@ -438,7 +441,7 @@ function UserDrawer({
                 )}
                 {row.must_change_password && <Pill value="temporary password" kind="plain" tone="warn" size="sm" />}
               </p>
-              <p className="text-[11.5px] text-muted">
+              <p className="text-sm text-muted">
                 {row.email} {row.phone && <span className="font-mono">· {row.phone}</span>}
               </p>
             </div>
@@ -456,7 +459,7 @@ function UserDrawer({
             actorIsOwner={me?.role === "owner" || me === null}
           />
 
-          <Panel title="Sign-ins" icon={<Icon.SignIn size={13} {...ICON} />} rise={1}>
+          <Panel title="Sign-ins" icon={<Icon.SignIn size={13} {...ICON} />}>
             <Row label="Successful">
               <span className="font-mono tabular-nums">{row.login_count}</span>
             </Row>
@@ -470,7 +473,7 @@ function UserDrawer({
               {row.last_login_at ? (
                 <>
                   <RelativeTime value={row.last_login_at} />
-                  {row.last_login_ip && <span className="ml-1 font-mono text-[11px] text-faint">from {row.last_login_ip}</span>}
+                  {row.last_login_ip && <span className="ml-1 font-mono text-xs text-faint">from {row.last_login_ip}</span>}
                 </>
               ) : (
                 "never"
@@ -485,7 +488,7 @@ function UserDrawer({
           </Panel>
 
           {mayTouch && (
-            <Panel title="Standing" icon={<Icon.Role size={13} {...ICON} />} rise={2}>
+            <Panel title="Standing" icon={<Icon.Role size={13} {...ICON} />}>
               <div className="flex flex-wrap gap-2">
                 {row.active ? (
                   <Button onClick={() => setConfirm("deactivate")}>
@@ -507,7 +510,7 @@ function UserDrawer({
                   Remove
                 </Button>
               </div>
-              <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+              <p className="mt-2.5 text-xs leading-relaxed text-muted">
                 Deactivating ends their sessions at once and keeps everything. A reset issues a
                 temporary password, shown to you once, that they must change on their first sign-in.
                 Removing frees their name and address; the record of what they did stays.
@@ -557,11 +560,11 @@ function UserDrawer({
           onClose={() => setTemporary(null)}
           footer={<Button variant="primary" onClick={() => setTemporary(null)}>Done</Button>}
         >
-          <p className="text-[12.5px] leading-relaxed text-ink">
+          <p className="text-base leading-relaxed text-ink">
             Hand this to <strong>{row.username}</strong>. It is shown once and written nowhere; they
             will be asked to choose their own password the moment they sign in with it.
           </p>
-          <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-[15px] tracking-[0.08em] text-ink">
+          <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-lg tracking-[0.08em] text-ink">
             <CopyValue value={temporary} />
           </div>
         </Modal>
@@ -595,7 +598,7 @@ function DetailsForm({
     form.phone !== user.phone ||
     form.team !== user.team;
   return (
-    <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />} rise={1}>
+    <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />}>
       <form
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
@@ -658,7 +661,7 @@ function RoleAndGrants({
   const grantable = permissions.filter((p) => !p.owner_only);
 
   return (
-    <Panel title="Role and permissions" icon={<Icon.Role size={13} {...ICON} />} rise={2}>
+    <Panel title="Role and permissions" icon={<Icon.Role size={13} {...ICON} />}>
       <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
         <Field label="Role" hint="What the role carries is fixed; grants add to it.">
           <select
@@ -675,9 +678,9 @@ function RoleAndGrants({
           </select>
         </Field>
         <div>
-          <p className="mb-1 text-[11.5px] font-medium text-muted">Extra permissions</p>
+          <p className="mb-1 text-sm font-medium text-muted">Extra permissions</p>
           {role === "owner" ? (
-            <p className="text-[11.5px] text-muted">An owner holds every permission; there is nothing to add.</p>
+            <p className="text-sm text-muted">An owner holds every permission; there is nothing to add.</p>
           ) : (
             <div className="grid gap-1.5 sm:grid-cols-2">
               {grantable.map((permission) => {
@@ -691,10 +694,12 @@ function RoleAndGrants({
                       setGrants(next ? [...grants, permission.key] : grants.filter((key) => key !== permission.key))
                     }
                     label={
-                      <span className={byRole ? "text-faint" : undefined} title={permission.description}>
-                        {permission.label}
-                        {byRole && <span className="ml-1 text-[10px]">· by role</span>}
-                      </span>
+                      <Tooltip tip={permission.description}>
+                        <span className={byRole ? "text-faint" : undefined}>
+                          {permission.label}
+                          {byRole && <span className="ml-1 text-2xs">· by role</span>}
+                        </span>
+                      </Tooltip>
                     }
                   />
                 );
@@ -702,7 +707,7 @@ function RoleAndGrants({
             </div>
           )}
           {!canGrant && !disabled && (
-            <p className="mt-1.5 text-[11px] text-faint">Only an owner grants permissions beyond a role.</p>
+            <p className="mt-1.5 text-xs text-faint">Only an owner grants permissions beyond a role.</p>
           )}
         </div>
       </div>
@@ -856,7 +861,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
           />
         </div>
       </form>
-      <p className="mt-3 text-[11px] leading-relaxed text-muted">
+      <p className="mt-3 text-xs leading-relaxed text-muted">
         There is no invitation email — this app has no mail transport. Tell them their username
         and this password yourself.
       </p>
@@ -924,11 +929,11 @@ function SignInLogTab() {
             { value: "locked", label: "Locked out" },
           ]}
         />
-        <span className="ml-auto text-[11px] text-faint">
+        <span className="ml-auto text-xs text-faint">
           {Object.keys(REASON_LABEL).length} kinds of failure are told apart · nothing typed into a password box is ever kept
         </span>
       </div>
-      <Panel fill bodyClassName="p-0" rise={1}>
+      <Panel fill bodyClassName="p-0">
         <LoginEventsTable
           id="login-history"
           rows={rows}

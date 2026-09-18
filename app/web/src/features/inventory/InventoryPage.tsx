@@ -79,6 +79,7 @@ import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
+import { Tooltip } from "../../components/tooltip";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
 
@@ -1036,17 +1037,19 @@ export function InventoryPage() {
           secondary={
             row.country_iso ? (
               <span className="group/c inline-flex items-center gap-1">
-                <span
-                  title={row.country_source ? `country from ${row.country_source}` : undefined}
-                >
-                  {row.country_name ?? countryName(row.country_iso)}
-                </span>
-                {row.import_id ? (
-                  <span className="font-mono" title={`Taken in by import #${row.import_id}`}>
-                    · #{row.import_id}
+                <Tooltip tip={row.country_source ? `country from ${row.country_source}` : undefined}>
+                  <span>
+                    {row.country_name ?? countryName(row.country_iso)}
                   </span>
+                </Tooltip>
+                {row.import_id ? (
+                  <Tooltip tip={`Taken in by import #${row.import_id}`}>
+                    <span className="font-mono">
+                      · #{row.import_id}
+                    </span>
+                  </Tooltip>
                 ) : null}
-                <span className="opacity-0 transition-opacity group-hover/c:opacity-100">
+                <span className="opacity-0 transition-opacity group-hover/c:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                   <CopyButton
                     value={row.country_name ?? countryName(row.country_iso)}
                     label="Copy the country"
@@ -1054,10 +1057,12 @@ export function InventoryPage() {
                 </span>
               </span>
             ) : (
-              <span title="No reliable country — excluded from country-targeted runs (R4)">
-                no country
-                {row.import_id ? <span className="font-mono"> · #{row.import_id}</span> : null}
-              </span>
+              <Tooltip tip="No reliable country — excluded from country-targeted runs (R4)">
+                <span>
+                  no country
+                  {row.import_id ? <span className="font-mono"> · #{row.import_id}</span> : null}
+                </span>
+              </Tooltip>
             )
           }
         />
@@ -1102,31 +1107,33 @@ export function InventoryPage() {
             /* A clear in flight, said on the row (§237): minutes of work per number, two at a
                time, and until now nothing on the list moved while it ran — the toast had gone
                and the username it empties is not a column. */
-            <span
-              className="text-[10px] text-accent"
-              title={
+            <Tooltip tip={
                 row.clearing === "running"
                   ? "Clear all data is running on this account now — photos, name, contacts, chats, at Telegram. When it is done the note says what went and the chats are read back."
                   : "Clear all data is queued for this account; the worker takes two at a time."
-              }
-            >
-              {row.clearing === "running" ? "clearing…" : "clear queued"}
-            </span>
+              }>
+              <span
+                className="text-2xs text-accent"
+              >
+                {row.clearing === "running" ? "clearing…" : "clear queued"}
+              </span>
+            </Tooltip>
           ) : row.waiting_until ? (
-            <span
-              className="max-w-[110px] truncate text-[10px] text-faint"
-              title={`${
+            <Tooltip tip={`${
                 row.waiting_kind === "twofa_reset"
                   ? "The cloud-password reset completes"
                   : row.waiting_kind === "sessions"
                     ? "The other devices can be signed out"
                     : "Comes back on its own"
-              } at ${new Date(row.waiting_until).toLocaleString()}`}
-            >
-              until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
-            </span>
+              } at ${new Date(row.waiting_until).toLocaleString()}`}>
+              <span
+                className="max-w-[110px] truncate text-2xs text-faint"
+              >
+                until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+              </span>
+            </Tooltip>
           ) : (
-            row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>
+            row.held_reason && <span className="max-w-[110px] truncate text-2xs text-faint">{row.held_reason}</span>
           )}
         </span>
       ),
@@ -1164,7 +1171,7 @@ export function InventoryPage() {
             tone="info"
           />
         ) : row.availability !== "sellable" ? (
-          <span className="text-[11px] text-faint">—</span>
+          <span className="text-xs text-faint">—</span>
         ) : row.ready ? (
           <Pill value="ready" kind="plain" size="sm" tone="good" />
         ) : (
@@ -1257,7 +1264,7 @@ export function InventoryPage() {
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
       render: (row) => {
         const entry = row.country_iso ? best.get(row.country_iso) : undefined;
-        if (!entry) return <span className="text-[11px] text-faint">no price</span>;
+        if (!entry) return <span className="text-xs text-faint">no price</span>;
         /* Three facts, not one.
            The price. **Who pays it** — all of them when they tie, because "$1.00 · TG_Lion"
            over a country three buyers pay $1.00 for reads as a decision that was made, when
@@ -1284,9 +1291,7 @@ export function InventoryPage() {
            first. */
         const names = (offers: Offer[]) => offers.map((offer) => offer.name).join(" · ");
         return (
-          <span
-            className="flex flex-col items-end leading-tight"
-            title={[
+          <Tooltip tip={[
               tie
                 ? `${entry.tied.length} buyers pay ${money(entry.cents)} here — the choice is free: ${names(entry.tied)}`
                 : `${entry.name} pays ${money(entry.cents)}`,
@@ -1297,33 +1302,36 @@ export function InventoryPage() {
                   : `Next best, if that buyer fills up: ${next[0].name} pays ${money(next[0].cents)}`,
             ]
               .filter(Boolean)
-              .join("\n")}
-          >
-            <span className="flex items-baseline gap-1.5">
-              <span
-                className={cx(
-                  "font-mono tabular-nums",
-                  row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
-                )}
-              >
-                {money(entry.cents)}
-              </span>
-              <span className="min-w-0 truncate text-[10.5px] text-faint">
-                {names(entry.tied)}
-                {tie && <span className="ml-1 text-accent">=</span>}
-              </span>
-            </span>
-            {next.length > 0 && (
-              <span className="flex items-baseline gap-1 text-[10px] text-faint">
-                <span className="opacity-60">then</span>
-                <span className="font-mono tabular-nums">{money(next[0].cents)}</span>
-                <span className="min-w-0 truncate">
-                  {names(next)}
-                  {nextTie && <span className="ml-1 text-accent">=</span>}
+              .join("\n")}>
+            <span
+              className="flex flex-col items-end leading-tight"
+            >
+              <span className="flex items-baseline gap-1.5">
+                <span
+                  className={cx(
+                    "font-mono tabular-nums",
+                    row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
+                  )}
+                >
+                  {money(entry.cents)}
+                </span>
+                <span className="min-w-0 truncate text-xs text-faint">
+                  {names(entry.tied)}
+                  {tie && <span className="ml-1 text-accent">=</span>}
                 </span>
               </span>
-            )}
-          </span>
+              {next.length > 0 && (
+                <span className="flex items-baseline gap-1 text-2xs text-faint">
+                  <span>then</span>
+                  <span className="font-mono tabular-nums">{money(next[0].cents)}</span>
+                  <span className="min-w-0 truncate">
+                    {names(next)}
+                    {nextTie && <span className="ml-1 text-accent">=</span>}
+                  </span>
+                </span>
+              )}
+            </span>
+          </Tooltip>
         );
       },
     },
@@ -1408,13 +1416,17 @@ export function InventoryPage() {
         row.sold_by ? (
           // Same cell as the Sales page's, for the same reason §171 gives: one sale, one
           // vocabulary, whichever screen it is drawn on.
-          <span className="text-muted" title={row.sold_by_masked ?? undefined}>
-            {row.sold_by}
-          </span>
+          <Tooltip tip={row.sold_by_masked ?? undefined}>
+            <span className="text-muted">
+              {row.sold_by}
+            </span>
+          </Tooltip>
         ) : (
-          <span className="text-faint" title="Not traceable to an account">
-            —
-          </span>
+          <Tooltip tip="Not traceable to an account">
+            <span className="text-faint">
+              —
+            </span>
+          </Tooltip>
         ),
     },
     {
@@ -1733,16 +1745,17 @@ export function InventoryPage() {
              task; the worker creates the run when it claims it), so this cannot be the only
              sign that a click worked — the banner below still covers that wait. */
           running.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => navigate("/runs")}
-              title="Watch every selling workflow that is running right now, side by side"
-              className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-[11.5px] font-medium text-accent hover:brightness-105"
-            >
-              <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
-              Live runs
-              <span className="tabular-nums opacity-70">{running.length}</span>
-            </button>
+            <Tooltip tip="Watch every selling workflow that is running right now, side by side">
+              <button
+                type="button"
+                onClick={() => navigate("/runs")}
+                className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-sm font-medium text-accent hover:brightness-105"
+              >
+                <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
+                Live runs
+                <span className="tabular-nums">{running.length}</span>
+              </button>
+            </Tooltip>
           ) : null
         }
         actions={
@@ -1751,19 +1764,21 @@ export function InventoryPage() {
                 `offered` was missing, and `locked_2fa` was drawn as `held`, which is a
                 different decision by a different person. A bar that does not add up to the
                 total is worse than no bar. */}
-            <div className="mr-1 hidden w-[140px] xl:block" title="Every account by state">
-              <MiniStack
-                parts={[
-                  { label: "sellable", value: mix.sellable ?? 0, color: "var(--c-good)" },
-                  { label: "unverified", value: mix.unverified ?? 0, color: "var(--c-neutral)" },
-                  { label: "2FA", value: mix.locked_2fa ?? 0, color: "var(--c-accent)" },
-                  { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
-                  { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
-                  { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
-                  { label: "set aside", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
-                ]}
-              />
-            </div>
+            <Tooltip tip="Every account by state">
+              <div className="mr-1 hidden w-[140px] xl:block">
+                <MiniStack
+                  parts={[
+                    { label: "sellable", value: mix.sellable ?? 0, color: "var(--c-good)" },
+                    { label: "unverified", value: mix.unverified ?? 0, color: "var(--c-neutral)" },
+                    { label: "2FA", value: mix.locked_2fa ?? 0, color: "var(--c-accent)" },
+                    { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
+                    { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
+                    { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
+                    { label: "set aside", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
+                  ]}
+                />
+              </div>
+            </Tooltip>
             {unreachable > 0 && (
               <Button
                 variant="primary"
@@ -1858,6 +1873,7 @@ export function InventoryPage() {
             rows={rows}
             columns={columns}
             getKey={(row) => row.phone}
+            rowLabel={(row) => row.phone_masked}
             slStart={(page - 1) * pageSize}
             /* No Σ row. It sat immediately under the last row, which on a one-account tab is
                the middle of an empty table — the operator pointed at a figure floating in
@@ -1915,11 +1931,11 @@ export function InventoryPage() {
               const notReady = rows.filter((row) => chosen.has(row.phone) && !row.ready).length;
               if (notReady > 0)
                 return (
-                  <span className="text-[11.5px] text-warn">
+                  <span className="text-sm text-warn">
                     {notReady} cannot be sold yet
                   </span>
                 );
-              return <span className="text-[11.5px] text-muted">ready to sell</span>;
+              return <span className="text-sm text-muted">ready to sell</span>;
             }}
             /* Two actions, because this bar is where a sale starts. *Fresh exit* came off it
                by request — it is a repair, not a step in selling, and it is still on each
@@ -2433,7 +2449,7 @@ export function InventoryPage() {
                 {footerTotals.map((entry) => (
                   <span key={entry.label} className="flex items-baseline gap-1.5">
                     <span className="font-sans text-faint">{entry.label}</span>
-                    <span className="text-[12.5px] font-semibold text-ink">{entry.value}</span>
+                    <span className="text-base font-semibold text-ink">{entry.value}</span>
                   </span>
                 ))}
               </div>
@@ -2618,7 +2634,7 @@ export function InventoryPage() {
                 the money while our own session is live on the number. Every credential is
                 archived and hash-verified first, and shredded after the retention window.
               </p>
-              <ul className="ml-4 max-h-32 list-disc space-y-0.5 overflow-y-auto font-mono text-[11.5px] text-muted">
+              <ul className="ml-4 max-h-32 list-disc space-y-0.5 overflow-y-auto font-mono text-sm text-muted">
                 {signingOutMany.map((row) => (
                   <li key={row.phone}>+{row.phone}</li>
                 ))}
@@ -2665,30 +2681,31 @@ function MinimizedRun({
   const total = card ? Math.max(card.candidate_count, card.offered, card.done) : 0;
 
   return (
-    <div className="float flex items-center gap-2 rounded-full py-1 pl-2.5 pr-1.5 text-[11.5px]">
-      <button
-        type="button"
-        onClick={onOpen}
-        title="Open the console for this run again"
-        className="press flex items-center gap-2 text-ink"
-      >
-        {live ? (
-          <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
-        ) : (
-          <Icon.Ok size={11} {...ICON} className="text-good" />
-        )}
-        <span className="max-w-[140px] truncate font-medium">
-          {card?.display_name ?? card?.buyer ?? `Run #${runId}`}
-        </span>
-        {card && (
-          <span className="tabular-nums text-faint">
-            {card.done}/{total}
+    <div className="float flex items-center gap-2 rounded-full py-1 pl-2.5 pr-1.5 text-sm">
+      <Tooltip tip="Open the console for this run again">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="press flex items-center gap-2 text-ink"
+        >
+          {live ? (
+            <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
+          ) : (
+            <Icon.Ok size={11} {...ICON} className="text-good" />
+          )}
+          <span className="max-w-[140px] truncate font-medium">
+            {card?.display_name ?? card?.buyer ?? `Run #${runId}`}
           </span>
-        )}
-        {card && card.booked_cents > 0 && (
-          <span className="tabular-nums text-good">{money(card.booked_cents)}</span>
-        )}
-      </button>
+          {card && (
+            <span className="tabular-nums text-faint">
+              {card.done}/{total}
+            </span>
+          )}
+          {card && card.booked_cents > 0 && (
+            <span className="tabular-nums text-good">{money(card.booked_cents)}</span>
+          )}
+        </button>
+      </Tooltip>
       <IconButton size="sm" label="Dismiss" onClick={onDismiss}>
         <Icon.X size={11} {...ICON} />
       </IconButton>
@@ -2713,7 +2730,7 @@ function StampLine({
   /** The import this account arrived in, so a whole batch can be traced back to its folder. */
   batch?: number | null;
 }) {
-  if (!at) return <span className="text-[11px] text-faint">—</span>;
+  if (!at) return <span className="text-xs text-faint">—</span>;
   /* One line per stamp, not two.
      It was the date over the clock-and-age — so two stamps became four lines, and four lines
      set the height of every row in the table. The date and the age are the two the operator
@@ -2721,20 +2738,21 @@ function StampLine({
      fresh". The clock to the minute is the one nobody scans a list for, so it moved to the
      hover, where the exact moment is the only thing being asked. */
   return (
-    <span
-      /* No `reg`/`imp` prefix any more (§213). It existed to tell two stamps apart inside one
-         cell; with a heading over each column it was the same word printed twice on every
-         row, for twenty-four pixels a table this wide does not have. No `#N` either — the
-         import is under the country in the **Number** cell, which is `required` and therefore
-         never off screen (§185). Both are still on the hover. */
-      className="flex items-baseline gap-1.5 whitespace-nowrap leading-[1.35]"
-      title={`${what} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}
-    >
-      <span className="text-[11px] tabular-nums text-muted">{stampDate(at)}</span>
-      <span className="text-[10.5px] text-faint">
-        <RelativeTime value={at} />
+    <Tooltip tip={`${what} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}>
+      <span
+        /* No `reg`/`imp` prefix any more (§213). It existed to tell two stamps apart inside one
+           cell; with a heading over each column it was the same word printed twice on every
+           row, for twenty-four pixels a table this wide does not have. No `#N` either — the
+           import is under the country in the **Number** cell, which is `required` and therefore
+           never off screen (§185). Both are still on the hover. */
+        className="flex items-baseline gap-1.5 whitespace-nowrap leading-[1.35]"
+      >
+        <span className="text-xs tabular-nums text-muted">{stampDate(at)}</span>
+        <span className="text-xs text-faint">
+          <RelativeTime value={at} />
+        </span>
       </span>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -2821,18 +2839,19 @@ function HealthCell({ row }: { row: AccountSummary }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <Pill value={row.liveness} kind="liveness" size="sm" />
-      <span
-        className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
-        title={proxy ? `Its exit is ${proxy}` : "No exit attached"}
-      />
-      <span className="truncate text-[11.5px] text-muted">
+      <Tooltip tip={proxy ? `Its exit is ${proxy}` : "No exit attached"}>
+        <span
+          className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
+        />
+      </Tooltip>
+      <span className="truncate text-sm text-muted">
         {row.verify_result === "unreachable" ? (
           <span className="text-warn">unreachable</span>
         ) : row.last_verified_at ? (
           <>
             proved <RelativeTime value={row.last_verified_at} />
             {row.is_stale && (
-              <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
+              <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-2xs font-semibold text-warn">stale</span>
             )}
           </>
         ) : (
@@ -2914,7 +2933,7 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
         style={{ maxWidth: NOTE_WIDTH }}
         className={cx(
           "block whitespace-pre-wrap break-words rounded border border-transparent px-1 py-0.5",
-          "text-[12px] leading-[1.35] hover:border-line focus:outline-none",
+          "text-sm leading-[1.35] hover:border-line focus:outline-none",
           note ? "text-muted" : "text-faint",
           save.isPending && "opacity-60",
         )}
@@ -2954,7 +2973,7 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
       }}
       className={cx(
         "w-full resize-none rounded border border-transparent bg-transparent px-1 py-0.5",
-        "text-[12px] leading-[1.35] text-ink",
+        "text-sm leading-[1.35] text-ink",
         "placeholder:text-faint hover:border-line focus:border-accent-line focus:bg-surface focus:outline-none",
         save.isPending && "opacity-60",
       )}

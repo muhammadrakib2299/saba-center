@@ -270,7 +270,7 @@ function TourOverlay({
             <span className="flex h-7 w-7 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
               <Icon.Tour size={15} {...ICON} />
             </span>
-            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">
+            <span className="text-xs font-semibold uppercase tracking-[0.06em] text-faint">
               Step {index + 1} of {steps.length}
             </span>
           </div>
@@ -278,8 +278,8 @@ function TourOverlay({
             <Icon.X size={13} {...ICON} />
           </IconButton>
         </div>
-        <h3 className="mt-2.5 text-[14px] font-semibold leading-snug text-ink">{step.title}</h3>
-        <div className="mt-1.5 text-[12.5px] leading-relaxed text-muted">{step.body}</div>
+        <h3 className="mt-2.5 text-md font-semibold leading-snug text-ink">{step.title}</h3>
+        <div className="mt-1.5 text-base leading-relaxed text-muted">{step.body}</div>
 
         <div className="mt-3.5 flex items-center gap-1">
           {steps.map((_, dot) => (
@@ -294,7 +294,7 @@ function TourOverlay({
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2">
-          <button type="button" onClick={onStop} className="text-[11.5px] text-muted hover:text-ink">
+          <button type="button" onClick={onStop} className="text-sm text-muted hover:text-ink">
             Skip the tour
           </button>
           <span className="flex items-center gap-1.5">
@@ -309,7 +309,7 @@ function TourOverlay({
             </Button>
           </span>
         </div>
-        <p className="mt-2 flex items-center gap-1 text-[10.5px] text-faint">
+        <p className="mt-2 flex items-center gap-1 text-xs text-faint">
           <Kbd>→</Kbd> next · <Kbd>←</Kbd> back · <Kbd>Esc</Kbd> close
         </p>
       </div>

@@ -34,6 +34,7 @@ import {
 } from "../../components/ui";
 import { HealthScan } from "./HealthScan";
 import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabulary";
+import { Tooltip } from "../../components/tooltip";
 
 export function ImportReportModal({
   report,
@@ -113,7 +114,7 @@ export function ImportReportModal({
       title={verdict.title}
       subtitle={
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="font-mono text-[11px]">{report.source_path}</span>
+          <span className="font-mono text-xs">{report.source_path}</span>
           <span className="text-faint">·</span>
           <span>#{report.import_id}</span>
           <span className="text-faint">·</span>
@@ -151,8 +152,8 @@ export function ImportReportModal({
       <div className={cx("flex items-start gap-3 rounded-[8px] border px-3 py-2.5", tone)}>
         <span className="mt-px shrink-0">{verdict.icon}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold">{verdict.title}</p>
-          <p className="mt-0.5 text-[11.5px] leading-relaxed opacity-90">{verdict.body}</p>
+          <p className="text-base font-semibold">{verdict.title}</p>
+          <p className="mt-0.5 text-sm leading-relaxed opacity-90">{verdict.body}</p>
         </div>
       </div>
 
@@ -198,7 +199,7 @@ export function ImportReportModal({
 
       <div className="mt-3 space-y-2">
         {report.quarantined > 0 && (
-          <p className="text-[11.5px] text-muted">
+          <p className="text-sm text-muted">
             {report.quarantined} file{report.quarantined === 1 ? "" : "s"} could not be paired or read
             while the folder was being copied and {report.quarantined === 1 ? "is" : "are"} held in
             quarantine.
@@ -224,19 +225,19 @@ export function ImportReportModal({
 
       {Object.keys(report.by_country).length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+          <span className="text-xs font-semibold uppercase tracking-[0.05em] text-faint">
             Countries taken in
           </span>
           {Object.entries(report.by_country).map(([iso, count]) => (
-            <span
-              key={iso}
-              title={countryName(iso)}
-              className="inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-[11px] text-muted ring-1 ring-line"
-            >
-              <Flag iso={iso} size={14} />
-              {iso.toUpperCase()}
-              <b className="font-mono tabular-nums text-ink">{count}</b>
-            </span>
+            <Tooltip tip={countryName(iso)} key={iso}>
+              <span
+                className="inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-xs text-muted ring-1 ring-line"
+              >
+                <Flag iso={iso} size={14} />
+                {iso.toUpperCase()}
+                <b className="font-mono tabular-nums text-ink">{count}</b>
+              </span>
+            </Tooltip>
           ))}
         </div>
       )}
@@ -264,13 +265,13 @@ export function ImportReportModal({
       {/* ------------------------------------------------------------ per file */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+          <p className="text-sm font-semibold uppercase tracking-[0.05em] text-faint">
             Every file, as it arrived
           </p>
           {/* The list is written while the folder is being read. A session Telegram refuses is
               quarantined minutes later by the health scan and never changes its line here —
               which is why this used to show "Quarantined 0" beneath a tile reading 57. */}
-          <p className="mt-0.5 text-[11px] text-muted">
+          <p className="mt-0.5 text-xs text-muted">
             Every artefact in the folder, what the copy did with it, and what Telegram said
             when it was dialled.
             {(data?.rejected ?? 0) > 0 && (
@@ -317,7 +318,7 @@ export function ImportReportModal({
       </div>
 
       {report.items.length === 0 ? (
-        <p className="mt-2 rounded-[6px] border border-line bg-sunken px-2.5 py-2 text-[11.5px] text-muted">
+        <p className="mt-2 rounded-[6px] border border-line bg-sunken px-2.5 py-2 text-sm text-muted">
           No per-file detail was recorded for this import.
         </p>
       ) : (
@@ -334,7 +335,7 @@ export function ImportReportModal({
             <tbody>
               {items.map((item, index) => (
                 <tr key={index} className="row-hover border-b border-line last:border-0">
-                  <td className="px-3 py-1 font-mono text-[11px]">{item.phone_masked}</td>
+                  <td className="px-3 py-1 font-mono text-xs">{item.phone_masked}</td>
                   <td className="px-3 py-1">
                     {refusedBy.get(item.phone_masked) ? (
                       <Pill
@@ -357,10 +358,10 @@ export function ImportReportModal({
                       is one line per thing that happened (§198), and since §240 the first line
                       may be the import's own — so the breaks are kept, not collapsed into one
                       run-on sentence. */}
-                  <td className="whitespace-pre-line px-3 py-1 text-[11px] text-muted">
+                  <td className="whitespace-pre-line px-3 py-1 text-xs text-muted">
                     {refusedBy.get(item.phone_masked)?.notes ?? item.detail}
                   </td>
-                  <td className="px-3 py-1 text-[11px] text-muted">
+                  <td className="px-3 py-1 text-xs text-muted">
                     {item.country_iso ? (
                       <span className="inline-flex items-center gap-1.5">
                         <Flag iso={item.country_iso} size={14} />
@@ -374,7 +375,7 @@ export function ImportReportModal({
               ))}
               {items.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-3 py-4 text-center text-[11.5px] text-faint">
+                  <td colSpan={4} className="px-3 py-4 text-center text-sm text-faint">
                     Nothing in this group.
                   </td>
                 </tr>

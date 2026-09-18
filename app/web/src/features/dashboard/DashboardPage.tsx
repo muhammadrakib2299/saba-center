@@ -49,6 +49,7 @@ import {
   setChecklistHidden,
   useOnboarding,
 } from "../onboarding/GettingStarted";
+import { Tooltip } from "../../components/tooltip";
 
 const DAY_MS = 86_400_000;
 
@@ -359,7 +360,6 @@ export function DashboardPage() {
                       }`
                     : undefined
                 }
-                rise={1}
                 loading={fortnight.isLoading}
                 busy={fortnight.isFetching}
                 error={fortnight.error}
@@ -384,7 +384,6 @@ export function DashboardPage() {
                 title="Where the money is"
                 icon={<Icon.Globe size={13} {...ICON} />}
                 hint="expected revenue by country, at the best buyer"
-                rise={3}
                 fill
                 loading={overview.isLoading}
                 busy={overview.isFetching}
@@ -446,7 +445,6 @@ export function DashboardPage() {
                 title="Inventory mix"
                 icon={<Icon.Inventory size={13} {...ICON} />}
                 hint={stats.data ? `${stats.data.total} accounts` : undefined}
-                rise={2}
                 loading={stats.isLoading}
                 busy={stats.isFetching}
                 error={stats.error}
@@ -479,7 +477,6 @@ export function DashboardPage() {
                 title="What is in the way"
                 icon={<Icon.Alert size={13} {...ICON} />}
                 hint={blocking.length ? `${blocking.length} open` : undefined}
-                rise={4}
                 fill
                 bodyClassName="p-0"
                 loading={notices.isLoading}
@@ -488,22 +485,23 @@ export function DashboardPage() {
                 onRetry={() => notices.refetch()}
                 footer={
                   lastRun ? (
-                    <button
-                      type="button"
-                      className="press text-left hover:text-ink"
-                      title="Open this run in the console"
-                      onClick={() => navigate(`/inventory?run=${lastRun.id}`)}
-                    >
-                      {/* `booked`, not `sold`. A sold *verdict* is the buyer saying it has
-                          paid, and TG-Lion says that eighteen hours after the receipt — so
-                          this line read "0/1 sold" over a run that handed an account over,
-                          signed it out and booked $0.40. The console has counted it this way
-                          all along; the server now answers the question once, for both. */}
-                      Last run: {lastRun.buyer} #{lastRun.id}, {lastRun.dry_run ? "dry" : "live"},{" "}
-                      {lastRun.state} — {lastRun.booked}/{lastRun.candidate_count} sold
-                      {lastRun.booked > 0 ? ` · ${money(lastRun.booked_cents)}` : ""}
-                      <Icon.ChevronRight size={11} {...ICON} className="ml-0.5 inline align-[-1px] text-faint" />
-                    </button>
+                    <Tooltip tip="Open this run in the console">
+                      <button
+                        type="button"
+                        className="press text-left hover:text-ink"
+                        onClick={() => navigate(`/inventory?run=${lastRun.id}`)}
+                      >
+                        {/* `booked`, not `sold`. A sold *verdict* is the buyer saying it has
+                            paid, and TG-Lion says that eighteen hours after the receipt — so
+                            this line read "0/1 sold" over a run that handed an account over,
+                            signed it out and booked $0.40. The console has counted it this way
+                            all along; the server now answers the question once, for both. */}
+                        Last run: {lastRun.buyer} #{lastRun.id}, {lastRun.dry_run ? "dry" : "live"},{" "}
+                        {lastRun.state} — {lastRun.booked}/{lastRun.candidate_count} sold
+                        {lastRun.booked > 0 ? ` · ${money(lastRun.booked_cents)}` : ""}
+                        <Icon.ChevronRight size={11} {...ICON} className="ml-0.5 inline align-[-1px] text-faint" />
+                      </button>
+                    </Tooltip>
                   ) : (
                     "No runs yet."
                   )
@@ -535,16 +533,16 @@ export function DashboardPage() {
                             )}
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[12.5px] font-medium text-ink">
+                            <span className="block truncate text-base font-medium text-ink">
                               {notice.title}
                             </span>
-                            <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+                            <span className="mt-0.5 block text-xs leading-snug text-muted">
                               {notice.detail}
                             </span>
                           </span>
                           <span
                             className={cx(
-                              "shrink-0 text-[12.5px] font-semibold font-mono tabular-nums",
+                              "shrink-0 text-base font-semibold font-mono tabular-nums",
                               notice.severity === "critical"
                                 ? "text-bad"
                                 : notice.severity === "warning"

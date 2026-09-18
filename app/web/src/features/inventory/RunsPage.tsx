@@ -57,6 +57,7 @@ import {
   type Tone,
 } from "../../components/ui";
 import { LIVE_RUN_STATES, RunConsole, WAITING, label, mmss } from "./RunConsole";
+import { Tooltip } from "../../components/tooltip";
 
 /** Re-exported from the console, which is where it lives now: the console needs it too, and
  *  it already imports *from* there — the other direction would be a cycle. */
@@ -120,7 +121,7 @@ function RunTile({
   return (
     <section
       className={cx(
-        "panel rise flex min-w-0 flex-col gap-2.5 p-3",
+        "panel flex min-w-0 flex-col gap-2.5 p-3",
         live && "ring-1 ring-accent-line",
       )}
     >
@@ -133,7 +134,7 @@ function RunTile({
             ) : (
               <Icon.Buyers size={12} {...ICON} className="shrink-0 text-faint" />
             )}
-            <h2 className="truncate text-[13px] font-semibold text-ink">
+            <h2 className="truncate text-base font-semibold text-ink">
               {run.display_name ?? run.buyer}
             </h2>
             {run.dry_run && (
@@ -142,13 +143,15 @@ function RunTile({
           </div>
           {/* The one fact that tells two live runs apart: same buyer, same minute, different
               connected account. Without it the board is a row of identical cards. */}
-          <p className="mt-0.5 truncate text-[11px] text-faint" title={run.seller_phone ?? undefined}>
-            {run.seller_label || run.seller_phone ? (
-              <>via {run.seller_label ?? run.seller_phone}</>
-            ) : (
-              <>no connected account recorded</>
-            )}
-          </p>
+          <Tooltip tip={run.seller_phone ?? undefined}>
+            <p className="mt-0.5 truncate text-xs text-faint">
+              {run.seller_label || run.seller_phone ? (
+                <>via {run.seller_label ?? run.seller_phone}</>
+              ) : (
+                <>no connected account recorded</>
+              )}
+            </p>
+          </Tooltip>
         </div>
         <Pill
           value={STATE_LABEL[run.state] ?? run.state}
@@ -166,7 +169,7 @@ function RunTile({
           max={total}
           tone={run.state === "failed" ? "bad" : live ? "accent" : "good"}
         />
-        <p className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-muted">
+        <p className="mt-1 flex items-baseline justify-between gap-2 text-xs text-muted">
           <span className="tabular-nums">
             <span className="font-semibold text-ink">{run.done}</span> of {total} done
           </span>
@@ -179,24 +182,25 @@ function RunTile({
         <div className="rounded-[6px] border border-line bg-sunken px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Flag iso={current.country_iso} size={16} />
-            <span className="truncate font-mono text-[12px] text-ink">{current.phone_masked}</span>
+            <span className="truncate font-mono text-sm text-ink">{current.phone_masked}</span>
           </div>
-          <p className="mt-1 flex items-baseline justify-between gap-2 text-[11px]">
+          <p className="mt-1 flex items-baseline justify-between gap-2 text-xs">
             <span className={cx("truncate", waiting ? "text-warn" : "text-muted")}>
               {label(current.stage)}
             </span>
             {current.stage_at && (
-              <span
-                className="shrink-0 tabular-nums text-faint"
-                title="How long it has been at this step"
-              >
-                {mmss(held)}
-              </span>
+              <Tooltip tip="How long it has been at this step" focusable>
+                <span
+                  className="shrink-0 tabular-nums text-faint"
+                >
+                  {mmss(held)}
+                </span>
+              </Tooltip>
             )}
           </p>
         </div>
       ) : (
-        <div className="rounded-[6px] border border-dashed border-line px-2.5 py-2 text-[11px] text-faint">
+        <div className="rounded-[6px] border border-dashed border-line px-2.5 py-2 text-xs text-faint">
           {live
             ? "Not on an account yet — the worker has not reached the first one."
             : (ending(run) ?? "Ran to the end of the list.")}
@@ -204,7 +208,7 @@ function RunTile({
       )}
 
       {/* ---- what came of it ------------------------------------------------ */}
-      <dl className="grid grid-cols-3 gap-2 text-[11px]">
+      <dl className="grid grid-cols-3 gap-2 text-xs">
         <div>
           <dt className="text-faint">Booked</dt>
           {/* `booked` rather than `sold`: both chat buyers acknowledge a number long before
@@ -236,7 +240,7 @@ function RunTile({
 
       {/* ---- the two controls ----------------------------------------------- */}
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2.5">
-        <span className="truncate text-[11px] text-faint">
+        <span className="truncate text-xs text-faint">
           {run.ended_at ? (
             <>
               ended <RelativeTime value={run.ended_at} />
@@ -320,7 +324,7 @@ export function RunsPage() {
         title="Live runs"
         lead={
           live.length > 0 ? (
-            <span className="hidden items-center gap-1.5 text-[11.5px] text-muted sm:inline-flex">
+            <span className="hidden items-center gap-1.5 text-sm text-muted sm:inline-flex">
               <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-accent" />
               {plural(live.length, "workflow")} running · {inFlight} account
               {inFlight === 1 ? "" : "s"} still to go
@@ -380,7 +384,7 @@ export function RunsPage() {
 
             {past.length > 0 && (
               <div>
-                <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+                <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
                   Earlier
                 </h2>
                 <div className={grid}>

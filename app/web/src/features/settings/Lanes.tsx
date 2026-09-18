@@ -43,6 +43,7 @@ import {
   cx,
   plural,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 /** How full a lane is, as a tone. Full is not a warning — it is a lane doing its job. */
 function toneOf(row: LaneRow): "accent" | "good" | "warn" {
@@ -80,7 +81,6 @@ export function LanesTab() {
         title="Lanes"
         icon={<Icon.Activity size={13} {...ICON} />}
         hint="each kind of work has its own slots, so one never waits on another"
-        rise={1}
         bodyClassName="p-0"
         footer={
           held > 0
@@ -88,9 +88,9 @@ export function LanesTab() {
             : `${busy} of ${data.lanes.length} lanes working${waiting ? `, ${waiting} ${plural(waiting, "task")} waiting for a slot` : ""}.`
         }
       >
-        <table className="w-full border-collapse text-[12px]">
+        <table className="w-full border-collapse text-sm">
           <thead>
-            <tr className="border-b border-line text-[10.5px] uppercase tracking-wide text-faint">
+            <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
               <th className="px-3 py-1.5 text-left font-medium">Lane</th>
               <th className="w-[132px] px-2 py-1.5 text-left font-medium">In flight</th>
               <th className="w-[64px] px-2 py-1.5 text-right font-medium">Queued</th>
@@ -111,10 +111,9 @@ export function LanesTab() {
         title="What the sell lane is really bounded by"
         icon={<Icon.Users size={13} {...ICON} />}
         hint="a run needs a connected account nobody else is holding"
-        rise={1}
       >
         {data.sellers.connected === 0 ? (
-          <p className="text-[12px] text-muted">
+          <p className="text-sm text-muted">
             No connected Telegram account.{" "}
             <Link className="text-accent hover:underline" to="/profile">
               Connect one
@@ -123,7 +122,7 @@ export function LanesTab() {
             with a sentence instead of a spinner.
           </p>
         ) : (
-          <p className="text-[12px] text-muted">
+          <p className="text-sm text-muted">
             <strong className="text-ink">{data.sellers.free}</strong> of{" "}
             <strong className="text-ink">{data.sellers.connected}</strong>{" "}
             {plural(data.sellers.connected, "connected account")} free to take a run
@@ -156,52 +155,53 @@ function LaneLine({ row }: { row: LaneRow }) {
             />
           )}
         </div>
-        <div className="mt-0.5 text-[11px] leading-snug text-faint">{row.description}</div>
+        <div className="mt-0.5 text-xs leading-snug text-faint">{row.description}</div>
         {kinds.length > 0 && (
-          <div className="mt-1 font-mono text-[10.5px] text-muted">
+          <div className="mt-1 font-mono text-xs text-muted">
             {kinds.map(([kind, count]) => `${kind}${count > 1 ? ` ×${count}` : ""}`).join(" · ")}
           </div>
         )}
         {row.note && (
-          <div className="mt-1 text-[11px] leading-snug text-warn-ink">{row.note}</div>
+          <div className="mt-1 text-xs leading-snug text-warn-ink">{row.note}</div>
         )}
       </td>
 
       <td className="px-2 py-2">
         <Progress value={row.running} max={Math.max(1, row.width)} tone={toneOf(row)} />
-        <div className="mt-1 font-mono text-[11px] text-muted">
+        <div className="mt-1 font-mono text-xs text-muted">
           {row.running} / {row.width}
         </div>
       </td>
 
-      <td className="px-2 py-2 text-right font-mono text-[11.5px]">
+      <td className="px-2 py-2 text-right font-mono text-sm">
         <span className={row.queued > 0 ? "text-ink" : "text-faint"}>{row.queued}</span>
       </td>
-      <td className="px-2 py-2 text-right font-mono text-[11.5px] text-faint">
+      <td className="px-2 py-2 text-right font-mono text-sm text-faint">
         {row.scheduled_later || "—"}
       </td>
-      <td className="px-2 py-2 text-right font-mono text-[11.5px]">
+      <td className="px-2 py-2 text-right font-mono text-sm">
         <span className={row.done_last_hour > 0 ? "text-ink" : "text-faint"}>
           {row.done_last_hour}
         </span>
       </td>
 
       <td className="px-3 py-2 text-right">
-        <Link
-          to={`/settings?tab=site#${row.setting}`}
-          className={cx(
-            "font-mono text-[11.5px] hover:underline",
-            narrowed ? "text-warn-ink" : "text-muted",
-          )}
-          title={
+        <Tooltip tip={
             narrowed
               ? `Set to ${row.configured}, running at ${row.width}`
               : `Change this on Site Settings (${row.setting})`
-          }
-        >
-          {narrowed && <s className="mr-1 text-faint">{row.configured}</s>}
-          {row.width}
-        </Link>
+          }>
+          <Link
+            to={`/settings?tab=site#${row.setting}`}
+            className={cx(
+              "font-mono text-sm hover:underline",
+              narrowed ? "text-warn-ink" : "text-muted",
+            )}
+          >
+            {narrowed && <s className="mr-1 text-faint">{row.configured}</s>}
+            {row.width}
+          </Link>
+        </Tooltip>
       </td>
     </tr>
   );

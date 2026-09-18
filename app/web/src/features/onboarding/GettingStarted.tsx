@@ -149,7 +149,7 @@ export function GettingStarted({
             >
               <span
                 className={cx(
-                  "mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                  "mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
                   step.done
                     ? "bg-good text-good-ink"
                     : isNext
@@ -162,16 +162,16 @@ export function GettingStarted({
               <div className="min-w-0 flex-1">
                 <p
                   className={cx(
-                    "text-[12.5px] font-medium leading-snug",
+                    "text-base font-medium leading-snug",
                     step.done ? "text-muted line-through decoration-line-strong" : "text-ink",
                   )}
                 >
                   {copy.title}
                 </p>
                 {!compact && !step.done && (
-                  <p className="mt-0.5 text-[11px] leading-snug text-muted">{copy.what}</p>
+                  <p className="mt-0.5 text-xs leading-snug text-muted">{copy.what}</p>
                 )}
-                <p className={cx("mt-0.5 text-[11px]", step.done ? "text-good" : "text-faint")}>
+                <p className={cx("mt-0.5 text-xs", step.done ? "text-good" : "text-faint")}>
                   {copy.detail(step)}
                 </p>
               </div>

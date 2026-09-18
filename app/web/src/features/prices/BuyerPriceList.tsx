@@ -39,6 +39,7 @@ import {
   money,
   problemOf,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 type Sort = "price" | "country" | "read";
 
@@ -133,7 +134,7 @@ export function BuyerPriceList({
       title={buyer.display_name}
       subtitle={
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-mono text-[11px]">{buyer.bot_handle || buyer.key}</span>
+          <span className="font-mono text-xs">{buyer.bot_handle || buyer.key}</span>
           <span className="text-faint">·</span>
           <span>
             {mine.length} {mine.length === 1 ? "country" : "countries"}
@@ -164,7 +165,7 @@ export function BuyerPriceList({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Country, code, or the buyer's own line"
             aria-label="Search this price list"
-            className={cx(inputClass, "h-[28px] min-w-0 flex-1 text-[12px]")}
+            className={cx(inputClass, "h-[28px] min-w-0 flex-1 text-sm")}
           />
           <Segmented
             size="sm"
@@ -180,7 +181,7 @@ export function BuyerPriceList({
         </div>
 
         {(full > 0 || closed > 0) && (
-          <p className="rounded-[6px] border border-warn-soft bg-warn-soft px-2.5 py-1.5 text-[11.5px] text-warn">
+          <p className="rounded-[6px] border border-warn-soft bg-warn-soft px-2.5 py-1.5 text-sm text-warn">
             {full > 0 && (
               <>
                 {full} of these {full === 1 ? "is" : "are"} full — a published price this buyer is
@@ -224,21 +225,23 @@ export function BuyerPriceList({
                   <Flag iso={row.country_iso} size={18} className="mt-[3px]" />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-[12.5px] text-ink">{countryName(row.country_iso)}</span>
-                      <span className="font-mono text-[10.5px] text-faint">
+                      <span className="text-base text-ink">{countryName(row.country_iso)}</span>
+                      <span className="font-mono text-xs text-faint">
                         {row.dial_code ?? ""} · {row.country_iso.toUpperCase()}
                       </span>
                       {row.qty_wanted !== null && row.qty_wanted !== undefined && (
-                        <span className="text-[10.5px] text-faint" title="How many it still wants">
-                          ×{row.qty_wanted}
-                        </span>
+                        <Tooltip tip="How many it still wants">
+                          <span className="text-xs text-faint">
+                            ×{row.qty_wanted}
+                          </span>
+                        </Tooltip>
                       )}
                     </span>
                     {/* The buyer's own line, under the reading of it. This is the pair worth
                         seeing when a price looks wrong: five formats across four buyers, and
                         the parser's answer beside the text it answered from. */}
                     {row.raw_line && (
-                      <span className="mt-0.5 block break-all font-mono text-[10.5px] leading-snug text-faint">
+                      <span className="mt-0.5 block break-all font-mono text-xs leading-snug text-faint">
                         {row.raw_line}
                       </span>
                     )}
@@ -246,27 +249,28 @@ export function BuyerPriceList({
                   <span className="flex shrink-0 flex-col items-end gap-0.5">
                     <span className="flex items-baseline gap-1.5">
                       {move && (
-                        <span
-                          className={cx(
-                            "font-mono text-[10.5px] tabular-nums",
-                            move.direction === "up" ? "text-good" : "text-bad",
-                          )}
-                          title={`was ${money(move.from_cents)} · moved ${new Date(move.at).toLocaleString()}`}
-                        >
-                          {move.direction === "up" ? "▲" : "▼"}
-                          {money(Math.abs(move.to_cents - move.from_cents))}
-                        </span>
+                        <Tooltip tip={`was ${money(move.from_cents)} · moved ${new Date(move.at).toLocaleString()}`}>
+                          <span
+                            className={cx(
+                              "font-mono text-xs tabular-nums",
+                              move.direction === "up" ? "text-good" : "text-bad",
+                            )}
+                          >
+                            {move.direction === "up" ? "▲" : "▼"}
+                            {money(Math.abs(move.to_cents - move.from_cents))}
+                          </span>
+                        </Tooltip>
                       )}
                       <span
                         className={cx(
-                          "font-mono text-[13px] font-semibold tabular-nums",
+                          "font-mono text-base font-semibold tabular-nums",
                           isFull || row.closed_by ? "text-faint line-through" : "text-ink",
                         )}
                       >
                         {money(row.price_cents)}
                       </span>
                     </span>
-                    <span className="flex items-center gap-1 text-[10px] text-faint">
+                    <span className="flex items-center gap-1 text-2xs text-faint">
                       {isFull && <Pill value="full" kind="plain" size="sm" tone="warn" />}
                       {row.closed_by && (
                         <Pill
@@ -277,35 +281,36 @@ export function BuyerPriceList({
                           title="You closed this country for this buyer. The price stays; no run offers it until you open it again."
                         />
                       )}
-                      <span title={`Read from the ${row.source}`}>{row.source}</span>
+                      <Tooltip tip={`Read from the ${row.source}`}><span>{row.source}</span></Tooltip>
                       <RelativeTime value={row.observed_at} />
                     </span>
-                    <button
-                      type="button"
-                      className="press text-[10.5px] text-accent hover:underline disabled:opacity-50"
-                      /* This row, not every row: one shared `isPending` greyed out all ~240
-                         with no sign of which one was moving. */
-                      disabled={moving === row.country_iso}
-                      onClick={() => {
-                        setMoving(row.country_iso);
-                        toggle.mutate(row);
-                      }}
-                      title={
+                    <Tooltip tip={
                         row.closed_by
                           ? "Offer this country to this buyer again."
                           : "Stop offering this country to this buyer. The price stays on record; the hourly sync cannot reopen it."
-                      }
-                    >
-                      {moving === row.country_iso
-                        ? "Working…"
-                        : row.closed_by
-                          ? "Offer again"
-                          : "Don't offer"}
-                    </button>
+                      }>
+                      <button
+                        type="button"
+                        className="press text-xs text-accent hover:underline disabled:opacity-50"
+                        /* This row, not every row: one shared `isPending` greyed out all ~240
+                           with no sign of which one was moving. */
+                        disabled={moving === row.country_iso}
+                        onClick={() => {
+                          setMoving(row.country_iso);
+                          toggle.mutate(row);
+                        }}
+                      >
+                        {moving === row.country_iso
+                          ? "Working…"
+                          : row.closed_by
+                            ? "Offer again"
+                            : "Don't offer"}
+                      </button>
+                    </Tooltip>
                     {/* In place, and not only in a toast: a toast goes after twenty seconds
                         and the row is where the operator will look again. */}
                     {failed?.iso === row.country_iso && (
-                      <span className="max-w-[220px] text-right text-[10px] leading-snug text-bad">
+                      <span className="max-w-[220px] text-right text-2xs leading-snug text-bad">
                         Did not go through — {failed.words}
                       </span>
                     )}
@@ -316,7 +321,7 @@ export function BuyerPriceList({
           </ul>
         )}
 
-        <p className="shrink-0 text-[11px] leading-relaxed text-faint">
+        <p className="shrink-0 text-xs leading-relaxed text-faint">
           Read through your own Telegram account — bots hourly, price channels every 60 seconds.
           A price that failed to parse never overwrites a good one, so a line the app could not
           read leaves the last price it could standing (<strong>B29</strong>).

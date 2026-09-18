@@ -39,8 +39,10 @@ import {
   cx,
   money,
   selectClass,
+  useArrivals,
   useTicker,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 const WINDOWS = [
   { value: "24", label: "24h", title: "The last twenty-four hours" },
@@ -154,6 +156,10 @@ export function PricePulse({
     () => (moves.data ?? []).filter((move) => Date.parse(move.at) >= from),
     [moves.data, from],
   );
+  // A move that lands while the feed is open slides in; the feed as it stood when the page
+  // opened does not (§254).
+  const moveKey = (move: PriceMove) => `${move.buyer}:${move.country_iso}:${move.at}:${move.to_cents}`;
+  const arrived = useArrivals(list.map(moveKey), moves.isSuccess);
   const ups = list.filter((move) => move.direction === "up").length;
   const perBuyer = lanes.map((lane) => ({
     ...lane,
@@ -229,7 +235,6 @@ export function PricePulse({
         title="Price moves"
         icon={<Icon.Up size={13} {...ICON} />}
         hint="every move a buyer made, newest first — click one to trace its country"
-        rise={1}
         fill
         scroll
         className="max-xl:h-[300px]"
@@ -268,7 +273,7 @@ export function PricePulse({
         }
       >
         <div className="sticky top-0 z-[1] border-b border-line bg-surface px-3 pb-1.5 pt-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span>
               <strong className="font-mono tabular-nums text-ink">{list.length}</strong>{" "}
               <span className="text-muted">
@@ -280,16 +285,16 @@ export function PricePulse({
               <span className="text-bad">▼ {list.length - ups}</span>
             </span>
             {perBuyer.map((lane) => (
-              <span
-                key={lane.key}
-                className="inline-flex items-center gap-1 rounded-[5px] border border-line px-1.5 py-[1px] text-[11px]"
-                title={`${lane.label}: ${lane.up} rise(s), ${lane.down} cut(s) in ${windowLabel}`}
-              >
-                <span className="h-[7px] w-[7px] rounded-full" style={{ background: lane.color }} />
-                <span className="text-muted">{lane.label}</span>
-                <span className="font-mono tabular-nums text-good">▲{lane.up}</span>
-                <span className="font-mono tabular-nums text-bad">▼{lane.down}</span>
-              </span>
+              <Tooltip tip={`${lane.label}: ${lane.up} rise(s), ${lane.down} cut(s) in ${windowLabel}`} key={lane.key}>
+                <span
+                  className="inline-flex items-center gap-1 rounded-[5px] border border-line px-1.5 py-[1px] text-xs"
+                >
+                  <span className="h-[7px] w-[7px] rounded-full" style={{ background: lane.color }} />
+                  <span className="text-muted">{lane.label}</span>
+                  <span className="font-mono tabular-nums text-good">▲{lane.up}</span>
+                  <span className="font-mono tabular-nums text-bad">▼{lane.down}</span>
+                </span>
+              </Tooltip>
             ))}
           </div>
           {list.length > 0 && (
@@ -311,59 +316,60 @@ export function PricePulse({
               const up = move.direction === "up";
               const delta = move.to_cents - move.from_cents;
               return (
-                <li key={`${move.buyer}:${move.country_iso}:${move.at}:${move.to_cents}`} className="rise">
-                  <button
-                    type="button"
-                    onClick={() => onCountry(move.country_iso)}
-                    title={`Trace ${move.country_name ?? move.country_iso.toUpperCase()} — read from the ${move.source} at ${new Date(move.at).toLocaleString()}`}
-                    className={cx(
-                      "press flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left text-[12px] hover:bg-sunken last:border-0",
-                      iso === move.country_iso && "bg-sunken",
-                    )}
-                  >
-                    {/* The country leads, and the buyer is its colour.
-
-                        The buyer's name held the widest fixed slot on the left — 88px, truncated
-                        to "NewOne Rece…" — and on a real week's feed it is the *least* varying
-                        thing in the list: thirty-eight consecutive rows opened with the same
-                        clipped string while the country, which is what you are scanning for, was
-                        squeezed into what was left and read "U.S. Virgi…", "The Dem…",
-                        "Madagas…". So the country takes the width, in ink, and the buyer is
-                        carried by the coloured dot beside it — the same key already spelled out
-                        in the per-buyer chips at the top of this panel — with its name spelled
-                        out again, quietly, at the end of the row. */}
-                    <span
-                      className="h-[8px] w-[8px] shrink-0 rounded-full"
-                      style={{ background: laneColor.get(move.buyer) ?? "var(--c-neutral)" }}
-                    />
-                    <Flag iso={move.country_iso} />
-                    <span className="min-w-0 flex-1 truncate font-medium text-ink">
-                      {move.country_name ?? move.country_iso.toUpperCase()}
-                    </span>
-                    <Pill value={`${up ? "▲" : "▼"} ${money(move.to_cents)}`} kind="plain" size="sm" tone={up ? "good" : "bad"} />
-                    <span className="hidden font-mono text-[11px] tabular-nums text-faint line-through xl:inline">
-                      {money(move.from_cents)}
-                    </span>
-                    <span className={cx("w-[52px] shrink-0 text-right font-mono text-[11px] tabular-nums", up ? "text-good" : "text-bad")}>
-                      {up ? "+" : "−"}
-                      {money(Math.abs(delta))}
-                    </span>
-                    {/* The last two things to survive a narrow panel, in that order.
-                        This panel is two fifths of the page, so on a 1270px window it is
-                        400px — and with the buyer's name and the old price both holding
-                        fixed widths there was nothing left for the country: the row showed a
-                        flag and no name at all, which is worse than the truncation this
-                        change was meant to fix. The name goes first (its colour is still on
-                        the dot, and the chips above spell the colours out), the struck-out
-                        old price second (the delta beside it already says how big the move
-                        was). The country never gives up a pixel. */}
-                    <span className="hidden w-[104px] shrink-0 truncate text-right text-[11px] text-faint 2xl:block">
-                      {move.display_name}
-                    </span>
-                    <span className="w-[54px] shrink-0 text-right text-[10.5px] text-faint">
-                      <RelativeTime value={move.at} />
-                    </span>
-                  </button>
+                <li key={moveKey(move)} className={arrived(moveKey(move)) ? "rise" : undefined}>
+                  <Tooltip tip={`Trace ${move.country_name ?? move.country_iso.toUpperCase()} — read from the ${move.source} at ${new Date(move.at).toLocaleString()}`}>
+                    <button
+                      type="button"
+                      onClick={() => onCountry(move.country_iso)}
+                      className={cx(
+                        "press flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left text-sm hover:bg-sunken last:border-0",
+                        iso === move.country_iso && "bg-sunken",
+                      )}
+                    >
+                      {/* The country leads, and the buyer is its colour.
+  
+                          The buyer's name held the widest fixed slot on the left — 88px, truncated
+                          to "NewOne Rece…" — and on a real week's feed it is the *least* varying
+                          thing in the list: thirty-eight consecutive rows opened with the same
+                          clipped string while the country, which is what you are scanning for, was
+                          squeezed into what was left and read "U.S. Virgi…", "The Dem…",
+                          "Madagas…". So the country takes the width, in ink, and the buyer is
+                          carried by the coloured dot beside it — the same key already spelled out
+                          in the per-buyer chips at the top of this panel — with its name spelled
+                          out again, quietly, at the end of the row. */}
+                      <span
+                        className="h-[8px] w-[8px] shrink-0 rounded-full"
+                        style={{ background: laneColor.get(move.buyer) ?? "var(--c-neutral)" }}
+                      />
+                      <Flag iso={move.country_iso} />
+                      <span className="min-w-0 flex-1 truncate font-medium text-ink">
+                        {move.country_name ?? move.country_iso.toUpperCase()}
+                      </span>
+                      <Pill value={`${up ? "▲" : "▼"} ${money(move.to_cents)}`} kind="plain" size="sm" tone={up ? "good" : "bad"} />
+                      <span className="hidden font-mono text-xs tabular-nums text-faint line-through xl:inline">
+                        {money(move.from_cents)}
+                      </span>
+                      <span className={cx("w-[52px] shrink-0 text-right font-mono text-xs tabular-nums", up ? "text-good" : "text-bad")}>
+                        {up ? "+" : "−"}
+                        {money(Math.abs(delta))}
+                      </span>
+                      {/* The last two things to survive a narrow panel, in that order.
+                          This panel is two fifths of the page, so on a 1270px window it is
+                          400px — and with the buyer's name and the old price both holding
+                          fixed widths there was nothing left for the country: the row showed a
+                          flag and no name at all, which is worse than the truncation this
+                          change was meant to fix. The name goes first (its colour is still on
+                          the dot, and the chips above spell the colours out), the struck-out
+                          old price second (the delta beside it already says how big the move
+                          was). The country never gives up a pixel. */}
+                      <span className="hidden w-[104px] shrink-0 truncate text-right text-xs text-faint 2xl:block">
+                        {move.display_name}
+                      </span>
+                      <span className="w-[54px] shrink-0 text-right text-xs text-faint">
+                        <RelativeTime value={move.at} />
+                      </span>
+                    </button>
+                  </Tooltip>
                 </li>
               );
             })}
@@ -379,7 +385,6 @@ export function PricePulse({
            ellipsis, which is noise rather than help. What it said is said better elsewhere:
            the footer below names every buyer, its price and its move, and the chart itself
            demonstrates the crosshair the moment you touch it. */
-        rise={2}
         fill
         className="max-xl:h-[300px]"
         bodyClassName="p-2"
@@ -416,7 +421,7 @@ export function PricePulse({
                   it says only that. */}
               {ranked.length > chips.length && (
                 <select
-                  className={cx(selectClass, "h-[26px] w-[92px] py-0 text-[11.5px]")}
+                  className={cx(selectClass, "h-[26px] w-[92px] py-0 text-sm")}
                   value={iso ?? ""}
                   onChange={(event) => onCountry(event.target.value)}
                   aria-label="Another country"
@@ -450,13 +455,14 @@ export function PricePulse({
                     {row.current_cents !== null ? money(row.current_cents) : "—"}
                   </span>
                   {row.change_cents ? (
-                    <span
-                      className={cx("font-mono tabular-nums", row.change_cents > 0 ? "text-good" : "text-bad")}
-                      title={row.changed_at ? `last moved ${new Date(row.changed_at).toLocaleString()}` : undefined}
-                    >
-                      {row.change_cents > 0 ? "▲" : "▼"} {money(Math.abs(row.change_cents))}
-                      {row.changed_at ? ` · ${ago(Date.parse(row.changed_at), now)}` : ""}
-                    </span>
+                    <Tooltip tip={row.changed_at ? `last moved ${new Date(row.changed_at).toLocaleString()}` : undefined}>
+                      <span
+                        className={cx("font-mono tabular-nums", row.change_cents > 0 ? "text-good" : "text-bad")}
+                      >
+                        {row.change_cents > 0 ? "▲" : "▼"} {money(Math.abs(row.change_cents))}
+                        {row.changed_at ? ` · ${ago(Date.parse(row.changed_at), now)}` : ""}
+                      </span>
+                    </Tooltip>
                   ) : (
                     <span className="text-faint">flat over {windowLabel}</span>
                   )}

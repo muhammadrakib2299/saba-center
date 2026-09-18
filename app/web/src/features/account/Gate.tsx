@@ -75,7 +75,7 @@ export function Gate({ children }: { children: ReactNode }) {
 
   if (session.isLoading) {
     return (
-      <div className="flex h-full items-center justify-center gap-2 bg-app text-[12.5px] text-muted">
+      <div className="flex h-full items-center justify-center gap-2 bg-app text-base text-muted">
         <Icon.Spinner size={14} {...ICON} className="animate-spin" />
         Starting
       </div>
@@ -88,8 +88,8 @@ export function Gate({ children }: { children: ReactNode }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-app px-6 text-center">
         <Icon.Alert size={20} {...ICON} className="text-bad" />
-        <p className="text-[13px] font-medium text-ink">The app is not answering</p>
-        <p className="max-w-xs text-[12px] leading-relaxed text-muted">
+        <p className="text-base font-medium text-ink">The app is not answering</p>
+        <p className="max-w-xs text-sm leading-relaxed text-muted">
           {problemOf(session.error)?.detail ??
             "The server did not respond. It may still be starting, or it may have stopped."}
         </p>
@@ -163,16 +163,16 @@ function GateFrame({
               <div className="flex items-center gap-3">
                 <BrandMark size={36} />
                 <div className="min-w-0">
-                  <p className="truncate text-[14px] font-semibold leading-tight text-rail-ink">
+                  <p className="truncate text-md font-semibold leading-tight text-rail-ink">
                     TG Sell Automations
                   </p>
-                  <p className="truncate font-mono text-[9.5px] uppercase leading-tight tracking-[0.06em] text-rail-muted">
+                  <p className="truncate font-mono text-2xs uppercase leading-tight tracking-[0.06em] text-rail-muted">
                     Inventory · prices · sales
                   </p>
                 </div>
               </div>
 
-              <p className="hidden text-[12px] leading-relaxed text-rail-muted md:block">{aside}</p>
+              <p className="hidden text-sm leading-relaxed text-rail-muted md:block">{aside}</p>
 
               {showSteps && (
                 <div className="hidden md:block">
@@ -186,7 +186,7 @@ function GateFrame({
               <div className="mt-auto hidden items-center gap-2 border-t border-rail-line pt-4 md:flex">
                 <Icon.Secure size={13} {...ICON} className="shrink-0 text-rail-muted" />
                 {/* No `truncate`: a longer device name should wrap rather than vanish. */}
-                <p className="text-[11px] leading-snug text-rail-muted">
+                <p className="text-xs leading-snug text-rail-muted">
                   {[`${session.client_ip || "127.0.0.1"} only`, session.device]
                     .filter(Boolean)
                     .join(" · ")}
@@ -204,9 +204,9 @@ function GateFrame({
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
                   {icon}
                 </span>
-                <h1 className="text-[15px] font-semibold leading-tight text-ink">{title}</h1>
+                <h1 className="text-lg font-semibold leading-tight text-ink">{title}</h1>
               </div>
-              <div className="mt-3 text-[12.5px] leading-relaxed text-muted">{lead}</div>
+              <div className="mt-3 text-base leading-relaxed text-muted">{lead}</div>
               {children}
             </section>
           </div>
@@ -229,7 +229,7 @@ function StepRail({ steps, current }: { steps: Step[]; current?: string }) {
             <div className="flex flex-col items-center">
               <span
                 className={cx(
-                  "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold",
+                  "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full font-mono text-2xs font-semibold",
                   done
                     ? "bg-rail-accent text-rail"
                     : now
@@ -248,13 +248,13 @@ function StepRail({ steps, current }: { steps: Step[]; current?: string }) {
             <div className={cx("min-w-0", index < steps.length - 1 && "pb-3")}>
               <p
                 className={cx(
-                  "text-[12px] font-medium leading-[22px]",
+                  "text-sm font-medium leading-[22px]",
                   now ? "text-rail-ink" : done ? "text-rail-muted" : "text-rail-muted",
                 )}
               >
                 {step.label}
               </p>
-              {now && <p className="text-[11px] leading-snug text-rail-muted">{step.hint}</p>}
+              {now && <p className="text-xs leading-snug text-rail-muted">{step.hint}</p>}
             </div>
           </li>
         );
@@ -278,7 +278,7 @@ function StepDots({ steps, current }: { steps: Step[]; current?: string }) {
           />
         </div>
       ))}
-      <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+      <span className="shrink-0 font-mono text-2xs uppercase tracking-[0.08em] text-muted">
         {at + 1}/{steps.length} · {steps[at]?.label}
       </span>
     </div>
@@ -290,7 +290,7 @@ function GateError({ error }: { error: string | null }) {
   return (
     <p
       role="alert"
-      className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad"
+      className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-sm text-bad"
     >
       <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
       {error}
@@ -301,14 +301,14 @@ function GateError({ error }: { error: string | null }) {
 /** A fact already settled, restated so the next screen does not feel like a fresh start. */
 function Settled({ children }: { children: ReactNode }) {
   return (
-    <p className="mt-4 flex items-center gap-2 rounded-[7px] bg-good-soft px-2.5 py-2 text-[11.5px] text-good">
+    <p className="mt-4 flex items-center gap-2 rounded-[7px] bg-good-soft px-2.5 py-2 text-sm text-good">
       <Icon.Ok size={13} {...ICON} className="shrink-0" />
       {children}
     </p>
   );
 }
 
-const FIELD = "h-[38px] text-[14px]";
+const FIELD = "h-[38px] text-md";
 
 /* =================================================================== signing in */
 
@@ -400,7 +400,7 @@ function SignInScreen({
           {locked ? "Continue" : "Sign in"}
         </Button>
       </form>
-      <p className="mt-4 border-t border-line pt-3 text-[11px] text-faint">
+      <p className="mt-4 border-t border-line pt-3 text-xs text-faint">
         Forgotten it? An owner resets it on Users, or{" "}
         <code className="font-mono">tgsell users reset-password</code>.
       </p>
@@ -494,7 +494,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         </Button>
         <button
           type="button"
-          className="press w-full text-center text-[11.5px] text-muted hover:text-ink"
+          className="press w-full text-center text-sm text-muted hover:text-ink"
           onClick={() => restart.mutate()}
         >
           Not you? Start over
@@ -503,7 +503,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       {/* This screen allows five wrong keys and then a hard stop until the app is restarted,
           and writes every one of them down. Someone *remembering* a key should not be
           spending that budget, so they are pointed at the reader that costs nothing. */}
-      <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-faint">
+      <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-faint">
         Trying to remember it? This screen allows five wrong keys and then a restart. Testing a
         guess costs nothing from the machine itself:{" "}
         <code className="font-mono">python scripts/check_vault_key.py</code>. There is no way to
@@ -568,7 +568,7 @@ function CodeScreen({
             inputMode="text"
             autoComplete="one-time-code"
             placeholder="123456"
-            className={cx(inputClass, "h-[38px] text-center font-mono text-[16px] tracking-[0.3em]")}
+            className={cx(inputClass, "h-[38px] text-center font-mono text-lg tracking-[0.3em]")}
             value={code}
             onChange={(event) => {
               setError(null);
@@ -589,7 +589,7 @@ function CodeScreen({
         </Button>
         <button
           type="button"
-          className="press w-full text-center text-[11.5px] text-muted hover:text-ink"
+          className="press w-full text-center text-sm text-muted hover:text-ink"
           onClick={() => api.logout().finally(() => queryClient.invalidateQueries())}
         >
           Start over
@@ -705,9 +705,9 @@ function StrengthMeter({ value }: { value: string }) {
             />
           ))}
         </div>
-        <span className={cx("shrink-0 text-[11px] font-medium", ink)}>{label}</span>
+        <span className={cx("shrink-0 text-xs font-medium", ink)}>{label}</span>
       </div>
-      <p className="mt-1 text-[11px] leading-snug text-muted">{note}</p>
+      <p className="mt-1 text-xs leading-snug text-muted">{note}</p>
     </div>
   );
 }
@@ -715,8 +715,8 @@ function StrengthMeter({ value }: { value: string }) {
 function ReviewRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-line py-1.5 last:border-0">
-      <span className="shrink-0 text-[11.5px] text-muted">{label}</span>
-      <span className="min-w-0 truncate text-right text-[12px] text-ink">{children}</span>
+      <span className="shrink-0 text-sm text-muted">{label}</span>
+      <span className="min-w-0 truncate text-right text-sm text-ink">{children}</span>
     </div>
   );
 }
@@ -863,7 +863,7 @@ function SetupScreen({ session }: { session: Session }) {
             <SecretInput
               capsHint
               autoComplete="new-password"
-              className={cx(FIELD, mismatch && "border-bad")}
+              className={FIELD}
               value={confirm}
               onChange={setConfirm}
             />
@@ -909,7 +909,7 @@ function SetupScreen({ session }: { session: Session }) {
             </ReviewRow>
           </div>
 
-          <div className="flex items-start gap-2.5 rounded-[7px] bg-warn-soft px-3 py-2.5 text-[12px] text-warn">
+          <div className="flex items-start gap-2.5 rounded-[7px] bg-warn-soft px-3 py-2.5 text-sm text-warn">
             <Icon.Alert size={14} {...ICON} className="mt-px shrink-0" />
             <p className="leading-relaxed">
               <strong className="font-semibold">There is no recovery.</strong> Lose the vault key

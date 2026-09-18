@@ -13,6 +13,7 @@ import type { ImportReport, ImportScan, ImportSummary, QuarantineItem } from "..
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { cx, problemOf, type Tone } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 /* ============================================================ error messages */
 
@@ -382,12 +383,14 @@ export function Outcome({
     neutral: "text-muted",
   }[tone];
   return (
-    <span className="inline-flex items-center gap-1.5" title={title}>
-      <span className={cx("font-mono font-semibold tabular-nums", value ? color : "text-faint")}>
-        {value}
+    <Tooltip tip={title}>
+      <span className="inline-flex items-center gap-1.5">
+        <span className={cx("font-mono font-semibold tabular-nums", value ? color : "text-faint")}>
+          {value}
+        </span>
+        <span className="text-muted">{label}</span>
       </span>
-      <span className="text-muted">{label}</span>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -418,23 +421,27 @@ export function Tile({
   }[tone];
   const body = (
     <>
-      <p className="truncate font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">
+      <p className="truncate font-mono text-xs font-medium uppercase tracking-[0.08em] text-muted">
         {label}
       </p>
-      <p className={cx("mt-1 font-mono text-[22px] font-medium leading-none tabular-nums", color)}>
+      <p className={cx("mt-1 font-mono text-2xl font-medium leading-none tabular-nums", color)}>
         {value}
       </p>
-      {sub && <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted">{sub}</p>}
+      {sub && <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted">{sub}</p>}
     </>
   );
   const base = "rounded-[7px] border border-line bg-sunken px-3 py-2 text-left";
   return onClick ? (
-    <button type="button" onClick={onClick} title={title} className={cx(base, "press hover:border-line-strong hover:bg-surface")}>
-      {body}
-    </button>
+    <Tooltip tip={title}>
+      <button type="button" onClick={onClick} className={cx(base, "press hover:border-line-strong hover:bg-surface")}>
+        {body}
+      </button>
+    </Tooltip>
   ) : (
-    <div className={base} title={title}>
-      {body}
-    </div>
+    <Tooltip tip={title}>
+      <div className={base}>
+        {body}
+      </div>
+    </Tooltip>
   );
 }

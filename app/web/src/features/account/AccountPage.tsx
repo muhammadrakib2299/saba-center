@@ -53,6 +53,7 @@ import { LoginEventsTable, REASON_LABEL, deviceOf } from "./LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "./session";
 import { ScreenLockCard } from "./ScreenLock";
 import { TwoFactorCard } from "./TwoFactor";
+import { Tooltip } from "../../components/tooltip";
 
 type Tab = "profile" | "security" | "activity";
 const TABS: Tab[] = ["profile", "security", "activity"];
@@ -79,7 +80,7 @@ export function AccountPage() {
           {!sessionUser ? (
             <EmptySeat />
           ) : (
-            <section className="panel rise flex flex-col overflow-hidden">
+            <section className="panel flex flex-col overflow-hidden">
               {me.isLoading || !me.data ? (
                 <div className="p-4">
                   {me.error ? (
@@ -168,7 +169,7 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
   return (
     <div className="flex flex-wrap items-start gap-5 px-5 pb-4 pt-5">
       <div className="flex flex-col items-center gap-1.5">
-        <Avatar user={user} src={api.myAvatarUrl(user.avatar_at)} size={76} className="text-[24px]" />
+        <Avatar user={user} src={api.myAvatarUrl(user.avatar_at)} size={76} />
         <input
           ref={fileInput}
           type="file"
@@ -181,21 +182,22 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
           }}
         />
         <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            className="press rounded px-1 text-[10.5px] text-muted hover:text-ink"
-            disabled={upload.isPending}
-            onClick={() => fileInput.current?.click()}
-            title="PNG or JPEG, under 1 MB"
-          >
-            {user.avatar_at ? "Change picture" : "Add a picture"}
-          </button>
+          <Tooltip tip="PNG or JPEG, under 1 MB">
+            <button
+              type="button"
+              className="press rounded px-1 text-xs text-muted hover:text-ink"
+              disabled={upload.isPending}
+              onClick={() => fileInput.current?.click()}
+            >
+              {user.avatar_at ? "Change picture" : "Add a picture"}
+            </button>
+          </Tooltip>
           {user.avatar_at && (
             <>
               <span className="text-faint">·</span>
               <button
                 type="button"
-                className="press rounded px-1 text-[10.5px] text-muted hover:text-bad"
+                className="press rounded px-1 text-xs text-muted hover:text-bad"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate()}
               >
@@ -208,7 +210,7 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <h2 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+          <h2 className="truncate text-xl font-semibold leading-tight tracking-[-0.01em] text-ink">
             {user.full_name || user.username}
           </h2>
           <Pill value={ROLE_LABEL[user.role]} kind="plain" tone={ROLE_TONE[user.role]} />
@@ -220,12 +222,12 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
             <Pill value="Active" kind="plain" tone="good" dot />
           )}
         </div>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[12.5px] text-muted">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-base text-muted">
           <span className="text-accent">№ {user.id}</span>
           <span className="text-line-strong">·</span>
           <span className="text-ink">@{user.username}</span>
         </p>
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-muted">
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
           <span className="inline-flex items-center gap-1.5">
             <Icon.Email size={12} {...ICON} className="text-faint" />
             {user.email}
@@ -237,7 +239,7 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
             </span>
           )}
         </p>
-        <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
+        <p className="mt-2 text-sm leading-relaxed text-faint">
           Member since {dayLabel(user.created_at)}
           {user.last_login_at && (
             <>
@@ -259,7 +261,7 @@ function EmptySeat() {
   const [claiming, setClaiming] = useState(false);
   return (
     <>
-    <section className="panel rise flex flex-col overflow-hidden">
+    <section className="panel flex flex-col overflow-hidden">
       <div className="flex flex-wrap items-start gap-5 px-5 pb-5 pt-5">
         <span
           aria-hidden="true"
@@ -269,15 +271,15 @@ function EmptySeat() {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+            <h2 className="text-xl font-semibold leading-tight tracking-[-0.01em] text-ink">
               Nobody yet
             </h2>
             <Pill value="Vault-key session" kind="plain" tone="neutral" dot />
           </div>
-          <p className="mt-1 font-mono text-[12.5px] text-muted">
+          <p className="mt-1 font-mono text-base text-muted">
             <span className="text-faint">№ —</span>
           </p>
-          <p className="mt-2 max-w-[62ch] text-[12.5px] leading-relaxed text-muted">
+          <p className="mt-2 max-w-[62ch] text-base leading-relaxed text-muted">
             You opened this installation with the vault key alone, which is how it has
             always opened. It still can. Create the owner account and every sign-in from here
             names a person, every line in the activity log carries that name, and this page
@@ -288,7 +290,7 @@ function EmptySeat() {
               <Icon.AddPerson size={12} {...ICON} />
               Create the owner account
             </Button>
-            <span className="text-[11.5px] text-faint">Takes a minute. Nothing else changes.</span>
+            <span className="text-sm text-faint">Takes a minute. Nothing else changes.</span>
           </div>
         </div>
       </div>
@@ -333,7 +335,7 @@ function ProfileTab({ user }: { user: User }) {
 
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />} rise={1}>
+      <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />}>
         {user.must_change_password && (
           <Callout tone="warn" className="mb-3" title="Choose a new password first">
             You signed in with a temporary password. Nothing else on this installation opens
@@ -390,14 +392,14 @@ function ProfileTab({ user }: { user: User }) {
               </Button>
             )}
             {!dirty && (
-              <span className="text-[11px] text-faint">Nothing changed.</span>
+              <span className="text-xs text-faint">Nothing changed.</span>
             )}
           </div>
         </form>
       </Panel>
 
       <div className="flex flex-col gap-3">
-        <Panel title="Standing" icon={<Icon.Role size={13} {...ICON} />} rise={2}>
+        <Panel title="Standing" icon={<Icon.Role size={13} {...ICON} />}>
           <Row label="Role">
             <Pill value={ROLE_LABEL[user.role]} kind="plain" tone={ROLE_TONE[user.role]} />
           </Row>
@@ -419,7 +421,7 @@ function ProfileTab({ user }: { user: User }) {
             {user.team ? user.team : <span className="text-faint">none</span>}
           </Row>
           <Row label="Member since">
-            <span title={new Date(user.created_at).toLocaleString()}>{dayLabel(user.created_at)}</span>
+            <Tooltip tip={new Date(user.created_at).toLocaleString()}><span>{dayLabel(user.created_at)}</span></Tooltip>
           </Row>
           <Row label="Last sign-in">
             {user.last_login_at ? (
@@ -431,7 +433,7 @@ function ProfileTab({ user }: { user: User }) {
           <Row label="Password changed">
             {user.password_changed_at ? <RelativeTime value={user.password_changed_at} /> : "—"}
           </Row>
-          <p className="mt-2.5 text-[11px] leading-relaxed text-faint">
+          <p className="mt-2.5 text-xs leading-relaxed text-faint">
             Set by an owner on the Users page. Every permission is checked on the server for
             every request; this card only draws it.
           </p>
@@ -458,16 +460,16 @@ function PermissionsPanel({ user }: { user: User }) {
   const missing = (catalogue.data ?? []).filter((p: PermissionInfo) => !held.has(p.key));
 
   return (
-    <Panel title="What you can do" icon={<Icon.Secure size={13} {...ICON} />} rise={3}>
+    <Panel title="What you can do" icon={<Icon.Secure size={13} {...ICON} />}>
       {catalogue.isLoading ? (
         <SkeletonText lines={2} />
       ) : user.role === "owner" ? (
-        <p className="text-[12px] leading-relaxed text-muted">
+        <p className="text-sm leading-relaxed text-muted">
           Everything. An owner holds every permission, including the three nobody else can be
           given: granting permissions, managing admins, and turning a protection off.
         </p>
       ) : user.permissions.length === 0 ? (
-        <p className="text-[12px] leading-relaxed text-muted">
+        <p className="text-sm leading-relaxed text-muted">
           Every screen, read-only. An owner can grant any of{" "}
           <span className="text-ink">{missing.map((p) => p.label.toLowerCase()).slice(0, 4).join(", ")}</span>
           {missing.length > 4 ? ` and ${missing.length - 4} more` : ""}.
@@ -476,7 +478,7 @@ function PermissionsPanel({ user }: { user: User }) {
         <div className="space-y-2.5">
           {fromRole.length > 0 && (
             <div>
-              <p className="mb-1 text-[11px] text-faint">With the {ROLE_LABEL[user.role].toLowerCase()} role</p>
+              <p className="mb-1 text-xs text-faint">With the {ROLE_LABEL[user.role].toLowerCase()} role</p>
               <div className="flex flex-wrap gap-1">
                 {fromRole.map((key) => (
                   <Pill key={key} value={label(key)} kind="plain" tone="neutral" size="sm" title={byKey.get(key)?.description} />
@@ -486,7 +488,7 @@ function PermissionsPanel({ user }: { user: User }) {
           )}
           {extra.length > 0 && (
             <div>
-              <p className="mb-1 text-[11px] text-faint">Granted to you</p>
+              <p className="mb-1 text-xs text-faint">Granted to you</p>
               <div className="flex flex-wrap gap-1">
                 {extra.map((key) => (
                   <Pill key={key} value={label(key)} kind="plain" tone="accent" size="sm" title={byKey.get(key)?.description} />
@@ -555,7 +557,7 @@ function PasswordCard({ user }: { user: User }) {
   });
 
   return (
-    <Panel title="Password" icon={<Icon.Password size={13} {...ICON} />} rise={1}>
+    <Panel title="Password" icon={<Icon.Password size={13} {...ICON} />}>
       {user.must_change_password && (
         <Callout tone="warn" compact className="mb-3">
           The password you signed in with is temporary. Choose your own now.
@@ -575,13 +577,12 @@ function PasswordCard({ user }: { user: User }) {
           <Field label="New password">
             <SecretInput autoComplete="new-password" value={next} onChange={setNext} />
           </Field>
-          <Field label="New password, again">
-            <SecretInput
-              autoComplete="new-password"
-              className={cx(again.length > 0 && again !== next && "border-bad")}
-              value={again}
-              onChange={setAgain}
-            />
+          {/* A red border said it and nothing else did; the words, and the field marked, now. */}
+          <Field
+            label="New password, again"
+            error={again.length > 0 && again !== next ? "These do not match." : null}
+          >
+            <SecretInput autoComplete="new-password" value={again} onChange={setAgain} />
           </Field>
         </div>
         <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -589,7 +590,7 @@ function PasswordCard({ user }: { user: User }) {
             <li
               key={check.label}
               className={cx(
-                "flex items-center gap-1.5 text-[11.5px] transition-colors duration-150",
+                "flex items-center gap-1.5 text-sm transition-colors duration-150",
                 check.ok ? "text-good" : "text-faint",
               )}
             >
@@ -606,7 +607,7 @@ function PasswordCard({ user }: { user: User }) {
           <Button variant="primary" type="submit" loading={change.isPending} disabled={!ready}>
             Change password
           </Button>
-          <span className="text-[11px] leading-snug text-faint">
+          <span className="text-xs leading-snug text-faint">
             Every other session of yours ends when it changes.
           </span>
         </div>
@@ -646,7 +647,6 @@ function SessionsCard() {
       title="Where you are signed in"
       icon={<Icon.Devices size={13} {...ICON} />}
       hint={rows.length ? `${rows.length} live` : undefined}
-      rise={2}
       className="lg:col-span-2"
       bodyClassName="p-0"
       actions={
@@ -662,7 +662,7 @@ function SessionsCard() {
           <SkeletonText lines={2} />
         </div>
       ) : rows.length === 0 ? (
-        <p className="p-3 text-[12px] text-muted">No live sessions on record.</p>
+        <p className="p-3 text-sm text-muted">No live sessions on record.</p>
       ) : (
         <ul className="divide-y divide-line">
           {rows.map((row: SessionInfo) => (
@@ -693,7 +693,7 @@ function SessionLine({ row }: { row: SessionInfo }) {
   return (
     <li
       className={cx(
-        "flex items-center gap-3 px-3 py-2.5 text-[12px]",
+        "flex items-center gap-3 px-3 py-2.5 text-sm",
         row.current && "bg-sunken",
       )}
     >
@@ -703,12 +703,12 @@ function SessionLine({ row }: { row: SessionInfo }) {
           {row.device || "Unknown device"}
           {row.current && <Pill value="this browser" kind="plain" tone="accent" size="sm" />}
         </span>
-        <span className="block truncate text-[11px] text-faint">
+        <span className="block truncate text-xs text-faint">
           signed in <RelativeTime value={row.created_at} /> · expires{" "}
           <RelativeTime value={row.expires_at} />
         </span>
       </span>
-      <span className="shrink-0 font-mono text-[11.5px] text-muted">{row.ip || "—"}</span>
+      <span className="shrink-0 font-mono text-sm text-muted">{row.ip || "—"}</span>
     </li>
   );
 }
@@ -753,7 +753,6 @@ function ActivityTab() {
               ? `${monthSuccess} signed in${monthFailed ? ` · ${monthFailed} failed` : ""}`
               : undefined
           }
-          rise={1}
           loading={activity.isLoading}
           error={activity.error}
           onRetry={() => activity.refetch()}
@@ -764,7 +763,7 @@ function ActivityTab() {
             format={(value) => `${value} signed in`}
             emptyLabel="Nothing in the last thirty days"
           />
-          <p className="mt-2 text-[11px] leading-relaxed text-faint">
+          <p className="mt-2 text-xs leading-relaxed text-faint">
             One bar per day, in UTC. A day with a tick and no bar is a day you did not sign in;
             failed attempts are counted in the tile beside this and named on hover.
           </p>
@@ -809,7 +808,7 @@ function ActivityTab() {
             label="Last sign-in"
             value={
               stats?.last_success_at ? (
-                <span className="text-[18px]">
+                <span className="text-xl">
                   <RelativeTime value={stats.last_success_at} />
                 </span>
               ) : (
@@ -822,7 +821,7 @@ function ActivityTab() {
           />
           <Stat
             label="From"
-            value={<span className="text-[18px]">{stats?.last_success_ip || "—"}</span>}
+            value={<span className="text-xl">{stats?.last_success_ip || "—"}</span>}
             icon={<Icon.Globe size={13} {...ICON} />}
             loading={activity.isLoading}
             sub={
@@ -844,7 +843,6 @@ function ActivityTab() {
           icon={<Icon.History size={13} {...ICON} />}
           hint="your last twenty, newest first"
           bodyClassName="p-0"
-          rise={2}
         >
           <LoginEventsTable
             id="my-login-activity"
@@ -858,7 +856,6 @@ function ActivityTab() {
           title="Devices seen"
           icon={<Icon.Devices size={13} {...ICON} />}
           hint="last 30 days"
-          rise={3}
           bodyClassName="p-0"
         >
           {activity.isLoading ? (
@@ -866,7 +863,7 @@ function ActivityTab() {
               <SkeletonText lines={3} />
             </div>
           ) : !stats || stats.recent_devices.length === 0 ? (
-            <p className="p-3 text-[12px] text-muted">Nothing on record yet.</p>
+            <p className="p-3 text-sm text-muted">Nothing on record yet.</p>
           ) : (
             <ul className="divide-y divide-line">
               {stats.recent_devices.map((device) => {
@@ -879,19 +876,19 @@ function ActivityTab() {
                 return (
                   <li
                     key={`${device.browser}|${device.os}|${device.ip}`}
-                    className="flex items-center gap-3 px-3 py-2.5 text-[12px]"
+                    className="flex items-center gap-3 px-3 py-2.5 text-sm"
                   >
                     <Glyph size={16} {...ICON} className="shrink-0 text-faint" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ink">
                         {deviceOf(device) || "Unknown device"}
                       </span>
-                      <span className="block truncate text-[11px] text-faint">
+                      <span className="block truncate text-xs text-faint">
                         last <RelativeTime value={device.last_seen} /> · {device.count} sign-in
                         {device.count === 1 ? "" : "s"}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono text-[11.5px] text-muted">
+                    <span className="shrink-0 font-mono text-sm text-muted">
                       {device.ip ? <CopyValue value={device.ip} /> : "—"}
                     </span>
                   </li>

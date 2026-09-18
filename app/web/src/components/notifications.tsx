@@ -34,6 +34,7 @@ import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
 import { Button, Dropdown, EmptyState, RelativeTime } from "./ui";
+import { Tooltip } from "./tooltip";
 
 const READ_KEY = "tgsell.notifications.read";
 
@@ -136,7 +137,7 @@ const SEVERITY: Record<Notice["severity"], { tone: string; dot: string; Icon: ty
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <div className="sticky top-0 z-[1] border-b border-line bg-sunken px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-faint">
+    <div className="sticky top-0 z-[1] border-b border-line bg-sunken px-3 py-1 text-2xs font-semibold uppercase tracking-[0.06em] text-faint">
       {children}
     </div>
   );
@@ -160,20 +161,22 @@ function NewsRow({
         onClick={onOpen}
         className={cx(
           "press flex w-full items-start gap-2.5 border-b border-line px-3 py-2.5 text-left last:border-0 hover:bg-sunken",
-          seen && "opacity-60",
         )}
       >
-        <span className={cx("mt-[3px] shrink-0", style.tone)}>
+        {/* Read is said with the inks, not with opacity: the row used to drop to 60%, which put its
+            sentence at 2.8:1 against the menu. A read row keeps every line legible and loses only
+            its emphasis — the tone on the icon and the weight on the title. */}
+        <span className={cx("mt-[3px] shrink-0", seen ? "text-faint" : style.tone)}>
           <style.Icon size={14} {...ICON} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-[12.5px] font-medium text-ink">{notice.title}</span>
+            <span className={cx("truncate text-base", seen ? "text-muted" : "font-medium text-ink")}>{notice.title}</span>
             {!seen && <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", style.dot)} />}
           </span>
-          <span className="mt-0.5 block text-[11px] leading-snug text-muted">{notice.detail}</span>
+          <span className="mt-0.5 block text-xs leading-snug text-muted">{notice.detail}</span>
           {notice.at && (
-            <span className="mt-0.5 block text-[10.5px] text-faint">
+            <span className="mt-0.5 block text-xs text-faint">
               <RelativeTime value={notice.at} />
             </span>
           )}
@@ -190,21 +193,22 @@ function StateRow({ notice, onOpen }: { notice: Notice; onOpen: () => void }) {
   const style = SEVERITY[notice.severity];
   return (
     <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        title={notice.detail}
-        className="press flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left last:border-0 hover:bg-sunken"
-      >
-        <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", style.dot)} />
-        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{notice.title}</span>
-        {notice.count > 0 && (
-          <span className={cx("shrink-0 font-mono text-[11.5px] font-semibold tabular-nums", style.tone)}>
-            {notice.count}
-          </span>
-        )}
-        <Icon.ChevronRight size={12} {...ICON} className="shrink-0 text-faint" />
-      </button>
+      <Tooltip tip={notice.detail}>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="press flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left last:border-0 hover:bg-sunken"
+        >
+          <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", style.dot)} />
+          <span className="min-w-0 flex-1 truncate text-sm text-ink">{notice.title}</span>
+          {notice.count > 0 && (
+            <span className={cx("shrink-0 font-mono text-sm font-semibold tabular-nums", style.tone)}>
+              {notice.count}
+            </span>
+          )}
+          <Icon.ChevronRight size={12} {...ICON} className="shrink-0 text-faint" />
+        </button>
+      </Tooltip>
     </li>
   );
 }
@@ -221,11 +225,12 @@ export function NotificationBell({
     useNotifications();
 
   const count = unread.length;
+  // The button's name, so it says what it is before how many: "9 new" alone named nothing.
   const label = useMemo(
     () =>
       count === 0
         ? "Notifications — nothing new"
-        : `${count} new${critical ? `, ${critical} critical` : ""}`,
+        : `Notifications — ${count} new${critical ? `, ${critical} critical` : ""}`,
     [count, critical],
   );
 
@@ -234,36 +239,39 @@ export function NotificationBell({
       align={align}
       side={side}
       width={380}
+      menu={false}
+      label="Notifications"
       trigger={({ open, toggle }) => (
-        <button
-          type="button"
-          onClick={toggle}
-          title={label}
-          aria-label={label}
-          data-tour="bell"
-          className={cx(
-            "press relative inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px]",
-            open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink",
-          )}
-        >
-          <Icon.Bell size={16} {...ICON} />
-          {count > 0 && (
-            <span
-              className={cx(
-                "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] font-mono text-[9px] font-semibold",
-                critical ? "bg-bad text-bad-ink" : "bg-accent text-accent-ink",
-              )}
-            >
-              {count > 9 ? "9+" : count}
-            </span>
-          )}
-          {critical > 0 && (
-            <span
-              className={cx("ping-ring absolute -right-0.5 -top-0.5 h-[15px] w-[15px] rounded-full", "text-bad")}
-              aria-hidden="true"
-            />
-          )}
-        </button>
+        <Tooltip tip={label} describes={false}>
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={label}
+            data-tour="bell"
+            className={cx(
+              "press relative inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px]",
+              open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink",
+            )}
+          >
+            <Icon.Bell size={16} {...ICON} />
+            {count > 0 && (
+              <span
+                className={cx(
+                  "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] font-mono text-2xs font-semibold",
+                  critical ? "bg-bad text-bad-ink" : "bg-accent text-accent-ink",
+                )}
+              >
+                {count > 9 ? "9+" : count}
+              </span>
+            )}
+            {critical > 0 && (
+              <span
+                className={cx("ping-ring absolute -right-0.5 -top-0.5 h-[15px] w-[15px] rounded-full", "text-bad")}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        </Tooltip>
       )}
     >
       {(close) => {
@@ -277,7 +285,7 @@ export function NotificationBell({
         return (
           <>
             <div className="flex items-center justify-between border-b border-line px-3 py-2">
-              <span className="text-[12.5px] font-semibold text-ink">
+              <span className="text-base font-semibold text-ink">
                 Notifications
                 {count > 0 && <span className="ml-1.5 font-normal text-muted">{count} new</span>}
               </span>
@@ -319,7 +327,7 @@ export function NotificationBell({
                   )}
                   <SectionLabel>What happened</SectionLabel>
                   {news.length === 0 ? (
-                    <p className="px-3 py-2 text-[11px] text-faint">
+                    <p className="px-3 py-2 text-xs text-faint">
                       Nothing in the last two days.
                     </p>
                   ) : (
@@ -348,7 +356,7 @@ export function NotificationBell({
               )}
             </div>
 
-            <div className="border-t border-line bg-sunken px-3 py-1.5 text-[10.5px] text-muted">
+            <div className="border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
               News from the last two days. A standing item leaves when it is fixed, on its page.
             </div>
           </>

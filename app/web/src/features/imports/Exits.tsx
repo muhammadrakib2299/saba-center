@@ -61,7 +61,7 @@ export function Exits({ rows }: { rows: ImportExit[] }) {
     <div className="flex flex-col gap-1.5">
       {groups.map((group) => (
         <div key={group.label} className="rounded-[6px] border border-line bg-sunken px-2.5 py-1.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <span
               className={cx(
                 "h-[6px] w-[6px] shrink-0 rounded-full",
@@ -105,12 +105,12 @@ export function Exits({ rows }: { rows: ImportExit[] }) {
                     : `${group.failingCount} of ${group.credentials} failing`}
             </span>
           </div>
-          {group.reason && <p className="mt-1 text-[11px] text-muted">{group.reason}</p>}
+          {group.reason && <p className="mt-1 text-xs text-muted">{group.reason}</p>}
           {group.authFailed && (
             /* One cause, and it has now produced two total outages: the provider's
                account-wide security identity changed and .env still holds the old one.
                Saying so here saves the hour it took to find the first time. */
-            <p className="mt-1 text-[11px] text-warn">
+            <p className="mt-1 text-xs text-warn">
               Rejected credentials are an identity change, not a broken exit — update the security
               name and pass in <span className="font-mono">.env</span>, then re-associate the
               accounts. See <span className="font-mono">docs/kookeey/SECURITY.md</span>.

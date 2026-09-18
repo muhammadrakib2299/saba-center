@@ -36,6 +36,7 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 /** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
  *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
@@ -361,16 +362,17 @@ export function RunConsole({
               tone={run.state === "failed" ? "bad" : running ? "accent" : "good"}
               className="flex-1"
             />
-            <span className="shrink-0 tabular-nums text-[11.5px] text-muted">
+            <span className="shrink-0 tabular-nums text-sm text-muted">
               <span className="font-semibold text-ink">{done}</span> of {total}
             </span>
             {run.seller_label || run.seller_phone ? (
-              <span
-                className="hidden shrink-0 truncate text-[11px] text-faint sm:block"
-                title="The connected account this run is speaking through"
-              >
-                via {run.seller_label ?? run.seller_phone}
-              </span>
+              <Tooltip tip="The connected account this run is speaking through" focusable>
+                <span
+                  className="hidden shrink-0 truncate text-xs text-faint sm:block"
+                >
+                  via {run.seller_label ?? run.seller_phone}
+                </span>
+              </Tooltip>
             ) : null}
           </div>
         ) : null
@@ -399,7 +401,7 @@ export function RunConsole({
                 <Icon.Plus size={12} {...ICON} />
                 Start another run
               </Button>
-              <span className="hidden text-[11px] text-faint lg:inline">
+              <span className="hidden text-xs text-faint lg:inline">
                 {freeSellers.length
                   ? `${plural(freeSellers.length, "account")} free`
                   : "every account is busy"}
@@ -418,14 +420,14 @@ export function RunConsole({
     >
       <div className="space-y-3">
         {run?.dry_run && (
-          <p className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
+          <p className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-sm text-muted">
             A rehearsal. The buyer is greeted; the number and the login code are never sent.
             Read the timeline below, then allow live runs for this buyer from the Buyers page.
           </p>
         )}
 
         {run?.state === "failed" && (
-          <p className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2 text-[11.5px] text-bad">
+          <p className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
             <span className="font-semibold">The run failed.</span>{" "}
             {run.error ?? "Every account below says where it got to; nothing was handed over after the error."}
           </p>
@@ -434,7 +436,7 @@ export function RunConsole({
         {/* Ticked, but never taken — the console would otherwise show three rows for five
             numbers and leave the operator to guess where the other two went. */}
         {(run?.skipped?.length ?? 0) > 0 && (
-          <div className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-[11.5px]">
+          <div className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-sm">
             <p className="text-muted">
               {run!.skipped.length} ticked account{run!.skipped.length === 1 ? " was" : "s were"} not offered:
             </p>
@@ -451,9 +453,9 @@ export function RunConsole({
 
         {/* ---- the accounts, and where each one is ------------------------- */}
         <div className="overflow-hidden rounded-[8px] border border-line">
-          <table className="w-full text-[12px]">
+          <table className="w-full text-sm">
             <thead className="thead">
-              <tr className="border-b border-line text-left text-[11px] text-faint">
+              <tr className="border-b border-line text-left text-xs text-faint">
                 <th className="w-[34px] px-2 py-1.5">#</th>
                 <th className="px-2 py-1.5">Number</th>
                 <th className="px-2 py-1.5">Stage</th>
@@ -463,7 +465,7 @@ export function RunConsole({
             <tbody>
               {offers.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-3 py-4 text-center text-[12px] text-muted">
+                  <td colSpan={4} className="px-3 py-4 text-center text-sm text-muted">
                     {live.isLoading ? "Reading the run…" : "The run has not reached an account yet."}
                   </td>
                 </tr>
@@ -548,9 +550,9 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2.5">
           <CountryCell iso={offer.country_iso} name={offer.country_name} compact />
-          <span className="font-mono text-[15px] font-semibold text-ink">{offer.phone_masked}</span>
+          <span className="font-mono text-lg font-semibold text-ink">{offer.phone_masked}</span>
         </span>
-        <span className="flex items-center gap-2 text-[11.5px] text-muted">
+        <span className="flex items-center gap-2 text-sm text-muted">
           <span className="text-ink">{label(offer.stage)}</span>
           {elapsed !== null && offer.stage !== "done" && (
             <span className="font-mono tabular-nums text-faint">{mmss(elapsed)}</span>
@@ -565,7 +567,7 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
       </header>
 
       {waiting && (
-        <p className="mt-1.5 text-[11.5px] text-muted">
+        <p className="mt-1.5 text-sm text-muted">
           Waiting on {offer.buyer} — nothing is wrong; the next move is the buyer&apos;s.
         </p>
       )}
@@ -579,14 +581,14 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
           ["Revenue", dim.revenue],
         ].map(([name, value]) => (
           <div key={name} className="rounded-[7px] border border-line bg-sunken px-2.5 py-1.5">
-            <dt className="text-[10.5px] uppercase tracking-wide text-faint">{name}</dt>
-            <dd className="mt-0.5 text-[12px] font-medium text-ink">{value}</dd>
+            <dt className="text-xs uppercase tracking-wide text-faint">{name}</dt>
+            <dd className="mt-0.5 text-sm font-medium text-ink">{value}</dd>
           </div>
         ))}
       </dl>
 
       {offer.otp_received && (
-        <p className="mt-2.5 flex items-center gap-2 rounded-[7px] border border-good bg-good-soft px-3 py-2 text-[11.5px] text-good">
+        <p className="mt-2.5 flex items-center gap-2 rounded-[7px] border border-good bg-good-soft px-3 py-2 text-sm text-good">
           <Icon.Check size={12} {...ICON} />
           The login code arrived and went to the buyer. It is never shown here and never
           written down.
@@ -601,12 +603,12 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
           live sale has no way to know it is progress rather than a fault. */}
       {offer.detail &&
         (offer.detail.startsWith("settlement:") ? (
-          <p className="mt-2 text-[11.5px] text-muted">
+          <p className="mt-2 text-sm text-muted">
             {SETTLEMENT_STEP[offer.detail.slice("settlement:".length)] ??
               "Going through the one-way door."}
           </p>
         ) : (
-          <p className="mt-2 text-[11.5px] text-muted">{offer.detail}</p>
+          <p className="mt-2 text-sm text-muted">{offer.detail}</p>
         ))}
 
       {/* ---- the timeline, from the transcript the run wrote ---------------
@@ -615,20 +617,20 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
           run pushed the console past the window and the operator lost the table, the stages
           and the stop control off the top of the screen. The transcript is the part that
           grows without bound, so it is the part that gets a bound. */}
-      <h4 className="mt-3 text-[11px] uppercase tracking-wide text-faint">Timeline</h4>
+      <h4 className="mt-3 text-xs uppercase tracking-wide text-faint">Timeline</h4>
       <ol className="console-scroll mt-1.5 max-h-[260px] space-y-1 rounded-[6px] border border-line bg-sunken px-2.5 py-2">
         {offer.timeline.length === 0 && (
-          <li className="text-[11.5px] text-faint">Nothing sent yet.</li>
+          <li className="text-sm text-faint">Nothing sent yet.</li>
         )}
         {offer.timeline.map((entry, index) => {
           const at = Date.parse(entry.at);
           const offset = first !== null && !Number.isNaN(at) ? mmss(at - first) : "";
           return (
-            <li key={index} className="flex items-baseline gap-2 text-[11.5px]">
+            <li key={index} className="flex items-baseline gap-2 text-sm">
               <span className="w-[42px] shrink-0 font-mono tabular-nums text-faint">{offset}</span>
               <span
                 className={cx(
-                  "w-[52px] shrink-0 text-[10.5px] uppercase tracking-wide",
+                  "w-[52px] shrink-0 text-xs uppercase tracking-wide",
                   entry.direction === "in" ? "text-accent" : entry.direction === "out" ? "text-good" : "text-faint",
                 )}
               >

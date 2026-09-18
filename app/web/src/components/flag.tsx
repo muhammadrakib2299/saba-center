@@ -14,6 +14,7 @@ import type { ComponentType, SVGProps } from "react";
 import { useEffect, useState } from "react";
 
 import { cx } from "./ui";
+import { Tooltip } from "./tooltip";
 
 type FlagComponent = ComponentType<SVGProps<SVGSVGElement>>;
 type FlagModule = Record<string, FlagComponent>;
@@ -67,30 +68,32 @@ export function Flag({
 
   if (Glyph) {
     return (
-      <span
-        className={cx(
-          "inline-flex shrink-0 items-center overflow-hidden rounded-[3px] ring-1 ring-black/10",
-          className,
-        )}
-        style={{ width: size, height }}
-        title={title}
-        aria-hidden={title ? undefined : true}
-      >
-        <Glyph width={size} height={height} style={{ display: "block" }} />
-      </span>
+      <Tooltip tip={title}>
+        <span
+          className={cx(
+            "inline-flex shrink-0 items-center overflow-hidden rounded-[3px] ring-1 ring-black/10",
+            className,
+          )}
+          style={{ width: size, height }}
+          aria-hidden={title ? undefined : true}
+        >
+          <Glyph width={size} height={height} style={{ display: "block" }} />
+        </span>
+      </Tooltip>
     );
   }
 
   return (
-    <span
-      className={cx(
-        "inline-flex shrink-0 items-center justify-center rounded-[3px] bg-neutral-soft font-mono text-[8.5px] font-bold uppercase leading-none text-neutral",
-        className,
-      )}
-      style={{ width: size, height }}
-      title={title}
-    >
-      {code || "??"}
-    </span>
+    <Tooltip tip={title}>
+      <span
+        className={cx(
+          "inline-flex shrink-0 items-center justify-center rounded-[3px] bg-neutral-soft font-mono text-2xs font-bold uppercase leading-none text-neutral",
+          className,
+        )}
+        style={{ width: size, height }}
+      >
+        {code || "??"}
+      </span>
+    </Tooltip>
   );
 }

@@ -62,9 +62,9 @@ export const MAIN_TOUR: TourStep[] = [
           every offer to a buyer bot is sent from it. Nothing works until one is connected.
         </p>
         <p className="mt-2">
-          The buyer bots — <code className="font-mono text-[11.5px]">@TGLionAPI_bot</code>,{" "}
-          <code className="font-mono text-[11.5px]">@tg_get2_bot</code>,{" "}
-          <code className="font-mono text-[11.5px]">@Virtual_Nuumberr_bot</code> — must already be
+          The buyer bots — <code className="font-mono text-sm">@TGLionAPI_bot</code>,{" "}
+          <code className="font-mono text-sm">@tg_get2_bot</code>,{" "}
+          <code className="font-mono text-sm">@Virtual_Nuumberr_bot</code> — must already be
           in that account's chats. The login code arrives inside your Telegram app; it is used
           once and never stored.
         </p>
@@ -79,8 +79,8 @@ export const MAIN_TOUR: TourStep[] = [
     body: (
       <>
         <p>
-          Point at any folder of <code className="font-mono text-[11.5px]">.session</code> +{" "}
-          <code className="font-mono text-[11.5px]">.json</code> pairs — the registrator's output,
+          Point at any folder of <code className="font-mono text-sm">.session</code> +{" "}
+          <code className="font-mono text-sm">.json</code> pairs — the registrator's output,
           a delivery folder, a USB stick. Files are copied into the vault, never moved.
         </p>
         <p className="mt-2">

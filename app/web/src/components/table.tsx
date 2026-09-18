@@ -24,7 +24,7 @@
  */
 
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "./cx";
@@ -52,6 +52,7 @@ import {
   selectClass,
   type FilterChip,
 } from "./ui";
+import { Tooltip } from "./tooltip";
 
 export type Align = "left" | "right" | "center";
 
@@ -234,6 +235,7 @@ export function DataTable<T>({
   rows,
   columns,
   getKey,
+  rowLabel,
   loading,
   error,
   onRetry,
@@ -281,6 +283,9 @@ export function DataTable<T>({
   rows: T[];
   columns: Column<T>[];
   getKey: (row: T) => string | number;
+  /** How a row is named to a screen reader — its row box reads "Select" and this. Without it,
+   *  "row 12". A masked number, never the full one: the name is read aloud (§253). */
+  rowLabel?: (row: T) => string;
   loading?: boolean;
   error?: unknown;
   onRetry?: () => void;
@@ -693,6 +698,44 @@ export function DataTable<T>({
   };
 
   const showTotals = totals && visibleColumns.some((column) => column.total);
+
+  /* Where the selection bar floats, so it never sits on the sum or the foot strip.
+   *
+   * It floated a fixed 16px above the table's bottom edge — which is exactly where two other
+   * things live: the totals row (`sticky bottom-0` in the scroll area once the rows overflow)
+   * and the `footer` strip under it. Ticking rows on a table with totals hid the sum behind the
+   * very bar that acts on those rows. The bar still prefers the bottom, over empty space or the
+   * last rows; it rises above the foot strip always, and above the totals row only when it would
+   * otherwise cover it, wherever that row happens to be. */
+  const rootRef = useRef<HTMLDivElement>(null);
+  const tfootRef = useRef<HTMLTableSectionElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barBottom, setBarBottom] = useState(16);
+  const barOpen = selectable && someSelected;
+  useLayoutEffect(() => {
+    if (!barOpen) return;
+    const GAP = 16;
+    const place = () => {
+      const root = rootRef.current?.getBoundingClientRect();
+      if (!root) return;
+      let bottom = (footerRef.current?.offsetHeight ?? 0) + GAP;
+      const foot = tfootRef.current?.getBoundingClientRect();
+      if (foot && foot.height > 0) {
+        const footBottom = root.bottom - foot.bottom;
+        const footTop = root.bottom - foot.top;
+        const barTop = bottom + (barRef.current?.offsetHeight ?? 40);
+        if (bottom < footTop && barTop > footBottom) bottom = footTop + GAP / 2;
+      }
+      setBarBottom((current) => (Math.abs(current - bottom) > 0.5 ? bottom : current));
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    for (const element of [rootRef.current, scroller.current, tfootRef.current, footerRef.current]) {
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [barOpen, showTotals, footer, visible.length]);
   // The view menu counts towards "is there a toolbar?" only while it is drawn here. Portalled
   // away, a table with nothing else on the left would otherwise keep a 44px empty strip.
   const controlsInline = controls && !controlsPortal;
@@ -721,7 +764,7 @@ export function DataTable<T>({
   ).length;
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
+    <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
       {/* ------------------------------------------------------------ toolbar */}
       {hasToolbar && (
         <div className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
@@ -754,7 +797,7 @@ export function DataTable<T>({
                   <Icon.SlidersHorizontal size={12} {...ICON} />
                   Filters
                   {filtersActive > 0 && (
-                    <span className="rounded-full bg-accent px-1.5 text-[10px] font-bold text-accent-ink">
+                    <span className="rounded-full bg-accent px-1.5 text-2xs font-bold text-accent-ink">
                       {filtersActive}
                     </span>
                   )}
@@ -774,7 +817,7 @@ export function DataTable<T>({
           {chips.length > 0 && <FilterChips chips={chips} onClear={clearEverything} />}
 
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
-            {title && <span className="text-[11.5px] tabular-nums text-muted">{title}</span>}
+            {title && <span className="text-sm tabular-nums text-muted">{title}</span>}
             {toolbar}
             {/* Beside the count it changes, and left of *View* so the glyph stays the last
                 thing on the bar it has been since §218. */}
@@ -804,7 +847,7 @@ export function DataTable<T>({
                       key={`${span.label ?? "none"}-${index}`}
                       colSpan={span.count}
                       className={cx(
-                        "border-b border-line bg-surface px-3 py-1 text-center text-[10.5px] font-semibold uppercase tracking-[0.05em]",
+                        "border-b border-line bg-surface px-3 py-1 text-center text-xs font-semibold uppercase tracking-[0.05em]",
                         span.label ? "text-faint" : "",
                       )}
                     >
@@ -823,6 +866,7 @@ export function DataTable<T>({
                     style={{ width: CHECK_W }}
                   >
                     <Checkbox
+                      ariaLabel="Select every row on this page"
                       checked={!!allSelected}
                       indeterminate={someSelected}
                       onChange={(next) => {
@@ -835,13 +879,14 @@ export function DataTable<T>({
                 )}
 
                 {numbers && (
-                  <th
-                    style={{ left: selectable ? CHECK_W : 0, width: NUMBER_W }}
-                    className="sticky z-[6] border-b border-line bg-surface px-2 text-right"
-                    title="Row number"
-                  >
-                    #
-                  </th>
+                  <Tooltip tip="Row number">
+                    <th
+                      style={{ left: selectable ? CHECK_W : 0, width: NUMBER_W }}
+                      className="sticky z-[6] border-b border-line bg-surface px-2 text-right"
+                    >
+                      #
+                    </th>
+                  </Tooltip>
                 )}
 
                 {visibleColumns.map((column) => {
@@ -851,123 +896,133 @@ export function DataTable<T>({
                   const hasMenu = canSort || canFilter || !column.required;
                   const filtered = !!filters[filterKeyOf(column)];
                   return (
-                    <th
-                      key={column.key}
-                      style={{
-                        width: column.grow ? "auto" : column.width,
-                        minWidth: column.width,
-                        left: leftOffsets.get(column.key),
-                      }}
-                      // The sentence `column.title` carries lives here now, as the cell's own
-                      // tooltip. It used to open every filter menu as a paragraph, which is a
-                      // paragraph people stop reading — and on a sortable column it was lost
-                      // entirely, because the label's tooltip said "Sort by …" instead.
-                      title={column.title}
-                      className={cx(
-                        "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
-                        ALIGN[column.align ?? "left"],
-                        pinClass(column, true, "bg-surface"),
-                        leftOffsets.has(column.key) && "z-[6]",
-                      )}
-                    >
-                      <Popover
-                        open={menuKey === column.key}
-                        onClose={() => setMenuKey(null)}
-                        align={column.align === "right" ? "right" : "left"}
-                        width={240}
-                        className="inline-block"
-                        anchor={
-                          <span className="inline-flex items-center">
-                          <button
-                            type="button"
-                            title={
-                              canSort
-                                ? `Sort by ${typeof column.header === "string" ? column.header : "this column"}`
-                                : column.title
-                            }
-                            disabled={!hasMenu}
-                            /* Sorting is a click on the header, which is what the arrow beside
-                               it has always implied. It used to live only in the heading menu,
-                               two clicks deep, under *Sort ascending* / *Sort descending* —
-                               removed at the operator's request, and removing them without
-                               this would have left no way to sort at all.
-
-                               A column that cannot sort keeps the old behaviour: the label
-                               opens the menu, because for it the menu is the only thing there
-                               is. */
-                            onClick={() =>
-                              canSort
-                                ? toggleSort(column)
-                                : setMenuKey(menuKey === column.key ? null : column.key)
-                            }
-                            /* No colour of its own, in any state.
-                               The label used to turn accent when the column was sorted or
-                               filtered, so the sorted heading read a different colour from its
-                               neighbours — which is what the operator was looking at when they
-                               asked for one colour across the row. Every heading is `--c-ink`
-                               now and stays there; the state is the icon's job. */
-                            className={cx(
-                              "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
-                              hasMenu && "hover:bg-sunken",
-                              column.align === "right" && "flex-row-reverse",
-                            )}
-                          >
-                            <span>{column.header}</span>
-                          </button>
-                          {/* **One** icon, whatever the column is doing.
-                              There were up to three — a funnel, a sort indicator and a menu
-                              chevron — and they answer the same question: *is anything set on
-                              this column, and where do I change it*. So one glyph, and it is
-                              the state: the direction when sorted, a funnel when filtered, and
-                              otherwise the chevron that says there is a menu. It is always the
-                              way in, so its meaning never changes even as its shape does. */}
-                          {hasMenu && (canFilter || !column.required) && (
-                            <button
-                              type="button"
-                              aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
-                              title={
-                                sorted
-                                  ? `Sorted ${sort!.dir === "asc" ? "ascending" : "descending"} — open the menu`
-                                  : filtered
-                                    ? "Filtered — open the menu"
-                                    : "Filter, or hide this column"
-                              }
-                              onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
-                              className={cx(
-                                "press ml-0.5 shrink-0 rounded px-0.5 hover:bg-sunken",
-                                sorted || filtered
-                                  ? "text-accent"
-                                  : "text-faint opacity-70 hover:text-ink hover:opacity-100",
-                              )}
-                            >
-                              {sorted ? (
-                                sort!.dir === "asc" ? (
-                                  <Icon.ArrowUp size={11} {...ICON} />
-                                ) : (
-                                  <Icon.ArrowDown size={11} {...ICON} />
-                                )
-                              ) : filtered ? (
-                                <Icon.Funnel size={11} {...ICON} />
-                              ) : (
-                                <Icon.ChevronDown size={11} {...ICON} />
-                              )}
-                            </button>
-                          )}
-                          </span>
-                        }
+                    <Tooltip tip={column.title} key={column.key}>
+                      <th
+                        style={{
+                          width: column.grow ? "auto" : column.width,
+                          minWidth: column.width,
+                          left: leftOffsets.get(column.key),
+                        }}
+                        // The sentence `column.title` carries lives here now, as the cell's own
+                        // tooltip. It used to open every filter menu as a paragraph, which is a
+                        // paragraph people stop reading — and on a sortable column it was lost
+                        // entirely, because the label's tooltip said "Sort by …" instead.
+                        className={cx(
+                          "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
+                          ALIGN[column.align ?? "left"],
+                          pinClass(column, true, "bg-surface"),
+                          leftOffsets.has(column.key) && "z-[6]",
+                        )}
                       >
-                        <HeaderMenu
-                          column={column}
-                          filterValue={filters[filterKeyOf(column)] ?? ""}
-                          options={optionsFor.get(column.key) ?? []}
-                          onFilter={(value) => setFilters({ ...filters, [filterKeyOf(column)]: value })}
-                          onHide={() => {
-                            setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
-                            setMenuKey(null);
-                          }}
-                        />
-                      </Popover>
-                    </th>
+                        <Popover
+                          open={menuKey === column.key}
+                          onClose={() => setMenuKey(null)}
+                          align={column.align === "right" ? "right" : "left"}
+                          width={240}
+                          className="inline-block"
+                          anchor={
+                            <span className="inline-flex items-center">
+                            {/* The heading cell's own tooltip carries `column.title`; on a sortable
+                                column the label covers most of that cell, so its tip says the
+                                same and then what a click does. A label with no menu says nothing
+                                of its own, and stays a plain disabled button. */}
+                            <Tooltip
+                              tip={
+                                canSort
+                                  ? column.title
+                                    ? `${column.title}\n\nClick to sort.`
+                                    : `Sort by ${typeof column.header === "string" ? column.header : "this column"}`
+                                  : undefined
+                              }
+                            >
+                              <button
+                                type="button"
+                                disabled={!hasMenu}
+                                /* Sorting is a click on the header, which is what the arrow beside
+                                   it has always implied. It used to live only in the heading menu,
+                                   two clicks deep, under *Sort ascending* / *Sort descending* —
+                                   removed at the operator's request, and removing them without
+                                   this would have left no way to sort at all.
+    
+                                   A column that cannot sort keeps the old behaviour: the label
+                                   opens the menu, because for it the menu is the only thing there
+                                   is. */
+                                onClick={() =>
+                                  canSort
+                                    ? toggleSort(column)
+                                    : setMenuKey(menuKey === column.key ? null : column.key)
+                                }
+                                /* No colour of its own, in any state.
+                                   The label used to turn accent when the column was sorted or
+                                   filtered, so the sorted heading read a different colour from its
+                                   neighbours — which is what the operator was looking at when they
+                                   asked for one colour across the row. Every heading is `--c-ink`
+                                   now and stays there; the state is the icon's job. */
+                                className={cx(
+                                  "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
+                                  hasMenu && "hover:bg-sunken",
+                                  column.align === "right" && "flex-row-reverse",
+                                )}
+                              >
+                                <span>{column.header}</span>
+                              </button>
+                            </Tooltip>
+                            {/* **One** icon, whatever the column is doing.
+                                There were up to three — a funnel, a sort indicator and a menu
+                                chevron — and they answer the same question: *is anything set on
+                                this column, and where do I change it*. So one glyph, and it is
+                                the state: the direction when sorted, a funnel when filtered, and
+                                otherwise the chevron that says there is a menu. It is always the
+                                way in, so its meaning never changes even as its shape does. */}
+                            {hasMenu && (canFilter || !column.required) && (
+                              <Tooltip tip={
+                                  sorted
+                                    ? `Sorted ${sort!.dir === "asc" ? "ascending" : "descending"} — open the menu`
+                                    : filtered
+                                      ? "Filtered — open the menu"
+                                      : "Filter, or hide this column"
+                                }>
+                                <button
+                                  type="button"
+                                  aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
+                                  onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                                  className={cx(
+                                    "press ml-0.5 shrink-0 rounded px-0.5 hover:bg-sunken",
+                                    sorted || filtered
+                                      ? "text-accent"
+                                      : "text-faint opacity-70 hover:text-ink hover:opacity-100",
+                                  )}
+                                >
+                                  {sorted ? (
+                                    sort!.dir === "asc" ? (
+                                      <Icon.ArrowUp size={11} {...ICON} />
+                                    ) : (
+                                      <Icon.ArrowDown size={11} {...ICON} />
+                                    )
+                                  ) : filtered ? (
+                                    <Icon.Funnel size={11} {...ICON} />
+                                  ) : (
+                                    <Icon.ChevronDown size={11} {...ICON} />
+                                  )}
+                                </button>
+                              </Tooltip>
+                            )}
+                            </span>
+                          }
+                        >
+                          <HeaderMenu
+                            column={column}
+                            filterValue={filters[filterKeyOf(column)] ?? ""}
+                            options={optionsFor.get(column.key) ?? []}
+                            onFilter={(value) => setFilters({ ...filters, [filterKeyOf(column)]: value })}
+                            onHide={() => {
+                              setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
+                              setMenuKey(null);
+                            }}
+                          />
+                        </Popover>
+                      </th>
+                    </Tooltip>
                   );
                 })}
 
@@ -986,7 +1041,7 @@ export function DataTable<T>({
                     style={{ width: actionsWidth, minWidth: actionsWidth }}
                     data-tour="table-actions"
                     className={cx(
-                      "sticky right-0 z-[6] border-b border-line bg-surface px-2 text-right text-[11px] font-medium text-faint",
+                      "sticky right-0 z-[6] border-b border-line bg-surface px-2 text-right text-xs font-medium text-faint",
                       scrollEdges.right && "pin-right-shadow",
                     )}
                   >
@@ -1029,6 +1084,7 @@ export function DataTable<T>({
                         onClick={(event) => event.stopPropagation()}
                       >
                         <Checkbox
+                          ariaLabel={`Select ${rowLabel ? rowLabel(row) : `row ${slStart + index + 1}`}`}
                           checked={!!isSelected}
                           onChange={(next) => {
                             const copy = new Set(selected);
@@ -1044,7 +1100,7 @@ export function DataTable<T>({
                       <td
                         style={{ left: selectable ? CHECK_W : 0 }}
                         className={cx(
-                          "sticky z-[5] px-2 text-right font-mono text-[11px] tabular-nums",
+                          "sticky z-[5] px-2 text-right font-mono text-xs tabular-nums",
                           background,
                           tone === "bad"
                             ? "font-semibold text-bad"
@@ -1067,7 +1123,7 @@ export function DataTable<T>({
                         }}
                         className={cx(
                           pad,
-                          "align-middle text-[12.5px]",
+                          "align-middle text-base",
                           ALIGN[column.align ?? "left"],
                             column.ellipsis && "max-w-0 truncate",
                           pinClass(column, false, background),
@@ -1104,13 +1160,13 @@ export function DataTable<T>({
                 above it. It is the one row on the screen that is arithmetic rather than a
                 record, and the rule says so. */}
             {showTotals && visible.length > 0 && (
-              <tfoot className="sticky bottom-0 z-20">
+              <tfoot ref={tfootRef} className="sticky bottom-0 z-20">
                 <tr>
                   {selectable && <td className="sticky left-0 z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-3" />}
                   {numbers && (
                     <td
                       style={{ left: selectable ? CHECK_W : 0 }}
-                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-[10px] font-semibold uppercase tracking-wide text-faint"
+                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-2xs font-semibold uppercase tracking-wide text-faint"
                     >
                       Σ
                     </td>
@@ -1121,7 +1177,7 @@ export function DataTable<T>({
                       style={{ left: leftOffsets.get(column.key) }}
                       className={cx(
                         pad,
-                        "border-t-[3px] border-double border-line-strong bg-sunken text-[12px] font-semibold text-ink",
+                        "border-t-[3px] border-double border-line-strong bg-sunken text-sm font-semibold text-ink",
                         ALIGN[column.align ?? "left"],
                         leftOffsets.has(column.key) && "sticky z-[5]",
                       )}
@@ -1160,16 +1216,20 @@ export function DataTable<T>({
       </div>
 
       {footer && (
-        <div className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-[11px] text-muted">
+        <div ref={footerRef} className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
           {footer}
         </div>
       )}
 
       {/* --------------------------------------------------------- selection */}
       {selectable && someSelected && (
-        <div className="float slide-up absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 px-2.5 py-2">
-          <span className="flex items-center gap-1.5 pl-1 pr-2 text-[12px] font-semibold text-ink">
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] text-accent-ink">
+        <div
+          ref={barRef}
+          className="float slide-up absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 px-2.5 py-2"
+          style={{ bottom: barBottom }}
+        >
+          <span className="flex items-center gap-1.5 pl-1 pr-2 text-sm font-semibold text-ink">
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs text-accent-ink">
               {selected!.size}
             </span>
             selected
@@ -1249,6 +1309,11 @@ function HeaderMenu<T>({
   );
 }
 
+/** A column's heading as words, for a control that needs to say which column it filters. */
+function headerWords<T>(column: Column<T>): string {
+  return typeof column.header === "string" ? column.header : column.key;
+}
+
 function FilterControl<T>({
   column,
   value,
@@ -1268,8 +1333,9 @@ function FilterControl<T>({
         autoFocus={autoFocus}
         value={value}
         placeholder="Contains…"
+        aria-label={`${headerWords(column)} contains`}
         onChange={(event) => onChange(event.target.value)}
-        className={cx(inputClass, "h-[28px] text-[12px]")}
+        className={cx(inputClass, "h-[28px] text-sm")}
       />
     );
   }
@@ -1277,8 +1343,9 @@ function FilterControl<T>({
     return (
       <select
         value={value}
+        aria-label={`${headerWords(column)} is`}
         onChange={(event) => onChange(event.target.value)}
-        className={cx(selectClass, "h-[28px] text-[12px]")}
+        className={cx(selectClass, "h-[28px] text-sm")}
       >
         <option value="">Any</option>
         {options.map((option) => (
@@ -1292,14 +1359,14 @@ function FilterControl<T>({
   const chosen = new Set(value ? value.split(",") : []);
   return (
     <div className="scroll-area max-h-44 space-y-0.5">
-      {options.length === 0 && <p className="py-1 text-[11.5px] text-faint">Nothing to choose from.</p>}
+      {options.length === 0 && <p className="py-1 text-sm text-faint">Nothing to choose from.</p>}
       {options.map((option) => {
         const key = optionValue(option);
         const on = chosen.has(key);
         return (
           <label
             key={key}
-            className="flex cursor-pointer items-center gap-2 rounded px-1 py-[3px] text-[12px] hover:bg-sunken"
+            className="flex cursor-pointer items-center gap-2 rounded px-1 py-[3px] text-sm hover:bg-sunken"
           >
             <Checkbox
               checked={on}
@@ -1337,7 +1404,7 @@ function FiltersPanel<T>({
   return (
     <div className="flex flex-col">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
-        <span className="text-[12.5px] font-semibold text-ink">Filters</span>
+        <span className="text-base font-semibold text-ink">Filters</span>
         <span className="flex items-center gap-1">
           {active > 0 && (
             <Button size="sm" variant="ghost" onClick={() => onChange({})}>
@@ -1352,12 +1419,12 @@ function FiltersPanel<T>({
       <div className="scroll-area max-h-[60vh] space-y-3 px-3 py-3">
         {columns.map((column, index) => (
           <div key={column.key}>
-            <p className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-muted">
+            <p className="mb-1 flex items-center justify-between text-sm font-medium text-muted">
               <span>{column.filterLabel ?? column.header}</span>
               {filters[filterKeyOf(column)] && (
                 <button
                   type="button"
-                  className="text-[11px] text-accent hover:underline"
+                  className="text-xs text-accent hover:underline"
                   onClick={() => onChange({ ...filters, [filterKeyOf(column)]: "" })}
                 >
                   clear
@@ -1374,7 +1441,7 @@ function FiltersPanel<T>({
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-between border-t border-line bg-sunken px-3 py-1.5 text-[11px] text-muted">
+      <div className="flex items-center justify-between border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
         <span>Filters apply as you type.</span>
         <Kbd>Esc</Kbd>
       </div>
@@ -1434,6 +1501,7 @@ function ViewMenu<T>({
           <MenuItem
             icon={<Icon.Density size={13} {...ICON} />}
             active={prefs.dense}
+            checked={prefs.dense}
             onClick={() => onPrefs({ ...prefs, dense: !prefs.dense })}
             right={prefs.dense ? <Icon.Check size={12} {...ICON} /> : undefined}
           >
@@ -1442,6 +1510,7 @@ function ViewMenu<T>({
           <MenuItem
             icon={<Icon.Layers size={13} {...ICON} />}
             active={prefs.striped}
+            checked={prefs.striped}
             onClick={() => onPrefs({ ...prefs, striped: !prefs.striped })}
             right={prefs.striped ? <Icon.Check size={12} {...ICON} /> : undefined}
           >
@@ -1451,6 +1520,7 @@ function ViewMenu<T>({
             <MenuItem
               icon={<Icon.Hash size={13} {...ICON} />}
               active={prefs.numbers}
+              checked={prefs.numbers}
               onClick={() => onPrefs({ ...prefs, numbers: !prefs.numbers })}
               right={prefs.numbers ? <Icon.Check size={12} {...ICON} /> : undefined}
             >
@@ -1468,6 +1538,7 @@ function ViewMenu<T>({
               return (
                 <MenuItem
                   key={column.key}
+                  checked={shown}
                   disabled={column.required}
                   icon={
                     shown ? (
@@ -1482,7 +1553,7 @@ function ViewMenu<T>({
                      Clicking it asks for it anyway, and that ask outranks the width. */
                   right={
                     narrow ? (
-                      <span className="text-[10.5px] text-faint">too narrow</span>
+                      <span className="text-xs text-faint">too narrow</span>
                     ) : undefined
                   }
                   title={
@@ -1521,7 +1592,7 @@ function ViewMenu<T>({
             <button
               type="button"
               onClick={() => onPrefs({ ...prefs, hidden: [], shown: [] })}
-              className="press w-full border-t border-line px-2.5 py-2 text-left text-[11.5px] text-accent"
+              className="press w-full border-t border-line px-2.5 py-2 text-left text-sm text-accent"
             >
               Reset columns
             </button>
@@ -1563,13 +1634,13 @@ function pageSizeLabel(size: number): string {
  *  whose state you have to go and check. */
 function RowsPerPage({ value, onChange }: { value: number; onChange: (next: number) => void }) {
   return (
-    <label className="flex shrink-0 items-center gap-1 text-[11px] text-faint">
+    <label className="flex shrink-0 items-center gap-1 text-xs text-faint">
       Rows
       <select
         aria-label="Rows per page"
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
-        className={cx(selectClass, "h-[26px] w-[74px] px-1.5 text-[11px]")}
+        className={cx(selectClass, "h-[26px] w-[74px] px-1.5 text-xs")}
       >
         {/* A size the page is already on but that is not offered — a `?page_size=` typed into
             the URL, or a size retired from the list — still has to be selectable, or the
@@ -1615,7 +1686,7 @@ export function PageStepper({
       <IconButton size="sm" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         <Icon.ChevronLeft size={13} {...ICON} />
       </IconButton>
-      <span className="px-1 text-[11px] tabular-nums text-faint">
+      <span className="px-1 text-xs tabular-nums text-faint">
         {page} / {pages}
       </span>
       <IconButton size="sm" label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}>
@@ -1690,8 +1761,9 @@ export function Pagination({
             <div className="w-[76px]">
               <select
                 value={pageSize}
+                aria-label="Rows per page"
                 onChange={(event) => onPageSize(Number(event.target.value))}
-                className={cx(selectClass, "h-[24px] px-1.5 text-[11px]")}
+                className={cx(selectClass, "h-[24px] px-1.5 text-xs")}
               >
                 {[...new Set([...PAGE_SIZES, pageSize])]
                   .sort((a, b) => a - b)
@@ -1714,7 +1786,7 @@ export function Pagination({
           <Icon.ChevronLeft size={13} {...ICON} />
           Prev
         </Button>
-        <span className="px-1.5 text-[11px] tabular-nums text-faint">
+        <span className="px-1.5 text-xs tabular-nums text-faint">
           {page} / {pages}
         </span>
         <Button variant="ghost" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>

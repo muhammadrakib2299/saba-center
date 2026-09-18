@@ -82,6 +82,7 @@ import {
   textareaClass,
 } from "../../components/ui";
 import { useLoginCode, type LoginCodeReader } from "./useLoginCode";
+import { Tooltip } from "../../components/tooltip";
 
 export function ManualSellDrawer({
   account,
@@ -414,7 +415,7 @@ export function ManualSellDrawer({
               who else is selling it. Before that the row's own state stands, because until the
               operator commits nothing has been taken and the drawer is a place to look. */}
           {live ? (
-            <span className="text-[11.5px] text-muted">held for this sale</span>
+            <span className="text-sm text-muted">held for this sale</span>
           ) : (
             <Pill value={account.availability} size="sm" dot />
           )}
@@ -429,9 +430,11 @@ export function ManualSellDrawer({
               scrim are three ways out already; a fourth spelled *Close* is the one thing this
               row could not afford, because the reason the button beside it is grey had
               nowhere else to live. */}
-          <span className="mr-auto min-w-0 truncate text-[11px] text-muted" title={whyDisabled ?? undefined}>
-            {whyDisabled ?? "Closing gives the number back."}
-          </span>
+          <Tooltip tip={whyDisabled ?? undefined} whenClipped>
+            <span className="mr-auto min-w-0 truncate text-xs text-muted">
+              {whyDisabled ?? "Closing gives the number back."}
+            </span>
+          </Tooltip>
           <Button
             variant={willSignOut ? "danger" : "primary"}
             loading={record.isPending}
@@ -469,7 +472,7 @@ export function ManualSellDrawer({
           active={step === 1}
           aside={
             sentAt ? (
-              <span className="text-[11px] text-muted">
+              <span className="text-xs text-muted">
                 sent <RelativeTime value={sentAt} />
               </span>
             ) : undefined
@@ -479,7 +482,7 @@ export function ManualSellDrawer({
               on purpose, and the copy is a full-size button rather than the small one it
               shared with four others. */}
           <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line-strong bg-sunken px-3 py-3">
-            <span className="font-mono text-[19px] font-semibold tracking-wide text-ink">+{account.phone}</span>
+            <span className="font-mono text-xl font-semibold tracking-wide text-ink">+{account.phone}</span>
             <span onClickCapture={() => handedOver.mutate()}>
               <CopyButton value={`+${account.phone}`} size="md">
                 Copy number
@@ -487,7 +490,7 @@ export function ManualSellDrawer({
             </span>
           </div>
           {shown && (
-            <p className="mt-2 flex items-start gap-2 text-[12px] leading-relaxed text-muted">
+            <p className="mt-2 flex items-start gap-2 text-sm leading-relaxed text-muted">
               <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
               <span>{shown.entry_hint}</span>
             </p>
@@ -570,7 +573,7 @@ export function ManualSellDrawer({
               checked={willSignOut}
               onChange={(event) => setSignOut(event.target.checked)}
             />
-            <span className="text-[12px] leading-relaxed text-muted">
+            <span className="text-sm leading-relaxed text-muted">
               <span className="font-medium text-ink">Sign this account out</span>
               {shown?.requires_sign_out ? (
                 <>
@@ -610,7 +613,7 @@ export function ManualSellDrawer({
             record.mutate();
           }}
           body={
-            <div className="space-y-2 text-[12.5px] leading-relaxed">
+            <div className="space-y-2 text-base leading-relaxed">
               <p>
                 <span className="font-mono text-ink">+{account.phone}</span> will be archived and
                 then signed out. <span className="text-bad">That deletes its session file
@@ -699,20 +702,21 @@ function DealStrip({
       <div className="flex items-center justify-between gap-3 rounded-[9px] border border-line bg-sunken px-3 py-2">
         <span className="flex min-w-0 items-center gap-2">
           <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
-          <span className="truncate text-[12.5px] font-medium text-ink">{name}</span>
-          {handle && <span className="truncate font-mono text-[11px] text-faint">{handle}</span>}
+          <span className="truncate text-base font-medium text-ink">{name}</span>
+          {handle && <span className="truncate font-mono text-xs text-faint">{handle}</span>}
         </span>
         {known && (
-          <span
-            className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted"
-            title="Money inside the window is not yours yet."
-          >
-            <Icon.Clock size={12} {...ICON} />
-            {windowLabel}
-          </span>
+          <Tooltip tip="Money inside the window is not yours yet." focusable>
+            <span
+              className="flex shrink-0 items-center gap-1.5 text-xs text-muted"
+            >
+              <Icon.Clock size={12} {...ICON} />
+              {windowLabel}
+            </span>
+          </Tooltip>
         )}
       </div>
-      <p className="mt-1 flex items-center gap-1.5 text-[11px] text-faint">
+      <p className="mt-1 flex items-center gap-1.5 text-xs text-faint">
         <Icon.Lock size={11} {...ICON} />
         Reserved with this buyer — close the drawer to sell it to another.
       </p>
@@ -845,27 +849,27 @@ function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: stri
           blocker. It is the readiness vocabulary's own word instead. */}
       {/* Heading, reason, what to do — three lines the eye takes in at once, rather than one
           sentence carrying all three. */}
-      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+      <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         Not ready to sell
       </h3>
-      <p className="mt-1 text-[12.5px] font-medium text-warn">
+      <p className="mt-1 text-base font-medium text-warn">
         {(blocker && (BLOCKER_SENTENCE[blocker] ?? blocker)) ?? "a check has not passed"}
       </p>
-      <p className="mt-0.5 text-[12px] text-muted">{WHAT_NOW[blocker ?? ""] ?? FALLBACK_WHAT_NOW}</p>
+      <p className="mt-0.5 text-sm text-muted">{WHAT_NOW[blocker ?? ""] ?? FALLBACK_WHAT_NOW}</p>
       <ul className="mt-2.5 space-y-1.5">
         {failed.map((check) => (
-          <li key={check.key} className="flex items-baseline gap-2 text-[12px]">
+          <li key={check.key} className="flex items-baseline gap-2 text-sm">
             <Icon.Fail size={12} {...ICON} className="shrink-0 translate-y-[2px] text-bad" />
             <span className="w-[104px] shrink-0 font-medium text-ink">{check.label}</span>
             <span className="min-w-0 flex-1 text-muted">{check.detail}</span>
             {check.key === blocker && failed.length > 1 && (
-              <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
+              <span className="shrink-0 text-xs font-semibold text-warn">fix this first</span>
             )}
           </li>
         ))}
         {passed.length > 0 && (
-          <li className="flex items-baseline gap-2 pt-0.5 text-[11.5px] text-faint">
+          <li className="flex items-baseline gap-2 pt-0.5 text-sm text-faint">
             <Icon.Check size={11} {...ICON} className="shrink-0 translate-y-[2px] text-good" />
             <span>{passed.map((check) => check.label).join(" · ")} — all fine</span>
           </li>
@@ -1067,10 +1071,10 @@ function CodeStep({
            better can still press it — because the earlier lesson here is that friction without
            matching risk buys nothing (the typed-phrase gate, §4.2). */
         <>
-          <p className="text-[12px] text-muted">
+          <p className="text-sm text-muted">
             Telegram sends the code once the buyer starts login. Reading early finds nothing.
           </p>
-          <p className="flex items-center gap-1.5 text-[12px] text-muted">
+          <p className="flex items-center gap-1.5 text-sm text-muted">
             <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
             Watching {buyerName}&apos;s chat…
           </p>
@@ -1090,12 +1094,12 @@ function CodeStep({
       )}
 
       {phase === "waiting" && (
-        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
+        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
             Listening for the code… <span className="font-mono tabular-nums">{waitedSeconds}s</span>
           </span>
-          <span className="ml-auto text-[11px] opacity-70">the account is dialled through its own exit</span>
+          <span className="ml-auto text-xs">the account is dialled through its own exit</span>
         </div>
       )}
 
@@ -1109,7 +1113,7 @@ function CodeStep({
           <div className="flex items-center justify-between gap-3">
             <span
               className={cx(
-                "font-mono text-[30px] font-semibold tracking-[0.25em]",
+                "font-mono text-4xl font-semibold tracking-[0.25em]",
                 codeIsStale ? "text-warn" : "text-good",
               )}
             >
@@ -1120,7 +1124,7 @@ function CodeStep({
                   minute six as on second one. */}
               <span
                 className={cx(
-                  "font-mono tabular-nums text-[11.5px]",
+                  "font-mono tabular-nums text-sm",
                   codeIsStale ? "text-warn" : "text-muted",
                 )}
               >
@@ -1131,7 +1135,7 @@ function CodeStep({
               </CopyButton>
             </div>
           </div>
-          <p className={cx("mt-1 text-[11.5px]", codeIsStale ? "text-warn" : "text-good")}>
+          <p className={cx("mt-1 text-sm", codeIsStale ? "text-warn" : "text-good")}>
             {codeIsStale
               ? "This code may have expired — Telegram's last minutes. Ask the buyer to request another and read a new one."
               : `${note} Paste it to the buyer now — codes expire in minutes.`}
@@ -1196,13 +1200,13 @@ function StepCard({
       <div className="mb-2.5 flex items-center gap-2.5">
         <span
           className={cx(
-            "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+            "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
             done ? "bg-good text-good-ink" : active ? "bg-accent text-accent-ink" : "bg-sunken text-faint ring-1 ring-line-strong",
           )}
         >
           {done ? <Icon.Check size={12} {...ICON} /> : number}
         </span>
-        <h3 className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{title}</h3>
+        <h3 className="min-w-0 flex-1 text-base font-semibold text-ink">{title}</h3>
         {aside && <span className="shrink-0">{aside}</span>}
       </div>
       {children}
@@ -1297,7 +1301,7 @@ function FateGrid({
 }) {
   return (
     <>
-      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+      <p className="mt-3 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
         {heading}
       </p>
       <div className="mt-1.5 grid grid-cols-2 gap-2">
@@ -1314,13 +1318,13 @@ function FateGrid({
                 : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
             )}
           >
-            <span className="text-[12.5px] font-medium text-ink">
+            <span className="text-base font-medium text-ink">
               {opt.label}
               {suggested === opt.key && (
-                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
+                <span className="ml-1.5 text-2xs font-semibold text-warn">suggested</span>
               )}
             </span>
-            <span className="text-[11px] text-muted">{opt.blurb}</span>
+            <span className="text-xs text-muted">{opt.blurb}</span>
           </button>
         ))}
       </div>
@@ -1382,10 +1386,10 @@ function FateSection({
       >
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         <span className="min-w-0 flex-1">
-          <span className="block text-[12.5px] font-medium text-ink">
+          <span className="block text-base font-medium text-ink">
             Didn&apos;t sell? Set what happened to it
           </span>
-          <span className="block text-[11px] text-muted">
+          <span className="block text-xs text-muted">
             Frozen, dead, waiting… — moves it out of Sellable. Nothing is dialled, and you can
             put it back.
           </span>
@@ -1403,7 +1407,7 @@ function FateSection({
               and step 3 is what writes them to the books. This used to be a whole green button
               here that scrolled back up to that field — a second door to a primary button that
               never leaves the screen. A sentence does the same job. */}
-          <p className="mt-2.5 text-[11.5px] text-muted">
+          <p className="mt-2.5 text-sm text-muted">
             If it <span className="font-medium text-ink">sold</span>, use{" "}
             <span className="font-medium text-ink">Record sale</span> below instead — the price
             is what books it.
@@ -1465,20 +1469,20 @@ function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
 
   return (
     <div className="mt-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
-      <p className="text-[12px] font-medium text-ink">This account has a cloud password</p>
+      <p className="text-sm font-medium text-ink">This account has a cloud password</p>
       {value === null ? (
         <div className="mt-1.5 flex items-center gap-2">
           <Button size="sm" onClick={() => reveal.mutate()} loading={reveal.isPending}>
             <Icon.Eye size={12} {...ICON} />
             Show it
           </Button>
-          <span className="text-[11px] text-faint">
+          <span className="text-xs text-faint">
             asked for by name, and written to the activity log
           </span>
         </div>
       ) : (
         <div className="mt-1.5 flex items-center justify-between gap-3">
-          <span className="break-all font-mono text-[15px] font-semibold tracking-wide text-ink">
+          <span className="break-all font-mono text-lg font-semibold tracking-wide text-ink">
             {value}
           </span>
           <CopyButton value={value}>Copy password</CopyButton>

@@ -515,6 +515,117 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ---
 
+## 🟠 The UI gap review — twelve items · asked 2026-09-18 · being built in order
+
+*Asked, after the design-sync pass had rendered the 73 shared components one by one and measured
+them: "Contrast improve, Typography normalize, Tooltip dependency, Keyboard accessibility improve,
+Form accessibility improve, Animation · Functional/UI bugs: type-to-confirm focus, toast
+animation, table selection/total overlap, chart rendering · Missing features: schedule page, full
+minimize-manual-work audit — all add in todo.md file then go for built, one by one built all,
+need complete all."*
+
+Each item says what is wrong, the evidence, and what **done** means. They are built in this
+order: the four faults first, because each is a wrong thing on screen today; the six system items
+next, because the schedule page is built out of them; then the audit, because the standing brief
+below says no automation is built before the audit names where the manual work is; then the
+schedule page, last and largest.
+
+### The faults
+
+- [x] **1. Type-to-confirm opens with focus on ✕, not on the phrase.** *Done — SESSION §245,
+  and it was worse: the overlay re-ran its set-up on every render of the page behind it, so the
+  space in "TG GET" pressed ✕ and closed the dialog.* `useDismiss` (`ui.tsx`)
+  focuses the first focusable element after mount, which overrides the phrase field's
+  `autoFocus`: every destructive confirmation costs a click into the box before the buyer's name
+  can be typed. **Done:** the phrase field has focus the moment the dialog opens; a dialog with
+  no `autoFocus` control still focuses its first one.
+- [x] **2. Toasts arrive with no motion.** *Done — SESSION §246.* `toast.tsx` puts `toast-in` on every card and
+  `styles.css` never defines it. **Done:** a toast slides in once from the right, and the reduced
+  motion rule stops it.
+- [x] **3. The selection bar can cover the totals row.** *Done — SESSION §247; it covered the
+  `footer` strip too.* `DataTable`'s `tfoot` is
+  `sticky bottom-0` and the selection bar floats `absolute bottom-4` over the same edge. No screen
+  combines them today; the first Sales screen with row selection would hide its sum. **Done:**
+  with rows ticked, the totals row stays readable.
+- [x] **4. Three chart faults.** *Done — SESSION §248; the clipped label had a deeper cause: two
+  lines on one chart anchored every arrow to the line added last.* `AreaLine` and `Sparkline` smooth with a flat tangent at every
+  point, so a steady rise draws as a row of waves — the opposite of what the comment above
+  `smooth()` promises; `HBars` draws a 2% sliver for a zero or an unknown, so *no buyer* still
+  gets a bar; `PriceChart` clips its marker labels against the top of the pane. **Done:** a
+  monotone curve that follows the data, no bar where there is no value, labels inside the pane.
+
+### The system
+
+- [x] **5. Contrast.** *Done — SESSION §249: 104 of 104 token pairs pass, and six
+  opacity-dimmed texts that no token could have saved.* `--c-faint` measures 2.89–3.22:1 on the light surfaces and 4.15–4.42:1 on
+  the dark ones; WCAG AA for text is 4.5:1, and the token is used **395 times**, mostly for hints
+  and meta at 10.5–11.5px. **Done:** every text token passes AA on every surface it is drawn on,
+  in both themes, measured and written down beside the tokens.
+- [x] **6. Typography.** *Done — SESSION §250: eleven named steps, and a `Row` that wraps a
+  value instead of cutting it, because the check that compared the two builds found a buyer
+  card cutting four facts at 1280px.* **23** pixel sizes written in by hand, 8.5px to 40px, **120 uses under
+  11px**, and no named scale; the scale `ui.tsx` documents says the page title is 15px, and it is
+  13.5px. **Done:** a named scale in `@theme`, every size in `src/` on it, nothing smaller than
+  10px, and the documented scale is the real one.
+- [x] **7. Tooltips.** *Done — SESSION §251. The count was 190, not 370: the other 180 are
+  component props named `title` that are headings. A second check found 18 controls whose only
+  name had been their title, and named them.* **370** native `title` attributes, several of them carrying the only
+  statement of a fact — why a menu item is disabled, what a sale state means, when a window
+  closes. Native tooltips are slow, unstyled, and unreachable from the keyboard or a touch
+  screen; there is no tooltip component. **Done:** a `Tooltip` that opens on hover *and* focus,
+  closes on Escape and describes its trigger (`aria-describedby`); every `title` that carries
+  something a person needs moves to it.
+- [x] **8. Keyboard.** *Done — SESSION §252: tabs a tablist, segments a radiogroup, menus
+  worked by the arrows with the focus handed back, two dropdowns that were never menus made
+  labelled dialogs, copy buttons shown on focus and on touch.* `Tabs` have no `tablist`/`tab` roles and no arrow keys; menus say
+  `role="menu"` but hold no `menuitem`s and ignore the arrows; the copy buttons in the number,
+  value and country cells are `opacity-0` until hovered, so keyboard focus lands on nothing
+  visible. **Done:** arrows (and Home/End) move through tabs, segments and menus, and whatever has
+  focus can be seen.
+- [x] **9. Forms.** *Done — SESSION §253: `Field` wires its control by id, errors mark it and
+  are announced; the 30 controls the accessibility tree found with no name at HEAD are named.*
+  A `Field` error colours its sentence and not the control; **one**
+  `aria-invalid` in the app across **67** raw form controls; the hint and the error are not tied
+  to the control they describe. **Done:** `Field` wires its label, hint and error to its control
+  by id, an error marks the control (`aria-invalid` and the bad rule), and the app's fields use it.
+- [x] **10. Motion.** *Done — SESSION §254: every screen opens with no entrance (the Dashboard
+  played 22); live lists move only for what arrives; charts draw in when what they show changes.*
+  Every `Panel` and every `Stat` plays `rise` on every mount, so every page
+  load animates every panel on it — motion by default rather than by purpose. **Done:** motion is
+  opt-in, and a screen has at most one entrance.
+
+### Missing
+
+- [x] **11. The minimise-manual-work audit.** *Done — SESSION §255: `docs/MANUAL-WORK.md`. Ten
+  findings ranked; its follow-ups are the list below this section.* The standing brief below, done: measured against
+  the code and this installation's own data, where the manual work actually is, ranked, and what
+  to do about each — which of it is safe to automate, and which genuinely needs a person.
+- [ ] **12. The schedule page.** **Blocked on a decision (MANUAL-WORK.md item 2):** the vault
+  locks when the last session ends, so a plan cannot fire unattended. The operator chooses how
+  long the vault stays open before this is built. Also first: `sell_runs.sold` is never kept up
+  to date, and the page's *sold today* would read it. The note below, built to the shape it settles: consent moved
+  earlier and bounded, a mandatory floor price, armed by typing the buyer's name, every guard a
+  manual run checks re-checked at fire time and the confirm token minted then, one line per plan
+  saying why it will or will not fire, sold-today against the cap, the last fire linked to its
+  run, and a kill switch.
+
+### Follow-ups from the audit (`docs/MANUAL-WORK.md`, §255)
+
+- [ ] **The vault's lifetime — the operator's decision** (item 2): open for the life of the
+  process, tied to a signed-in person (today), or unlocked by the Windows account at start-up.
+- [ ] **`sell_runs.sold` counts nothing**: 0 on all 28 runs, 21 of whose offers sold.
+- [ ] **Unreachable accounts**: a retry ladder, then one batch proposal after D days (item 3).
+- [ ] **The hand-sale drawer reserves on opening**: reserve at the first committing step
+  (item 4).
+- [ ] **Clearing and password resets as per-buyer policies** (items 5 and 6).
+- [ ] **Price drops that can never close**: close on recovery, and acknowledge through the
+  notice (item 7).
+- [ ] **Ask the operator** why 282 dead accounts were set aside on 2026-09-15 (item 8).
+- [ ] Small: the menus still offer a reset or a sign-out on a frozen account (item 9); treat
+  *no API credentials* as a verdict and keep *Scan again* off those rows (item 10).
+
+---
+
 ## ✅ The §239–§243 review — 15 findings, **all fixed** · read and fixed 2026-09-18
 
 A ten-angle read of the shipped tree (`305430f`), verified a second time against the source,

@@ -28,6 +28,7 @@ import {
   dayLabel,
   inputClass,
   plural,
+  useArrivals,
 } from "../../components/ui";
 import { HealthScan } from "./HealthScan";
 import { PreviewReview } from "./PreviewReview";
@@ -41,6 +42,7 @@ import {
   problemDetail,
   verdictOf,
 } from "./vocabulary";
+import { Tooltip } from "../../components/tooltip";
 
 type Run = ReturnType<typeof useImportRun>;
 
@@ -76,44 +78,45 @@ function StepRail({ stage, prescanned }: { stage: Stage; prescanned: boolean }) 
         const mark = marks[index];
         return (
           <li key={label} className="flex shrink-0 items-center gap-1.5">
-            <span
-              aria-current={mark === "active" ? "step" : undefined}
-              title={
+            <Tooltip tip={
                 mark === "skipped"
                   ? `${label} was skipped — this import was started without a pre-scan`
                   : undefined
-              }
-              className={cx(
-                "flex h-[26px] items-center gap-1.5 rounded-full border py-0 pl-1 pr-2.5 text-[11.5px] font-medium transition-colors",
-                mark === "active"
-                  ? "border-accent bg-accent text-accent-ink"
-                  : mark === "done"
-                    ? "border-good-soft bg-good-soft text-good"
-                    : mark === "skipped"
-                      ? "border-line bg-surface text-faint"
-                      : "border-line bg-surface text-faint",
-              )}
-            >
+              }>
               <span
+                aria-current={mark === "active" ? "step" : undefined}
                 className={cx(
-                  "flex h-[18px] w-[18px] items-center justify-center rounded-full font-mono text-[9.5px] font-bold",
+                  "flex h-[26px] items-center gap-1.5 rounded-full border py-0 pl-1 pr-2.5 text-sm font-medium transition-colors",
                   mark === "active"
-                    ? "bg-accent-ink text-accent"
+                    ? "border-accent bg-accent text-accent-ink"
                     : mark === "done"
-                      ? "bg-good text-good-ink"
-                      : "bg-sunken text-faint",
+                      ? "border-good-soft bg-good-soft text-good"
+                      : mark === "skipped"
+                        ? "border-line bg-surface text-faint"
+                        : "border-line bg-surface text-faint",
                 )}
               >
-                {mark === "done" ? (
-                  <Icon.Check size={11} {...ICON} />
-                ) : mark === "skipped" ? (
-                  "–"
-                ) : (
-                  index + 1
-                )}
+                <span
+                  className={cx(
+                    "flex h-[18px] w-[18px] items-center justify-center rounded-full font-mono text-2xs font-bold",
+                    mark === "active"
+                      ? "bg-accent-ink text-accent"
+                      : mark === "done"
+                        ? "bg-good text-good-ink"
+                        : "bg-sunken text-faint",
+                  )}
+                >
+                  {mark === "done" ? (
+                    <Icon.Check size={11} {...ICON} />
+                  ) : mark === "skipped" ? (
+                    "–"
+                  ) : (
+                    index + 1
+                  )}
+                </span>
+                {label}
               </span>
-              {label}
-            </span>
+            </Tooltip>
             {index < STEPS.length - 1 && (
               <span
                 className={cx(
@@ -207,12 +210,11 @@ function SourceStep({
         <div className="min-w-[300px] flex-1">
           <Field label="Folder" hint="A folder of .session and .json pairs, e.g. D:\Deliveries\Batch08">
             <input
-              className={cx(inputClass, "font-mono text-[12px]")}
+              className={cx(inputClass, "font-mono text-sm")}
               value={run.path}
               placeholder="D:\…"
               spellCheck={false}
               autoComplete="off"
-              aria-label="Folder to import from"
               onChange={(event) => run.setPath(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && ready && !run.prescan.isPending) {
@@ -249,10 +251,10 @@ function SourceStep({
           rather than hidden, because re-importing after files were added is the normal way
           to work (B1). */}
       {folders.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
           <span>or pick a recent delivery</span>
           <select
-            className={cx(inputClass, "h-[30px] w-auto max-w-full py-0 text-[12px]")}
+            className={cx(inputClass, "h-[30px] w-auto max-w-full py-0 text-sm")}
             value=""
             aria-label="Recent deliveries"
             disabled={run.prescan.isPending}
@@ -292,6 +294,9 @@ function FinishedStrip({
   const id = run.finished as number;
   const report = run.finishedReport.data ?? null;
   const scan = run.finishedScan.data;
+  // A verdict that comes in while the page is open arrives; the last one, found on opening, is
+  // simply there (§254).
+  const arrived = useArrivals([String(id)]);
   const verdict = verdictOf(report, scan);
   const locked = scan?.outcomes?.needs_2fa ?? 0;
   const admitted = scan?.admitted ?? report?.imported ?? 0;
@@ -303,15 +308,15 @@ function FinishedStrip({
   }[verdict.tone];
 
   return (
-    <div className={cx("rise flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[8px] border px-3 py-2", tone)}>
+    <div className={cx(arrived(String(id)) && "rise", "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[8px] border px-3 py-2", tone)}>
       <span className="shrink-0">{verdict.icon}</span>
       <div className="min-w-[200px] flex-1">
-        <p className="text-[12.5px] font-semibold">
+        <p className="text-base font-semibold">
           Import #{id} · {verdict.title}
         </p>
-        <p className="text-[11.5px] leading-snug opacity-90">{verdict.body}</p>
+        <p className="text-sm leading-snug opacity-90">{verdict.body}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 text-[11.5px]">
+      <div className="flex flex-wrap items-center gap-x-3 text-sm">
         <Outcome label="admitted" value={admitted} tone="good" />
         <Outcome label="sellable now" value={scan?.sellable ?? 0} tone="accent" />
         {locked > 0 && <Outcome label="cloud password" value={locked} tone="warn" />}
@@ -334,15 +339,16 @@ function FinishedStrip({
             <Icon.ChevronRight size={11} {...ICON} />
           </Button>
         )}
-        <button
-          type="button"
-          aria-label="Dismiss"
-          title="Dismiss — the run stays in the history below"
-          onClick={run.dismissFinished}
-          className="press rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
-        >
-          <Icon.Fail size={12} {...ICON} />
-        </button>
+        <Tooltip tip="Dismiss — the run stays in the history below">
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={run.dismissFinished}
+            className="press rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
+          >
+            <Icon.Fail size={12} {...ICON} />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
@@ -353,11 +359,11 @@ function FinishedStrip({
 function PrescanStep({ path }: { path: string }) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
+      <div className="flex items-center gap-2 text-base font-semibold text-ink">
         <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
-        Reading <span className="truncate font-mono text-[11.5px] font-normal text-muted">{path}</span>
+        Reading <span className="truncate font-mono text-sm font-normal text-muted">{path}</span>
       </div>
-      <p className="text-[11.5px] text-muted">
+      <p className="text-sm text-muted">
         Every pair is checked for a matching <span className="font-mono">.json</span>, credentials
         complete enough to build a client from, a readable session, and an exit that still accepts
         ours. Nothing is copied.
@@ -375,6 +381,8 @@ function PrescanStep({ path }: { path: string }) {
 
 function ImportingStep({ run }: { run: Run }) {
   const progress = run.progress;
+  // Pairs finished since the step was opened slide in; the ones already listed do not (§254).
+  const arrived = useArrivals(run.seen.map((row) => String(row.seq)));
   const cancel = (
     <Button size="sm" variant="ghost" loading={run.cancel.isPending} onClick={() => run.cancel.mutate()}>
       <Icon.Fail size={11} {...ICON} />
@@ -440,7 +448,7 @@ function ImportingStep({ run }: { run: Run }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
+        <span className="flex items-center gap-2 text-base font-semibold text-ink">
           <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
           {progress ? (
             <>
@@ -459,7 +467,7 @@ function ImportingStep({ run }: { run: Run }) {
       <Progress value={progress?.processed ?? 0} max={progress?.total ?? 1} />
 
       {progress ? (
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {/* Plain words. "duplicate" and "quarantined" are what the database calls these; the
               operator calls them "already held" and "broken", and the rest of this page does too. */}
           <Outcome label="taken in" value={progress.imported} tone="good" />
@@ -470,7 +478,7 @@ function ImportingStep({ run }: { run: Run }) {
           <Outcome label="failed" value={progress.failed} tone="bad" />
         </div>
       ) : (
-        <p className="text-[11.5px] text-muted">
+        <p className="text-sm text-muted">
           One pair at a time, each on its own transaction — duplicates skipped, broken artefacts
           quarantined, and nothing in the source folder modified.
         </p>
@@ -479,21 +487,21 @@ function ImportingStep({ run }: { run: Run }) {
       {run.seen.length > 0 && (
         <div className="rounded-[7px] border border-line">
           <div className="flex items-baseline justify-between gap-2 border-b border-line px-2.5 py-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+            <span className="text-xs font-semibold uppercase tracking-[0.05em] text-faint">
               Pairs reported finished
             </span>
             {/* The worker publishes the last pair it handled at most once every 0.8 s, so a fast
                 folder finishes pairs between two of them. Saying so costs a line and stops this
                 being read as a complete log. */}
-            <span className="text-[10.5px] text-faint">newest first · sampled, not every pair</span>
+            <span className="text-xs text-faint">newest first · sampled, not every pair</span>
           </div>
           <ul className="console-scroll max-h-[168px] divide-y divide-line">
             {run.seen.map((row) => (
-              <li key={row.seq} className="rise flex items-center gap-2 px-2.5 py-1">
-                <span className="w-[38px] shrink-0 text-right font-mono text-[10.5px] text-faint">
+              <li key={row.seq} className={cx(arrived(String(row.seq)) && "rise", "flex items-center gap-2 px-2.5 py-1")}>
+                <span className="w-[38px] shrink-0 text-right font-mono text-xs text-faint">
                   {row.seq}
                 </span>
-                <span className="font-mono text-[11px] text-ink">{row.phone}</span>
+                <span className="font-mono text-xs text-ink">{row.phone}</span>
                 {row.outcome && (
                   <span className="ml-auto">
                     <Pill
@@ -530,6 +538,7 @@ function AfterStep({
   const scan = run.scan.data;
   const importId = run.importId;
   const finished = run.stage === "done";
+  const arrived = useArrivals(finished ? ["done"] : []);
   const verdict = verdictOf(report, scan);
 
   const tone = {
@@ -542,11 +551,11 @@ function AfterStep({
   return (
     <div className="flex flex-col gap-3">
       {finished ? (
-        <div className={cx("rise flex items-start gap-3 rounded-[8px] border px-3 py-2.5", tone)}>
+        <div className={cx(arrived("done") && "rise", "flex items-start gap-3 rounded-[8px] border px-3 py-2.5", tone)}>
           <span className="mt-px shrink-0">{verdict.icon}</span>
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold">{verdict.title}</p>
-            <p className="mt-0.5 text-[11.5px] leading-relaxed opacity-90">{verdict.body}</p>
+            <p className="text-base font-semibold">{verdict.title}</p>
+            <p className="mt-0.5 text-sm leading-relaxed opacity-90">{verdict.body}</p>
           </div>
         </div>
       ) : (
@@ -579,7 +588,7 @@ function AfterStep({
       </div>
 
       {report && report.duplicates_skipped > 0 && (
-        <p className="text-[11.5px] text-muted">
+        <p className="text-sm text-muted">
           {report.duplicates_skipped} number{report.duplicates_skipped === 1 ? " was" : "s were"}{" "}
           already held and skipped — a normal outcome, not an error.
         </p>

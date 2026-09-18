@@ -105,7 +105,7 @@ export function SettingsPage() {
       />
 
       <PageFill>
-        <Panel fill bodyClassName="p-0" rise={1}>
+        <Panel fill bodyClassName="p-0">
           <Tabs
             value={tab}
             onChange={setTab}
@@ -166,7 +166,7 @@ export function SettingsPage() {
           body={
             <>
               A consistent database snapshot and a vault archive are written into{" "}
-              <code className="rounded bg-sunken px-1 font-mono text-[11.5px]">data/backups</code>.
+              <code className="rounded bg-sunken px-1 font-mono text-sm">data/backups</code>.
               <span className="mt-2 block text-muted">
                 The result is a full copy of every credential you hold. Encrypt it or move it off
                 this machine.
@@ -204,7 +204,7 @@ function ScheduleTab({
       filter: "text",
       value: (row) => row.kind,
       render: (row) => (
-        <span className="flex items-center gap-1.5 font-mono text-[11.5px]">
+        <span className="flex items-center gap-1.5 font-mono text-sm">
           <span
             className={cx("h-[6px] w-[6px] shrink-0 rounded-full", row.due ? "bg-warn" : "bg-good")}
           />
@@ -255,7 +255,6 @@ function ScheduleTab({
       icon={<Icon.Clock size={13} {...ICON} />}
       hint="the worker runs these on a timer"
       bodyClassName="p-0"
-      rise={1}
       footer={
         overdue > 0 ? `${overdue} overdue — is the worker running?` : "Everything has run on time."
       }

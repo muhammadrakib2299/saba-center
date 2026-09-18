@@ -24,6 +24,7 @@ import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Panel, Pill, RelativeTime, problemOf } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
 const EXIT_REASON: Record<string, string> = {
@@ -68,7 +69,7 @@ export function ExitsPanel() {
       filter: "text",
       value: (row) => `${row.kind}://${row.host}:${row.port}`,
       render: (row) => (
-        <span className="font-mono text-[11.5px]">
+        <span className="font-mono text-sm">
           {row.kind}://{row.host}:{row.port}
           {row.has_credentials && <span className="ml-1.5 text-faint">(auth)</span>}
         </span>
@@ -81,30 +82,32 @@ export function ExitsPanel() {
       filter: "select",
       value: (row) => row.health,
       render: (row) => (
-        <span className="flex items-center gap-1.5" title={row.last_detail ?? undefined}>
-          <Pill
-            value={row.health}
-            kind="plain"
-            dot
-            tone={
-              row.health === "ok"
-                ? "good"
-                : row.health === "degraded"
-                  ? "warn"
-                  : row.health === "dead"
-                    ? "bad"
-                    : "neutral"
-            }
-          />
-          {/* Why, not just whether. A lapsed subscription and a vanished host both read
-              "dead", and they need completely different fixes. */}
-          {row.last_code && row.last_code !== "reachable" && (
-            <span className="text-[11px] text-bad">{EXIT_REASON[row.last_code] ?? row.last_code}</span>
-          )}
-          {row.fail_count > 0 && (
-            <span className="text-[11px] text-muted">{row.fail_count} fails</span>
-          )}
-        </span>
+        <Tooltip tip={row.last_detail ?? undefined}>
+          <span className="flex items-center gap-1.5">
+            <Pill
+              value={row.health}
+              kind="plain"
+              dot
+              tone={
+                row.health === "ok"
+                  ? "good"
+                  : row.health === "degraded"
+                    ? "warn"
+                    : row.health === "dead"
+                      ? "bad"
+                      : "neutral"
+              }
+            />
+            {/* Why, not just whether. A lapsed subscription and a vanished host both read
+                "dead", and they need completely different fixes. */}
+            {row.last_code && row.last_code !== "reachable" && (
+              <span className="text-xs text-bad">{EXIT_REASON[row.last_code] ?? row.last_code}</span>
+            )}
+            {row.fail_count > 0 && (
+              <span className="text-xs text-muted">{row.fail_count} fails</span>
+            )}
+          </span>
+        </Tooltip>
       ),
     },
     {
@@ -135,7 +138,6 @@ export function ExitsPanel() {
       icon={<Icon.Globe size={13} {...ICON} />}
       hint="every Telegram connection leaves through one of these"
       bodyClassName="p-0"
-      rise={1}
       actions={
         <Button size="sm" loading={check.isPending} onClick={() => check.mutate()}>
           <Icon.Refresh size={11} {...ICON} />

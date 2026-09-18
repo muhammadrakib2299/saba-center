@@ -87,7 +87,6 @@ export function ApiKeysTab() {
         title="API keys"
         icon={<Icon.Vault size={13} {...ICON} />}
         hint="for another program on this machine — prices, inventory, the live feed"
-        rise={1}
         bodyClassName={rows.length ? "p-0" : undefined}
         actions={
           <Button size="sm" onClick={() => setCreating(true)}>
@@ -109,9 +108,9 @@ export function ApiKeysTab() {
             action={<Button onClick={() => setCreating(true)}>New key</Button>}
           />
         ) : (
-          <table className="w-full border-collapse text-[12px]">
+          <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-b border-line text-[10.5px] uppercase tracking-wide text-faint">
+              <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
                 <th className="px-3 py-1.5 text-left font-medium">Key</th>
                 <th className="px-2 py-1.5 text-left font-medium">Can do</th>
                 <th className="w-[70px] px-2 py-1.5 text-right font-medium">Calls</th>
@@ -127,11 +126,11 @@ export function ApiKeysTab() {
                       <span className="font-medium text-ink">{row.name}</span>
                       <Pill kind="plain" value={row.state} tone={STATE_TONE[row.state]} size="sm" />
                     </div>
-                    <div className="mt-0.5 font-mono text-[10.5px] text-faint">
+                    <div className="mt-0.5 font-mono text-xs text-faint">
                       tgs_{row.prefix}_…
                     </div>
                     {row.expires_at && row.state === "live" && (
-                      <div className="mt-0.5 text-[10.5px] text-muted">
+                      <div className="mt-0.5 text-xs text-muted">
                         expires <RelativeTime value={row.expires_at} />
                       </div>
                     )}
@@ -142,20 +141,20 @@ export function ApiKeysTab() {
                         read only — prices, inventory, sales, the live feed
                       </span>
                     ) : (
-                      <span className="font-mono text-[10.5px] text-muted">
+                      <span className="font-mono text-xs text-muted">
                         {row.scopes.join(" · ")}
                       </span>
                     )}
                   </td>
                   <td
                     className={cx(
-                      "px-2 py-2 text-right font-mono text-[11.5px]",
+                      "px-2 py-2 text-right font-mono text-sm",
                       row.calls ? "text-ink" : "text-faint",
                     )}
                   >
                     {row.calls}
                   </td>
-                  <td className="px-2 py-2 text-right text-[11px] text-muted">
+                  <td className="px-2 py-2 text-right text-xs text-muted">
                     {row.last_used_at ? <RelativeTime value={row.last_used_at} /> : "never"}
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -172,15 +171,15 @@ export function ApiKeysTab() {
         )}
       </Panel>
 
-      <Panel title="How another project calls this" icon={<Icon.Guide size={13} {...ICON} />} rise={2}>
-        <div className="flex flex-col gap-2 text-[12px] text-muted">
+      <Panel title="How another project calls this" icon={<Icon.Guide size={13} {...ICON} />}>
+        <div className="flex flex-col gap-2 text-sm text-muted">
           <p>
             Send the key as <code className="rounded bg-sunken px-1 font-mono">Authorization:
             Bearer …</code> or <code className="rounded bg-sunken px-1 font-mono">X-API-Key: …</code>.
             No CSRF header is needed — a key is never sent by accident, which is the whole reason
             that header exists for the browser.
           </p>
-          <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-[11px] leading-relaxed text-ink">
+          <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">
 {`# who pays most for each country, right now
 curl -H "X-API-Key: $TGSELL_KEY" http://127.0.0.1:8765/api/v1/prices/best
 

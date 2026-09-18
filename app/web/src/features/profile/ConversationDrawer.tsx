@@ -34,6 +34,7 @@ import {
   downloadFile,
   problemOf,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 const PAGE = 50;
 
@@ -165,27 +166,27 @@ export function ConversationDrawer({
           >
             {(close) => (
               <div className="py-1">
-                <p className="px-3 pb-1.5 pt-1 text-[10.5px] leading-snug text-faint">
+                <p className="px-3 pb-1.5 pt-1 text-xs leading-snug text-faint">
                   Read live from Telegram, built on the server, kept nowhere. A busy chat takes
                   a moment.
                 </p>
                 <MenuItem
                   icon={<Icon.Document size={13} {...ICON} />}
-                  right={<span className="font-mono text-[10.5px] text-faint">.txt</span>}
+                  right={<span className="font-mono text-xs text-faint">.txt</span>}
                   onClick={() => { close(); downloadFile(api.sellerConversationExportUrl(phone, conversation.id, "txt", 90)); }}
                 >
                   Last 90 days — text
                 </MenuItem>
                 <MenuItem
                   icon={<Icon.Document size={13} {...ICON} />}
-                  right={<span className="font-mono text-[10.5px] text-faint">.json</span>}
+                  right={<span className="font-mono text-xs text-faint">.json</span>}
                   onClick={() => { close(); downloadFile(api.sellerConversationExportUrl(phone, conversation.id, "json", 90)); }}
                 >
                   Last 90 days — JSON
                 </MenuItem>
                 <MenuItem
                   icon={<Icon.Calendar size={13} {...ICON} />}
-                  right={<span className="font-mono text-[10.5px] text-faint">.txt</span>}
+                  right={<span className="font-mono text-xs text-faint">.txt</span>}
                   onClick={() => { close(); downloadFile(api.sellerConversationExportUrl(phone, conversation.id, "txt", 365)); }}
                 >
                   Last year — text
@@ -193,7 +194,7 @@ export function ConversationDrawer({
                 <MenuDivider />
                 <MenuItem
                   icon={<Icon.Download size={13} {...ICON} />}
-                  right={<span className="font-mono text-[10.5px] text-faint">.txt</span>}
+                  right={<span className="font-mono text-xs text-faint">.txt</span>}
                   disabled={rows.length === 0}
                   onClick={() => { close(); downloadChat(conversation, rows); }}
                 >
@@ -275,7 +276,7 @@ export function ConversationDrawer({
           <button
             type="button"
             onClick={jumpToNewest}
-            className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] font-medium text-muted shadow-lg transition hover:text-ink"
+            className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted shadow-lg transition hover:text-ink"
           >
             <Icon.ArrowDown size={12} {...ICON} />
             Jump to newest
@@ -283,7 +284,7 @@ export function ConversationDrawer({
         </div>
       )}
 
-      <p className="sticky bottom-0 border-t border-line bg-surface px-4 py-1.5 text-center text-[10.5px] text-faint">
+      <p className="sticky bottom-0 border-t border-line bg-surface px-4 py-1.5 text-center text-xs text-faint">
         Read live from Telegram. Nothing is saved.
       </p>
     </Drawer>
@@ -370,7 +371,7 @@ function ChatMeta({ conversation }: { conversation: AccountConversation }) {
         <span
           key={index}
           className={cx(
-            "rounded-full px-2 py-0.5 text-[10.5px] font-medium capitalize",
+            "rounded-full px-2 py-0.5 text-xs font-medium capitalize",
             pill.tone === "accent"
               ? "bg-accent/12 text-accent"
               : pill.tone === "bad"
@@ -403,7 +404,7 @@ function lastSeen(value: string): string {
 function Bubble({ message, showSender }: { message: ChatMessage; showSender: boolean }) {
   if (message.service) {
     return (
-      <p className="my-1.5 text-center text-[11px] text-faint">
+      <p className="my-1.5 text-center text-xs text-faint">
         {message.text || "system message"}
       </p>
     );
@@ -413,17 +414,17 @@ function Bubble({ message, showSender }: { message: ChatMessage; showSender: boo
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
       <div
         className={cx(
-          "max-w-[80%] rounded-[16px] px-3.5 py-2 text-[13.5px] leading-relaxed shadow-sm",
+          "max-w-[80%] rounded-[16px] px-3.5 py-2 text-base leading-relaxed shadow-sm",
           mine
             ? "rounded-br-[5px] bg-accent text-accent-ink"
             : "rounded-bl-[5px] bg-sunken text-ink ring-1 ring-line/70",
         )}
       >
         {showSender && (
-          <p className="mb-0.5 text-[11px] font-semibold text-accent">{message.sender}</p>
+          <p className="mb-0.5 text-xs font-semibold text-accent">{message.sender}</p>
         )}
         {message.reply_to !== null && (
-          <p className={cx("mb-0.5 flex items-center gap-1 text-[10.5px]", mine ? "opacity-80" : "text-faint")}>
+          <p className={cx("mb-0.5 flex items-center gap-1 text-xs", mine ? "opacity-80" : "text-faint")}>
             <Icon.Reply size={10} {...ICON} />
             reply
           </p>
@@ -432,7 +433,7 @@ function Bubble({ message, showSender }: { message: ChatMessage; showSender: boo
         {message.text && (
           <p className="whitespace-pre-wrap break-words">{message.text}</p>
         )}
-        <p className={cx("mt-0.5 text-right text-[10px] tabular-nums", mine ? "opacity-75" : "text-faint")}>
+        <p className={cx("mt-0.5 text-right text-2xs tabular-nums", mine ? "opacity-75" : "text-faint")}>
           {clock(message.at)}
           {message.edited ? " · edited" : ""}
         </p>
@@ -457,9 +458,11 @@ const MEDIA: Record<string, { icon: typeof Icon.Photo; label: string }> = {
 function Attachment({ message, mine }: { message: ChatMessage; mine: boolean }) {
   if (message.media === "sticker") {
     return (
-      <p className="mb-0.5 text-[28px] leading-none" title="Sticker">
-        {message.media_label || <Icon.Sticker size={24} {...ICON} />}
-      </p>
+      <Tooltip tip="Sticker">
+        <p className="mb-0.5 text-3xl leading-none">
+          {message.media_label || <Icon.Sticker size={24} {...ICON} />}
+        </p>
+      </Tooltip>
     );
   }
   const kind = MEDIA[message.media] ?? MEDIA.other;
@@ -467,7 +470,7 @@ function Attachment({ message, mine }: { message: ChatMessage; mine: boolean }) 
   return (
     <p
       className={cx(
-        "mb-1 inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-2 py-1 text-[11.5px] font-medium",
+        "mb-1 inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-2 py-1 text-sm font-medium",
         mine ? "bg-white/15" : "bg-surface ring-1 ring-line",
       )}
     >
@@ -479,7 +482,7 @@ function Attachment({ message, mine }: { message: ChatMessage; mine: boolean }) 
 
 function DayLine({ at }: { at: string }) {
   return (
-    <p className="my-2 flex items-center gap-2 text-[10.5px] text-faint">
+    <p className="my-2 flex items-center gap-2 text-xs text-faint">
       <span className="h-px flex-1 bg-line" />
       {dayLabel(at)}
       <span className="h-px flex-1 bg-line" />

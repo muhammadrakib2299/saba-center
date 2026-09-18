@@ -37,6 +37,7 @@ import {
   Modal,
   Pill,
   SearchInput,
+  SecretInput,
   cx,
   inputClass,
   problemOf,
@@ -63,7 +64,6 @@ export function ConnectAccountModal({
   const [loginId, setLoginId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -228,7 +228,7 @@ export function ConnectAccountModal({
       <Steps phase={phase} />
 
       {error && (
-        <p className="mb-4 flex items-start gap-2 rounded-[6px] bg-bad-soft px-3 py-2 text-[12.5px] text-bad">
+        <p className="mb-4 flex items-start gap-2 rounded-[6px] bg-bad-soft px-3 py-2 text-base text-bad">
           <Icon.Alert size={14} className="mt-px shrink-0" />
           <span>{error}</span>
         </p>
@@ -251,7 +251,7 @@ export function ConnectAccountModal({
               type="tel"
               inputMode="tel"
               placeholder="+44 7700 900123"
-              className={cx(inputClass, "h-[38px] font-mono text-[15px] tracking-wide")}
+              className={cx(inputClass, "h-[38px] font-mono text-lg tracking-wide")}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
             />
@@ -259,7 +259,7 @@ export function ConnectAccountModal({
 
           {/* Each item is exactly two flex children — icon, then one span. Letting the
               sentence itself be several children would space its words apart by the gap. */}
-          <ul className="space-y-1.5 rounded-[6px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+          <ul className="space-y-1.5 rounded-[6px] bg-sunken px-3.5 py-3 text-sm leading-relaxed text-muted">
             <li className="flex gap-2">
               <Icon.Info size={13} className="mt-0.5 shrink-0 text-faint" />
               <span>
@@ -304,28 +304,12 @@ export function ConnectAccountModal({
             if (password) submitPassword.mutate();
           }}
         >
+          {/* The app's own secret field — typed blind before, then a toggle of its own here;
+              one control now, so the label, the hint and Caps Lock all reach it (§253). */}
           <Field label="Cloud password" hint={hint ? `Hint: ${hint}` : undefined}>
-            <div className="relative">
-              <input
-                autoFocus
-                type={showPassword ? "text" : "password"}
-                autoComplete="off"
-                className={cx(inputClass, "h-[38px] pr-9")}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-              {/* Typed blind before this — a reveal toggle, works inside the dialog. */}
-              <button
-                type="button"
-                aria-label={showPassword ? "Hide the password" : "Show the password"}
-                onClick={() => setShowPassword((value) => !value)}
-                className="press absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-faint hover:text-ink"
-              >
-                {showPassword ? <Icon.EyeOff size={15} /> : <Icon.Eye size={15} />}
-              </button>
-            </div>
+            <SecretInput autoFocus autoComplete="off" capsHint className="h-[38px]" value={password} onChange={setPassword} />
           </Field>
-          <p className="flex gap-2 rounded-[6px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+          <p className="flex gap-2 rounded-[6px] bg-sunken px-3.5 py-3 text-sm leading-relaxed text-muted">
             <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
             Telegram verifies this without the password itself leaving your machine in a
             readable form. It is not written to the database.
@@ -469,8 +453,8 @@ function FirstSyncProgress({
           {settled && !failures.length ? <Icon.Check size={18} /> : <Icon.Refresh size={17} className="animate-spin" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold text-ink">{name}</p>
-          <p className="text-[12px] text-muted">
+          <p className="truncate text-base font-semibold text-ink">{name}</p>
+          <p className="text-sm text-muted">
             {settled ? "Setup complete." : "Signed in. Setting the account up now."}
           </p>
         </div>
@@ -490,10 +474,10 @@ function FirstSyncProgress({
           return (
             <li key={stage.kind} className="flex items-center gap-2.5 border-b border-line bg-surface px-3.5 py-2.5 last:border-0">
               <StageMark state={state} />
-              <span className={cx("flex-1 text-[12.5px]", state === "waiting" ? "text-faint" : "text-ink")}>
+              <span className={cx("flex-1 text-base", state === "waiting" ? "text-faint" : "text-ink")}>
                 {stage.label}
               </span>
-              <span className={cx("text-[11.5px]", state === "failed" ? "text-bad" : "text-faint")}>
+              <span className={cx("text-sm", state === "failed" ? "text-bad" : "text-faint")}>
                 {state === "done" ? "Done" : state === "running" ? "Working…" : state === "failed" ? "Failed" : "Waiting"}
               </span>
             </li>
@@ -554,7 +538,7 @@ function Steps({ phase }: { phase: Phase }) {
           <li key={step} className="flex flex-1 items-center gap-2">
             <span
               className={cx(
-                "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
                 done
                   ? "bg-good text-good-ink"
                   : active
@@ -566,7 +550,7 @@ function Steps({ phase }: { phase: Phase }) {
             </span>
             <span
               className={cx(
-                "text-[12px] font-medium",
+                "text-sm font-medium",
                 active ? "text-ink" : done ? "text-muted" : "text-faint",
               )}
             >
@@ -610,7 +594,7 @@ function CodeInput({
   };
 
   return (
-    <div className="flex justify-center gap-2.5" onPaste={(event) => {
+    <div role="group" aria-label="Login code" className="flex justify-center gap-2.5" onPaste={(event) => {
       event.preventDefault();
       set(event.clipboardData.getData("text"));
     }}>
@@ -620,6 +604,7 @@ function CodeInput({
           ref={(element) => {
             refs.current[index] = element;
           }}
+          aria-label={`Digit ${index + 1} of ${CODE_LENGTH}`}
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={1}
@@ -637,10 +622,11 @@ function CodeInput({
             }
           }}
           className={cx(
-            "h-[52px] w-[46px] rounded-[6px] border text-center font-mono text-[22px] font-semibold text-ink outline-none transition-colors",
+            "h-[52px] w-[46px] rounded-[6px] border text-center font-mono text-2xl font-semibold text-ink outline-none transition-colors",
             "bg-surface disabled:opacity-60",
             value[index] ? "border-accent" : "border-line-strong",
-            "focus:border-accent",
+            // A filled box already has the accent border, so focus needs a mark of its own.
+            "focus:border-accent focus:shadow-[0_0_0_3px_var(--c-accent-soft)]",
           )}
         />
       ))}
@@ -667,7 +653,7 @@ function Countdown({
   const expired = left !== null && left === 0;
 
   return (
-    <p className="flex items-center justify-center gap-2 text-[12px] text-muted">
+    <p className="flex items-center justify-center gap-2 text-sm text-muted">
       {expired ? (
         <>
           <Icon.Alert size={13} className="text-warn" />
@@ -703,11 +689,11 @@ function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string 
           <Icon.Check size={18} />
         </span>
         <div className="min-w-0">
-          <p className="truncate text-[13px] font-semibold text-good">
+          <p className="truncate text-base font-semibold text-good">
             {login.name || login.phone || phone}
             {login.username && <span className="ml-1.5 font-normal">@{login.username}</span>}
           </p>
-          <p className="text-[12px] text-good">
+          <p className="text-sm text-good">
             Signed in. Prices will be read through this account from now on.
           </p>
         </div>
@@ -988,7 +974,7 @@ export function DialogPicker({
               type="button"
               onClick={() => setKind(option)}
               className={cx(
-                "inline-flex h-[24px] items-center gap-1 rounded-[4px] px-2.5 text-[12px] font-medium capitalize transition-colors",
+                "inline-flex h-[24px] items-center gap-1 rounded-[4px] px-2.5 text-sm font-medium capitalize transition-colors",
                 kind === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
               )}
             >
@@ -1014,7 +1000,7 @@ export function DialogPicker({
       </div>
 
       {!live && (
-        <p className="flex items-center gap-1.5 text-[11px] text-faint">
+        <p className="flex items-center gap-1.5 text-xs text-faint">
           <Icon.History size={11} />
           From this account's chat list on record, re-read every hour. Nothing was dialled to
           draw this.
@@ -1024,7 +1010,7 @@ export function DialogPicker({
       {recognized.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-accent/30 bg-accent-soft px-3 py-2">
           <Icon.Check size={15} className="shrink-0 text-accent" />
-          <p className="text-[12px] text-ink">
+          <p className="text-sm text-ink">
             Recognised <strong className="font-semibold">{recognized.length}</strong> from your
             buyers
             {(() => {
@@ -1092,13 +1078,13 @@ export function DialogPicker({
                   </span>
 
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-medium text-ink">
+                    <p className="truncate text-base font-medium text-ink">
                       {dialog.title}
                       {dialog.verified && (
                         <Icon.Check size={11} className="ml-1 inline text-accent" />
                       )}
                     </p>
-                    <p className="truncate text-[11px] text-faint">
+                    <p className="truncate text-xs text-faint">
                       {dialog.username ? `@${dialog.username}` : `id ${dialog.peer_id}`}
                       {dialog.participants ? ` · ${dialog.participants.toLocaleString()} members` : ""}
                     </p>
@@ -1126,6 +1112,7 @@ export function DialogPicker({
                   {needsBuyer && !already && (
                     <div className="w-[160px] shrink-0">
                       <select
+                        aria-label={`The buyer behind ${dialog.title || "this chat"}`}
                         value={chosen}
                         onChange={(event) =>
                           setBuyerFor((current) => ({
@@ -1173,7 +1160,7 @@ export function DialogPicker({
         )}
       </div>
 
-      <p className="flex gap-2 text-[11.5px] leading-relaxed text-muted">
+      <p className="flex gap-2 text-sm leading-relaxed text-muted">
         <Icon.Info size={13} className="mt-px shrink-0 text-faint" />
         The buyer bots and price channels the app already knows are linked on their own every
         time this account is scanned — only a new one needs adding here. A buyer added here

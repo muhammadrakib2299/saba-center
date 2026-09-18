@@ -148,6 +148,7 @@ two days. A standing item leaves when it is fixed, on its page.*
 | `EmptyState` / `ErrorState` | One sentence, one action; the error variant carries the `code` and "copy diagnostics". |
 | `ConfirmDestructive` | Red header, plain-language consequence, the count, a scrollable list of exactly what is affected, type-to-confirm above the threshold. |
 | `StaleBadge` | Verification older than N days (**B5**). |
+| `Tooltip` | The one tooltip (§251). Opens 400ms after the pointer arrives and at once on keyboard focus; stays while the pointer crosses into it; Escape closes it before any dialog behind it; a tap toggles it on a touch screen. Describes its trigger (`aria-describedby`); where the tip is the trigger's *name*, the name is an `aria-label` and the tip does not repeat it. A disabled button with a tip is `aria-disabled`, so its reason stays reachable. No native `title` anywhere. |
 | `Modal` / `Drawer` / `Dropdown` | **Portalled to the body** (2026-09-05, §157). Rendered in place, a `position: fixed` overlay is positioned and clipped by whatever ancestor carries a transform or `overflow: hidden` — and every panel animates in with one. The account page's claim dialog opened inside its own card and was never seen. |
 
 ## 4. Screens
@@ -2071,6 +2072,12 @@ range.
 
 
 - Labels above inputs, one column, grouped, help text under the field.
+- **A field is wired, not wrapped (§253).** `Field` gives its control the label as its name and
+  nothing else, the help text (or the error) as its description, and on an error
+  `aria-invalid`, which every box built on `inputClass` draws as the bad border and ring; the
+  error is announced as it appears. A set of checkboxes under one label is a named group. A
+  control with no visible label — a table's row box, a filter — still has a name: a placeholder
+  is not one, because it goes at the first keystroke.
 - Validation on blur; submit disabled only while a request is in flight.
 - Errors inline and specific, from the API's `errors[]` ("Pattern is not a valid regex:
   unbalanced parenthesis at position 12").
@@ -2170,10 +2177,22 @@ Acceptance criteria, not polish. Every screen implements all eight.
 
 - Keyboard: `/` focuses search, `j`/`k` move rows, `Enter` opens the drawer, `Esc` closes,
   `Ctrl+Enter` submits. Full tab order; focus trapped in modals and returned on close.
-- Contrast ≥ 4.5:1; state never colour-only.
+- Tabs and segmented controls are one tab stop each; ← → (and Home/End) move the choice (§252).
+  A menu opens on its first item — ↓ or ↑ on its trigger opens it too — and ↑ ↓ Home End and a
+  typed letter move between items; Escape, Tab or a choice hand the focus back to the trigger. A
+  disabled item is still reached, and does nothing. A dropdown that is not a menu is a labelled
+  dialog that takes the focus. A control that appears on hover also appears on focus, and is
+  always shown on a touch screen.
+- Contrast ≥ 4.5:1, every text token on every surface, both themes — measured (§10); text is
+  never dimmed with opacity. State never colour-only.
+- Type on one named scale, nothing under 10px (§10). A value too long for its row wraps; it is
+  not cut.
 - Dark mode from tokens — the operator works at night.
 - Phones, prices and ids are selectable and copyable everywhere.
 - Relative timestamps with the absolute value in a tooltip.
+- Tooltips reach the keyboard and a touch screen as well as the pointer (§3, `Tooltip`). A fact
+  stated only in a tooltip, outside a table row, sits on something focusable; a disabled
+  button keeps its place in the tab order so its reason can be read.
 - The tab title carries live progress (`(12/18) Selling — TG Sell`), so a backgrounded window
   still reports.
 
@@ -2263,6 +2282,16 @@ closed (`info`). Contrast is ≥ 4.5:1 for every text-on-surface pair in both th
 and the strong tones now carry their own ink tokens (`good-ink`, `warn-ink`, `bad-ink`) so a
 tick on a green disc is dark on the light green of the night theme instead of white at 2:1.
 
+**Contrast, measured again on 2026-09-18 (§249) — the sentence above had one exception.**
+`--c-faint`, the ink for hints and meta, measured 2.9–3.4:1 by day and 3.8–4.4:1 by night, on
+395 uses. It is `#5c6a62` by day and `#7f8f83` by night now, and `--c-muted` went one step deeper
+by day (`#46574c`) so the three inks stay three steps. All 52 pairs a theme — every text token on
+app, surface, raised and sunken, each tone on its own tint, each filled ink on its fill, the rail
+— are at least 4.5:1; the table and the weakest pairs are in the comment above the tokens in
+`styles.css`. Six places dimmed text with `opacity` (read notices, an inactive buyer, a filter
+chip's label, two hints on the accent tint, a live count) and fell to 2.4–3.8:1 however good the
+token was; they say the same thing with the inks now. **Text is never dimmed with opacity.**
+
 **The type is IBM Plex — both halves.** Plex Sans for words, Plex Mono for every figure: phone
 numbers, money, counts, ids, ages, the login code, the headline number of every tile. The two
 were drawn together, so a number beside a name does not change voice, and in this app the
@@ -2270,6 +2299,26 @@ numbers *are* the words. The mono's dotted zero settles `0` against `O` in a pho
 glance. The sans is the variable cut with a width axis, and column headings are set at 92% so a
 ten-column table keeps its headings on one line without dropping a size. Both are bundled
 (`@fontsource`), never fetched. The body stays 13px; the density rules in §1 are unchanged.
+
+**The sizes are a scale, and the steps have names (§250, 2026-09-18).** There are eleven, in
+pixels, in `@theme`: `text-2xs` 10 for stamps and badge counts, `xs` 11 for meta, `sm` 12 for
+labels, small controls and table headings, `base` 13 for body, controls and every page and panel
+title, `md` 14 for a dialog's title, then 16, 18, 22, 26 for the figure on a tile, 32 for the
+login code and 40 for the lock screen's clock. Before it there were 712 sizes written by hand on
+23 values, some only half a pixel apart, and 120 of them under 11px. **Nothing is set under 10px,
+and nothing is set by hand.** A size that moved could push text over the edge of its box, so a
+check compares every screen's clipped text with the build before (`check-clipped.mjs`). It found
+one row pushed over, on a buyer card at 1280px, and three more on the same card that had always
+been cut. A `Row` now wraps a value that does not fit instead of cutting it, and each fact in
+the value holds together.
+
+**Nothing moves because a page opened (§254).** Motion answers something: a menu, a dialog or a
+drawer opening, a toast, a tooltip, the selection bar, a chart asked for another range, a price
+move or a finished pair arriving in a live list. A screen opening is not an event, so panels,
+tiles and charts are drawn still — every panel of every page used to rise, and the Dashboard
+played twenty-two entrances each visit. What changes after a screen has opened may move; a chart
+tells the two apart by the screen's clock, which the shell winds on every change of screen.
+`Panel`'s `rise` remains, asked for, for a screen with one moment worth staging; none has one.
 
 **States are stamped.** A `Pill` is a stamp: the mono, upper case, letterspaced, on a flat tint
 with 4px corners — `SELLABLE`, `VERIFIED`, `EXIT NOT WORKING`. It reads as a mark put on the row,

@@ -61,6 +61,7 @@ import { Pagination } from "../../components/table";
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 import { ConversationDrawer } from "./ConversationDrawer";
 import { EditSellerModal, SellerAvatar } from "./ProfilePage";
+import { Tooltip } from "../../components/tooltip";
 
 type Tab = "overview" | "conversations" | "history" | "dialogs";
 
@@ -312,14 +313,14 @@ export function AccountDetailPage() {
                 type="button"
                 onClick={() => setTab(entry.value)}
                 className={cx(
-                  "press relative flex h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-[12.5px] font-medium",
+                  "press relative flex h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-base font-medium",
                   active ? "text-ink" : "text-muted hover:text-ink",
                 )}
               >
                 <span className={active ? "text-accent" : "text-faint"}>{entry.icon}</span>
                 {entry.label}
                 {"count" in entry && entry.count ? (
-                  <span className={cx("rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums", active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral")}>
+                  <span className={cx("rounded-full px-1.5 text-xs font-semibold tabular-nums", active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral")}>
                     {entry.count}
                   </span>
                 ) : null}
@@ -378,7 +379,6 @@ export function AccountDetailPage() {
               title="Bots, channels and groups this account can reach"
               hint="Add a bot as a buyer, or attach a channel as one buyer's price feed"
               icon={<Icon.Link size={13} {...ICON} />}
-              rise={1}
               fill
               className={FLUSH}
             >
@@ -477,20 +477,20 @@ function OverviewTab({
     // web page, and the 12px of app colour between each card and the rail was the only thing
     // separating this page from the window it lives in.
     <div className="flex flex-col">
-      <Panel bodyClassName="p-4" rise={1} className={SECTION}>
+      <Panel bodyClassName="p-4" className={SECTION}>
         <div className="flex flex-wrap items-center gap-4">
           <SellerAvatar seller={seller} size={64} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="truncate text-[16px] font-semibold text-ink">{seller.label || seller.phone_masked}</p>
+              <p className="truncate text-lg font-semibold text-ink">{seller.label || seller.phone_masked}</p>
               <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state] ?? "neutral"} value={seller.state.replace(/_/g, " ")} />
             </div>
-            <p className="mt-0.5 text-[12.5px] text-muted">
+            <p className="mt-0.5 text-base text-muted">
               {seller.username ? `@${seller.username}` : "no username"}
               <span className="font-mono text-faint"> · {seller.phone_masked}</span>
               {seller.telegram_user_id ? <span className="font-mono text-faint"> · id {seller.telegram_user_id}</span> : null}
             </p>
-            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
               <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 font-medium ring-1 ring-line">
                 <Icon.Prices size={10} {...ICON} />
                 {ROLE_LABEL[seller.role] ?? seller.role}
@@ -517,7 +517,6 @@ function OverviewTab({
         <Panel
           title="Health"
           icon={<Icon.Verify size={13} {...ICON} />}
-          rise={2}
           // `border-x-0` zeroes the width, not the colour, so restoring the right edge at
           // `lg` needs no colour utility — `.panel`'s own `1px solid var(--c-line)` is
           // still there underneath.
@@ -538,10 +537,12 @@ function OverviewTab({
               the total behind it for anyone who wants it. */}
           <Row label="Unread">
             {seller.dialogs.unread_chats ? (
-              <span title={`${(seller.dialogs.unread ?? 0).toLocaleString()} messages in total`}>
-                {seller.dialogs.unread_chats.toLocaleString()}{" "}
-                {seller.dialogs.unread_chats === 1 ? "chat" : "chats"}
-              </span>
+              <Tooltip tip={`${(seller.dialogs.unread ?? 0).toLocaleString()} messages in total`} focusable>
+                <span>
+                  {seller.dialogs.unread_chats.toLocaleString()}{" "}
+                  {seller.dialogs.unread_chats === 1 ? "chat" : "chats"}
+                </span>
+              </Tooltip>
             ) : (
               <span className="text-faint">none</span>
             )}
@@ -590,30 +591,30 @@ function ChatBreakdown({ seller, onOpen }: { seller: SellerRow; onOpen: (type?: 
   const nothing = facts.every((fact) => !fact.value);
 
   return (
-    <div className="panel rise rise-1 overflow-hidden rounded-none border-x-0 border-t-0 shadow-none">
+    <div className="panel overflow-hidden rounded-none border-x-0 border-t-0 shadow-none">
       <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-5">
         {facts.map((fact) => (
-          <button
-            key={fact.label}
-            type="button"
-            onClick={() => onOpen(fact.type)}
-            className="press group flex items-center gap-2.5 bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-sunken"
-            title={fact.type ? `Open the Conversations tab, showing only ${fact.label.toLowerCase()}` : "Open the Conversations tab"}
-          >
-            <span className="text-faint transition-colors group-hover:text-accent">{fact.icon}</span>
-            <span className="min-w-0">
-              <span className="block font-mono text-[16px] font-semibold leading-none tabular-nums text-ink">
-                {fact.value.toLocaleString()}
+          <Tooltip tip={fact.type ? `Open the Conversations tab, showing only ${fact.label.toLowerCase()}` : "Open the Conversations tab"} key={fact.label}>
+            <button
+              type="button"
+              onClick={() => onOpen(fact.type)}
+              className="press group flex items-center gap-2.5 bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-sunken"
+            >
+              <span className="text-faint transition-colors group-hover:text-accent">{fact.icon}</span>
+              <span className="min-w-0">
+                <span className="block font-mono text-lg font-semibold leading-none tabular-nums text-ink">
+                  {fact.value.toLocaleString()}
+                </span>
+                <span className="mt-1 block text-xs font-medium uppercase tracking-wide text-faint">
+                  {fact.label}
+                </span>
               </span>
-              <span className="mt-1 block text-[10.5px] font-medium uppercase tracking-wide text-faint">
-                {fact.label}
-              </span>
-            </span>
-          </button>
+            </button>
+          </Tooltip>
         ))}
       </div>
       {nothing && (
-        <p className="border-t border-line bg-surface px-3.5 py-2 text-[11.5px] text-muted">
+        <p className="border-t border-line bg-surface px-3.5 py-2 text-sm text-muted">
           This account's chats have not been read yet. The list re-reads itself every hour — or
           press <strong className="font-medium text-ink">Rescan</strong> on the Conversations tab.
         </p>
@@ -679,7 +680,6 @@ function BuyersPanel({
           : undefined
       }
       icon={<Icon.Buyers size={13} {...ICON} />}
-      rise={3}
       className={SECTION}
       busy={buyers.isFetching || history.isFetching}
       bodyClassName={empty ? undefined : "p-0"}
@@ -699,7 +699,7 @@ function BuyersPanel({
       }
       footer={
         history.data && !empty ? (
-          <span className="text-[10.5px] text-faint">
+          <span className="text-xs text-faint">
             {history.data.synced_at ? (
               <>
                 Record brought up to date <RelativeTime value={history.data.synced_at} /> · topped up
@@ -759,8 +759,8 @@ function BuyersPanel({
             <li key={`c${channel.id}`} className="row-hover flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
               <Icon.Megaphone size={14} {...ICON} className="shrink-0 text-faint" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium text-ink">{channel.title || channel.buyer_name}</p>
-                <p className="truncate text-[11px] text-faint">
+                <p className="truncate text-base font-medium text-ink">{channel.title || channel.buyer_name}</p>
+                <p className="truncate text-xs text-faint">
                   prices for {channel.buyer_name} · {channel.posts.toLocaleString()}{" "}
                   {channel.posts === 1 ? "post" : "posts"}
                   {channel.newest_at && (
@@ -771,7 +771,7 @@ function BuyersPanel({
                   )}
                 </p>
               </div>
-              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+              <span className="shrink-0 font-mono text-sm tabular-nums text-muted">
                 {channel.prices.toLocaleString()} {channel.prices === 1 ? "price" : "prices"}
               </span>
             </li>
@@ -804,8 +804,8 @@ function BuyerLine({
     <li className="row-hover flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line px-3 py-2 last:border-0">
       <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
       <div className="min-w-[150px] flex-1">
-        <p className="truncate text-[12.5px] font-medium text-ink">{name}</p>
-        <p className="truncate text-[11px] text-faint">
+        <p className="truncate text-base font-medium text-ink">{name}</p>
+        <p className="truncate text-xs text-faint">
           {handle}
           {record ? (
             <>
@@ -831,7 +831,7 @@ function BuyerLine({
         {record && record.rejected > 0 && <Pill size="sm" kind="plain" tone="bad" value={`${record.rejected} refused`} />}
       </span>
       {countries !== null && (
-        <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+        <span className="shrink-0 font-mono text-sm tabular-nums text-muted">
           {countries > 0 ? `${countries} ${countries === 1 ? "country" : "countries"}` : "no prices yet"}
         </span>
       )}
@@ -964,7 +964,6 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
       title={view === "messages" ? "Buyer conversations" : "Price channel posts"}
       hint={total ? total.toLocaleString() : undefined}
       icon={<Icon.History size={13} {...ICON} />}
-      rise={1}
       fill
       className={FLUSH}
       busy={active.isFetching}
@@ -987,7 +986,8 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
           size="sm"
         />
         <select
-          className="h-[26px] rounded-[6px] border border-line-strong bg-surface px-2 text-[12px] text-ink"
+          aria-label="Messages from"
+          className="h-[26px] rounded-[6px] border border-line-strong bg-surface px-2 text-sm text-ink"
           value={buyer}
           onChange={(event) => { setBuyer(event.target.value); setPage(1); }}
         >
@@ -1006,15 +1006,17 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
         )}
         <SearchInput value={q} onChange={setQ} placeholder="Search the text" className="w-48" />
         {summary.data && (
-          <span className="ml-auto text-[10.5px] text-faint" title="The record is topped up on this clock, and the moment the server reads it this table follows.">
-            {summary.data.synced_at ? (
-              <>
-                Read <RelativeTime value={summary.data.synced_at} /> · every {everyWord(summary.data.every_seconds)}
-              </>
-            ) : (
-              "Not read yet"
-            )}
-          </span>
+          <Tooltip tip="The record is topped up on this clock, and the moment the server reads it this table follows." focusable>
+            <span className="ml-auto text-xs text-faint">
+              {summary.data.synced_at ? (
+                <>
+                  Read <RelativeTime value={summary.data.synced_at} /> · every {everyWord(summary.data.every_seconds)}
+                </>
+              ) : (
+                "Not read yet"
+              )}
+            </span>
+          </Tooltip>
         )}
       </div>
 
@@ -1039,7 +1041,7 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
         />
       ) : view === "messages" ? (
         <div className="scroll-area min-h-0 flex-1">
-          <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 720 }}>
+          <table className="w-full border-collapse text-base" style={{ minWidth: 720 }}>
             <thead className="thead sticky top-0">
               <tr>
                 <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">When</th>
@@ -1058,7 +1060,7 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
         </div>
       ) : (
         <div className="scroll-area min-h-0 flex-1">
-          <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 720 }}>
+          <table className="w-full border-collapse text-base" style={{ minWidth: 720 }}>
             <thead className="thead sticky top-0">
               <tr>
                 <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Posted</th>
@@ -1112,13 +1114,14 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
         <MessageText text={row.text} />
         {row.event_phone && (
           // The number a message is about is a row in Inventory; the link opens it there.
-          <Link
-            to={`/inventory?q=${encodeURIComponent(row.event_phone)}`}
-            className="mt-0.5 block font-mono text-[11px] text-faint hover:text-accent"
-            title="Open this number in Inventory"
-          >
-            +{row.event_phone}
-          </Link>
+          <Tooltip tip="Open this number in Inventory">
+            <Link
+              to={`/inventory?q=${encodeURIComponent(row.event_phone)}`}
+              className="mt-0.5 block font-mono text-xs text-faint hover:text-accent"
+            >
+              +{row.event_phone}
+            </Link>
+          </Tooltip>
         )}
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-muted">
@@ -1135,20 +1138,21 @@ function MessageText({ text }: { text: string }) {
   const long = text.split("\n").length > 6 || text.length > 420;
   if (!long) return <span className="whitespace-pre-wrap break-words text-ink">{text}</span>;
   return (
-    <button
-      type="button"
-      className="press block w-full text-left"
-      onClick={() => setOpen((was) => !was)}
-      title={open ? "Fold this message" : "Show the whole message"}
-    >
-      <span className={cx("block whitespace-pre-wrap break-words text-ink", !open && "line-clamp-6")}>
-        {text}
-      </span>
-      <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-faint hover:text-accent">
-        <Icon.ChevronDown size={10} {...ICON} className={open ? "rotate-180" : undefined} />
-        {open ? "Show less" : "Show the whole message"}
-      </span>
-    </button>
+    <Tooltip tip={open ? "Fold this message" : "Show the whole message"}>
+      <button
+        type="button"
+        className="press block w-full text-left"
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className={cx("block whitespace-pre-wrap break-words text-ink", !open && "line-clamp-6")}>
+          {text}
+        </span>
+        <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-faint hover:text-accent">
+          <Icon.ChevronDown size={10} {...ICON} className={open ? "rotate-180" : undefined} />
+          {open ? "Show less" : "Show the whole message"}
+        </span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -1157,14 +1161,14 @@ function PostRow({ row }: { row: BuyerChannelPostRow }) {
     <tr className="row-hover border-b border-line align-top">
       <td className="whitespace-nowrap px-3 py-2 text-muted"><RelativeTime value={row.posted_at} /></td>
       <td className="px-3 py-2">
-        <span className="block truncate text-ink" style={{ maxWidth: 220 }} title={row.channel_title}>{row.channel_title || row.buyer_name}</span>
-        <span className="block truncate text-[11px] text-faint">{row.buyer_name}</span>
+        <Tooltip tip={row.channel_title}><span className="block truncate text-ink" style={{ maxWidth: 220 }}>{row.channel_title || row.buyer_name}</span></Tooltip>
+        <span className="block truncate text-xs text-faint">{row.buyer_name}</span>
       </td>
       <td className="px-3 py-2">
         {row.quotes.length ? (
           <span className="flex flex-wrap gap-1">
             {row.quotes.map((quote, index) => (
-              <span key={`${quote.country_iso}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-sunken px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-ink ring-1 ring-line">
+              <span key={`${quote.country_iso}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-sunken px-1.5 py-0.5 text-xs font-medium tabular-nums text-ink ring-1 ring-line">
                 {quote.country_iso.toUpperCase()} {money(quote.price_cents)}
                 {quote.capacity === "full" ? <span className="text-warn">full</span> : null}
               </span>
@@ -1175,7 +1179,7 @@ function PostRow({ row }: { row: BuyerChannelPostRow }) {
         )}
       </td>
       <td className="px-3 py-2">
-        <span className="line-clamp-2 whitespace-pre-wrap break-words text-muted" title={row.text}>{row.text}</span>
+        <Tooltip tip={row.text} whenClipped><span className="line-clamp-2 whitespace-pre-wrap break-words text-muted">{row.text}</span></Tooltip>
       </td>
     </tr>
   );
@@ -1267,7 +1271,6 @@ function ConversationsTab({
         title="Conversations"
         hint={total ? total.toLocaleString() : undefined}
         icon={<Icon.MessageSquare size={13} {...ICON} />}
-        rise={1}
         fill
         className={FLUSH}
         busy={conversations.isFetching || running}
@@ -1291,9 +1294,11 @@ function ConversationsTab({
           <Segmented value={type} onChange={setType} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
           <span className="ml-auto flex items-center gap-2">
             {scan.data?.finished_at && !running && (
-              <span className="text-[10.5px] text-faint" title="The chat list is re-read every hour on its own; Rescan reads it now.">
-                Scanned <RelativeTime value={scan.data.finished_at} /> · hourly
-              </span>
+              <Tooltip tip="The chat list is re-read every hour on its own; Rescan reads it now." focusable>
+                <span className="text-xs text-faint">
+                  Scanned <RelativeTime value={scan.data.finished_at} /> · hourly
+                </span>
+              </Tooltip>
             )}
             {(rows.length > 0 || (scan.data?.total_conversations ?? 0) > 0) && (
               <ExportMenu phone={phone} total={scan.data?.total_conversations ?? total} />
@@ -1328,7 +1333,7 @@ function ConversationsTab({
           />
         ) : (
           <div className="scroll-area min-h-0 flex-1">
-            <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 680 }}>
+            <table className="w-full border-collapse text-base" style={{ minWidth: 680 }}>
               <thead className="thead sticky top-0">
                 <tr>
                   <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Chat</th>
@@ -1386,27 +1391,27 @@ function ExportMenu({ phone, total }: { phone: string; total: number }) {
     >
       {(close) => (
         <div className="py-1">
-          <p className="px-3 pb-1.5 pt-1 text-[10.5px] leading-snug text-faint">
+          <p className="px-3 pb-1.5 pt-1 text-xs leading-snug text-faint">
             All {total.toLocaleString()} conversations of the latest scan — names, ids, usernames,
             flags and counts. Never messages.
           </p>
           <MenuItem
             icon={<Icon.Export size={13} {...ICON} />}
-            right={<span className="font-mono text-[10.5px] text-faint">.xlsx</span>}
+            right={<span className="font-mono text-xs text-faint">.xlsx</span>}
             onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "xlsx")); }}
           >
             Excel workbook — a sheet per kind
           </MenuItem>
           <MenuItem
             icon={<Icon.Columns size={13} {...ICON} />}
-            right={<span className="font-mono text-[10.5px] text-faint">.csv</span>}
+            right={<span className="font-mono text-xs text-faint">.csv</span>}
             onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "csv")); }}
           >
             CSV — for another spreadsheet
           </MenuItem>
           <MenuItem
             icon={<Icon.Document size={13} {...ICON} />}
-            right={<span className="font-mono text-[10.5px] text-faint">.json</span>}
+            right={<span className="font-mono text-xs text-faint">.json</span>}
             onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "json")); }}
           >
             JSON — for a program
@@ -1444,7 +1449,7 @@ function ConversationRow({ row, onOpen }: { row: AccountConversation; onOpen: ()
               {row.title || (row.username ? `@${row.username}` : "—")}
             </span>
             {row.username && row.title && (
-              <span className="block truncate text-[11px] text-faint">@{row.username}</span>
+              <span className="block truncate text-xs text-faint">@{row.username}</span>
             )}
           </span>
         </span>
@@ -1459,7 +1464,7 @@ function ConversationRow({ row, onOpen }: { row: AccountConversation; onOpen: ()
       </td>
       <td className="px-3 py-2 text-right font-mono tabular-nums">
         {row.unread_count ? (
-          <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1.5 text-[10.5px] font-semibold text-accent-ink">
+          <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-ink">
             {row.unread_count > 999 ? "999+" : row.unread_count}
           </span>
         ) : (
@@ -1513,7 +1518,6 @@ function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSync
       title="Sync history"
       hint={total ? `${total} ${total === 1 ? "run" : "runs"}` : undefined}
       icon={<Icon.History size={13} {...ICON} />}
-      rise={4}
       className="rounded-none border-0 shadow-none"
       busy={runs.isFetching}
       bodyClassName="p-0"
@@ -1548,7 +1552,7 @@ function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSync
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 640 }}>
+          <table className="w-full border-collapse text-base" style={{ minWidth: 640 }}>
             <thead className="thead sticky top-0">
               <tr>
                 <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">What</th>
@@ -1594,7 +1598,7 @@ function SyncRunRow({ run }: { run: SyncRun }) {
       <td className="px-3 py-2">
         <span className="flex items-center gap-1.5">
           <Pill size="sm" kind="plain" dot tone={tone} value={run.status} />
-          {run.error && <span className="truncate text-[11px] text-bad" title={run.error}>{run.error}</span>}
+          {run.error && <Tooltip tip={run.error} whenClipped><span className="truncate text-xs text-bad">{run.error}</span></Tooltip>}
         </span>
       </td>
       <td className="px-3 py-2 text-right font-mono tabular-nums text-muted">

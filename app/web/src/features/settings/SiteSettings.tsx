@@ -121,8 +121,8 @@ function SectionTitle({
   return (
     <div className="mb-2.5 flex items-baseline gap-2">
       <span className="translate-y-[2px] text-muted">{icon}</span>
-      <h2 className="text-[13px] font-semibold tracking-tight text-ink">{title}</h2>
-      <span className="min-w-0 flex-1 truncate text-[11.5px] text-faint">{hint}</span>
+      <h2 className="text-base font-semibold tracking-tight text-ink">{title}</h2>
+      <span className="min-w-0 flex-1 truncate text-sm text-faint">{hint}</span>
     </div>
   );
 }
@@ -189,7 +189,7 @@ function SaveState({
 }) {
   if (saving) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-muted">
+      <span className="inline-flex items-center gap-1 text-xs text-muted">
         <Icon.Spinner size={10} {...ICON} className="animate-spin" />
         Saving…
       </span>
@@ -197,15 +197,15 @@ function SaveState({
   }
   if (saved) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-good">
+      <span className="inline-flex items-center gap-1 text-xs text-good">
         <Icon.Check size={10} strokeWidth={3} />
         Saved
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] text-faint">
-      <code className="rounded bg-sunken px-1 font-mono text-[10.5px]">{setting.env_var}</code>
+    <span className="inline-flex items-center gap-1.5 text-xs text-faint">
+      <code className="rounded bg-sunken px-1 font-mono text-xs">{setting.env_var}</code>
       {setting.source === "database" ? (
         <>
           <span aria-hidden="true">·</span>
@@ -274,7 +274,7 @@ function SettingSwitch({
           <div className="min-w-0 flex-1">
             <p
               className={cx(
-                "flex items-center gap-2 text-[13px] font-semibold",
+                "flex items-center gap-2 text-base font-semibold",
                 on ? "text-good" : "text-bad",
               )}
             >
@@ -283,7 +283,7 @@ function SettingSwitch({
             </p>
             <p
               className={cx(
-                "mt-1 text-[11.5px] leading-relaxed",
+                "mt-1 text-sm leading-relaxed",
                 on ? "text-good" : "text-bad",
               )}
             >
@@ -300,8 +300,8 @@ function SettingSwitch({
       ) : (
         <div className="flex items-start gap-3 py-2.5">
           <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-medium text-ink">{setting.label}</p>
-            <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">
+            <p className="text-base font-medium text-ink">{setting.label}</p>
+            <p className="mt-0.5 text-sm leading-relaxed text-muted">
               {setting.description}
             </p>
             <div className="mt-1.5">
@@ -389,8 +389,8 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
   return (
     <div className="flex items-start gap-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <p className="text-[12.5px] font-medium text-ink">{setting.label}</p>
-        <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">{setting.description}</p>
+        <p className="text-base font-medium text-ink">{setting.label}</p>
+        <p className="mt-0.5 text-sm leading-relaxed text-muted">{setting.description}</p>
         <div className="mt-1.5">
           <SaveState setting={setting} saving={saving} saved={flash === setting.key} />
         </div>
@@ -424,7 +424,7 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
           )}
         />
         {setting.unit && (
-          <span className="w-[52px] shrink-0 text-[11px] leading-tight text-faint">
+          <span className="w-[52px] shrink-0 text-xs leading-tight text-faint">
             {setting.unit}
           </span>
         )}
@@ -467,7 +467,7 @@ function SafetySection({
         title="Safety"
         hint="what stands between a mistake and an account that cannot be got back"
       />
-      <Panel rise={1} tourId="settings-safety">
+      <Panel tourId="settings-safety">
         <SettingSwitch setting={setting} loading={loading} emphasis />
         <div className="mt-1">
           <Divider />
@@ -497,7 +497,7 @@ function SellingSection({
         title="Selling"
         hint="what happens to an account in the seconds before its number goes to a buyer"
       />
-      <Panel rise={1}>
+      <Panel>
         <SettingSwitch setting={possession} loading={loading} />
         <div className="mt-1">
           <Divider />
@@ -529,7 +529,7 @@ function PricesSection({
         title="Prices and the buyers"
         hint="how often the buyers are read, and how far a price may fall before you hear of it"
       />
-      <Panel rise={1}>
+      <Panel>
         <SettingNumber setting={channels} loading={loading} />
         <Divider />
         <SettingNumber setting={bots} loading={loading} />
@@ -537,7 +537,7 @@ function PricesSection({
         <SettingNumber setting={record} loading={loading} />
         <Divider />
         <SettingNumber setting={drop} loading={loading} />
-        <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+        <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
           <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
           A channel post is live and a bot answer is the buyer's whole list, so the two paces
           are different on purpose; the buyers' chats are the record that verifies a sale or
@@ -573,7 +573,7 @@ function DiagnosticsSection() {
         hint="what the machine says about itself — read, never set"
       />
       <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="This installation" icon={<Icon.Monitor size={13} {...ICON} />} rise={1}>
+        <Panel title="This installation" icon={<Icon.Monitor size={13} {...ICON} />}>
           {!data ? (
             <SkeletonText lines={4} />
           ) : (
@@ -594,7 +594,7 @@ function DiagnosticsSection() {
               <Row label="Database">
                 {bytes(data.db_size_bytes)}
                 {data.schema_revision && (
-                  <span className="ml-2 font-mono text-[11px] text-faint">{data.schema_revision}</span>
+                  <span className="ml-2 font-mono text-xs text-faint">{data.schema_revision}</span>
                 )}
               </Row>
               <Row label="Disk free">
@@ -603,22 +603,22 @@ function DiagnosticsSection() {
                 </span>
               </Row>
               <Row label="Version">
-                <span className="font-mono text-[11.5px]">{data.version}</span>
+                <span className="font-mono text-sm">{data.version}</span>
                 {data.telegram_fake && <span className="ml-2 text-warn">in-memory Telegram</span>}
               </Row>
             </>
           )}
         </Panel>
-        <Panel title="Copies on disk" icon={<Icon.Download size={13} {...ICON} />} rise={2}>
+        <Panel title="Copies on disk" icon={<Icon.Download size={13} {...ICON} />}>
           {!backups.data ? (
             <SkeletonText lines={3} />
           ) : backups.data.length === 0 ? (
-            <p className="text-[12px] text-warn">No backup on this machine yet.</p>
+            <p className="text-sm text-warn">No backup on this machine yet.</p>
           ) : (
-            <ul className="space-y-1 text-[12px]">
+            <ul className="space-y-1 text-sm">
               {backups.data.slice(0, 6).map((file) => (
                 <li key={file.name} className="flex items-baseline justify-between gap-3">
-                  <span className="truncate font-mono text-[11.5px] text-ink">{file.name}</span>
+                  <span className="truncate font-mono text-sm text-ink">{file.name}</span>
                   <span className="shrink-0 text-muted">
                     {bytes(file.bytes)} · <RelativeTime value={file.at} />
                   </span>
@@ -629,10 +629,10 @@ function DiagnosticsSection() {
               )}
             </ul>
           )}
-          <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
+          <p className="mt-2.5 text-sm leading-relaxed text-muted">
             Restoring is a command, not a button — a restore over a live database is the one
             move this page will not offer:{" "}
-            <code className="rounded bg-sunken px-1 font-mono text-[11px]">
+            <code className="rounded bg-sunken px-1 font-mono text-xs">
               tgsell backup --restore data/backups/&lt;file&gt; --to scratch/app.db
             </code>
           </p>
@@ -666,14 +666,14 @@ function SecuritySection({
         hint="who can open this app, for how long, and what a wrong password costs"
       />
       <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="Sign-in" icon={<Icon.SignIn size={13} {...ICON} />} rise={1}>
+        <Panel title="Sign-in" icon={<Icon.SignIn size={13} {...ICON} />}>
           <SettingNumber setting={lockAfter} loading={loading} />
           <Divider />
           <SettingNumber setting={lockFor} loading={loading} />
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
           <Divider />
-          <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+          <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
             <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
             Two-factor authentication is per person now, and lives on each person's own account
             page.{" "}
@@ -687,10 +687,10 @@ function SecuritySection({
             .
           </p>
         </Panel>
-        <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />} rise={2}>
+        <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />}>
           <SettingNumber setting={ttl} loading={loading} />
           <Divider />
-          <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+          <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
             <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
             The vault key and the kookeey credentials are not settings and never appear on
             this page. They live in <code className="rounded bg-sunken px-1 font-mono">.env</code>{" "}
@@ -732,7 +732,7 @@ function BackupSection({
         hint="the copy that exists when this machine does not"
       />
       <div className="grid gap-3 lg:grid-cols-2">
-        <Panel rise={1}>
+        <Panel>
           <SettingSwitch setting={daily} loading={loading} />
           <Divider />
           <SettingNumber setting={keep} loading={loading} />
@@ -740,7 +740,7 @@ function BackupSection({
           <SettingNumber setting={retention} loading={loading} />
         </Panel>
 
-        <Panel title="Run one now" icon={<Icon.Download size={13} {...ICON} />} rise={2}>
+        <Panel title="Run one now" icon={<Icon.Download size={13} {...ICON} />}>
           <Row label="Last backup">
             {backupJob?.last_run ? (
               <RelativeTime value={backupJob.last_run} />
@@ -755,15 +755,15 @@ function BackupSection({
               <span className="text-muted">daily</span>
             )}
           </Row>
-          <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
+          <p className="mt-2.5 text-sm leading-relaxed text-muted">
             Writes an encrypted database snapshot and vault archive into{" "}
-            <code className="rounded bg-sunken px-1 py-0.5 font-mono text-[11px]">
+            <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs">
               data/backups
             </code>
             . It needs the vault unlocked — a backup taken while locked would be plaintext, so it
             is skipped and reported instead.
           </p>
-          <p className="mt-2 flex items-start gap-1.5 rounded-[6px] bg-warn-soft px-2.5 py-2 text-[11.5px] leading-relaxed text-warn">
+          <p className="mt-2 flex items-start gap-1.5 rounded-[6px] bg-warn-soft px-2.5 py-2 text-sm leading-relaxed text-warn">
             <Icon.Alert size={12} {...ICON} className="mt-px shrink-0" />
             The result is a full copy of every credential you hold. Encrypt it, or move it off
             this machine.

@@ -45,6 +45,7 @@ import {
   useTicker,
 } from "../../components/ui";
 import { ExitsPanel, useDeadExits } from "./Exits";
+import { Tooltip } from "../../components/tooltip";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -268,9 +269,11 @@ export function ActivityPage() {
          in less room. "How long ago" is still one hover away, where a rough answer is all
          anybody wants it for. The day only appears when the row is not from today. */
       render: (row) => (
-        <span className="font-mono tabular-nums text-muted" title={new Date(row.at).toLocaleString()}>
-          {whenWords(row.at)}
-        </span>
+        <Tooltip tip={new Date(row.at).toLocaleString()}>
+          <span className="font-mono tabular-nums text-muted">
+            {whenWords(row.at)}
+          </span>
+        </Tooltip>
       ),
     },
     {
@@ -283,10 +286,12 @@ export function ActivityPage() {
       render: (row) => {
         const { tone, icon: Glyph } = toneFor(row.action);
         return (
-          <span className="flex items-center gap-1.5" title={row.action}>
-            <Glyph size={13} {...ICON} className="shrink-0 text-faint" />
-            <Pill value={actionWords(row.action)} kind="plain" tone={tone} />
-          </span>
+          <Tooltip tip={row.action}>
+            <span className="flex items-center gap-1.5">
+              <Glyph size={13} {...ICON} className="shrink-0 text-faint" />
+              <Pill value={actionWords(row.action)} kind="plain" tone={tone} />
+            </span>
+          </Tooltip>
         );
       },
     },
@@ -315,9 +320,11 @@ export function ActivityPage() {
         if (!row.entity_id) return <span className="text-faint">—</span>;
         if (row.entity_type === "buyer")
           return (
-            <span className="truncate text-muted" title={row.entity_id}>
-              {buyerName.get(row.entity_id) ?? row.entity_id}
-            </span>
+            <Tooltip tip={row.entity_id}>
+              <span className="truncate text-muted">
+                {buyerName.get(row.entity_id) ?? row.entity_id}
+              </span>
+            </Tooltip>
           );
         if (/^\d+$/.test(row.entity_id) && row.entity_id.length < 7)
           return <span className="font-mono tabular-nums text-muted">#{row.entity_id}</span>;
@@ -331,9 +338,11 @@ export function ActivityPage() {
       filter: "select",
       value: (row) => row.actor,
       render: (row) => (
-        <span className="truncate text-muted" title={row.actor}>
-          {actorWords(row.actor)}
-        </span>
+        <Tooltip tip={row.actor}>
+          <span className="truncate text-muted">
+            {actorWords(row.actor)}
+          </span>
+        </Tooltip>
       ),
       hideBelow: "md",
     },
@@ -405,6 +414,7 @@ export function ActivityPage() {
                 `w-full`, and two width utilities on one element is a coin toss. */}
             <div className="w-[136px]">
               <select
+                aria-label="What the events are about"
                 value={filters.entity_type ?? ""}
                 onChange={(event) => {
                   setFilters({ ...filters, entity_type: event.target.value });
@@ -449,7 +459,7 @@ export function ActivityPage() {
                 Clear
               </Button>
             )}
-            <span className="ml-auto text-[11px] text-faint">
+            <span className="ml-auto text-xs text-faint">
               Append-only · written with the change it describes
             </span>
           </>
@@ -458,7 +468,7 @@ export function ActivityPage() {
       />
 
       <PageFill>
-        <Panel fill bodyClassName="p-0" rise={1}>
+        <Panel fill bodyClassName="p-0">
           <Tabs
             value={tab}
             onChange={setTab}
@@ -616,7 +626,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         </div>
 
         {event.note && (
-          <p className="rounded-[6px] bg-sunken px-3 py-2 text-[12px] leading-relaxed text-ink">
+          <p className="rounded-[6px] bg-sunken px-3 py-2 text-sm leading-relaxed text-ink">
             {event.note}
           </p>
         )}
@@ -624,7 +634,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         <Payload title="Before" value={event.before} />
         <Payload title="After" value={event.after} />
 
-        <p className="flex gap-2 text-[11px] leading-relaxed text-muted">
+        <p className="flex gap-2 text-xs leading-relaxed text-muted">
           <Icon.Info size={12} {...ICON} className="mt-px shrink-0 text-faint" />
           Written in the same transaction as the change itself. If this row exists, the change
           happened; if it does not, the change did not.
@@ -638,10 +648,10 @@ function Payload({ title, value }: { title: string; value: Record<string, unknow
   if (!value || Object.keys(value).length === 0) return null;
   return (
     <div>
-      <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+      <p className="mb-1 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
         {title}
       </p>
-      <pre className="scroll-area max-h-52 rounded-[6px] border border-line bg-sunken p-2.5 font-mono text-[11px] leading-relaxed text-ink">
+      <pre className="scroll-area max-h-52 rounded-[6px] border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>

@@ -20,7 +20,7 @@
  * the session says this browser may act.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -39,6 +39,7 @@ import {
   Banner,
   BrandMark,
   Button,
+  markScreenOpened,
   ConfirmDialog,
   Dropdown,
   Footer,
@@ -71,6 +72,7 @@ import { AccountDetailPage } from "./features/profile/AccountDetailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { SalesPage } from "./features/sales/SalesPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { Tooltip } from "./components/tooltip";
 
 type NavItem = {
   to: string;
@@ -177,6 +179,12 @@ function Shell() {
   useReturnAfterUnlock();
   const navigate = useNavigate();
   const location = useLocation();
+  // Wound during render, before any chart of the new screen asks whether it is opening (§254).
+  const screen = useRef(location.pathname);
+  if (screen.current !== location.pathname) {
+    screen.current = location.pathname;
+    markScreenOpened();
+  }
   const queryClient = useQueryClient();
   const tour = useTour();
   const { theme, setTheme } = useTheme();
@@ -431,17 +439,18 @@ function Shell() {
   const tools = useMemo(
     () => ({
       lead: onDashboard ? (
-        <button
-          type="button"
-          onClick={() => setPalette(true)}
-          title="Search or jump anywhere (Ctrl+K)"
-          data-tour="search"
-          className="press hidden h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-[12px] text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
-        >
-          <Icon.Search size={13} {...ICON} />
-          <span className="w-[200px] text-left">Search or jump…</span>
-          <Kbd>Ctrl K</Kbd>
-        </button>
+        <Tooltip tip="Search or jump anywhere (Ctrl+K)">
+          <button
+            type="button"
+            onClick={() => setPalette(true)}
+            data-tour="search"
+            className="press hidden h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-sm text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
+          >
+            <Icon.Search size={13} {...ICON} />
+            <span className="w-[200px] text-left">Search or jump…</span>
+            <Kbd>Ctrl K</Kbd>
+          </button>
+        </Tooltip>
       ) : null,
       // The right is the state of the machine, worst-first: the guard, then help, then the
       // bell.
@@ -644,21 +653,22 @@ function SafeModeIndicator() {
     : "Safe mode is OFF — a live run can sign accounts out, and that cannot be undone. Open Site Settings.";
 
   return (
-    <button
-      type="button"
-      onClick={() => navigate("/settings?tab=site")}
-      title={label}
-      aria-label={label}
-      data-tour="safe-mode"
-      className={cx(
-        "press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px]",
-        on
-          ? "text-good hover:bg-good-soft"
-          : "border border-warn bg-warn-soft text-warn",
-      )}
-    >
-      {on ? <Icon.Secure size={16} {...ICON} /> : <Icon.Insecure size={16} {...ICON} />}
-    </button>
+    <Tooltip tip={label} describes={false}>
+      <button
+        type="button"
+        onClick={() => navigate("/settings?tab=site")}
+        aria-label={label}
+        data-tour="safe-mode"
+        className={cx(
+          "press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px]",
+          on
+            ? "text-good hover:bg-good-soft"
+            : "border border-warn bg-warn-soft text-warn",
+        )}
+      >
+        {on ? <Icon.Secure size={16} {...ICON} /> : <Icon.Insecure size={16} {...ICON} />}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -736,8 +746,8 @@ function Sidebar({
           <BrandMark />
           {!collapsed && canToggle && (
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-semibold leading-tight text-rail-ink">TG Sell</p>
-              <p className="truncate font-mono text-[9.5px] uppercase leading-tight tracking-[0.1em] text-rail-muted">
+              <p className="truncate text-base font-semibold leading-tight text-rail-ink">TG Sell</p>
+              <p className="truncate font-mono text-2xs uppercase leading-tight tracking-[0.1em] text-rail-muted">
                 Automations
               </p>
             </div>
@@ -751,7 +761,7 @@ function Sidebar({
             {collapsed ? (
               index > 0 && <div className="mx-2 mb-2 border-t border-rail-line" />
             ) : (
-              <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-rail-muted">
+              <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted">
                 {group.label}
               </p>
             )}
@@ -913,57 +923,63 @@ function NavRow({
   const reach = collapsed ? 8 : 10;
   return (
     <li>
-      <NavLink
-        to={item.to}
-        title={collapsed ? item.label : undefined}
-        data-tour={`nav-${item.to.slice(1)}`}
-        style={({ isActive }) =>
-          isActive ? { marginRight: -reach, paddingRight: collapsed ? reach : 10 } : undefined
-        }
-        className={({ isActive }) =>
-          cx(
-            "press relative flex h-[34px] items-center gap-2.5 text-[12.5px] font-medium",
-            collapsed ? "justify-center px-0" : "px-2.5",
-            isActive
-              ? "tab"
-              : "rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
-          )
-        }
-      >
-        {({ isActive }) => (
-          <>
-            <item.icon
-              size={16}
-              {...ICON}
-              className={cx("shrink-0", isActive ? "text-accent" : "")}
-            />
-            {!collapsed && <span className="truncate">{item.label}</span>}
-            {!collapsed && badge > 0 && (
-              <span
-                title={badgeTitle || undefined}
-                className={cx(
-                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-semibold tabular-nums",
-                  isActive
-                    ? "bg-sunken text-muted ring-1 ring-line"
-                    : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
-                )}
-              >
-                {badge > 99 ? "99+" : badge}
-              </span>
-            )}
-            {collapsed && badge > 0 && (
-              <span
-                title={badgeTitle || undefined}
-                className={cx(
-                  "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-accent ring-2",
-                  isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
-                )}
-                aria-hidden="true"
+      {/* Collapsed, the link is an icon: the label is its name, said by `aria-label`, and the
+          tooltip is the same word on screen. */}
+      <Tooltip tip={collapsed ? item.label : undefined} describes={false}>
+        <NavLink
+          to={item.to}
+          aria-label={collapsed ? item.label : undefined}
+          data-tour={`nav-${item.to.slice(1)}`}
+          style={({ isActive }) =>
+            isActive ? { marginRight: -reach, paddingRight: collapsed ? reach : 10 } : undefined
+          }
+          className={({ isActive }) =>
+            cx(
+              "press relative flex h-[34px] items-center gap-2.5 text-base font-medium",
+              collapsed ? "justify-center px-0" : "px-2.5",
+              isActive
+                ? "tab"
+                : "rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
+            )
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <item.icon
+                size={16}
+                {...ICON}
+                className={cx("shrink-0", isActive ? "text-accent" : "")}
               />
-            )}
-          </>
-        )}
-      </NavLink>
+              {!collapsed && <span className="truncate">{item.label}</span>}
+              {!collapsed && badge > 0 && (
+                <Tooltip tip={badgeTitle || undefined}>
+                  <span
+                    className={cx(
+                      "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-xs font-semibold tabular-nums",
+                      isActive
+                        ? "bg-sunken text-muted ring-1 ring-line"
+                        : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
+                    )}
+                  >
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                </Tooltip>
+              )}
+              {collapsed && badge > 0 && (
+                <Tooltip tip={badgeTitle || undefined}>
+                  <span
+                    className={cx(
+                      "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-accent ring-2",
+                      isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
+                    )}
+                    aria-hidden="true"
+                  />
+                </Tooltip>
+              )}
+            </>
+          )}
+        </NavLink>
+      </Tooltip>
     </li>
   );
 }
@@ -1110,19 +1126,21 @@ function StatusBar() {
   return (
     <Footer
       left={
-        <span className="flex items-center gap-1.5" title="This session is private to your machine.">
-          <Icon.Secure size={11} {...ICON} className="text-good" />
-          <span className="text-muted">
-            {data?.user ? (
-              <>
-                Signed in as <span className="text-ink">{data.user.username}</span> ·{" "}
-                {ROLE_LABEL[data.user.role]}
-              </>
-            ) : (
-              "Private session"
-            )}
+        <Tooltip tip="This session is private to your machine." focusable>
+          <span className="flex items-center gap-1.5">
+            <Icon.Secure size={11} {...ICON} className="text-good" />
+            <span className="text-muted">
+              {data?.user ? (
+                <>
+                  Signed in as <span className="text-ink">{data.user.username}</span> ·{" "}
+                  {ROLE_LABEL[data.user.role]}
+                </>
+              ) : (
+                "Private session"
+              )}
+            </span>
           </span>
-        </span>
+        </Tooltip>
       }
       right={
         parts.length > 0 ? (

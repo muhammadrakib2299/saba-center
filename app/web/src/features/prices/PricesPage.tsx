@@ -54,6 +54,7 @@ import {
 } from "../../components/ui";
 import { BuyerPriceList } from "./BuyerPriceList";
 import { LiveDot, PricePulse } from "./PricePulse";
+import { Tooltip } from "../../components/tooltip";
 
 type MatrixRow = {
   iso: string;
@@ -295,7 +296,7 @@ export function PricesPage() {
       value: (row) => row.best,
       render: (row) =>
         row.bestBuyer ? (
-          <span className="flex items-baseline gap-1.5 text-[12px]">
+          <span className="flex items-baseline gap-1.5 text-sm">
             {/* The buyer's name, not its key. This printed `row.bestBuyer` straight, which
                 is the column in the database — so the cell read `tg_get2` two columns
                 along from a heading that reads *TG GET*, and `newone` beside *NewOne
@@ -373,7 +374,7 @@ export function PricesPage() {
         tools={
           <>
             <LiveDot state={live} />
-            <span className="text-[11.5px] text-muted">
+            <span className="text-sm text-muted">
               Freshness per buyer — refresh one, or paste a list the app could not reach:
             </span>
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -419,9 +420,8 @@ export function PricesPage() {
           <Panel
             title="No Telegram account is connected"
             icon={<Icon.Alert size={13} {...ICON} />}
-            rise={1}
           >
-            <p className="text-[12px] leading-relaxed text-muted">
+            <p className="text-sm leading-relaxed text-muted">
               Prices are read through your own Telegram account — that is how the hourly sync and
               the refresh button work. Until one is connected they can only be pasted in by hand.
             </p>
@@ -458,7 +458,6 @@ export function PricesPage() {
              operator actually uses. The floor is about seven rows; below that the window
              scrolls, which is the right thing to give up. */
           className="min-h-[400px] flex-1"
-          rise={1}
           busy={prices.isFetching}
           tourId="prices-matrix"
           >
@@ -571,7 +570,7 @@ export function PricesPage() {
           <Field label="The buyer's reply, verbatim">
             <textarea
               autoFocus
-              className={cx(inputClass, "h-52 resize-y py-2 font-mono text-[11.5px] leading-5")}
+              className={cx(inputClass, "h-52 resize-y py-2 font-mono text-sm leading-5")}
               value={text}
               onChange={(event) => setText(event.target.value)}
               placeholder={"🇺🇿+998–UZ: 0.40$\n🇰🇬+996–KG: 0.80$ → Full\n+7 | 🇷🇺 | Russia | x25 | 1.4$"}
@@ -579,7 +578,7 @@ export function PricesPage() {
           </Field>
 
           {result && (
-            <div className="mt-3 rounded-[6px] border border-line bg-sunken p-2.5 text-[12px]">
+            <div className="mt-3 rounded-[6px] border border-line bg-sunken p-2.5 text-sm">
               <p className="text-ink">
                 <strong className="font-mono tabular-nums">{String(result.parsed)}</strong> read ·{" "}
                 <strong className="font-mono tabular-nums">{String(result.updated)}</strong> changed ·{" "}
@@ -591,7 +590,7 @@ export function PricesPage() {
                     {(result.unparsed as string[]).length} line(s) could not be read — the old
                     prices were kept:
                   </p>
-                  <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-muted">
+                  <ul className="mt-1 space-y-0.5 font-mono text-xs text-muted">
                     {(result.unparsed as string[]).slice(0, 8).map((line) => (
                       <li key={line} className="truncate">
                         {line}
@@ -631,46 +630,56 @@ function BuyerChip({
   const hasCommand = !!buyer.commands?.prices;
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-[6px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-[11.5px]">
+    <span className="inline-flex items-center gap-1 rounded-[6px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-sm">
       {/* The name is the way in. It was a label on a chip whose only controls were *ask
           again* and *paste* — and the chip is where the operator already looks to find out
           how fresh a buyer is, so it is where they would look to find out what it pays. */}
-      <button
-        type="button"
-        onClick={onOpen}
-        title={`What ${buyer.display_name} pays, everywhere`}
-        className="press rounded px-0.5 font-medium text-ink hover:text-accent"
-      >
-        {buyer.display_name}
-      </button>
+      <Tooltip tip={`What ${buyer.display_name} pays, everywhere`}>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="press rounded px-0.5 font-medium text-ink hover:text-accent"
+        >
+          {buyer.display_name}
+        </button>
+      </Tooltip>
       <Age seconds={age} />
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={!connected || !hasCommand || refreshing}
-        title={
+      {/* Named by what they do; the tooltip adds why, when the ask cannot be made. Their
+          `title` was the only name these two icons had, so the name is said here. */}
+      <Tooltip
+        tip={
           !connected
             ? "Connect a Telegram account first"
             : !hasCommand
               ? "No price command configured for this buyer"
               : `Ask ${buyer.display_name} now`
         }
-        className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+        describes={!connected || !hasCommand}
       >
-        {refreshing ? (
-          <Icon.Spinner size={11} {...ICON} className="animate-spin" />
-        ) : (
-          <Icon.Refresh size={11} {...ICON} />
-        )}
-      </button>
-      <button
-        type="button"
-        onClick={onPaste}
-        title={`Paste a price list for ${buyer.display_name}`}
-        className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink"
-      >
-        <Icon.Copy size={11} {...ICON} />
-      </button>
+        <button
+          type="button"
+          aria-label={`Ask ${buyer.display_name} now`}
+          onClick={onRefresh}
+          disabled={!connected || !hasCommand || refreshing}
+          className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {refreshing ? (
+            <Icon.Spinner size={11} {...ICON} className="animate-spin" />
+          ) : (
+            <Icon.Refresh size={11} {...ICON} />
+          )}
+        </button>
+      </Tooltip>
+      <Tooltip tip={`Paste a price list for ${buyer.display_name}`} describes={false}>
+        <button
+          type="button"
+          aria-label={`Paste a price list for ${buyer.display_name}`}
+          onClick={onPaste}
+          className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink"
+        >
+          <Icon.Copy size={11} {...ICON} />
+        </button>
+      </Tooltip>
     </span>
   );
 }
@@ -688,9 +697,11 @@ function PriceCell({
   if (row.price_cents <= 0) {
     // A zero is a parse failure wearing a number (TODO §130): say so rather than price it.
     return (
-      <span className="text-[11px] text-faint" title={row.raw_line ?? "the line could not be read"}>
-        unreadable
-      </span>
+      <Tooltip tip={row.raw_line ?? "the line could not be read"}>
+        <span className="text-xs text-faint">
+          unreadable
+        </span>
+      </Tooltip>
     );
   }
 
@@ -706,9 +717,7 @@ function PriceCell({
   const shut = row.capacity === "full" || closed;
 
   return (
-    <span
-      className="inline-flex items-center justify-end gap-1"
-      title={
+    <Tooltip tip={
         [
           closed ? "You closed this country for this buyer; only you reopen it" : null,
           row.raw_line,
@@ -717,42 +726,46 @@ function PriceCell({
         ]
           .filter(Boolean)
           .join(" · ") || undefined
-      }
-    >
-      {row.qty_wanted !== null && !shut && (
-        <span className="rounded bg-accent-soft px-1 text-[10px] font-semibold font-mono tabular-nums text-accent">
-          ×{row.qty_wanted}
-        </span>
-      )}
-      {ageSeconds > 6 * 3600 && !shut && <Age seconds={ageSeconds} />}
-      {change && !shut && (
+      }>
+      <span
+        className="inline-flex items-center justify-end gap-1"
+      >
+        {row.qty_wanted !== null && !shut && (
+          <span className="rounded bg-accent-soft px-1 text-2xs font-semibold font-mono tabular-nums text-accent">
+            ×{row.qty_wanted}
+          </span>
+        )}
+        {ageSeconds > 6 * 3600 && !shut && <Age seconds={ageSeconds} />}
+        {change && !shut && (
+          <Tooltip tip={`${money(change.from_cents)} → ${money(change.to_cents)} · ${new Date(change.at).toLocaleString()}`}>
+            <span
+              className={cx(
+                "text-2xs font-semibold",
+                change.direction === "up" ? "text-good" : "text-bad",
+              )}
+            >
+              {change.direction === "up" ? "▲" : "▼"}
+            </span>
+          </Tooltip>
+        )}
         <span
           className={cx(
-            "text-[10px] font-semibold",
-            change.direction === "up" ? "text-good" : "text-bad",
+            "font-mono tabular-nums",
+            shut && "text-faint line-through",
+            !shut && isBest && "font-semibold text-good",
+            !shut && !isBest && "text-ink",
           )}
-          title={`${money(change.from_cents)} → ${money(change.to_cents)} · ${new Date(change.at).toLocaleString()}`}
         >
-          {change.direction === "up" ? "▲" : "▼"}
+          {money(row.price_cents)}
         </span>
-      )}
-      <span
-        className={cx(
-          "font-mono tabular-nums",
-          shut && "text-faint line-through",
-          !shut && isBest && "font-semibold text-good",
-          !shut && !isBest && "text-ink",
+        {closed ? (
+          <span className="text-2xs font-semibold uppercase text-bad">closed by you</span>
+        ) : (
+          row.capacity === "full" && (
+            <span className="text-2xs font-semibold uppercase text-faint">full</span>
+          )
         )}
-      >
-        {money(row.price_cents)}
       </span>
-      {closed ? (
-        <span className="text-[9.5px] font-semibold uppercase text-bad">closed by you</span>
-      ) : (
-        row.capacity === "full" && (
-          <span className="text-[9.5px] font-semibold uppercase text-faint">full</span>
-        )
-      )}
-    </span>
+    </Tooltip>
   );
 }

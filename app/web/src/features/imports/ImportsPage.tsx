@@ -90,7 +90,6 @@ export function ImportsPage() {
             hint={
               run.stage === "source" ? "see what a folder holds before you take it" : undefined
             }
-            rise={1}
             tourId="import-form"
             bodyClassName="p-0"
             className="shrink-0"
@@ -99,7 +98,7 @@ export function ImportsPage() {
                 <button
                   type="button"
                   onClick={run.reset}
-                  className="press inline-flex h-[26px] items-center gap-1 rounded-[6px] px-2 text-[11.5px] text-muted hover:bg-sunken hover:text-ink"
+                  className="press inline-flex h-[26px] items-center gap-1 rounded-[6px] px-2 text-sm text-muted hover:bg-sunken hover:text-ink"
                 >
                   <Icon.Reset size={11} {...ICON} />
                   Start over
@@ -126,7 +125,7 @@ export function ImportsPage() {
               flex column now: the tab bar takes its 37px, the table takes the rest, and the
               scrollbar belongs to the table.
               8 rows × 42px + a 38px header + a 31px totals row + a 44px bar + the 37px tabs. */}
-          <Panel bodyClassName="flex min-h-0 flex-col p-0" rise={2} className="min-h-[490px] flex-1">
+          <Panel bodyClassName="flex min-h-0 flex-col p-0" className="min-h-[490px] flex-1">
             {/* One list, not two.
                 *Dead & broken* stood beside History and held two unrelated populations under
                 one word. Most of it was **numbers** Telegram refused — and it showed them as

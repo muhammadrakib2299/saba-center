@@ -47,6 +47,7 @@ import {
   problemDetail,
   type QuarantineGroup,
 } from "./vocabulary";
+import { Tooltip } from "../../components/tooltip";
 
 export function QuarantinePanel({
   query,
@@ -128,9 +129,9 @@ export function QuarantinePanel({
       value: (row) => row.phoneMasked ?? row.files[0],
       render: (row) =>
         row.phoneMasked ? (
-          <span className="font-mono text-[11px] text-ink">{row.phoneMasked}</span>
+          <span className="font-mono text-xs text-ink">{row.phoneMasked}</span>
         ) : (
-          <span className="font-mono text-[11px] text-faint">no number</span>
+          <span className="font-mono text-xs text-faint">no number</span>
         ),
     },
     {
@@ -169,15 +170,17 @@ export function QuarantinePanel({
       hideBelow: "lg",
       value: (row) => row.files.join(" "),
       render: (row) => (
-        <span className="truncate font-mono text-[10.5px] text-faint" title={row.files.join("\n")}>
-          {/* One number, both halves of its pair. Two rows for one event was the whole
-              confusion; naming the extensions keeps the detail without the second row. */}
-          {row.files.length === 1
-            ? row.files[0]
-            : `${row.files.length} files · ${row.files
-                .map((name) => name.slice(name.lastIndexOf(".")))
-                .join(" ")}`}
-        </span>
+        <Tooltip tip={row.files.join("\n")}>
+          <span className="truncate font-mono text-xs text-faint">
+            {/* One number, both halves of its pair. Two rows for one event was the whole
+                confusion; naming the extensions keeps the detail without the second row. */}
+            {row.files.length === 1
+              ? row.files[0]
+              : `${row.files.length} files · ${row.files
+                  .map((name) => name.slice(name.lastIndexOf(".")))
+                  .join(" ")}`}
+          </span>
+        </Tooltip>
       ),
     },
     {
@@ -210,14 +213,16 @@ export function QuarantinePanel({
       sortable: true,
       value: (row) => row.createdAt,
       render: (row) => (
-        <span className="flex flex-col leading-tight" title={new Date(row.createdAt).toLocaleString()}>
-          <span className="text-ink">{dayLabel(row.createdAt)}</span>
-          <span className="text-[10.5px] text-faint">
-            <span className="font-mono tabular-nums">{timeLabel(row.createdAt)}</span>
-            {" · "}
-            <RelativeTime value={row.createdAt} />
+        <Tooltip tip={new Date(row.createdAt).toLocaleString()}>
+          <span className="flex flex-col leading-tight">
+            <span className="text-ink">{dayLabel(row.createdAt)}</span>
+            <span className="text-xs text-faint">
+              <span className="font-mono tabular-nums">{timeLabel(row.createdAt)}</span>
+              {" · "}
+              <RelativeTime value={row.createdAt} />
+            </span>
           </span>
-        </span>
+        </Tooltip>
       ),
     },
   ];

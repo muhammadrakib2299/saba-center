@@ -67,12 +67,25 @@ function resolveColor(color: string): string {
   return match ? cssVar(match[1]) || "#888" : color;
 }
 
-function themed() {
+/** Room above and below the lines for the move markers — an arrow and its price, about 46px
+ *  each way — as a share of the pane's height.
+ *
+ *  It was a fixed 14%: 33px on the Prices page's 260px chart, so the price over a fall from the
+ *  week's high (an arrow drawn *above* the line) was cut off by the top of the pane, and the one
+ *  under a rise from the low by the time axis. A share has to follow the height to stay a
+ *  number of pixels. */
+function scaleMargins(height: number) {
+  const share = height > 0 ? Math.min(0.3, 46 / height) : 0.14;
+  return { top: Math.max(0.14, share), bottom: Math.max(0.14, share) };
+}
+
+function themed(height = 0) {
   return {
     layout: {
       background: { type: ColorType.Solid, color: "transparent" },
       textColor: cssVar("--c-muted") || "#666",
-      fontSize: 11,
+      // The canvas takes a number, so the step is read from the scale like the colours are.
+      fontSize: parseFloat(cssVar("--text-xs")) || 11,
       fontFamily: getComputedStyle(document.body).fontFamily,
       attributionLogo: false,
     },
@@ -93,7 +106,7 @@ function themed() {
     },
     rightPriceScale: {
       borderColor: cssVar("--c-line") || "#ddd",
-      scaleMargins: { top: 0.14, bottom: 0.14 },
+      scaleMargins: scaleMargins(height),
     },
     timeScale: {
       borderColor: cssVar("--c-line") || "#ddd",
@@ -108,16 +121,24 @@ const seconds = (ms: number) => Math.floor(ms / 1000) as UTCTimestamp;
 
 /** The points the line is drawn through: every move, and a carried-forward point on each grid
  *  step between moves, so the crosshair has a value to name on any day rather than only on
- *  the days a price moved. Strictly ascending, one per second. */
+ *  the days a price moved. Strictly ascending, one per second.
+ *
+ *  `shared` is every other line's moves as well. Each line needs a point at every moment any line
+ *  moved: the chart's time scale is one list of moments for all its lines, and a marker placed at
+ *  a moment its own line has no point for is drawn against the wrong line — or, where no line has
+ *  one, off the top of the pane. With two buyers on one country, every arrow sat on the line added
+ *  last, and a fall on the other line printed its price above the chart. */
 function densify(
   points: { t: number; value: number }[],
   from: number,
   to: number,
   stepMs: number,
+  shared: Iterable<number> = [],
 ): { time: UTCTimestamp; value: number }[] {
   const sorted = [...points].sort((a, b) => a.t - b.t);
   if (!sorted.length) return [];
   const times = new Set<number>(sorted.map((p) => seconds(p.t)));
+  for (const time of shared) times.add(time);
   for (let t = from; t <= to; t += stepMs) times.add(seconds(t));
   times.add(seconds(to));
   const out: { time: UTCTimestamp; value: number }[] = [];
@@ -188,7 +209,7 @@ export function PriceChart({
     if (!el) return;
     const chart = createChart(el, {
       autoSize: true,
-      ...themed(),
+      ...themed(el.clientHeight),
       localization: {
         priceFormatter: (price: number) => money(Math.round(price)),
         timeFormatter: (time: Time) =>
@@ -236,7 +257,7 @@ export function PriceChart({
 
     // The theme is a canvas repaint here, not a CSS cascade.
     const repaint = () => {
-      chart.applyOptions(themed());
+      chart.applyOptions(themed(el.clientHeight));
       for (const entry of entries.current.values()) {
         const color = resolveColor(entry.color);
         entry.line.applyOptions({ color, priceLineColor: color });
@@ -246,8 +267,14 @@ export function PriceChart({
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", repaint);
+    // The marker room is in pixels, so it is re-measured whenever the pane's height moves.
+    const resized = new ResizeObserver(() =>
+      chart.applyOptions({ rightPriceScale: { scaleMargins: scaleMargins(el.clientHeight) } }),
+    );
+    resized.observe(el);
 
     return () => {
+      resized.disconnect();
       media.removeEventListener("change", repaint);
       observer.disconnect();
       chart.unsubscribeCrosshairMove(onMove);
@@ -273,6 +300,8 @@ export function PriceChart({
     const bad = cssVar("--c-bad") || "#b8232f";
     const span = Math.max(1, to - from);
     const step = span <= 48 * 3_600_000 ? 3_600_000 : 86_400_000;
+    const shared = new Set<number>();
+    for (const entry of series) for (const point of entry.points) shared.add(seconds(point.t));
     for (const entry of series) {
       const color = resolveColor(entry.color);
       let current = entries.current.get(entry.key);
@@ -296,7 +325,7 @@ export function PriceChart({
         current.color = entry.color;
         current.line.applyOptions({ color, priceLineColor: color, title: entry.label });
       }
-      current.line.setData(densify(entry.points, from, to, step));
+      current.line.setData(densify(entry.points, from, to, step, shared));
       current.markers.setMarkers(markersOf(entry.points, from, good, bad));
     }
   }, [series, from, to]);
@@ -310,7 +339,7 @@ export function PriceChart({
       <div ref={host} className="absolute inset-0" />
       {tip && (
         <div
-          className="pop pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-[11px] leading-tight"
+          className="pop pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs leading-tight"
           style={{
             left: tip.x > (host.current?.clientWidth ?? 0) - 160 ? undefined : tip.x + 12,
             right: tip.x > (host.current?.clientWidth ?? 0) - 160 ? (host.current?.clientWidth ?? 0) - tip.x + 12 : undefined,

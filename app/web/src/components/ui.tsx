@@ -10,15 +10,21 @@
  *   page gutter     16px (px-4)        gap between panels   12px (gap-3)
  *   topbar          56px               panel header         38px
  *   control height  30px (md)          table row            36px / 30px compact
- *   page title      15px semibold      panel title          13px semibold
- *   body            13px               meta                 11px, sentence case
+ *   page title      13px semibold      panel title          13px semibold  (text-base)
+ *   body            13px (text-base)   meta                 11px (text-xs), sentence case
+ *
+ * Type is set on the named scale in `styles.css` — `text-2xs` 10px through `text-5xl` 40px —
+ * and never by hand. This header said the page title was 15px for a long time after it was
+ * 13.5px; a scale with names is the only kind that stays true.
  *
  * Colours are flat tokens from `styles.css`. No alpha, no gradients.
  */
 
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -34,6 +40,7 @@ import { cx } from "./cx";
 import { Flag } from "./flag";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
+import { Tooltip } from "./tooltip";
 
 export { cx };
 
@@ -102,13 +109,13 @@ export function PageHeader({
               floating alone at the left edge of an unlabelled bar has nothing to be *beside*.
               The title is what makes the row read as this page's own, so it is back.
               It stays the document's `h1` either way: a screen reader has no rail to look at. */}
-          <h1 className="shrink-0 text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
+          <h1 className="shrink-0 text-base font-semibold tracking-[-0.01em] text-ink">
             {title}
           </h1>
           {/* Only the connected-account page draws anything here now: a breadcrumb. */}
           {subtitle && (
             <div className="min-w-0">
-              <p className="truncate text-[12.5px] leading-tight text-muted">{subtitle}</p>
+              <p className="truncate text-base leading-tight text-muted">{subtitle}</p>
             </div>
           )}
           {lead}
@@ -180,7 +187,7 @@ export function PageFill({
 /** The status strip at the bottom of the window. Always visible, never scrolls. */
 export function Footer({ left, right }: { left?: ReactNode; right?: ReactNode }) {
   return (
-    <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-4 text-[11px] text-muted">
+    <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-4 text-xs text-muted">
       {/* The bar is a fixed 26px. Without `nowrap` the left group wrapped to a second line
           inside it and spilled over the right group — two overlapping strings at 390px. */}
       <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
@@ -231,7 +238,9 @@ export function Panel({
   fill?: boolean;
   /** Scroll the body internally. Implied by `fill` for tables. */
   scroll?: boolean;
-  /** Stagger index, so a row of panels arrives left to right. */
+  /** An entrance, asked for (§254). A panel is drawn still: every panel of every page rose on
+   *  every visit, which is motion by default, not motion that means anything. A screen that has
+   *  one moment worth staging may stage it; the number staggers a row of them. No screen does. */
   rise?: 1 | 2 | 3 | 4;
   /** Anchor for the site tour. */
   tourId?: string;
@@ -246,7 +255,6 @@ export function Panel({
         "panel flex min-w-0 flex-col overflow-hidden",
         fill && "h-full min-h-0",
         rise && `rise rise-${rise}`,
-        !rise && "rise",
         className,
       )}
     >
@@ -263,12 +271,9 @@ export function Panel({
                 ratio, not an amount — a title with no hint beside it is still the only
                 thing that can give, so it still truncates rather than overflowing. */}
             {title && (
-              <h2
-                className="shrink-[0.001] truncate text-[13px] font-semibold text-ink"
-                title={typeof title === "string" ? title : undefined}
-              >
-                {title}
-              </h2>
+              <Tooltip tip={typeof title === "string" ? title : undefined} whenClipped>
+                <h2 className="shrink-[0.001] truncate text-base font-semibold text-ink">{title}</h2>
+              </Tooltip>
             )}
             {state.busy && !state.loading && (
               <Icon.Spinner
@@ -279,12 +284,9 @@ export function Panel({
               />
             )}
             {hint && (
-              <span
-                className="min-w-0 truncate text-[11px] text-faint"
-                title={typeof hint === "string" ? hint : undefined}
-              >
-                {hint}
-              </span>
+              <Tooltip tip={typeof hint === "string" ? hint : undefined} whenClipped>
+                <span className="min-w-0 truncate text-xs text-faint">{hint}</span>
+              </Tooltip>
             )}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
@@ -308,7 +310,7 @@ export function Panel({
       </div>
 
       {footer && (
-        <div className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-[11px] text-muted">
+        <div className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
           {footer}
         </div>
       )}
@@ -361,30 +363,64 @@ export function Split({
 /* ======================================================================== tabs */
 
 /** Sections of one screen, so a long page becomes a short one. */
+/** Where an arrow key goes in a row of `count` things from `index`: ← → (and ↑ ↓ in a vertical
+ *  row) step and wrap, Home and End jump to the ends. `null` for any other key. */
+function arrowTo(key: string, index: number, count: number, direction: "horizontal" | "both"): number | null {
+  const back = key === "ArrowLeft" || (direction === "both" && key === "ArrowUp");
+  const on = key === "ArrowRight" || (direction === "both" && key === "ArrowDown");
+  if (on) return (index + 1) % count;
+  if (back) return (index - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+/** A row of tabs (§252): a `tablist` of `tab`s, one tab stop for the row, ← → Home End to move
+ *  between them, and the tab the arrows land on is the one shown. */
 export function Tabs<T extends string>({
   tabs,
   value,
   onChange,
   right,
+  label,
 }: {
   tabs: { value: T; label: string; icon?: ReactNode; count?: number }[];
   value: T;
   onChange: (next: T) => void;
   right?: ReactNode;
+  /** What the tabs choose between, when the page does not already say it. */
+  label?: string;
 }) {
+  const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const current = tabs.some((tab) => tab.value === value) ? value : tabs[0]?.value;
+  const onKey = (event: React.KeyboardEvent, index: number) => {
+    const next = arrowTo(event.key, index, tabs.length, "horizontal");
+    if (next === null) return;
+    event.preventDefault();
+    const tab = tabs[next];
+    onChange(tab.value);
+    buttons.current.get(tab.value)?.focus();
+  };
   return (
     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line">
-      <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto scroll-x px-1">
-        {tabs.map((tab) => {
+      <div role="tablist" aria-label={label} className="flex min-w-0 items-center gap-0.5 overflow-x-auto scroll-x px-1">
+        {tabs.map((tab, index) => {
           const active = tab.value === value;
           return (
             <button
               key={tab.value}
+              ref={(node) => {
+                if (node) buttons.current.set(tab.value, node);
+                else buttons.current.delete(tab.value);
+              }}
               type="button"
+              role="tab"
+              aria-selected={active}
+              tabIndex={tab.value === current ? 0 : -1}
               onClick={() => onChange(tab.value)}
-              aria-current={active}
+              onKeyDown={(event) => onKey(event, index)}
               className={cx(
-                "press relative flex h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] font-medium",
+                "press relative flex h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-base font-medium",
                 active ? "text-ink" : "text-muted hover:text-ink",
               )}
             >
@@ -393,7 +429,7 @@ export function Tabs<T extends string>({
               {tab.count !== undefined && tab.count > 0 && (
                 <span
                   className={cx(
-                    "rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums",
+                    "rounded-full px-1.5 text-xs font-semibold tabular-nums",
                     active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
                   )}
                 >
@@ -458,7 +494,7 @@ export function Stat({
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="truncate pt-0.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">
+        <span className="truncate pt-0.5 font-mono text-xs font-medium uppercase tracking-[0.08em] text-muted">
           {label}
         </span>
         {icon && (
@@ -472,30 +508,31 @@ export function Stat({
         <div className="mt-2 h-6 w-20 rounded shimmer" />
       ) : (
         <div className="mt-1.5 flex items-baseline gap-1.5">
-          <p className={cx("font-mono text-[26px] font-medium leading-none tabular-nums", toneText)}>
+          <p className={cx("font-mono text-3xl font-medium leading-none tabular-nums", toneText)}>
             {value}
           </p>
           {delta && delta.value !== 0 && (
-            <span
-              className={cx(
-                "flex items-center gap-0.5 text-[11px] font-semibold",
-                delta.value > 0 ? "text-good" : "text-bad",
-              )}
-              title={delta.label}
-            >
-              {delta.value > 0 ? (
-                <Icon.Up size={11} {...ICON} />
-              ) : (
-                <Icon.Down size={11} {...ICON} />
-              )}
-              {Math.abs(delta.value)}%
-            </span>
+            <Tooltip tip={delta.label} focusable>
+              <span
+                className={cx(
+                  "flex items-center gap-0.5 text-xs font-semibold",
+                  delta.value > 0 ? "text-good" : "text-bad",
+                )}
+              >
+                {delta.value > 0 ? (
+                  <Icon.Up size={11} {...ICON} />
+                ) : (
+                  <Icon.Down size={11} {...ICON} />
+                )}
+                {Math.abs(delta.value)}%
+              </span>
+            </Tooltip>
           )}
         </div>
       )}
 
       {sub && !loading && (
-        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted">{sub}</p>
+        <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted">{sub}</p>
       )}
 
       {breakdown && !loading && breakdown.length > 0 && (
@@ -503,7 +540,7 @@ export function Stat({
           {breakdown.map((line) => (
             <li
               key={line.label}
-              className="flex items-baseline justify-between gap-2 text-[11px]"
+              className="flex items-baseline justify-between gap-2 text-xs"
             >
               <span className="truncate text-faint">{line.label}</span>
               <span
@@ -535,7 +572,7 @@ export function Stat({
      twenty pixels below the three carrying a breakdown, and the five figures in the
      Dashboard's headline row were on three different baselines. An explicit flex column
      is the one display in which a button lays its children out normally. */
-  const base = "panel rise flex flex-col px-3.5 py-3 text-left";
+  const base = "panel flex flex-col px-3.5 py-3 text-left";
   return onClick ? (
     <button
       type="button"
@@ -582,7 +619,7 @@ export function Banner({
   return (
     <div
       className={cx(
-        "flex h-[30px] shrink-0 items-center gap-2 border-b border-line px-4 text-[11.5px]",
+        "flex h-[30px] shrink-0 items-center gap-2 border-b border-line px-4 text-sm",
         styles,
       )}
       role="status"
@@ -647,7 +684,7 @@ export function Callout({
     <div
       className={cx(
         "flex items-start gap-2.5 rounded-[7px]",
-        compact ? "px-2.5 py-2 text-[11.5px]" : "px-3 py-2.5 text-[12px]",
+        compact ? "px-2.5 py-2 text-sm" : "px-3 py-2.5 text-sm",
         styles,
         className,
       )}
@@ -688,9 +725,9 @@ export function FilterChips({
       {chips.map((chip) => (
         <span
           key={chip.key}
-          className="inline-flex h-[26px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft pl-2.5 pr-1 text-[11.5px] text-accent"
+          className="inline-flex h-[26px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft pl-2.5 pr-1 text-sm text-accent"
         >
-          {chip.label && <span className="opacity-70">{chip.label}</span>}
+          {chip.label && <span>{chip.label}</span>}
           <span className="font-semibold">{chip.value}</span>
           <button
             type="button"
@@ -707,7 +744,7 @@ export function FilterChips({
         <button
           type="button"
           onClick={onClear}
-          className="press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-[11.5px] text-muted hover:text-bad"
+          className="press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-sm text-muted hover:text-bad"
         >
           <Icon.X size={11} {...ICON} />
           Clear all
@@ -740,7 +777,7 @@ export function IdentityCell({
       {mark !== undefined && (
         <span
           className={cx(
-            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] font-mono text-[10px] font-semibold uppercase",
+            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] font-mono text-2xs font-semibold uppercase",
             TONES[tone],
           )}
         >
@@ -750,7 +787,7 @@ export function IdentityCell({
       <span className="min-w-0">
         <span className="block truncate leading-tight text-ink">{primary}</span>
         {secondary && (
-          <span className="block truncate text-[11px] leading-tight text-faint">{secondary}</span>
+          <span className="block truncate text-xs leading-tight text-faint">{secondary}</span>
         )}
       </span>
     </span>
@@ -827,7 +864,7 @@ export function CopyValue({ value, mono = true }: { value: string; mono?: boolea
   const { copied, copy } = useCopy();
   return (
     <span className="group inline-flex min-w-0 items-center gap-1">
-      <span className={cx("truncate", mono && "font-mono text-[11.5px]")}>{value}</span>
+      <span className={cx("truncate", mono && "font-mono text-sm")}>{value}</span>
       <button
         type="button"
         aria-label="Copy"
@@ -836,7 +873,10 @@ export function CopyValue({ value, mono = true }: { value: string; mono?: boolea
           copy(value);
         }}
         className={cx(
+          // Out of sight until the value is hovered — or the button itself has the keyboard's
+          // focus, or the screen has no hover at all (§252).
           "press shrink-0 rounded p-0.5 text-faint hover:text-ink group-hover:opacity-100",
+          "focus-visible:opacity-100 pointer-coarse:opacity-100",
           copied ? "opacity-100" : "opacity-0",
         )}
       >
@@ -958,17 +998,18 @@ export function Pill({
     tone ?? (kind === "liveness" ? LIVENESS_TONE[value] : AVAILABILITY_TONE[value]) ?? "neutral";
   // A stamp, not a badge (`.stamp` in styles.css): the state is a mark put on the row.
   return (
-    <span
-      title={title}
-      className={cx(
-        "stamp inline-flex items-center gap-1.5 whitespace-nowrap leading-none",
-        size === "sm" ? "h-[17px] px-1.5 text-[9.5px]" : "h-[20px] px-[7px] text-[10px]",
-        TONES[resolved],
-      )}
-    >
-      {dot && <span className="h-[6px] w-[6px] rounded-full bg-current" />}
-      {kind === "availability" ? (AVAILABILITY_LABEL[value] ?? value.replace(/_/g, " ")) : value.replace(/_/g, " ")}
-    </span>
+    <Tooltip tip={title}>
+      <span
+        className={cx(
+          "stamp inline-flex items-center gap-1.5 whitespace-nowrap leading-none",
+          size === "sm" ? "h-[17px] px-1.5 text-2xs" : "h-[20px] px-[7px] text-2xs",
+          TONES[resolved],
+        )}
+      >
+        {dot && <span className="h-[6px] w-[6px] rounded-full bg-current" />}
+        {kind === "availability" ? (AVAILABILITY_LABEL[value] ?? value.replace(/_/g, " ")) : value.replace(/_/g, " ")}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -976,7 +1017,7 @@ export function Count({ value, tone = "neutral" }: { value: number; tone?: Tone 
   return (
     <span
       className={cx(
-        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums",
+        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums",
         TONES[tone],
       )}
     >
@@ -1033,22 +1074,23 @@ export function PhoneCell({
 
   return (
     <span className="group inline-flex items-center gap-1">
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          setRevealed((value) => !value);
-        }}
-        /* Forced open, the toggle has nothing to toggle — so it does not offer to. It stays
-           a button rather than becoming a span because the click must still be swallowed:
-           a bare span here would open the row drawer under it. */
-        title={forceReveal ? undefined : revealed ? "Hide" : "Reveal for 10 seconds"}
-        className="press font-mono text-[12px] tabular-nums text-ink hover:text-accent"
-      >
-        {shown ? spacedNumber(phone, dial) : masked}
-      </button>
+      {/* Forced open, the toggle has nothing to toggle — so it does not offer to. It stays a
+          button rather than becoming a span because the click must still be swallowed: a bare
+          span here would open the row drawer under it. */}
+      <Tooltip tip={forceReveal ? undefined : revealed ? "Hide" : "Reveal for 10 seconds"}>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            setRevealed((value) => !value);
+          }}
+          className="press font-mono text-sm tabular-nums text-ink hover:text-accent"
+        >
+          {shown ? spacedNumber(phone, dial) : masked}
+        </button>
+      </Tooltip>
       {copy && (
-        <span className="opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
           <CopyButton value={`+${phone}`} label="Copy the full number" />
         </span>
       )}
@@ -1095,16 +1137,15 @@ export function CountryCell({
 }) {
   if (!iso) {
     return (
-      <span
-        className="inline-flex items-center gap-2 text-faint"
-        title="No reliable country — excluded from country-targeted runs (R4)"
-      >
-        <Flag iso={null} size={18} />
-        <span>
-          <span className="block leading-tight">Unknown</span>
-          {!compact && <span className="block text-[10.5px] leading-tight">no country</span>}
+      <Tooltip tip="No reliable country — excluded from country-targeted runs (R4)">
+        <span className="inline-flex items-center gap-2 text-faint">
+          <Flag iso={null} size={18} />
+          <span>
+            <span className="block leading-tight">Unknown</span>
+            {!compact && <span className="block text-xs leading-tight">no country</span>}
+          </span>
         </span>
-      </span>
+      </Tooltip>
     );
   }
   /* The browser's own region names lead, and the API's name is the fallback.
@@ -1118,35 +1159,30 @@ export function CountryCell({
   const label = resolved.toUpperCase() === iso.toUpperCase() ? (name ?? resolved) : resolved;
   const code = isoLabel(iso);
   return (
-    <span
-      className={cx("inline-flex min-w-0 items-center gap-2", copy && "group")}
-      title={source === "sidecar" ? `${label} — from the sidecar, not the number` : undefined}
-    >
-      <Flag iso={iso} size={compact ? 16 : 20} />
-      <span className="min-w-0">
-        <span className="block truncate leading-tight text-ink">
-          {compact ? code : label}
-          {source === "sidecar" && (
-            <span className="ml-1 text-warn" title="sidecar fallback">
-              *
+    <Tooltip tip={source === "sidecar" ? `${label} — from the sidecar, not the number` : undefined}>
+      <span className={cx("inline-flex min-w-0 items-center gap-2", copy && "group")}>
+        <Flag iso={iso} size={compact ? 16 : 20} />
+        <span className="min-w-0">
+          <span className="block truncate leading-tight text-ink">
+            {compact ? code : label}
+            {source === "sidecar" && <span className="ml-1 text-warn">*</span>}
+          </span>
+          {!compact && (
+            <span className="block truncate text-xs leading-tight text-faint">
+              {dial ? `${dial} · ` : ""}
+              {code}
             </span>
           )}
         </span>
-        {!compact && (
-          <span className="block truncate text-[10.5px] leading-tight text-faint">
-            {dial ? `${dial} · ` : ""}
-            {code}
+        {/* The name, not the ISO code: it is what the cell leads with, what a buyer's chat
+            calls the country, and the one of the three that cannot be retyped from memory. */}
+        {copy && (
+          <span className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+            <CopyButton value={label} label={`Copy ${label}`} />
           </span>
         )}
       </span>
-      {/* The name, not the ISO code: it is what the cell leads with, what a buyer's chat
-          calls the country, and the one of the three that cannot be retyped from memory. */}
-      {copy && (
-        <span className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
-          <CopyButton value={label} label={`Copy ${label}`} />
-        </span>
-      )}
-    </span>
+    </Tooltip>
   );
 }
 
@@ -1182,7 +1218,12 @@ export function RelativeTime({ value }: { value: string | null }) {
   const size = Math.abs(minutes);
   const span = spanOf(size);
   const label = span === null ? "just now" : ahead ? `in ${span}` : `${span} ago`;
-  return <span title={then.toLocaleString()}>{label}</span>;
+  // One phrase: a value that wraps (a `Row`, a table cell) breaks around it, never inside it.
+  return (
+    <Tooltip tip={then.toLocaleString()}>
+      <span className="whitespace-nowrap">{label}</span>
+    </Tooltip>
+  );
 }
 
 /** Minutes as the largest unit that still reads as a number a person can hold.
@@ -1244,12 +1285,16 @@ export function money(cents: number | null | undefined, currency = "USD"): strin
   return `${sign}${symbol}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-/** A definition row — label left, value right. */
+/** A definition row — label left, value right.
+ *
+ *  A value too long for the row wraps onto a second line rather than being cut. It was cut, with
+ *  no title to read it by: on a buyer's card at 1280px wide, *Lately* lost "1 credited · last
+ *  8m ago" and *Prices* lost how old the prices were. A value is a fact; a row can be taller. */
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-line py-1.5 last:border-0">
-      <span className="shrink-0 truncate text-[11.5px] text-muted">{label}</span>
-      <span className="min-w-0 truncate text-right text-[12px] text-ink">{children}</span>
+      <span className="shrink-0 text-sm text-muted">{label}</span>
+      <span className="min-w-0 break-words text-right text-sm text-ink">{children}</span>
     </div>
   );
 }
@@ -1279,7 +1324,7 @@ export function Steps({
             )}
             <span
               className={cx(
-                "relative z-10 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                "relative z-10 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
                 step.done
                   ? "bg-good text-good-ink"
                   : isActive
@@ -1292,14 +1337,14 @@ export function Steps({
             <div className="min-w-0 flex-1 pt-[3px]">
               <p
                 className={cx(
-                  "text-[12.5px] font-medium leading-snug",
+                  "text-base font-medium leading-snug",
                   isActive ? "text-ink" : step.done ? "text-muted" : "text-ink",
                 )}
               >
                 {step.title}
               </p>
               {step.body && (
-                <div className="mt-0.5 text-[11.5px] leading-relaxed text-muted">{step.body}</div>
+                <div className="mt-0.5 text-sm leading-relaxed text-muted">{step.body}</div>
               )}
             </div>
           </li>
@@ -1367,8 +1412,8 @@ export function EmptyState({
           {icon}
         </span>
       )}
-      <p className="text-[13px] font-semibold text-ink">{title}</p>
-      {hint && <p className="max-w-sm text-[11.5px] leading-relaxed text-muted">{hint}</p>}
+      <p className="text-base font-semibold text-ink">{title}</p>
+      {hint && <p className="max-w-sm text-sm leading-relaxed text-muted">{hint}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -1387,11 +1432,11 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       <div className="flex items-start gap-2">
         <Icon.Alert size={14} {...ICON} className="mt-0.5 shrink-0 text-bad" />
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-medium text-bad">
+          <p className="text-base font-medium text-bad">
             {problem?.detail ?? (error as Error)?.message ?? "Something went wrong."}
           </p>
           {(problem?.code || problem?.correlation_id) && (
-            <p className="mt-0.5 font-mono text-[10.5px] text-bad">
+            <p className="mt-0.5 font-mono text-xs text-bad">
               {problem?.code}
               {problem?.correlation_id ? ` · ${problem.correlation_id}` : ""}
             </p>
@@ -1464,7 +1509,7 @@ export function SkeletonChart({ height = 150 }: { height?: number }) {
 export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: number }) {
   return (
     <div
-      className="flex items-center justify-center gap-2 text-[12px] text-muted"
+      className="flex items-center justify-center gap-2 text-sm text-muted"
       style={{ padding: `${pad * 4}px 0` }}
     >
       <Icon.Spinner size={13} {...ICON} className="animate-spin" />
@@ -1486,17 +1531,20 @@ const BUTTON_VARIANTS = {
 } as const;
 
 const BUTTON_SIZES = {
-  sm: "h-[26px] gap-1 px-2 text-[11.5px]",
-  md: "h-[30px] gap-1.5 px-2.5 text-[12px]",
-  lg: "h-[36px] gap-2 px-3.5 text-[13px]",
+  sm: "h-[26px] gap-1 px-2 text-sm",
+  md: "h-[30px] gap-1.5 px-2.5 text-sm",
+  lg: "h-[36px] gap-2 px-3.5 text-base",
 } as const;
 
+/** A button. Its `title` is shown as a `Tooltip`, not the browser's own; on a disabled button
+ *  the title is the reason, and the button stays reachable by the keyboard so it can be read. */
 export function Button({
   variant = "default",
   size = "md",
   className,
   loading,
   children,
+  title,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof BUTTON_VARIANTS;
@@ -1504,24 +1552,28 @@ export function Button({
   loading?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      {...props}
-      disabled={props.disabled || loading}
-      className={cx(
-        "press inline-flex items-center justify-center whitespace-nowrap rounded-[6px] font-medium",
-        "disabled:cursor-not-allowed disabled:opacity-45",
-        BUTTON_SIZES[size],
-        BUTTON_VARIANTS[variant],
-        className,
-      )}
-    >
-      {loading && <Icon.Spinner size={12} {...ICON} className="animate-spin" />}
-      {children}
-    </button>
+    <Tooltip tip={title}>
+      <button
+        type="button"
+        {...props}
+        disabled={props.disabled || loading}
+        className={cx(
+          "press inline-flex items-center justify-center whitespace-nowrap rounded-[6px] font-medium",
+          "disabled:cursor-not-allowed disabled:opacity-45",
+          BUTTON_SIZES[size],
+          BUTTON_VARIANTS[variant],
+          className,
+        )}
+      >
+        {loading && <Icon.Spinner size={12} {...ICON} className="animate-spin" />}
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
+/** An icon with a name. The name is its `aria-label` and its tooltip; a `title`, when given, is
+ *  the longer sentence the tooltip shows instead, and is read as the button's description. */
 export function IconButton({
   label,
   className,
@@ -1529,6 +1581,7 @@ export function IconButton({
   size = "md",
   children,
   tone,
+  title,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
@@ -1556,24 +1609,39 @@ export function IconButton({
             ? "text-muted hover:bg-bad-soft hover:text-bad"
             : "text-muted hover:bg-sunken hover:text-ink";
   return (
-    <button
-      type="button"
-      {...props}
-      title={label}
-      aria-label={label}
-      className={cx(
-        "press inline-flex items-center justify-center rounded-[6px]",
-        size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
-        active ? "bg-accent-soft text-accent" : toned,
-        "disabled:cursor-not-allowed disabled:opacity-45",
-        className,
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip tip={title ?? label} describes={!!title}>
+      <button
+        type="button"
+        {...props}
+        aria-label={label}
+        className={cx(
+          "press inline-flex items-center justify-center rounded-[6px]",
+          size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
+          active ? "bg-accent-soft text-accent" : toned,
+          "disabled:cursor-not-allowed disabled:opacity-45",
+          className,
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
+/**
+ * A labelled form control, with a hint under it or, when something is wrong, the error (§253).
+ *
+ * It used to be one `<label>` around the lot, which named the control with the label *and* the
+ * hint *and* the error run together, tied neither sentence to the control, and said an error only
+ * in colour on the sentence: the box itself looked fine. Now:
+ *
+ *  - **One control** (an `input`, `select` or `textarea`, or a component that passes its props on
+ *    to one, like `SecretInput`): the label is its `<label for>`, the hint or the error is its
+ *    `aria-describedby`, and an error sets `aria-invalid` on it, which `inputClass` draws as the
+ *    bad rule. The error is also said aloud when it appears (`role="alert"`).
+ *  - **Several controls** (a set of checkboxes): the label names the group and the hint
+ *    describes it.
+ */
 export function Field({
   label,
   hint,
@@ -1587,26 +1655,70 @@ export function Field({
   children: ReactNode;
   right?: ReactNode;
 }) {
+  const base = useId();
+  const labelId = `${base}-label`;
+  const noteId = `${base}-note`;
+  const described = error || hint ? noteId : undefined;
+  const invalid = !!error;
+
+  const one = isValidElement(children) && controls(children) ? (children as ReactElement<Record<string, unknown>>) : null;
+  const controlId = (one?.props.id as string | undefined) ?? `${base}-control`;
+  const note = error ? (
+    <span id={noteId} role="alert" className="mt-1 block text-xs text-bad">
+      {error}
+    </span>
+  ) : (
+    hint && (
+      <span id={noteId} className="mt-1 block text-xs leading-snug text-muted">
+        {hint}
+      </span>
+    )
+  );
+
+  if (one) {
+    const theirs = one.props["aria-describedby"] as string | undefined;
+    return (
+      <div className="block">
+        <span className="mb-1 flex items-center justify-between text-sm font-medium text-muted">
+          <label id={labelId} htmlFor={controlId}>
+            {label}
+          </label>
+          {right}
+        </span>
+        {cloneElement(one, {
+          id: controlId,
+          "aria-describedby": [theirs, described].filter(Boolean).join(" ") || undefined,
+          "aria-invalid": invalid || (one.props["aria-invalid"] as boolean | undefined) || undefined,
+        })}
+        {note}
+      </div>
+    );
+  }
   return (
-    <label className="block">
-      <span className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-muted">
-        <span>{label}</span>
+    <div role="group" aria-labelledby={labelId} aria-describedby={described} className="block">
+      <span className="mb-1 flex items-center justify-between text-sm font-medium text-muted">
+        <span id={labelId}>{label}</span>
         {right}
       </span>
       {children}
-      {error ? (
-        <span className="mt-1 block text-[11px] text-bad">{error}</span>
-      ) : (
-        hint && <span className="mt-1 block text-[11px] leading-snug text-muted">{hint}</span>
-      )}
-    </label>
+      {note}
+    </div>
   );
 }
 
+/** A form control, or a component standing for one: anything but a layout element. */
+function controls(element: ReactElement): boolean {
+  if (typeof element.type !== "string") return true;
+  return element.type === "input" || element.type === "select" || element.type === "textarea";
+}
+
+/** An error is drawn on the box, not only in the sentence under it: `aria-invalid` (which
+ *  `Field` sets) turns the border and the focus ring to the bad colour (§253). */
 export const inputClass =
-  "h-[30px] w-full rounded-[6px] border border-line-strong bg-surface px-2.5 text-[12.5px] text-ink " +
+  "h-[30px] w-full rounded-[6px] border border-line-strong bg-surface px-2.5 text-base text-ink " +
   "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
-  "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60";
+  "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 " +
+  "aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:shadow-[0_0_0_3px_var(--c-bad-soft)]";
 
 export const selectClass = cx(inputClass, "cursor-pointer pr-7");
 
@@ -1659,25 +1771,31 @@ export function SecretInput({
         }}
         className={cx(inputClass, caps && !shown ? "pr-14" : "pr-8", className)}
       />
+      {/* The stamp is drawn with no pointer events, so its old `title` never showed to anyone.
+          Said aloud instead, once, when Caps Lock goes on. */}
+      <span role="status" className="sr-only">
+        {caps && !shown ? "Caps Lock is on" : ""}
+      </span>
       {caps && !shown && (
         <span
-          title="Caps Lock is on"
-          className="stamp pointer-events-none absolute right-7 top-1/2 -translate-y-1/2 bg-warn-soft px-1 py-px text-[9px] text-warn"
+          aria-hidden="true"
+          className="stamp pointer-events-none absolute right-7 top-1/2 -translate-y-1/2 bg-warn-soft px-1 py-px text-2xs text-warn"
         >
           Caps
         </span>
       )}
-      <button
-        type="button"
-        aria-label={shown ? "Hide what you typed" : "Show what you typed"}
-        aria-pressed={shown}
-        title={shown ? "Hide" : "Show"}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setShown((current) => !current)}
-        className="press absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-ink"
-      >
-        {shown ? <Icon.EyeOff size={13} {...ICON} /> : <Icon.Eye size={13} {...ICON} />}
-      </button>
+      <Tooltip tip={shown ? "Hide what you typed" : "Show what you typed"} describes={false}>
+        <button
+          type="button"
+          aria-label={shown ? "Hide what you typed" : "Show what you typed"}
+          aria-pressed={shown}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setShown((current) => !current)}
+          className="press absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-ink"
+        >
+          {shown ? <Icon.EyeOff size={13} {...ICON} /> : <Icon.Eye size={13} {...ICON} />}
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -1693,7 +1811,7 @@ export function BrandMark({ size = 30 }: { size?: number }) {
     <span
       aria-hidden="true"
       className="flex shrink-0 select-none items-center justify-center rounded-[6px] bg-accent font-mono font-semibold leading-none text-accent-ink shadow-sm"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.58) }}
+      style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.58)) }}
     >
       №
     </span>
@@ -1730,6 +1848,8 @@ export function SearchInput({
         value={value}
         autoFocus={autoFocus}
         placeholder={placeholder}
+        // A placeholder goes the moment something is typed; the name must not go with it.
+        aria-label={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className={cx(inputClass, "pl-[28px]", value ? "pr-7" : shortcut ? "pr-9" : "")}
       />
@@ -1772,39 +1892,58 @@ export function Segmented<T extends string>({
    *  and a screen reader has no toolbar to infer it from. */
   ariaLabel?: string;
 }) {
+  // One choice out of a few, so a `radiogroup` (§252): one tab stop for the group, and the
+  // arrows move the choice, which is what a segmented control is — not a row of toggles.
+  const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const current = options.some((option) => option.value === value) ? value : options[0]?.value;
+  const onKey = (event: React.KeyboardEvent, index: number) => {
+    const next = arrowTo(event.key, index, options.length, "both");
+    if (next === null) return;
+    event.preventDefault();
+    const option = options[next];
+    onChange(option.value);
+    buttons.current.get(option.value)?.focus();
+  };
   return (
     <div
-      role={ariaLabel ? "group" : undefined}
+      role="radiogroup"
       aria-label={ariaLabel}
       className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]"
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const active = value === option.value;
         return (
-          <button
-            key={option.value}
-            type="button"
-            title={option.title}
-            onClick={() => onChange(option.value)}
-            aria-pressed={active}
-            className={cx(
-              "press inline-flex items-center gap-1.5 rounded-[6px] font-medium",
-              size === "sm" ? "h-[22px] px-2 text-[11.5px]" : "h-[24px] px-2.5 text-[12px]",
-              active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
-            )}
-          >
-            {option.label}
-            {option.count !== undefined && (
-              <span
-                className={cx(
-                  "rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
-                  active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
-                )}
-              >
-                {option.count}
-              </span>
-            )}
-          </button>
+          <Tooltip key={option.value} tip={option.title}>
+            <button
+              ref={(node) => {
+                if (node) buttons.current.set(option.value, node);
+                else buttons.current.delete(option.value);
+              }}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              tabIndex={option.value === current ? 0 : -1}
+              onClick={() => onChange(option.value)}
+              onKeyDown={(event) => onKey(event, index)}
+              className={cx(
+                "press inline-flex items-center gap-1.5 rounded-[6px] font-medium",
+                size === "sm" ? "h-[22px] px-2 text-sm" : "h-[24px] px-2.5 text-sm",
+                active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
+              )}
+            >
+              {option.label}
+              {option.count !== undefined && (
+                <span
+                  className={cx(
+                    "rounded-full px-1.5 text-2xs font-semibold tabular-nums",
+                    active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
+                  )}
+                >
+                  {option.count}
+                </span>
+              )}
+            </button>
+          </Tooltip>
         );
       })}
     </div>
@@ -1817,12 +1956,16 @@ export function Checkbox({
   label,
   indeterminate,
   description,
+  ariaLabel,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label?: ReactNode;
   indeterminate?: boolean;
   description?: ReactNode;
+  /** The box's name when it has no `label` beside it — a table's row boxes. Without one it was
+   *  read as "checkbox, not checked" twenty-eight times down Inventory (§253). */
+  ariaLabel?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -1833,6 +1976,7 @@ export function Checkbox({
     <input
       ref={ref}
       type="checkbox"
+      aria-label={label ? undefined : ariaLabel}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
       onClick={(event) => event.stopPropagation()}
@@ -1846,8 +1990,8 @@ export function Checkbox({
       <label className="flex cursor-pointer select-none items-start gap-2.5">
         <span className="pt-[2px]">{input}</span>
         <span className="min-w-0">
-          <span className="block text-[12.5px] font-medium text-ink">{label}</span>
-          <span className="block text-[11.5px] leading-snug text-muted">{description}</span>
+          <span className="block text-base font-medium text-ink">{label}</span>
+          <span className="block text-sm leading-snug text-muted">{description}</span>
         </span>
       </label>
     );
@@ -1855,7 +1999,7 @@ export function Checkbox({
   return (
     <label
       className={cx(
-        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[6px] border px-2 text-[11.5px]",
+        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[6px] border px-2 text-sm",
         checked
           ? "border-accent bg-accent-soft text-accent"
           : "border-line-strong bg-surface text-muted hover:text-ink",
@@ -1984,6 +2128,9 @@ function useDismissable(
    *  not a DOM descendant of its trigger, so without this every click on a menu item reads
    *  as an outside click and closes the menu before it can act. */
   also?: React.RefObject<HTMLElement | null>,
+  /** What a press outside does, when it differs from Escape: a menu hands focus back to its
+   *  trigger on Escape, but a press elsewhere has put the focus where the person wanted it. */
+  outside: () => void = close,
 ) {
   useEffect(() => {
     if (!open) return;
@@ -1991,7 +2138,7 @@ function useDismissable(
       const target = event.target as Node;
       const inside =
         (box.current?.contains(target) ?? false) || (also?.current?.contains(target) ?? false);
-      if (!inside) close();
+      if (!inside) outside();
     };
     const layer = () => close();
     overlayStack.push(layer);
@@ -2009,7 +2156,7 @@ function useDismissable(
       const at = overlayStack.lastIndexOf(layer);
       if (at !== -1) overlayStack.splice(at, 1);
     };
-  }, [open, close, box, also]);
+  }, [open, close, box, also, outside]);
 }
 
 /**
@@ -2018,6 +2165,16 @@ function useDismissable(
  * `side` matters more than it looks: the shell clips everything that leaves the window, so
  * a trigger sitting at the bottom of the sidebar opens a panel nobody can see. Anchored
  * upward, it opens into the space that actually exists.
+ *
+ * **A menu is worked from the keyboard (§252).** It said `role="menu"` and held plain buttons,
+ * so a screen reader was promised arrow keys that did nothing, and — portalled to the end of the
+ * page — the menu was not even the next thing Tab reached. Now: opening focuses the first item
+ * (ArrowUp on the trigger, the last); ↑ ↓ Home End and a typed letter move between items;
+ * Escape, Tab or a choice hand the focus back to the trigger, and a press elsewhere leaves it
+ * where the press put it. The trigger is told `aria-haspopup` and `aria-expanded`, and ↓ or ↑
+ * on it opens the menu. A dropdown that is not a menu — a panel of notices, a list of accounts
+ * — passes `menu={false}` and a `label`: it is a dialog, and opening it puts the focus inside
+ * it, so the next Tab walks its contents instead of skipping past them.
  */
 export function Dropdown({
   trigger,
@@ -2025,18 +2182,43 @@ export function Dropdown({
   align = "right",
   side = "bottom",
   width = 260,
+  menu = true,
+  label,
 }: {
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
   side?: "bottom" | "top";
   width?: number;
+  /** `false` for a panel that holds something other than menu items. */
+  menu?: boolean;
+  /** What the panel is, for a screen reader. Needed when `menu` is false. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismissable(open, close, box, menu);
+  const panel = useRef<HTMLDivElement>(null);
+  /** Where the focus was when the menu opened: the trigger, almost always. */
+  const opener = useRef<HTMLElement | null>(null);
+  /** Hand the focus back to `opener` when the menu closes. Not after a press elsewhere. */
+  const restore = useRef(false);
+  /** Which item takes the focus when the menu appears. */
+  const start = useRef<"first" | "last">("first");
+
+  const openMenu = useCallback((from: "first" | "last") => {
+    opener.current = document.activeElement as HTMLElement | null;
+    start.current = from;
+    setOpen(true);
+  }, []);
+  const close = useCallback(() => {
+    restore.current = true;
+    setOpen(false);
+  }, []);
+  const dismiss = useCallback(() => {
+    restore.current = false;
+    setOpen(false);
+  }, []);
+  useDismissable(open, close, box, panel, dismiss);
 
   // Fixed coordinates rather than `absolute`, because the menu is portalled to <body>.
   //
@@ -2056,7 +2238,7 @@ export function Dropdown({
     const place = () => {
       const anchor = box.current?.getBoundingClientRect();
       if (!anchor) return;
-      const height = menu.current?.offsetHeight ?? 0;
+      const height = panel.current?.offsetHeight ?? 0;
       const GAP = 6;
       const EDGE = 8;
       const below = window.innerHeight - anchor.bottom;
@@ -2090,15 +2272,88 @@ export function Dropdown({
     };
   }, [open, align, side, width]);
 
+  // The trigger belongs to the caller; what it opens, and whether it is open, is this
+  // component's to say.
+  useLayoutEffect(() => {
+    const button = box.current?.querySelector<HTMLElement>("button, [href], [tabindex]");
+    if (!button) return;
+    button.setAttribute("aria-haspopup", menu ? "menu" : "dialog");
+    button.setAttribute("aria-expanded", String(open));
+  });
+
+  // The focus goes in once the panel is placed and visible, and comes back when it closes.
+  const placed = !!at;
+  useEffect(() => {
+    if (!open || !placed) return;
+    const node = panel.current;
+    if (!node) return;
+    const list = items(node);
+    const first = menu ? (start.current === "last" ? list[list.length - 1] : list[0]) : null;
+    (first ?? node).focus({ preventScroll: true });
+  }, [open, placed, menu]);
+  useEffect(() => {
+    if (open) return;
+    const back = opener.current;
+    // Only into a page that has lost its focus with the menu: an item that opened a dialog
+    // has already put the focus where it belongs.
+    if (restore.current && back?.isConnected) {
+      const active = document.activeElement;
+      if (!active || active === document.body) back.focus({ preventScroll: true });
+    }
+    restore.current = false;
+  }, [open]);
+
+  const onTriggerKey = (event: React.KeyboardEvent) => {
+    if (open || !menu) return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (panel.current?.contains(event.target as Node)) return;
+    event.preventDefault();
+    openMenu(event.key === "ArrowUp" ? "last" : "first");
+  };
+
+  const onPanelKey = (event: React.KeyboardEvent) => {
+    if (event.key === "Tab") {
+      // Out of the menu, back to where it came from — not on to whatever follows the portal
+      // at the very end of the page.
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (!menu) return;
+    const list = items(event.currentTarget as HTMLElement);
+    if (!list.length) return;
+    const here = list.indexOf(document.activeElement as HTMLElement);
+    let next: HTMLElement | undefined;
+    if (event.key === "ArrowDown") next = list[(here + 1) % list.length];
+    else if (event.key === "ArrowUp") next = list[(here - 1 + list.length) % list.length];
+    else if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    else if (event.key.length === 1 && /\S/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // A typed letter goes to the next item that starts with it.
+      const letter = event.key.toLowerCase();
+      const order = [...list.slice(here + 1), ...list.slice(0, here + 1)];
+      next = order.find((item) => item.textContent?.trim().toLowerCase().startsWith(letter));
+    }
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
+
   return (
-    <div ref={box} className="relative">
-      {trigger({ open, toggle: () => setOpen((value) => !value) })}
+    <div ref={box} className="relative" onKeyDown={onTriggerKey}>
+      {trigger({
+        open,
+        toggle: () => (open ? close() : openMenu("first")),
+      })}
       {open &&
         createPortal(
           <div
-            ref={menu}
-            role="menu"
-            className={cx("pop pop-in fixed z-[100] overflow-hidden")}
+            ref={panel}
+            role={menu ? "menu" : "dialog"}
+            aria-label={label}
+            tabIndex={-1}
+            onKeyDown={onPanelKey}
+            className={cx("pop pop-in fixed z-[100] overflow-hidden outline-none")}
             // Rendered before it is measured, so the first paint would otherwise flash at the
             // wrong corner. Hidden for that one frame, never display:none — a menu with no box
             // has no height to measure.
@@ -2110,6 +2365,11 @@ export function Dropdown({
         )}
     </div>
   );
+}
+
+/** The items of a menu, in order: disabled ones too, because a disabled item is still read. */
+function items(node: HTMLElement): HTMLElement[] {
+  return Array.from(node.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'));
 }
 
 /** A controlled popover: the caller owns `open`. For filter panels and column menus. */
@@ -2161,6 +2421,7 @@ export function MenuItem({
   disabled,
   right,
   active,
+  checked,
   title,
 }: {
   icon?: ReactNode;
@@ -2170,41 +2431,62 @@ export function MenuItem({
   disabled?: boolean;
   right?: ReactNode;
   active?: boolean;
+  /** An item that switches something on and off: given, it is a `menuitemcheckbox` and says
+   *  whether it is on, rather than leaving the tick beside it to say so. */
+  checked?: boolean;
   /** The sentence a two-word item cannot carry. *Frozen or banned* is the label; "Telegram or
    *  the buyer shut it" is why you would pick it, and the drawer has room to say so where a
    *  menu does not. */
   title?: string;
 }) {
+  /* Disabled with `aria-disabled`, not `disabled`: a disabled item is still an item of the menu
+     (reached by the keyboard, read out, its reason in the tooltip), it just does nothing. The
+     `title` is why — a menu item's title is almost always the reason it is disabled.
+     `tabIndex={-1}`: the arrows move between items (`Dropdown`), not Tab. The focus is a fill
+     with the outline drawn inside, because the menu clips anything drawn outside its items. */
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className={cx(
-        "press flex w-full items-center gap-2.5 px-2.5 py-[7px] text-left text-[12.5px]",
-        "disabled:cursor-not-allowed disabled:opacity-45",
-        tone === "danger" ? "text-bad hover:bg-bad-soft" : "text-ink hover:bg-sunken",
-        active && "bg-accent-soft text-accent",
-      )}
-    >
-      {icon && <span className={cx("shrink-0", active ? "text-accent" : "text-faint")}>{icon}</span>}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {right && <span className="shrink-0 text-faint">{right}</span>}
-    </button>
+    <Tooltip tip={title} side="right">
+      <button
+        type="button"
+        role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+        aria-checked={checked}
+        tabIndex={-1}
+        onClick={
+          disabled
+            ? (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            : onClick
+        }
+        aria-disabled={disabled || undefined}
+        className={cx(
+          "press flex w-full items-center gap-2.5 px-2.5 py-[7px] text-left text-base focus-visible:-outline-offset-2",
+          tone === "danger"
+            ? "text-bad hover:bg-bad-soft focus-visible:bg-bad-soft"
+            : "text-ink hover:bg-sunken focus-visible:bg-sunken",
+          active && "bg-accent-soft text-accent",
+        )}
+      >
+        {icon && <span className={cx("shrink-0", active ? "text-accent" : "text-faint")}>{icon}</span>}
+        <span className="min-w-0 flex-1 truncate">{children}</span>
+        {right && <span className="shrink-0 text-faint">{right}</span>}
+      </button>
+    </Tooltip>
   );
 }
 
+/** A heading over some items. Seen, not read: a menu holds items, and each item names itself. */
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">
+    <p aria-hidden="true" className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-faint">
       {children}
     </p>
   );
 }
 
 export function MenuDivider() {
-  return <div className="my-1 border-t border-line" />;
+  return <div role="separator" className="my-1 border-t border-line" />;
 }
 
 /* ===================================================================== dialogs */
@@ -2234,29 +2516,54 @@ const FOCUSABLE =
 function useDismiss(onClose: () => void) {
   const box = useRef<HTMLDivElement | null>(null);
 
+  /* The newest `onClose`, read when it is needed rather than subscribed to.
+   *
+   * The effect below used to depend on `onClose`, and 56 callers pass an arrow written inline —
+   * a new function on every render of the page behind the overlay. Inventory re-renders every
+   * 1.2s while anything is live, so every 1.2s the sell dialog tore its overlay down and set it
+   * up again: it handed focus back, took a fresh "previously" from *inside* itself, and moved
+   * focus to its first control — the ✕. Typing the buyer's name into the confirmation lost the
+   * field mid-word. The layer, the listeners and the focus belong to the overlay's lifetime, not
+   * to its renders. */
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => {
+    closeRef.current = onClose;
+  });
+
+  /* Where focus was before this opened, so it can be put back — read during the first render.
+   *
+   * By the time an effect runs, React has already applied any `autoFocus` inside the overlay,
+   * so "the element that had focus" was the overlay's own field, which is about to be removed:
+   * closing a type-to-confirm dialog dropped focus on <body> and the next Tab started again from
+   * the top of the page. Without a return at all, a keyboard user loses their place every time. */
+  const [opener] = useState(() =>
+    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
+  );
+
   useEffect(() => {
-    const layer = () => onClose();
+    const node = box.current;
+    const layer = () => closeRef.current();
     overlayStack.push(layer);
 
-    // Where focus was before this opened, so it can be put back. Without it, closing a dialog
-    // dropped focus on <body> and the next Tab started again from the top of the page — which
-    // for a keyboard user is losing your place in the document, every time.
-    const previously = document.activeElement as HTMLElement | null;
     const inside = () =>
-      Array.from(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
+      Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
         (element) => element.offsetParent !== null || element === document.activeElement,
       );
 
-    // Move into the overlay. `aria-modal` tells a screen reader the rest of the page is inert;
-    // this makes it true for the keyboard as well.
-    const first = inside()[0] ?? box.current;
-    first?.focus?.();
+    // Move into the overlay — unless a control inside it has already taken focus. A
+    // type-to-confirm field carries `autoFocus` because the next thing anyone does in that dialog
+    // is type the phrase; moving focus on to the first control (the ✕) overrode it, and every
+    // destructive confirmation cost a click into the box first. `aria-modal` tells a screen reader
+    // the rest of the page is inert; this makes it true for the keyboard as well.
+    if (!node?.contains(document.activeElement)) {
+      (inside()[0] ?? node)?.focus?.();
+    }
 
     const onKey = (event: KeyboardEvent) => {
       if (overlayStack[overlayStack.length - 1] !== layer) return; // not the top layer
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        closeRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -2268,7 +2575,7 @@ function useDismiss(onClose: () => void) {
       const edge = event.shiftKey ? items[0] : items[items.length - 1];
       const wrapTo = event.shiftKey ? items[items.length - 1] : items[0];
       const active = document.activeElement;
-      if (active === edge || !box.current?.contains(active as Node)) {
+      if (active === edge || !node?.contains(active as Node)) {
         event.preventDefault();
         wrapTo.focus();
       }
@@ -2279,9 +2586,14 @@ function useDismiss(onClose: () => void) {
       window.removeEventListener("keydown", onKey);
       const at = overlayStack.lastIndexOf(layer);
       if (at !== -1) overlayStack.splice(at, 1);
-      previously?.focus?.();
+      // Only when the overlay is really leaving. React's development mode rehearses every
+      // effect — cleanup, then set-up again — with the overlay still on screen and its field
+      // still focused; handing focus back then would move it out of the field for good. A real
+      // close removes the overlay's DOM before this runs.
+      const leaving = !node?.isConnected;
+      if (leaving && opener?.isConnected) opener.focus?.();
     };
-  }, [onClose]);
+  }, [opener]);
 
   return box;
 }
@@ -2350,9 +2662,9 @@ export function Modal({
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold leading-tight text-ink">{title}</h2>
+              <h2 className="text-md font-semibold leading-tight text-ink">{title}</h2>
               {subtitle && (
-                <p className="mt-1 text-[11.5px] leading-snug text-muted">{subtitle}</p>
+                <p className="mt-1 text-sm leading-snug text-muted">{subtitle}</p>
               )}
             </div>
           </div>
@@ -2442,8 +2754,8 @@ export function Drawer({
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="truncate text-[14px] font-semibold leading-tight text-ink">{title}</h2>
-              {subtitle && <div className="mt-0.5 text-[11.5px] text-muted">{subtitle}</div>}
+              <h2 className="truncate text-md font-semibold leading-tight text-ink">{title}</h2>
+              {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -2526,10 +2838,10 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-[12.5px] leading-relaxed text-ink">{body}</div>
+      <div className="text-base leading-relaxed text-ink">{body}</div>
       {phrase && (
         <div className="mt-3">
-          <label htmlFor={inputId} className="mb-1 block text-[11.5px] font-medium text-muted">
+          <label htmlFor={inputId} className="mb-1 block text-sm font-medium text-muted">
             Type “{phrase}” to continue
           </label>
           <input
@@ -2602,6 +2914,36 @@ export function downloadFile(url: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+}
+
+/* The screen clock (§254). What a screen draws while it is opening is the screen; what changes
+   after that is news, and may move. Charts ask it (`useRedraw` in charts.tsx); the shell winds
+   it on every change of screen, during its own render, so no chart of the new screen can ask
+   before it has been wound. */
+let screenOpenedAt = typeof performance === "undefined" ? 0 : performance.now();
+const OPENING_MS = 1500;
+
+/** The shell calls this when the route moves to another screen. */
+export function markScreenOpened(): void {
+  screenOpenedAt = performance.now();
+}
+
+/** Is the current screen still opening? */
+export function screenOpening(): boolean {
+  return performance.now() - screenOpenedAt < OPENING_MS;
+}
+
+/** Which items of a live list turned up while it was on screen (§254).
+ *
+ *  A new price move in the feed, a pair the import has just finished, a verdict that has just
+ *  come in: those have an entrance, because each is news. The list as it stood when the page
+ *  opened does not — that is the page opening — so the keys present at the first sight of the
+ *  list (once `ready`: a list still loading has not been seen yet) are drawn still for good. An
+ *  item's `rise` class goes on at its first render and stays, so it plays once, on arrival. */
+export function useArrivals(keys: readonly string[], ready = true): (key: string) => boolean {
+  const first = useRef<Set<string> | null>(null);
+  if (ready && first.current === null) first.current = new Set(keys);
+  return (key) => first.current !== null && !first.current.has(key);
 }
 
 export function useTicker(ms = 30_000) {

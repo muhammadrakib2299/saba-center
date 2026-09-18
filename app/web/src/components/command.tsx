@@ -129,20 +129,21 @@ export function CommandPalette({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Go to a screen, run an action, or type a number…"
-            className="h-[46px] w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-faint"
+            aria-label="Go to a screen, run an action, or find a number"
+            className="h-[46px] w-full bg-transparent text-md text-ink outline-none placeholder:text-faint"
           />
           <Kbd>Esc</Kbd>
         </div>
         <div className="scroll-area max-h-[54vh] py-1.5">
           {results.length === 0 && (
-            <p className="px-4 py-6 text-center text-[12.5px] text-muted">Nothing matches.</p>
+            <p className="px-4 py-6 text-center text-base text-muted">Nothing matches.</p>
           )}
           {groups.map((group) => {
             const items = results.filter((command) => command.group === group);
             if (!items.length) return null;
             return (
               <div key={group} className="pb-1">
-                <p className="px-3.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">
+                <p className="px-3.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-faint">
                   {group}
                 </p>
                 {items.map((command) => {
@@ -171,11 +172,11 @@ export function CommandPalette({
                         {command.icon ?? <Icon.ArrowRight size={14} {...ICON} />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className={cx("block truncate text-[13px]", active ? "text-accent" : "text-ink")}>
+                        <span className={cx("block truncate text-base", active ? "text-accent" : "text-ink")}>
                           {command.label}
                         </span>
                         {command.hint && (
-                          <span className="block truncate text-[11px] text-faint">{command.hint}</span>
+                          <span className="block truncate text-xs text-faint">{command.hint}</span>
                         )}
                       </span>
                       {active && <Kbd>↵</Kbd>}
@@ -186,7 +187,7 @@ export function CommandPalette({
             );
           })}
         </div>
-        <div className="flex items-center gap-3 border-t border-line bg-sunken px-3.5 py-1.5 text-[10.5px] text-faint">
+        <div className="flex items-center gap-3 border-t border-line bg-sunken px-3.5 py-1.5 text-xs text-faint">
           <span className="flex items-center gap-1">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd> move

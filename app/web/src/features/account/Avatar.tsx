@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 
 import { cx } from "../../components/ui";
 import { initialsOf } from "./session";
+import { Tooltip } from "../../components/tooltip";
 
 export function Avatar({
   user,
@@ -27,27 +28,28 @@ export function Avatar({
   useEffect(() => setFailed(false), [src]);
   const showImage = !!src && !!user.avatar_at && !failed;
   return (
-    <span
-      aria-hidden="true"
-      className={cx(
-        "flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-accent-soft font-mono font-semibold uppercase text-accent ring-1 ring-line",
-        className,
-      )}
-      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.38)) }}
-      title={user.full_name || user.username}
-    >
-      {showImage ? (
-        <img
-          src={src ?? undefined}
-          alt=""
-          width={size}
-          height={size}
-          className="h-full w-full object-cover"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        initialsOf(user)
-      )}
-    </span>
+    <Tooltip tip={user.full_name || user.username} describes={false}>
+      <span
+        aria-hidden="true"
+        className={cx(
+          "flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-accent-soft font-mono font-semibold uppercase text-accent ring-1 ring-line",
+          className,
+        )}
+        style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.38)) }}
+      >
+        {showImage ? (
+          <img
+            src={src ?? undefined}
+            alt=""
+            width={size}
+            height={size}
+            className="h-full w-full object-cover"
+            onError={() => setFailed(true)}
+          />
+        ) : (
+          initialsOf(user)
+        )}
+      </span>
+    </Tooltip>
   );
 }

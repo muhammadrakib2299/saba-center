@@ -66,6 +66,7 @@ import {
   textareaClass,
   useTicker,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 const RANGES = [
   // A rolling 24 hours, which is the window an operator checks after a run: TG-Lion credits
@@ -318,17 +319,18 @@ export function SalesPage() {
       // sales 20 hours apart both read "1d ago", and a row cannot be matched against the
       // buyer's own chat without a clock. Three facts, two lines, one column.
       render: (row) => (
-        <span
-          className="flex flex-col leading-tight"
-          title={new Date(row.sold_at).toLocaleString()}
-        >
-          <span className="text-ink">{dayLabel(row.sold_at)}</span>
-          <span className="text-[10.5px] text-faint">
-            <span className="font-mono tabular-nums">{timeLabel(row.sold_at)}</span>
-            {" · "}
-            <RelativeTime value={row.sold_at} />
+        <Tooltip tip={new Date(row.sold_at).toLocaleString()}>
+          <span
+            className="flex flex-col leading-tight"
+          >
+            <span className="text-ink">{dayLabel(row.sold_at)}</span>
+            <span className="text-xs text-faint">
+              <span className="font-mono tabular-nums">{timeLabel(row.sold_at)}</span>
+              {" · "}
+              <RelativeTime value={row.sold_at} />
+            </span>
           </span>
-        </span>
+        </Tooltip>
       ),
     },
     {
@@ -395,13 +397,17 @@ export function SalesPage() {
           // The masked number on the tooltip rather than under the name: two accounts can carry
           // the same label — ".." is what an unread Telegram profile gives you — and the number
           // is the only thing that always tells them apart.
-          <span className="text-muted" title={row.seller_phone_masked ?? undefined}>
-            {row.seller_label}
-          </span>
+          <Tooltip tip={row.seller_phone_masked ?? undefined}>
+            <span className="text-muted">
+              {row.seller_label}
+            </span>
+          </Tooltip>
         ) : (
-          <span className="text-faint" title="Not traceable to an account">
-            —
-          </span>
+          <Tooltip tip="Not traceable to an account">
+            <span className="text-faint">
+              —
+            </span>
+          </Tooltip>
         ),
     },
     {
@@ -460,10 +466,12 @@ export function SalesPage() {
           )}
         >
           {row.adjustment_cents ? (
-            <span title={`recorded at ${money(row.price_cents)}, corrected by ${money(row.adjustment_cents)}`}>
-              {money(row.net_cents)}
-              <span className="ml-1 text-[10px] font-normal text-muted">adj</span>
-            </span>
+            <Tooltip tip={`recorded at ${money(row.price_cents)}, corrected by ${money(row.adjustment_cents)}`}>
+              <span>
+                {money(row.net_cents)}
+                <span className="ml-1 text-2xs font-normal text-muted">adj</span>
+              </span>
+            </Tooltip>
           ) : (
             row.price_display
           )}
@@ -570,30 +578,31 @@ export function SalesPage() {
                  the one word it is. The count was never part of the name.
                  150px rather than 190 to match: the widest thing in it is *All Accounts*. */
               <span className="w-[150px] shrink-0">
-                <select
-                  className={selectClass}
-                  aria-label="Show sales through"
-                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. All Accounts is every account this app holds; sales through accounts since deleted from the app are off this page."
-                  value={account}
-                  onChange={(event) => setPickedAccount(event.target.value)}
-                >
-                  {byAccount
-                    .filter((row) => row.phone !== null)
-                    .map((row) => (
-                      <option key={row.phone ?? ""} value={row.phone ?? ""}>
-                        {accountName({
-                          label: row.label,
-                          phone_masked: row.phone_masked ?? "",
-                        })}
+                <Tooltip tip="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. All Accounts is every account this app holds; sales through accounts since deleted from the app are off this page.">
+                  <select
+                    className={selectClass}
+                    aria-label="Show sales through"
+                    value={account}
+                    onChange={(event) => setPickedAccount(event.target.value)}
+                  >
+                    {byAccount
+                      .filter((row) => row.phone !== null)
+                      .map((row) => (
+                        <option key={row.phone ?? ""} value={row.phone ?? ""}>
+                          {accountName({
+                            label: row.label,
+                            phone_masked: row.phone_masked ?? "",
+                          })}
+                        </option>
+                      ))}
+                    {quiet.map((row) => (
+                      <option key={row.phone} value={row.phone}>
+                        {accountName(row)}
                       </option>
                     ))}
-                  {quiet.map((row) => (
-                    <option key={row.phone} value={row.phone}>
-                      {accountName(row)}
-                    </option>
-                  ))}
-                  <option value="">All Accounts</option>
-                </select>
+                    <option value="">All Accounts</option>
+                  </select>
+                </Tooltip>
               </span>
             )}
 
@@ -776,7 +785,6 @@ export function SalesPage() {
             <Panel
               title="Revenue by day"
               icon={<Icon.Sales size={13} {...ICON} />}
-              rise={1}
               loading={sales.isLoading}
               busy={sales.isFetching}
               error={sales.error}
@@ -792,7 +800,6 @@ export function SalesPage() {
             <Panel
               title="By buyer, and by country"
               icon={<Icon.Globe size={13} {...ICON} />}
-              rise={2}
               loading={summary.isLoading}
               error={summary.error}
               onRetry={() => summary.refetch()}
@@ -870,7 +877,7 @@ export function SalesPage() {
               viewport's leftover — five or six rows on a laptop; now it always shows a proper page
               of sales and scrolls internally for more, while the page itself scrolls to reach it.
               No panel header or footer note: the table names itself in its own toolbar. */}
-          <Panel bodyClassName="p-0" rise={3} className="h-[620px] shrink-0">
+          <Panel bodyClassName="p-0" className="h-[620px] shrink-0">
             <DataTable
               id="sales"
               rows={rows}
@@ -925,12 +932,18 @@ export function SalesPage() {
                 // un-refuse a sale, deliberately (see above).
                 if (row.rejected_at && !row.verified_at) {
                   return (
-                    <span
-                      className="flex h-[26px] items-center justify-center text-bad"
-                      title="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
+                    <Tooltip
+                      tip="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
+                      focusable
                     >
-                      <Icon.Fail size={14} {...ICON} />
-                    </span>
+                      <span
+                        role="img"
+                        aria-label="Refused by the buyer"
+                        className="flex h-[26px] items-center justify-center text-bad"
+                      >
+                        <Icon.Fail size={14} {...ICON} />
+                      </span>
+                    </Tooltip>
                   );
                 }
                 return row.verified_at ? (
@@ -1056,8 +1069,8 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-3">
-        <Field label="Buyer">
-          <div className="w-[220px]">
+        <div className="w-[220px]">
+          <Field label="Buyer">
             <select
               className={selectClass}
               value={buyer}
@@ -1072,15 +1085,15 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
                 </option>
               ))}
             </select>
-          </div>
-        </Field>
+          </Field>
+        </div>
 
         <Field
           label="Their messages"
           hint="Congrats … Add 1$ · Account Received … · Freeze … No Add · the /settings balance panel"
         >
           <textarea
-            className={cx(textareaClass, "min-h-[150px] font-mono text-[11.5px]")}
+            className={cx(textareaClass, "min-h-[150px] font-mono text-sm")}
             value={text}
             placeholder={"Congrats +34600333214 Add 1$\n\nFreeze +34643850914 No Add"}
             onChange={(event) => {
@@ -1098,11 +1111,11 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
           >
             Read {messages.length || ""} message{messages.length === 1 ? "" : "s"}
           </Button>
-          <span className="text-[11.5px] text-muted">Nothing is written until you apply it.</span>
+          <span className="text-sm text-muted">Nothing is written until you apply it.</span>
         </div>
 
         {found && (
-          <div className="rounded-[7px] border border-line bg-sunken p-3 text-[12px] leading-relaxed">
+          <div className="rounded-[7px] border border-line bg-sunken p-3 text-sm leading-relaxed">
             <p className="text-ink">
               <strong>{found.events_parsed}</strong> of {found.messages_read} understood ·{" "}
               <strong>{found.sales_recorded}</strong> new sale

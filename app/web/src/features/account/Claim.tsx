@@ -106,7 +106,6 @@ export function OwnerFields({
       </Field>
       <Field label="Password, again" error={mismatch ? "These do not match." : null}>
         <SecretInput
-          className={cx(mismatch && "border-bad")}
           autoComplete="new-password"
           value={value.confirm}
           onChange={(confirm) => onChange({ ...value, confirm })}

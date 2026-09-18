@@ -9,6 +9,59 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## Where this stands — 2026-09-18 — the UI gap review: twelve items, built one by one
+
+*Asked:* "Contrast improve, Typography normalize, Tooltip dependency, Keyboard accessibility
+improve, Form accessibility improve, Animation · Functional/UI bugs · Missing features: schedule
+page, full minimize-manual-work audit — all add in todo.md file then go for built, one by one
+built all, need complete all." What each item is, its evidence and what *done* means:
+`docs/TODO.md` → *The UI gap review*.
+
+`[x]` **1.** Type-to-confirm opens with focus on ✕, not the phrase — §245. Worse than listed: the
+overlay re-ran its focus set-up on every render of the page behind it (56 inline `onClose`s,
+Inventory re-renders every 1.2s), so focus went back to ✕ mid-typing and the *space* in "TG GET"
+pressed ✕ and closed the dialog. Fixed in `useDismiss`; a headless check, red on HEAD, 9/9 green
+`[x]` **2.** Toasts arrive with no motion (`toast-in` is never defined) — §246: defined, 200ms from
+the right, once; reduced motion stops it (headless check 6/6)
+`[x]` **3.** The selection bar can cover the totals row — §247: it also covered the table's foot
+strip. The bar measures both and rises only when it would cover one (check: red 5 on HEAD, 11/11)
+`[x]` **4.** Chart faults: wavy smoothing, a bar for zero, clipped price markers — §248. The clipped
+label was not the margin: with two buyers, every arrow sat on the line added *last*. Each line now
+has a point at every line's moves; monotone (Steffen) smoothing; no bar for zero (check 5/5)
+`[x]` **5.** Contrast: `--c-faint` below AA in both themes — §249: faint and (light) muted re-set, six
+opacity-dimmed texts moved to inks; 104/104 token pairs ≥ 4.5:1, measured
+`[x]` **6.** Typography — §250: eleven named steps (`text-2xs` 10 … `text-5xl` 40), all 712
+hand-written sizes on them, nothing under 10px. A new check (`check-clipped.mjs`, HEAD build vs
+this one on the seeded demo) found the half pixel pushed one buyer-card row over at 1280px, and
+three more on that card already cut: `Row` now wraps a value between facts instead of cutting it
+`[x]` **7.** Tooltips — §251: `components/tooltip.tsx` (hover, keyboard focus, Escape before any
+dialog, touch, `aria-describedby`); all 190 native titles moved (370 was a miscount: 180 are
+heading props); a disabled button with a reason stays focusable (`aria-disabled`). Checks:
+`check-tooltip.mjs` 14/14, `check-names.mjs` (18 controls had only their title for a name — named)
+`[x]` **8.** Keyboard — §252: tabs are a tablist, segments a radiogroup (arrows, Home/End, one
+tab stop); menus open on their first item, arrows/letters move, Escape/Tab/choice hand focus back;
+the notices panel and a buyer's accounts are labelled dialogs; copy buttons show on focus and on
+touch (`check-keyboard.mjs` 12/12)
+`[x]` **9.** Forms — §253: `Field` names its control with the label alone, describes it with the
+hint or error, marks an error (`aria-invalid`, the bad rule, announced); a set of checkboxes is a
+named group; 30 unnamed controls named (Inventory 28 → 0, Activity 2 → 0). `check-forms.mjs` 6/6
+`[x]` **10.** Motion — §254: panels, tiles and charts drawn still on opening (0 entrances on all
+twelve screens; the Dashboard had 22); a live list moves only for what arrives; a chart draws in
+when its data changes after the screen has opened (a screen clock the shell winds). check-motion 13/13
+`[x]` **11.** The audit — §255, `docs/MANUAL-WORK.md`: 96% of sales happen outside the app; the
+vault locks behind the operator (60 idle minutes), so nothing runs unattended — **a decision for
+the operator before item 12**; ten findings ranked, follow-ups in `docs/TODO.md`
+`[!]` **12.** The schedule page — **next, and waiting on the operator's vault decision**
+(MANUAL-WORK.md item 2); fix `sell_runs.sold` first (it counts nothing)
+
+**Paused 2026-09-18 at the operator's request, after item 11; committed and pushed.** The
+design-sync of the shared components (`app/web/.design-sync/`, not uploaded) is committed with
+it. Its bundle is behind items 7–10 (Tooltip is new; Field, Segmented, Tabs, MenuItem and the
+charts changed): rebuild it (`NOTES.md`, "Order of operations") and re-run its checks before an
+upload. The demo-based checks are in `.design-sync/checks/README.md`.
+
+---
+
 ## Where this stands — 2026-09-18 — §244: the §239–§243 review is fixed, all fifteen
 
 `[x]` **All fifteen findings and all six smaller items are fixed.** The read stands as it was

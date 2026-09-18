@@ -28,23 +28,26 @@ import {
   PREVIEW_TONE,
   Tile,
 } from "./vocabulary";
+import { Tooltip } from "../../components/tooltip";
 
 /** One pair's exit: `host:port` and what it answered when we dialled Telegram through it. */
 function ExitCell({ item }: { item: ImportPreviewItem }) {
-  if (!item.proxy_code) return <span className="text-[11px] text-faint">—</span>;
+  if (!item.proxy_code) return <span className="text-xs text-faint">—</span>;
   const ok = item.proxy_code === "reachable";
   return (
-    <span className="flex flex-col gap-0.5" title={item.proxy_detail ?? undefined}>
-      <Pill
-        size="sm"
-        kind="plain"
-        tone={ok ? "good" : "bad"}
-        value={EXIT_LABEL[item.proxy_code] ?? item.proxy_code}
-      />
-      {item.proxy_label && (
-        <span className="font-mono text-[10.5px] text-faint">{item.proxy_label}</span>
-      )}
-    </span>
+    <Tooltip tip={item.proxy_detail ?? undefined}>
+      <span className="flex flex-col gap-0.5">
+        <Pill
+          size="sm"
+          kind="plain"
+          tone={ok ? "good" : "bad"}
+          value={EXIT_LABEL[item.proxy_code] ?? item.proxy_code}
+        />
+        {item.proxy_label && (
+          <span className="font-mono text-xs text-faint">{item.proxy_label}</span>
+        )}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -201,18 +204,18 @@ export function PreviewReview({
           />
         ))}
         {Object.keys(preview.by_country).length > 0 && (
-          <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+          <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-muted">
             {Object.entries(preview.by_country)
               .slice(0, 8)
               .map(([iso, count]) => (
-                <span
-                  key={iso}
-                  title={`${countryName(iso)} — ${count} new`}
-                  className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 ring-1 ring-line"
-                >
-                  <Flag iso={iso} size={14} />
-                  {iso.toUpperCase()} {count}
-                </span>
+                <Tooltip tip={`${countryName(iso)} — ${count} new`} key={iso}>
+                  <span
+                    className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 ring-1 ring-line"
+                  >
+                    <Flag iso={iso} size={14} />
+                    {iso.toUpperCase()} {count}
+                  </span>
+                </Tooltip>
               ))}
           </span>
         )}
@@ -238,8 +241,8 @@ export function PreviewReview({
                 key={`${item.stem}-${index}`}
                 className="row-hover border-b border-line bg-surface last:border-0"
               >
-                <td className="px-3 py-1 font-mono text-[11px] text-ink">{item.stem}</td>
-                <td className="px-3 py-1 font-mono text-[11px] text-muted">{item.phone_masked}</td>
+                <td className="px-3 py-1 font-mono text-xs text-ink">{item.stem}</td>
+                <td className="px-3 py-1 font-mono text-xs text-muted">{item.phone_masked}</td>
                 <td className="px-3 py-1">
                   <span className="flex flex-col items-start gap-0.5">
                     <Pill
@@ -279,10 +282,10 @@ export function PreviewReview({
                     )}
                   </span>
                 </td>
-                <td className="px-3 py-1 text-[11.5px] text-muted">
+                <td className="px-3 py-1 text-sm text-muted">
                   {item.detail}
                   {item.missing_recommended.length > 0 && (
-                    <span className="ml-1.5 text-[11px] text-warn">
+                    <span className="ml-1.5 text-xs text-warn">
                       no {item.missing_recommended.join(", no ")}
                     </span>
                   )}
@@ -290,7 +293,7 @@ export function PreviewReview({
                 <td className="px-3 py-1">
                   <ExitCell item={item} />
                 </td>
-                <td className="px-3 py-1 text-[11.5px] text-muted">
+                <td className="px-3 py-1 text-sm text-muted">
                   {item.country_iso ? (
                     <span className="inline-flex items-center gap-1.5">
                       <Flag iso={item.country_iso} size={14} />
@@ -304,7 +307,7 @@ export function PreviewReview({
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-6 text-center text-[11.5px] text-faint">
+                <td colSpan={6} className="px-3 py-6 text-center text-sm text-faint">
                   Nothing in this group.
                 </td>
               </tr>
@@ -341,7 +344,7 @@ export function PreviewReview({
 function WhatHappensNext() {
   const steps = ["Copy files", "Create records", "Dial each account", "Quarantine refusals", "Report"];
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
       <span className="text-faint">Next:</span>
       {steps.map((step, index) => (
         <span key={step} className="flex items-center gap-1.5">
@@ -380,7 +383,7 @@ function GroupChip({
       onClick={onClick}
       aria-pressed={active}
       className={cx(
-        "press inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px]",
+        "press inline-flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-sm",
         active
           ? "border-accent-line bg-accent-soft text-accent"
           : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink",

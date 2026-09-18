@@ -49,6 +49,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
+import { Tooltip } from "../../components/tooltip";
 
 const STATE_TONE: Record<SellerState, Tone> = {
   connected: "good",
@@ -164,7 +165,7 @@ export function ProfilePage() {
                 of them. §1.1 wants density over decoration and §121 put facts where they are
                 used; this is the compact form of both, and it costs no vertical space. */}
             {rows.length > 0 && (
-              <span className="mr-1 hidden items-center gap-1.5 text-[11.5px] text-muted lg:flex">
+              <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
                 <span className={cx("font-medium", connected ? "text-good" : "text-muted")}>
                   {connected} connected
                 </span>
@@ -217,7 +218,7 @@ export function ProfilePage() {
           ) : sellers.isLoading ? (
             <SkeletonTiles count={4} />
           ) : rows.length === 0 ? (
-            <div className="panel rise p-2">
+            <div className="panel p-2">
               <EmptyState
                 title="No account is connected"
                 hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start — nothing else works until you do."
@@ -241,11 +242,10 @@ export function ProfilePage() {
                   on the wrong number, and a plain `2xl:grid-cols-3` put three 420px cards on a
                   1536px screen and squeezed all of them. `auto-fill` asks the container. */}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-3">
-                {rows.map((seller, index) => (
+                {rows.map((seller) => (
                   <AccountCard
                     key={seller.phone}
                     seller={seller}
-                    rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
                     multiple={connected > 1}
                     onView={() => navigate(`/profile/${encodeURIComponent(seller.phone)}`)}
                     onReconnect={() => setConnecting({ phone: seller.phone })}
@@ -259,7 +259,7 @@ export function ProfilePage() {
                 ))}
               </div>
 
-              <p className="px-1 pb-2 text-[11px] leading-relaxed text-faint">
+              <p className="px-1 pb-2 text-xs leading-relaxed text-faint">
                 Disconnecting forgets an account here and keeps its record for a reconnect. Deleting
                 removes the account with everything recorded through it — scans, conversations, buyer
                 history, books. Neither signs it out of Telegram — that is reserved for Inventory,
@@ -334,7 +334,6 @@ export function ProfilePage() {
 
 function AccountCard({
   seller,
-  rise,
   multiple,
   onView,
   onReconnect,
@@ -344,7 +343,6 @@ function AccountCard({
   onDelete,
 }: {
   seller: SellerRow;
-  rise: 1 | 2 | 3 | 4;
   /** Whether there is more than one connected account — i.e. whether a default is a choice. */
   multiple: boolean;
   onView: () => void;
@@ -410,18 +408,18 @@ function AccountCard({
   const onRecord = seller.history_messages + seller.history_posts;
 
   return (
-    <section className={cx("panel flex min-w-0 flex-col overflow-hidden", `rise rise-${rise}`)}>
+    <section className="panel flex min-w-0 flex-col overflow-hidden">
       <div className="flex items-start gap-3 p-3.5">
         <SellerAvatar seller={seller} />
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <p className="truncate text-[13.5px] font-semibold text-ink">
+            <p className="truncate text-base font-semibold text-ink">
               {seller.label || seller.phone_masked}
             </p>
             <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
           </div>
-          <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-muted">
+          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-muted">
             {seller.username ? <span>@{seller.username}</span> : <span className="text-faint">no username</span>}
             <span className="text-faint">·</span>
             <span className="font-mono text-faint">{seller.phone_masked}</span>
@@ -433,20 +431,21 @@ function AccountCard({
             ) : null}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-muted ring-1 ring-line">
+            <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line">
               <Icon.Prices size={10} {...ICON} />
               {ROLE_LABEL[seller.role]}
             </span>
             {/* Only worth a badge where there is more than one account: on a single-account
                 machine every run already speaks through it, and the word would be noise. */}
             {multiple && seller.is_default && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-[10.5px] font-medium text-good ring-1 ring-good/25"
-                title="Prices, buyer books and any run started without picking an account go through this one."
-              >
-                <Icon.Check size={10} {...ICON} />
-                default
-              </span>
+              <Tooltip tip="Prices, buyer books and any run started without picking an account go through this one." focusable>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25"
+                >
+                  <Icon.Check size={10} {...ICON} />
+                  default
+                </span>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -461,7 +460,7 @@ function AccountCard({
 
       {/* The question this page exists to answer, on the card itself: which buyers this
           account can reach, and whether their price feeds are being read through it. */}
-      <div className="flex items-start gap-2 border-b border-line px-3.5 py-2 text-[11.5px]">
+      <div className="flex items-start gap-2 border-b border-line px-3.5 py-2 text-sm">
         <Icon.Buyers size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
         {seller.buyers_reached.length ? (
           <div className="flex min-w-0 flex-wrap gap-1">
@@ -478,7 +477,7 @@ function AccountCard({
         )}
       </div>
 
-      <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-[11.5px] text-muted">
+      <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-sm text-muted">
         <Icon.History size={13} {...ICON} className="shrink-0 text-faint" />
         {onRecord > 0 ? (
           <span className="min-w-0 truncate">
@@ -508,7 +507,7 @@ function AccountCard({
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 px-3.5 py-2 text-[11.5px] text-muted">
+      <div className="flex items-center gap-1.5 px-3.5 py-2 text-sm text-muted">
         <span className={cx("h-[7px] w-[7px] shrink-0 rounded-full", HEALTH_DOT[seller.sync_health])} />
         {seller.last_check_at ? (
           <>
@@ -526,7 +525,7 @@ function AccountCard({
       </div>
 
       {seller.last_error && (seller.state === "error" || seller.state === "needs_reconnect") && (
-        <p className="mx-3.5 mb-2 flex items-start gap-1.5 rounded-[6px] bg-bad-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-bad">
+        <p className="mx-3.5 mb-2 flex items-start gap-1.5 rounded-[6px] bg-bad-soft px-2.5 py-1.5 text-xs leading-relaxed text-bad">
           <Icon.Alert size={12} className="mt-px shrink-0" />
           <span className="min-w-0">{seller.last_error}</span>
         </p>
@@ -673,22 +672,23 @@ const HEALTH_DOT: Record<SellerHealth, string> = {
  *  price feed is read through this account. */
 function ReachChip({ buyer }: { buyer: SellerReach }) {
   return (
-    <span
-      title={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}
-      className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-ink ring-1 ring-line"
-    >
-      <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
-      <span className="truncate">{buyer.display_name}</span>
-      {buyer.price_feeds > 0 && <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" />}
-    </span>
+    <Tooltip tip={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}>
+      <span
+        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-ink ring-1 ring-line"
+      >
+        <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
+        <span className="truncate">{buyer.display_name}</span>
+        {buyer.price_feeds > 0 && <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" />}
+      </span>
+    </Tooltip>
   );
 }
 
 function Figure({ label, value }: { label: string; value: number }) {
   return (
     <div className="bg-surface px-2 py-2 text-center">
-      <p className="font-mono text-[16px] font-medium tabular-nums text-ink">{value}</p>
-      <p className="text-[10px] uppercase tracking-[0.05em] text-faint">{label}</p>
+      <p className="font-mono text-lg font-medium tabular-nums text-ink">{value}</p>
+      <p className="text-2xs uppercase tracking-[0.05em] text-faint">{label}</p>
     </div>
   );
 }
@@ -719,7 +719,7 @@ export function SellerAvatar({ seller, size = 44 }: { seller: SellerRow; size?: 
   const hue = [...seller.phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-full border border-line text-[14px] font-semibold"
+      className="flex shrink-0 items-center justify-center rounded-full border border-line text-md font-semibold"
       style={{ width: size, height: size, backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
     >
       {initials || <Icon.Phone size={18} {...ICON} />}

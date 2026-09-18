@@ -17,6 +17,7 @@
  */
 
 import { Pill, RelativeTime, cx, dayLabel, timeLabel } from "./ui";
+import { Tooltip } from "./tooltip";
 
 /** The facts about a sale both screens carry, whatever row they sit on. */
 export type SaleLike = {
@@ -72,9 +73,11 @@ function verifiedTitle(sale: SaleLike): string | undefined {
 export function VerifiedPill({ sale, size = "md" }: { sale: SaleLike; size?: "sm" | "md" }) {
   const word = verifiedWord(sale);
   return (
-    <span title={verifiedTitle(sale)}>
-      <Pill value={word} kind="plain" size={size} tone={VERIFIED_TONE[word]} />
-    </span>
+    <Tooltip tip={verifiedTitle(sale)}>
+      <span>
+        <Pill value={word} kind="plain" size={size} tone={VERIFIED_TONE[word]} />
+      </span>
+    </Tooltip>
   );
 }
 
@@ -182,19 +185,20 @@ export function SaidCell({
   const word = saidWord(said);
   if (!word && !source) return <span className="text-faint">—</span>;
   return (
-    <span
-      className="flex flex-col leading-tight"
-      title={[said?.trim(), source ? SOURCE_TITLE[source] ?? source : null]
+    <Tooltip tip={[said?.trim(), source ? SOURCE_TITLE[source] ?? source : null]
         .filter(Boolean)
-        .join("\n\n")}
-    >
-      {word ? (
-        <span className="truncate text-[11.5px] text-ink">{word}</span>
-      ) : (
-        <span className="text-[11.5px] text-faint">nothing recorded</span>
-      )}
-      {source && <span className="truncate text-[10px] text-faint">{sourceWord(source)}</span>}
-    </span>
+        .join("\n\n")}>
+      <span
+        className="flex flex-col leading-tight"
+      >
+        {word ? (
+          <span className="truncate text-sm text-ink">{word}</span>
+        ) : (
+          <span className="text-sm text-faint">nothing recorded</span>
+        )}
+        {source && <span className="truncate text-2xs text-faint">{sourceWord(source)}</span>}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -203,9 +207,11 @@ export function SaidCell({
 export function SourceCell({ source }: { source: string | null | undefined }) {
   if (!source) return <span className="text-faint">—</span>;
   return (
-    <span className="text-[11.5px] text-muted" title={SOURCE_TITLE[source] ?? source}>
-      {sourceWord(source)}
-    </span>
+    <Tooltip tip={SOURCE_TITLE[source] ?? source}>
+      <span className="text-sm text-muted">
+        {sourceWord(source)}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -222,12 +228,13 @@ export function underQuote(sale: SaleLike): boolean {
 /** "Nothing was said" is not "nothing was paid". */
 export function NotStated() {
   return (
-    <span
-      className="font-mono text-faint"
-      title="The buyer confirmed the sale without stating an amount, so no price was recorded. It is not zero — it is unknown."
-    >
-      not stated
-    </span>
+    <Tooltip tip="The buyer confirmed the sale without stating an amount, so no price was recorded. It is not zero — it is unknown.">
+      <span
+        className="font-mono text-faint"
+      >
+        not stated
+      </span>
+    </Tooltip>
   );
 }
 
@@ -236,14 +243,16 @@ export function NotStated() {
  *  read "1d ago", and a row cannot be matched against the buyer's own chat without a clock. */
 export function WhenCell({ value }: { value: string }) {
   return (
-    <span className="flex flex-col leading-tight" title={new Date(value).toLocaleString()}>
-      <span className="text-ink">{dayLabel(value)}</span>
-      <span className="text-[10.5px] text-faint">
-        <span className="font-mono tabular-nums">{timeLabel(value)}</span>
-        {" · "}
-        <RelativeTime value={value} />
+    <Tooltip tip={new Date(value).toLocaleString()}>
+      <span className="flex flex-col leading-tight">
+        <span className="text-ink">{dayLabel(value)}</span>
+        <span className="text-xs text-faint">
+          <span className="font-mono tabular-nums">{timeLabel(value)}</span>
+          {" · "}
+          <RelativeTime value={value} />
+        </span>
       </span>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -288,23 +297,26 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
       ? ` It looks again at ${new Date(sale.verification_deadline_at).toLocaleString()}.`
       : " It looks again after 24 hours.";
     return (
-      <span
-        className="flex flex-col leading-tight"
-        title={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}
-      >
-        <span className="text-[11.5px] font-semibold leading-none text-bad">blocked · another device</span>
-        <span className="text-[10.5px] text-faint">
-          since {dayLabel(sale.blocked_at)} {timeLabel(sale.blocked_at)}
+      <Tooltip tip={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}>
+        <span
+          className="flex flex-col leading-tight"
+        >
+          <span className="text-sm font-semibold leading-none text-bad">blocked · another device</span>
+          <span className="text-xs text-faint">
+            since {dayLabel(sale.blocked_at)} {timeLabel(sale.blocked_at)}
+          </span>
         </span>
-      </span>
+      </Tooltip>
     );
   }
 
   if (!sale.verification_deadline_at)
     return (
-      <span className="text-[11px] text-faint" title="This buyer named no window.">
-        no window
-      </span>
+      <Tooltip tip="This buyer named no window.">
+        <span className="text-xs text-faint">
+          no window
+        </span>
+      </Tooltip>
     );
 
   const deadline = Date.parse(sale.verification_deadline_at);
@@ -320,30 +332,33 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
 
   if (left <= 0)
     return (
-      <span
-        className="flex flex-col gap-[3px]"
-        title={`The window closed at ${stamp} — ${duration(-left)} ago. Ask the buyer, or reconcile.`}
-      >
-        <span className="text-[11.5px] font-semibold leading-none text-bad">
-          overdue {duration(-left)}
+      <Tooltip tip={`The window closed at ${stamp} — ${duration(-left)} ago. Ask the buyer, or reconcile.`}>
+        <span
+          className="flex flex-col gap-[3px]"
+        >
+          <span className="text-sm font-semibold leading-none text-bad">
+            overdue {duration(-left)}
+          </span>
+          <Bar fraction={1} tone="bad" />
         </span>
-        <Bar fraction={1} tone="bad" />
-      </span>
+      </Tooltip>
     );
 
   const urgent = left < 3_600_000;
   return (
-    <span className="flex flex-col gap-[3px]" title={`The buyer's window closes at ${stamp}.`}>
-      <span
-        className={cx(
-          "font-mono text-[11.5px] leading-none tabular-nums",
-          urgent ? "text-warn" : "text-muted",
-        )}
-      >
-        {duration(left)} left
+    <Tooltip tip={`The buyer's window closes at ${stamp}.`}>
+      <span className="flex flex-col gap-[3px]">
+        <span
+          className={cx(
+            "font-mono text-sm leading-none tabular-nums",
+            urgent ? "text-warn" : "text-muted",
+          )}
+        >
+          {duration(left)} left
+        </span>
+        <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
       </span>
-      <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
-    </span>
+    </Tooltip>
   );
 }
 
@@ -351,14 +366,16 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
  *  long ago underneath — the same two-line shape as *Sold*, so the eye reads both the same way. */
 function Ended({ at, word, tone, title }: { at: string; word: string; tone: string; title: string }) {
   return (
-    <span className="flex flex-col leading-tight" title={title}>
-      <span className={cx("font-mono text-[11.5px] leading-none tabular-nums", tone)}>
-        {dayLabel(at)} {timeLabel(at)}
+    <Tooltip tip={title}>
+      <span className="flex flex-col leading-tight">
+        <span className={cx("font-mono text-sm leading-none tabular-nums", tone)}>
+          {dayLabel(at)} {timeLabel(at)}
+        </span>
+        <span className="text-xs text-faint">
+          {word} · <RelativeTime value={at} />
+        </span>
       </span>
-      <span className="text-[10.5px] text-faint">
-        {word} · <RelativeTime value={at} />
-      </span>
-    </span>
+    </Tooltip>
   );
 }
 

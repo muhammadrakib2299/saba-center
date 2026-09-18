@@ -62,7 +62,7 @@ export function HealthScan({
   return (
     <section className="rounded-[8px] border border-line">
       <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
-        <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-ink">
+        <span className="flex min-w-0 items-center gap-2 text-base font-semibold text-ink">
           {scan?.verification_skipped ? (
             <Icon.Verify size={13} {...ICON} className="shrink-0 text-muted" />
           ) : running ? (
@@ -106,7 +106,7 @@ export function HealthScan({
                 />
               </div>
             )}
-            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
               {VERDICT_ORDER.map((key) => (
                 <Outcome
                   key={key}
@@ -199,7 +199,7 @@ function AdmissionVerdict({
 
   return (
     <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
-      <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px]">
+      <div className="flex flex-wrap items-baseline gap-x-2 text-base">
         <span className="font-semibold text-ink">
           {r.ready > 0 ? (
             <>
@@ -231,7 +231,7 @@ function AdmissionVerdict({
       {blockers.length > 0 && (
         <div className="mt-2 flex flex-col gap-1">
           {blockers.map(([key, count], index) => (
-            <div key={key} className="flex items-baseline gap-2 text-[11.5px]">
+            <div key={key} className="flex items-baseline gap-2 text-sm">
               <span className="w-[34px] shrink-0 text-right font-mono font-semibold tabular-nums text-warn">
                 {count}
               </span>

@@ -19,6 +19,7 @@ import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import { EmptyState, Pill, RelativeTime, dayLabel, problemOf, timeLabel } from "../../components/ui";
 import { duration, importStatus, outcomeParts } from "./vocabulary";
+import { Tooltip } from "../../components/tooltip";
 
 /**
  * The glyph at the left of the Source cell, which now opens the folder it names.
@@ -46,20 +47,21 @@ function OpenFolderButton({ id, path }: { id: number; path: string }) {
       toast.error("Couldn't open it", problemOf(error)?.detail ?? "That folder is not reachable."),
   });
   return (
-    <button
-      type="button"
-      title={path ? `Show ${path} in Explorer` : "No folder was recorded for this delivery"}
-      aria-label="Show this delivery's folder"
-      onClick={(event) => {
-        event.stopPropagation();
-        open.mutate();
-      }}
-      className="press shrink-0 rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
-    >
-      {/* `OpenExternal` rather than the `File` glyph it replaces: the cell already says what
-          the thing is, and what the button needs to say is that pressing it leaves the app. */}
-      <Icon.OpenExternal size={12} {...ICON} />
-    </button>
+    <Tooltip tip={path ? `Show ${path} in Explorer` : "No folder was recorded for this delivery"}>
+      <button
+        type="button"
+        aria-label="Show this delivery's folder"
+        onClick={(event) => {
+          event.stopPropagation();
+          open.mutate();
+        }}
+        className="press shrink-0 rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
+      >
+        {/* `OpenExternal` rather than the `File` glyph it replaces: the cell already says what
+            the thing is, and what the button needs to say is that pressing it leaves the app. */}
+        <Icon.OpenExternal size={12} {...ICON} />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -111,14 +113,16 @@ export function ImportHistory({
       // separates two runs of the same folder on the same day, and the relative age is what
       // the eye actually reads when scanning for the newest.
       render: (row) => (
-        <span className="flex flex-col leading-tight" title={new Date(row.started_at).toLocaleString()}>
-          <span className="text-ink">{dayLabel(row.started_at)}</span>
-          <span className="text-[10.5px] text-faint">
-            <span className="font-mono tabular-nums">{timeLabel(row.started_at)}</span>
-            {" · "}
-            <RelativeTime value={row.started_at} />
+        <Tooltip tip={new Date(row.started_at).toLocaleString()}>
+          <span className="flex flex-col leading-tight">
+            <span className="text-ink">{dayLabel(row.started_at)}</span>
+            <span className="text-xs text-faint">
+              <span className="font-mono tabular-nums">{timeLabel(row.started_at)}</span>
+              {" · "}
+              <RelativeTime value={row.started_at} />
+            </span>
           </span>
-        </span>
+        </Tooltip>
       ),
     },
     {
@@ -140,22 +144,24 @@ export function ImportHistory({
         const folder = segments[segments.length - 1] || row.source_path;
         const parent = segments.slice(0, -1).join("\\");
         return (
-          <span className="flex min-w-0 items-center gap-2" title={row.source_path}>
-            <OpenFolderButton id={row.id} path={row.source_path} />
-            <span className="min-w-0">
-              <span className="block truncate font-mono text-[11px] text-ink">
-                {folder}
-                {row.operator_note && (
-                  <span className="ml-2 text-faint">— {row.operator_note}</span>
+          <Tooltip tip={row.source_path}>
+            <span className="flex min-w-0 items-center gap-2">
+              <OpenFolderButton id={row.id} path={row.source_path} />
+              <span className="min-w-0">
+                <span className="block truncate font-mono text-xs text-ink">
+                  {folder}
+                  {row.operator_note && (
+                    <span className="ml-2 text-faint">— {row.operator_note}</span>
+                  )}
+                </span>
+                {parent && (
+                  <span className="block truncate text-2xs leading-tight text-faint">
+                    {parent}
+                  </span>
                 )}
               </span>
-              {parent && (
-                <span className="block truncate text-[10px] leading-tight text-faint">
-                  {parent}
-                </span>
-              )}
             </span>
-          </span>
+          </Tooltip>
         );
       },
     },
@@ -176,7 +182,7 @@ export function ImportHistory({
           return (
             <span className="flex items-center gap-2">
               <Pill size="sm" kind="plain" value={state.label} tone={state.tone} dot={state.key === "running"} />
-              <span className="truncate text-[10.5px] text-faint">
+              <span className="truncate text-xs text-faint">
                 {state.key === "running"
                   ? "copying the folder"
                   : state.key === "cancelled"
@@ -204,7 +210,7 @@ export function ImportHistory({
               ]}
               height={5}
             />
-            <span className="flex items-baseline gap-x-2 whitespace-nowrap text-[10.5px] leading-none text-faint">
+            <span className="flex items-baseline gap-x-2 whitespace-nowrap text-xs leading-none text-faint">
               <span className={row.admitted ? "text-good" : undefined}>
                 <b className="font-mono tabular-nums">{row.admitted}</b> admitted
               </span>
@@ -217,14 +223,18 @@ export function ImportHistory({
                 <b className="font-mono tabular-nums">{row.refused}</b> dead
               </span>
               {row.twofa_wall > 0 && (
-                <span title="Of the numbers this delivery brought in: sessions the registrator saved at the cloud-password wall and never signed in. A fault the delivery arrived with, not one Telegram found — counted beside the dead rather than inside them, because the two are known at different moments (§240).">
-                  <b className="font-mono tabular-nums">{row.twofa_wall}</b> at the password wall
-                </span>
+                <Tooltip tip="Of the numbers this delivery brought in: sessions the registrator saved at the cloud-password wall and never signed in. A fault the delivery arrived with, not one Telegram found — counted beside the dead rather than inside them, because the two are known at different moments (§240).">
+                  <span>
+                    <b className="font-mono tabular-nums">{row.twofa_wall}</b> at the password wall
+                  </span>
+                </Tooltip>
               )}
               {gone > 0 && (
-                <span title="Numbers this import took in that are in neither list any more — marked as seen in quarantine, or deleted from inventory.">
-                  <b className="font-mono tabular-nums">{gone}</b> cleared
-                </span>
+                <Tooltip tip="Numbers this import took in that are in neither list any more — marked as seen in quarantine, or deleted from inventory.">
+                  <span>
+                    <b className="font-mono tabular-nums">{gone}</b> cleared
+                  </span>
+                </Tooltip>
               )}
               <span>of {row.found_pairs}</span>
             </span>
@@ -298,7 +308,7 @@ export function ImportHistory({
       render: (row) => {
         const took = duration(row.started_at, row.finished_at);
         return took ? (
-          <span className="font-mono text-[11px] text-muted">{took}</span>
+          <span className="font-mono text-xs text-muted">{took}</span>
         ) : (
           <span className="text-faint">—</span>
         );

@@ -283,14 +283,14 @@ export function SellSelectionModal({
           {/* ---- what is actually going ------------------------------------ */}
           <div className="rounded-[6px] border border-line bg-sunken px-3 py-2.5">
             <div className="flex items-baseline justify-between">
-              <span className="text-[12.5px] text-muted">
-                <span className="font-mono text-[15px] font-medium text-ink">
+              <span className="text-base text-muted">
+                <span className="font-mono text-lg font-medium text-ink">
                   {data?.count ?? phones.length}
                 </span>{" "}
                 number{(data?.count ?? phones.length) === 1 ? "" : "s"}
               </span>
               {data && (
-                <span className="text-[12.5px] text-muted">
+                <span className="text-base text-muted">
                   worth{" "}
                   <span className="font-mono font-medium text-good">
                     {money(data.expected_revenue_cents)}
@@ -303,7 +303,7 @@ export function SellSelectionModal({
             {perCountry.length > 0 && (
               <ul className="mt-2 space-y-1 border-t border-line pt-2">
                 {perCountry.map(([iso, count]) => (
-                  <li key={iso} className="flex items-center justify-between text-[12px]">
+                  <li key={iso} className="flex items-center justify-between text-sm">
                     <CountryCell iso={iso} name={countryName(iso)} />
                     <span className="font-mono tabular-nums text-muted">{count}</span>
                   </li>
@@ -315,14 +315,14 @@ export function SellSelectionModal({
                 why is the information — and the token covers only the rest. */}
             {skipped.length > 0 && (
               <div className="mt-2 border-t border-line pt-2">
-                <p className="text-[11.5px] text-warn">
+                <p className="text-sm text-warn">
                   {skipped.length} of the {phones.length} you ticked will not go:
                 </p>
                 <ul className="mt-1 space-y-0.5">
                   {skipped.map((entry) => (
                     <li
                       key={entry.phone_masked}
-                      className="flex items-baseline justify-between gap-3 text-[11.5px]"
+                      className="flex items-baseline justify-between gap-3 text-sm"
                     >
                       <span className="font-mono text-muted">{entry.phone_masked}</span>
                       <span className="truncate text-faint">{entry.reason}</span>
@@ -344,7 +344,7 @@ export function SellSelectionModal({
                 and the preview is what mints the token. */}
             {(recoverable > 0 || retryTried) && (
               <div className="mt-2 border-t border-line pt-2">
-                <label htmlFor={retryId} className="flex items-start gap-2 text-[11.5px]">
+                <label htmlFor={retryId} className="flex items-start gap-2 text-sm">
                   <input
                     id={retryId}
                     type="checkbox"
@@ -370,10 +370,10 @@ export function SellSelectionModal({
           {/* ---- why nothing can run --------------------------------------- */}
           {blockers.length > 0 && (
             <div className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2.5">
-              <p className="text-[12px] font-medium text-bad">Nothing can run yet</p>
+              <p className="text-sm font-medium text-bad">Nothing can run yet</p>
               <ul className="mt-1 space-y-0.5">
                 {blockers.map((reason) => (
-                  <li key={reason} className="text-[12px] text-bad">
+                  <li key={reason} className="text-sm text-bad">
                     · {reason}
                   </li>
                 ))}
@@ -384,10 +384,10 @@ export function SellSelectionModal({
           {/* ---- what still stands between a rehearsal and a sale ------------ */}
           {blockers.length === 0 && liveBlockers.length > 0 && (
             <div className="rounded-[6px] border border-line bg-warn-soft px-3 py-2.5">
-              <p className="text-[12px] font-medium text-warn">Before this can run:</p>
+              <p className="text-sm font-medium text-warn">Before this can run:</p>
               <ul className="mt-1 space-y-0.5">
                 {liveBlockers.map((reason) => (
-                  <li key={reason} className="text-[12px] text-warn">
+                  <li key={reason} className="text-sm text-warn">
                     · {reason}
                   </li>
                 ))}
@@ -398,7 +398,7 @@ export function SellSelectionModal({
           {data?.warnings?.length ? (
             <ul className="space-y-0.5">
               {data.warnings.map((warning) => (
-                <li key={warning} className="text-[11.5px] text-muted">
+                <li key={warning} className="text-sm text-muted">
                   · {warning}
                 </li>
               ))}
@@ -406,7 +406,7 @@ export function SellSelectionModal({
           ) : null}
 
           {/* ---- the consequence, said once -------------------------------- */}
-          <p className={cx("text-[11.5px] leading-relaxed", ready ? "text-bad" : "text-faint")}>
+          <p className={cx("text-sm leading-relaxed", ready ? "text-bad" : "text-faint")}>
             Each account {data?.display_name ?? "the buyer"} takes is archived and{" "}
             <span className={ready ? "font-medium" : undefined}>signed out permanently</span> —
             its session file is deleted and that cannot be undone. The buyers will not pay while
@@ -424,7 +424,7 @@ export function SellSelectionModal({
             <div className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2.5">
               <label
                 htmlFor={confirmId}
-                className="mb-1.5 block text-[11.5px] font-medium text-bad"
+                className="mb-1.5 block text-sm font-medium text-bad"
               >
                 Type “{phrase}” to sell {data?.count} account{data?.count === 1 ? "" : "s"}
               </label>

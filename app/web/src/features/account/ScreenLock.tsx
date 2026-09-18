@@ -217,16 +217,16 @@ export function ScreenLockScreen() {
     <div className="flex h-full flex-col items-center justify-center gap-6 bg-rail px-6 text-rail-ink">
       <div className="flex items-center gap-3">
         <BrandMark size={30} />
-        <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-rail-muted">
+        <p className="font-mono text-2xs uppercase tracking-[0.14em] text-rail-muted">
           Screen locked
         </p>
       </div>
 
       <div className="text-center">
-        <p className="text-[40px] font-semibold leading-none tracking-tight tabular-nums">
+        <p className="text-5xl font-semibold leading-none tracking-tight tabular-nums">
           {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </p>
-        <p className="mt-1.5 text-[12px] text-rail-muted">
+        <p className="mt-1.5 text-sm text-rail-muted">
           {now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
         </p>
       </div>
@@ -254,7 +254,7 @@ export function ScreenLockScreen() {
             }}
             className={cx(
               inputClass,
-              "h-[40px] border-rail-line bg-rail-raised text-center text-[14px]",
+              "h-[40px] border-rail-line bg-rail-raised text-center text-md",
               "text-rail-ink placeholder:text-rail-muted focus:border-rail-accent focus:shadow-none",
             )}
           />
@@ -270,7 +270,7 @@ export function ScreenLockScreen() {
             }}
             className={cx(
               inputClass,
-              "h-[40px] border-rail-line bg-rail-raised text-center font-mono text-[18px]",
+              "h-[40px] border-rail-line bg-rail-raised text-center font-mono text-xl",
               "tracking-[0.4em] text-rail-ink placeholder:tracking-normal placeholder:text-rail-muted",
               "focus:border-rail-accent focus:shadow-none",
             )}
@@ -280,7 +280,7 @@ export function ScreenLockScreen() {
         {error && (
           <p
             role="alert"
-            className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-[11.5px] text-bad"
+            className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-sm text-bad"
           >
             <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
             {error}
@@ -302,7 +302,7 @@ export function ScreenLockScreen() {
       <div className="flex flex-col items-center gap-2">
         <button
           type="button"
-          className="press text-[11.5px] text-rail-muted hover:text-rail-ink"
+          className="press text-sm text-rail-muted hover:text-rail-ink"
           onClick={() => {
             setError(null);
             setPin("");
@@ -314,7 +314,7 @@ export function ScreenLockScreen() {
         </button>
         <button
           type="button"
-          className="press text-[11px] text-rail-muted/70 hover:text-rail-ink disabled:opacity-50"
+          className="press text-xs text-rail-muted/70 hover:text-rail-ink disabled:opacity-50"
           disabled={signOut.isPending}
           onClick={() => signOut.mutate()}
         >
@@ -395,7 +395,7 @@ export function ScreenPinDialog({
         </>
       }
     >
-      <p className="mb-4 text-[12.5px] leading-relaxed text-muted">
+      <p className="mb-4 text-base leading-relaxed text-muted">
         {clearing ? (
           <>
             The screen lock stops being available and the rail's button goes back to offering
@@ -426,7 +426,7 @@ export function ScreenPinDialog({
             >
               <PinInput
                 autoFocus
-                className={cx(inputClass, "h-[34px] text-center font-mono text-[15px] tracking-[0.3em]")}
+                className={cx(inputClass, "h-[34px] text-center font-mono text-lg tracking-[0.3em]")}
                 value={pin}
                 onChange={(next) => {
                   setError(null);
@@ -436,11 +436,7 @@ export function ScreenPinDialog({
             </Field>
             <Field label="PIN, again" error={mismatch ? "These do not match." : null}>
               <PinInput
-                className={cx(
-                  inputClass,
-                  "h-[34px] text-center font-mono text-[15px] tracking-[0.3em]",
-                  mismatch && "border-bad",
-                )}
+                className={cx(inputClass, "h-[34px] text-center font-mono text-lg tracking-[0.3em]")}
                 value={again}
                 onChange={setAgain}
               />
@@ -460,7 +456,7 @@ export function ScreenPinDialog({
           />
         </Field>
         {error && (
-          <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
+          <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-sm text-bad">
             <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
             {error}
           </p>
@@ -489,7 +485,6 @@ export function ScreenLockCard() {
     <Panel
       title="Screen lock"
       icon={<Icon.Lock size={13} {...ICON} />}
-      rise={2}
       actions={
         status.isLoading ? null : set ? (
           <Pill value="PIN set" kind="plain" tone="good" dot />
@@ -502,18 +497,18 @@ export function ScreenLockCard() {
         <SkeletonText lines={3} />
       ) : (
         <>
-          <p className="text-[12.5px] leading-relaxed text-muted">
+          <p className="text-base leading-relaxed text-muted">
             A PIN covers this screen while you are away from the desk — from the padlock in the
             rail, or with <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>L</Kbd>. It is not the vault
             key and decrypts nothing: the app keeps working behind the curtain, runs carry on,
             and nobody else is signed out.
           </p>
-          <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
+          <p className="mt-2 text-sm leading-relaxed text-faint">
             Five wrong tries end the session rather than lock the account — your password is
             always the way back in.
           </p>
           {set && status.data?.pin_set_at && (
-            <p className="mt-2 text-[11.5px] text-faint">
+            <p className="mt-2 text-sm text-faint">
               Set {new Date(status.data.pin_set_at).toLocaleDateString()}.
             </p>
           )}

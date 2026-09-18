@@ -114,9 +114,9 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       <div className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5">
         <span className={`mt-0.5 shrink-0 ${tone.ring}`}>{tone.icon}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold leading-snug text-ink">{toast.title}</p>
+          <p className="text-base font-semibold leading-snug text-ink">{toast.title}</p>
           {toast.body && (
-            <p className="mt-0.5 break-words text-[12px] leading-snug text-muted">{toast.body}</p>
+            <p className="mt-0.5 break-words text-sm leading-snug text-muted">{toast.body}</p>
           )}
         </div>
         <button

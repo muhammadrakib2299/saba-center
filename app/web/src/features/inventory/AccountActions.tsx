@@ -42,6 +42,7 @@ import {
   timeLabel,
 } from "../../components/ui";
 import type { useLoginCode } from "./useLoginCode";
+import { Tooltip } from "../../components/tooltip";
 
 type Reader = ReturnType<typeof useLoginCode>;
 type RowComponent = (props: { label: string; children: React.ReactNode }) => React.ReactElement;
@@ -137,13 +138,14 @@ export function ActionRow({
         </Button>
       )}
       {walled && !sold && (
-        <span
-          className="inline-flex items-center gap-1 rounded-[6px] border border-line px-1.5 py-1 text-[11px] text-faint"
-          title="The registrator saved this session at the cloud-password wall and never signed in. A reset is a request a signed-in session makes, so there is nothing here to make it with."
-        >
-          <Icon.Lock size={12} {...ICON} />
-          Password wall — no reset possible
-        </span>
+        <Tooltip focusable tip="The registrator saved this session at the cloud-password wall and never signed in. A reset is a request a signed-in session makes, so there is nothing here to make it with.">
+          <span
+            className="inline-flex items-center gap-1 rounded-[6px] border border-line px-1.5 py-1 text-xs text-faint"
+          >
+            <Icon.Lock size={12} {...ICON} />
+            Password wall — no reset possible
+          </span>
+        </Tooltip>
       )}
       <Button
         size="sm"
@@ -211,23 +213,24 @@ export function ExitRow({
       <Row label="Exit">
         {account.proxy ? (
           <span className="flex flex-wrap items-center gap-x-2">
-            <span className="font-mono text-[11.5px]">
+            <span className="font-mono text-sm">
               {account.proxy.kind} {account.proxy.host}:{account.proxy.port}
             </span>
             <span
-              className={cx("text-[11px]", account.proxy.health === "ok" ? "text-good" : "text-warn")}
+              className={cx("text-xs", account.proxy.health === "ok" ? "text-good" : "text-warn")}
             >
               · {account.proxy.health}
             </span>
             {account.availability !== "sold" && (
-              <button
-                type="button"
-                className="text-[11px] text-faint hover:text-ink hover:underline"
-                onClick={() => setConfirming(true)}
-                title="Stop dialling through anything — from this machine's own address."
-              >
-                clear it
-              </button>
+              <Tooltip tip="Stop dialling through anything — from this machine's own address.">
+                <button
+                  type="button"
+                  className="text-xs text-faint hover:text-ink hover:underline"
+                  onClick={() => setConfirming(true)}
+                >
+                  clear it
+                </button>
+              </Tooltip>
             )}
           </span>
         ) : (
@@ -292,7 +295,7 @@ export function DevicesRow({ account, Row }: { account: AccountDetail; Row: RowC
             )}
           </span>
           {account.other_sessions_detail.map((device, index) => (
-            <span key={index} className="font-mono text-[11px] text-muted">
+            <span key={index} className="font-mono text-xs text-muted">
               {[device.device, device.app, device.ip, device.country].filter(Boolean).join(" · ")}
               {device.created_at && (
                 <span className="font-sans text-faint">
@@ -303,7 +306,7 @@ export function DevicesRow({ account, Row }: { account: AccountDetail; Row: RowC
             </span>
           ))}
           {!sold && (
-            <span className="text-[11px] text-faint">
+            <span className="text-xs text-faint">
               {account.sessions_endable_at
                 ? `the hourly sweep signs them out from ${dayLabel(account.sessions_endable_at)} ${timeLabel(account.sessions_endable_at)} — Telegram's one-day rule`
                 : "the hourly sweep signs them out on its next pass; the button above is sooner"}
@@ -422,7 +425,7 @@ export function ChangeExitDialog({
             />
           </Field>
           {pressedEmpty && (
-            <p className="text-[11.5px] text-bad">
+            <p className="text-sm text-bad">
               Type a line first. To stop dialling through anything, use <em>Clear it</em> in the
               account&apos;s own Actions tab — an empty box is not a request to remove the exit.
             </p>
@@ -438,7 +441,7 @@ export function ChangeExitDialog({
               <option value="socks4">socks4</option>
             </select>
           </Field>
-          <p className="text-[11.5px] text-faint">
+          <p className="text-sm text-faint">
             <span className="font-mono">host:port</span> or{" "}
             <span className="font-mono">host:port:username:password</span>. Saving queues a
             verification through it — a proved sign-in is the only thing that says an exit works

@@ -10,6 +10,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { EmptyState, Pill, RelativeTime, type Tone } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 export const STATUS_TONE: Record<LoginStatus, Tone> = {
   success: "good",
@@ -77,9 +78,11 @@ export function LoginEventsTable({
       width: "112px",
       value: (row) => row.at,
       render: (row) => (
-        <span className="text-muted" title={new Date(row.at).toLocaleString()}>
-          <RelativeTime value={row.at} />
-        </span>
+        <Tooltip tip={new Date(row.at).toLocaleString()}>
+          <span className="text-muted">
+            <RelativeTime value={row.at} />
+          </span>
+        </Tooltip>
       ),
     },
     ...(showPerson
@@ -94,9 +97,11 @@ export function LoginEventsTable({
               row.username ? (
                 <span className="text-ink">{row.username}</span>
               ) : (
-                <span className="font-mono text-[11.5px] text-faint" title="matched nobody">
-                  {row.identifier}
-                </span>
+                <Tooltip tip="matched nobody">
+                  <span className="font-mono text-sm text-faint">
+                    {row.identifier}
+                  </span>
+                </Tooltip>
               ),
           } satisfies Column<LoginEvent>,
         ]
@@ -129,7 +134,7 @@ export function LoginEventsTable({
       width: "130px",
       filter: "text",
       value: (row) => row.ip,
-      render: (row) => <span className="font-mono text-[11.5px]">{row.ip || "—"}</span>,
+      render: (row) => <span className="font-mono text-sm">{row.ip || "—"}</span>,
     },
     {
       key: "device",
@@ -148,10 +153,12 @@ export function LoginEventsTable({
                 ? Icon.Desktop
                 : Icon.Devices;
         return (
-          <span className="flex items-center gap-1.5 text-muted" title={row.user_agent || undefined}>
-            <Glyph size={13} {...ICON} className="shrink-0 text-faint" />
-            <span className="truncate">{label || <span className="text-faint">unknown</span>}</span>
-          </span>
+          <Tooltip tip={row.user_agent || undefined}>
+            <span className="flex items-center gap-1.5 text-muted">
+              <Glyph size={13} {...ICON} className="shrink-0 text-faint" />
+              <span className="truncate">{label || <span className="text-faint">unknown</span>}</span>
+            </span>
+          </Tooltip>
         );
       },
     },

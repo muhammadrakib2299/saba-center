@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* The design-sync tooling lives beside the app (`app/web/.design-sync/`) and is committed, so
+   Tailwind's scan of the project read its notes and scripts as class names and shipped them in
+   the app's stylesheet. It has a build of its own. */
+@source not "../.design-sync";
+
 /* Bundled, not fetched: this runs on a workstation that may be offline, and a table
    drawn in a fallback font for two seconds and then reflowed is the kind of thing an
    operator notices without being able to say why.
@@ -83,12 +88,56 @@
   --radius-control: 6px;
   --radius-panel: 10px;
 
+  /* The type scale (§250): eleven steps, in pixels, named. Every size in the app is one of them;
+     nothing is set smaller than 10px.
+
+       2xs 10  stamps, counts in badges, the smallest a letter is set
+       xs  11  meta, hints, captions, time stamps
+       sm  12  labels, secondary lines, small controls, table headings
+       base 13 body, controls, panel titles, page titles
+       md  14  dialog and drawer titles
+       lg  16  section headings
+       xl  18  lead figures
+       2xl 22  large figures
+       3xl 26  the figure on a stat tile
+       4xl 32  the login code
+       5xl 40  the lock screen's clock
+
+     Before this there were 23 sizes written by hand, 8.5px to 40px — 10.5, 11.5 and 12.5 among
+     them, each half a pixel from a neighbour — and 120 uses under 11px. Tailwind's own rem steps
+     are cleared first: this app sets type in pixels, on its own steps. No step carries a line
+     height, so a size inherits the leading around it, exactly as the hand-written sizes it
+     replaces did. Three sizes are not a class: the price chart's canvas reads `--text-xs`, and
+     the two marks drawn into a box, the brand mark and a person's initials, size with the box
+     and never fall below 10px. */
+  --text-*: initial;
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --text-3xl: 26px;
+  --text-4xl: 32px;
+  --text-5xl: 40px;
+
   --font-sans:
     "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI",
     system-ui, sans-serif;
   --font-mono:
     "IBM Plex Mono", "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
 }
+
+/* Text contrast, measured 2026-09-18 (§249): every text token on every canvas surface (app,
+   surface, raised, sunken), each tone on its own tint, each filled ink on its fill and the rail's
+   inks on the rail — 52 pairs a theme, every one at least 4.5:1 (WCAG AA) in both themes. The
+   weakest, so a change here can be checked against them: faint on app 4.63:1 (light), faint on
+   raised 4.63:1 (dark), bad on bad-soft 4.55:1 (light). `--c-faint` measured 2.9–3.4:1 by day and
+   3.8–4.4:1 by night before, over 395 uses; `--c-muted` went one step deeper with it (6.0 → 7.0:1
+   on a panel) so the three inks stay three distinct steps. Text is never dimmed with opacity —
+   that takes it off this table. */
 
 /* --- light: the green ledger sheet (default, and what "system" resolves to by day) --- */
 :root {
@@ -100,8 +149,8 @@
   --c-line-strong: #aebfab;
 
   --c-ink: #17211b;
-  --c-muted: #4f6156;
-  --c-faint: #7c8c82;
+  --c-muted: #46574c;
+  --c-faint: #5c6a62;
   --c-inverse: #f8faf6;
 
   --c-accent: #2554a8;
@@ -150,7 +199,7 @@
 
   --c-ink: #e4ebe3;
   --c-muted: #9daea2;
-  --c-faint: #6f8074;
+  --c-faint: #7f8f83;
   --c-inverse: #0e1511;
 
   --c-accent: #86acf2;
@@ -200,7 +249,7 @@
 
     --c-ink: #e4ebe3;
     --c-muted: #9daea2;
-    --c-faint: #6f8074;
+    --c-faint: #7f8f83;
     --c-inverse: #0e1511;
 
     --c-accent: #86acf2;
@@ -251,7 +300,7 @@
     background-color: var(--c-app);
     color: var(--c-ink);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: var(--text-base);
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -556,7 +605,7 @@
        a column as sorted or filtered, and it now has to earn that against ink rather than
        against grey, which is what makes it a signal instead of the default. */
     color: var(--c-ink);
-    font-size: 11.5px;
+    font-size: var(--text-sm);
     font-weight: 600;
     font-stretch: 92%;
     letter-spacing: 0;
@@ -602,7 +651,7 @@
     background: var(--c-sunken);
     color: var(--c-muted);
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: 600;
     line-height: 1;
   }
@@ -657,6 +706,14 @@
     animation: slide-in-right 170ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
   }
 
+  /* A toast arrives from the side it lives on, once. `toast.tsx` has named this class on every
+     card since toasts were written, and it was never defined here — so each one appeared at
+     full strength in a single frame, which in a corner already holding two is easy to miss.
+     The same move as a drawer's, a touch longer; the reduced-motion rule above stops it. */
+  .toast-in {
+    animation: slide-in-right 200ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
   /* The Y only. Its one user is centred with `-translate-x-1/2`, and Tailwind v4 writes
      that to the standalone `translate` property while a keyframe writes `transform` —
      two different properties, both applied, so a keyframe that also said `-50%` shifted
@@ -698,6 +755,12 @@
   }
   .scrim-in {
     animation: scrim-in 130ms ease both;
+  }
+
+  /* A tooltip fades in and does not travel: it answers a pointer that is already still, and a
+     sentence that slides is harder to start reading (§251). */
+  .tip-in {
+    animation: scrim-in 110ms ease-out both;
   }
 
   @keyframes dialog-in {
@@ -793,7 +856,14 @@
       color 120ms ease,
       transform 60ms ease;
   }
-  .press:active:not(:disabled) {
+  .press:active:not(:disabled):not([aria-disabled="true"]) {
     transform: translateY(0.5px);
+  }
+
+  /* Disabled with `aria-disabled`, because a tooltip says why (§251): it keeps its place in the
+     tab order so the reason can be reached, and it looks exactly like a disabled button. */
+  button[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
 }

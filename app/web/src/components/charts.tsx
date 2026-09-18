@@ -9,8 +9,10 @@
  *
  * What makes them read as finished rather than sketched:
  *
- * * **They draw themselves in.** Bars grow from the axis, lines write on. 400ms, once, and
- *   it stops — motion that says "this is current data", not motion for its own sake.
+ * * **They draw themselves in when what they show changes** — another range, a new day's
+ *   figure — and not because the page opened (§254). Bars grow from the axis, lines write on,
+ *   400ms, once. Every chart on the Dashboard drew itself on every visit, which is an entrance
+ *   per chart; the first data a chart is given is now drawn still (`useRedraw`).
  * * **Hover is a real reading.** A crosshair and a value box, because "roughly 60" is not
  *   what anyone came to the screen for.
  * * **Flat fills only.** No gradients anywhere, per the house rule; an area chart uses a
@@ -20,9 +22,10 @@
  */
 
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { cx, money, useWidth } from "./ui";
+import { cx, money, screenOpening, useWidth } from "./ui";
+import { Tooltip } from "./tooltip";
 
 /** The series palette. Flat tokens, ordered so neighbouring series stay distinguishable
  *  for the common kinds of colour blindness. */
@@ -55,6 +58,40 @@ export type Point = {
   display?: string;
 };
 
+/* ===================================================================== redraw */
+
+/** What a chart shows, as one string: a change in it is a change worth drawing. */
+function signatureOf(data: readonly { label: string; value: number }[]): string {
+  return data.map((point) => `${point.label}=${point.value}`).join("|");
+}
+
+/** Whether a chart has anything to show yet. A chart handed zeros while its data loads has
+ *  not been seen: its first picture is the first one with a figure in it. */
+function hasValue(data: readonly { value: number }[]): boolean {
+  return data.some((point) => point.value !== 0);
+}
+
+/** Whether to draw the chart in, and the key to draw it under (§254).
+ *
+ *  Whatever a chart shows while its screen is opening (`screenOpening`) is drawn still, however
+ *  often its data settles in that time — the page opening is not news. After that, a drawing that
+ *  appears or changes is drawn in, re-mounted under a new key so the entrance plays each time:
+ *  the operator asked for another range, or a figure moved, and the chart shows that it heard.
+ *  A chart re-mounted for the new range keeps the rule, because the rule is the screen's clock,
+ *  not the chart's memory. */
+function useRedraw(signature: string, ready: boolean): { animate: boolean; key: string } {
+  const seen = useRef<{ signature: string; still: boolean } | null>(null);
+  const opening = screenOpening();
+  if (ready && (seen.current === null || (opening && seen.current.still))) {
+    seen.current = { signature, still: opening };
+  }
+  const animate = seen.current !== null && (!seen.current.still || signature !== seen.current.signature);
+  return { animate, key: signature };
+}
+
+/** A line that writes itself on: a dash as long as the path, slid into place (`.draw`). */
+const WRITE_ON = { className: "draw", pathLength: 1, strokeDasharray: 1, strokeDashoffset: 1 } as const;
+
 /* ==================================================================== tooltip */
 
 export function Tip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
@@ -62,7 +99,7 @@ export function Tip({ x, y, width, children }: { x: number; y: number; width: nu
   const flip = x > width - 110;
   return (
     <div
-      className="pop pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-[11px] leading-tight"
+      className="pop pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs leading-tight"
       style={{
         left: flip ? undefined : x + 10,
         right: flip ? width - x + 10 : undefined,
@@ -95,6 +132,7 @@ export function Bars({
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const redraw = useRedraw(signatureOf(data), hasValue(data));
 
   const max = Math.max(1, ...data.map((point) => point.value));
   const axis = 16;
@@ -106,6 +144,7 @@ export function Bars({
       {width > 0 && data.length > 0 ? (
         <>
           <svg
+            key={redraw.key}
             width={width}
             height={height}
             role="img"
@@ -146,8 +185,8 @@ export function Bars({
                   )}
                   {barHeight > 0 ? (
                     <rect
-                      className="grow-y"
-                      style={{ animationDelay: `${Math.min(index * 18, 300)}ms` }}
+                      className={redraw.animate ? "grow-y" : undefined}
+                      style={redraw.animate ? { animationDelay: `${Math.min(index * 18, 300)}ms` } : undefined}
                       x={x}
                       y={plot - barHeight}
                       width={barWidth}
@@ -170,7 +209,7 @@ export function Bars({
                       x={index * slot + slot / 2}
                       y={height - 4}
                       textAnchor="middle"
-                      fontSize={9.5}
+                      className="text-2xs"
                       fill={active ? "var(--c-ink)" : "var(--c-faint)"}
                     >
                       {point.label}
@@ -189,7 +228,7 @@ export function Bars({
           )}
         </>
       ) : (
-        <div className="flex h-full items-center justify-center text-[11.5px] text-faint">
+        <div className="flex h-full items-center justify-center text-sm text-faint">
           {emptyLabel}
         </div>
       )}
@@ -218,6 +257,7 @@ export function AreaLine({
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const redraw = useRedraw(signatureOf(data), data.length > 1 && hasValue(data));
 
   const axis = 16;
   const plot = height - axis;
@@ -239,7 +279,7 @@ export function AreaLine({
     <div ref={ref} className="relative w-full select-none" style={{ height }}>
       {width > 0 && points.length > 1 && (
         <>
-          <svg width={width} height={height} role="img" onMouseLeave={() => setHover(null)}>
+          <svg key={redraw.key} width={width} height={height} role="img" onMouseLeave={() => setHover(null)}>
             {[0, 0.5, 1].map((fraction) => (
               <line
                 key={fraction}
@@ -255,16 +295,13 @@ export function AreaLine({
 
             <path d={area} fill={fill} />
             <path
-              className="draw"
               d={path}
               fill="none"
               stroke={color}
               strokeWidth={1.8}
               strokeLinecap="round"
               strokeLinejoin="round"
-              pathLength={1}
-              strokeDasharray={1}
-              strokeDashoffset={1}
+              {...(redraw.animate ? WRITE_ON : {})}
             />
 
             {hover !== null && points[hover] && (
@@ -310,7 +347,7 @@ export function AreaLine({
                   // spills half of itself outside the svg and is clipped — `13` read as `3`
                   // and `28` as `8` on every chart drawn this way. Anchor to the edge there.
                   textAnchor={index === 0 ? "start" : index === data.length - 1 ? "end" : "middle"}
-                  fontSize={9.5}
+                  className="text-2xs"
                   fill="var(--c-faint)"
                 >
                   {point.label}
@@ -331,15 +368,49 @@ export function AreaLine({
   );
 }
 
-/** Monotone cubic: a smooth curve that never overshoots the data it passes through. */
+/**
+ * Monotone cubic: a smooth curve through every point that never overshoots the data.
+ *
+ * Steffen's method, the one d3's `curveMonotoneX` uses. The tangent at each point is the smaller
+ * of its two neighbouring slopes (zero where the data turns), so a steady rise is drawn as a rise
+ * and a peak is never invented between two points.
+ *
+ * This used to put a *horizontal* tangent at every point — control points at the same height as
+ * the point they leave — which does not overshoot, but flattens the line at every sample: thirty
+ * days of a steadily climbing total drew as thirty little steps of waves, and the comment above
+ * it said monotone cubic.
+ */
 function smooth(points: readonly (readonly [number, number])[]): string {
-  if (points.length < 2) return "";
+  const n = points.length;
+  if (n < 2) return "";
+  if (n === 2) return `M${points[0][0]},${points[0][1]} L${points[1][0]},${points[1][1]}`;
+  const sign = (value: number) => (value < 0 ? -1 : value > 0 ? 1 : 0);
+  // The secant slope of each segment.
+  const slope: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const h = points[i + 1][0] - points[i][0];
+    slope.push(h ? (points[i + 1][1] - points[i][1]) / h : 0);
+  }
+  // The tangent at each interior point (Steffen), then the two ends from their one neighbour.
+  const tangent = new Array<number>(n).fill(0);
+  for (let i = 1; i < n - 1; i++) {
+    const h0 = points[i][0] - points[i - 1][0];
+    const h1 = points[i + 1][0] - points[i][0];
+    const s0 = slope[i - 1];
+    const s1 = slope[i];
+    const p = h0 + h1 ? (s0 * h1 + s1 * h0) / (h0 + h1) : 0;
+    tangent[i] = (sign(s0) + sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) || 0;
+  }
+  tangent[0] = (3 * slope[0] - tangent[1]) / 2;
+  tangent[n - 1] = (3 * slope[n - 2] - tangent[n - 2]) / 2;
   const path = [`M${points[0][0]},${points[0][1]}`];
-  for (let index = 0; index < points.length - 1; index++) {
-    const [x0, y0] = points[index];
-    const [x1, y1] = points[index + 1];
-    const dx = (x1 - x0) * 0.4;
-    path.push(`C${x0 + dx},${y0} ${x1 - dx},${y1} ${x1},${y1}`);
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    const third = (x1 - x0) / 3;
+    path.push(
+      `C${x0 + third},${y0 + tangent[i] * third} ${x1 - third},${y1 - tangent[i + 1] * third} ${x1},${y1}`,
+    );
   }
   return path.join(" ");
 }
@@ -369,8 +440,9 @@ export function HBars({
   onBar?: (point: Point, index: number) => void;
 }) {
   const max = Math.max(1, givenMax ?? Math.max(...data.map((point) => point.value), 0));
+  const redraw = useRedraw(signatureOf(data), hasValue(data));
   return (
-    <div className="space-y-1">
+    <div key={redraw.key} className="space-y-1">
       {data.map((point, index) => (
         <Row
           key={point.label}
@@ -383,7 +455,7 @@ export function HBars({
               the first letter, and its `ring-1` (a shadow, which takes no layout) painted
               over it. The country chart read "🇵🇱PL" with the P under the flag. */}
           <span
-            className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted"
+            className="flex shrink-0 items-center gap-1.5 text-sm text-muted"
             style={{ width: labelWidth }}
           >
             {leading?.(point)}
@@ -391,17 +463,20 @@ export function HBars({
           </span>
           <div className="h-[13px] min-w-0 flex-1 overflow-hidden rounded-[3px] bg-sunken">
             <div
-              className="grow-x h-full rounded-[3px] transition-opacity group-hover:opacity-80"
+              className={cx(redraw.animate && "grow-x", "h-full rounded-[3px] transition-opacity group-hover:opacity-80")}
               style={{
-                width: `${Math.max(2, (point.value / max) * 100)}%`,
+                /* No bar where there is no value. The 2% floor exists so a small positive
+                   figure still shows as a sliver; it used to apply to zero as well, so a
+                   country with *no buyer* drew the same sliver as one paying a cent. */
+                width: point.value > 0 ? `${Math.max(2, (point.value / max) * 100)}%` : "0%",
                 background: colorFor?.(point, index) ?? SERIES[index % SERIES.length],
-                animationDelay: `${Math.min(index * 40, 320)}ms`,
+                animationDelay: redraw.animate ? `${Math.min(index * 40, 320)}ms` : undefined,
               }}
             />
           </div>
           <span
             className={cx(
-              "w-[58px] shrink-0 text-right text-[11.5px] tabular-nums",
+              "w-[58px] shrink-0 text-right text-sm tabular-nums",
               point.display ? "text-faint" : "text-ink",
             )}
           >
@@ -410,7 +485,7 @@ export function HBars({
         </Row>
       ))}
       {data.length === 0 && (
-        <p className="py-5 text-center text-[11.5px] text-faint">Nothing to rank yet</p>
+        <p className="py-5 text-center text-sm text-faint">Nothing to rank yet</p>
       )}
     </div>
   );
@@ -429,13 +504,17 @@ function Row({
 }) {
   const shared = "group flex w-full items-center gap-2 text-left";
   return onBar ? (
-    <button type="button" onClick={onBar} title={title} className={cx(shared, "press rounded-[3px]")}>
-      {children}
-    </button>
+    <Tooltip tip={title}>
+      <button type="button" onClick={onBar} className={cx(shared, "press rounded-[3px]")}>
+        {children}
+      </button>
+    </Tooltip>
   ) : (
-    <div className={shared} title={title}>
-      {children}
-    </div>
+    <Tooltip tip={title}>
+      <div className={shared}>
+        {children}
+      </div>
+    </Tooltip>
   );
 }
 
@@ -500,10 +579,10 @@ export function Donut({
           </g>
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="font-mono text-[20px] font-medium leading-none tabular-nums text-ink">
+          <span className="font-mono text-xl font-medium leading-none tabular-nums text-ink">
             {hover !== null ? data[hover].value : centerValue}
           </span>
-          <span className="mt-0.5 max-w-[80px] truncate text-[9.5px] capitalize text-faint">
+          <span className="mt-0.5 max-w-[80px] truncate text-2xs capitalize text-faint">
             {hover !== null ? data[hover].label.replace(/_/g, " ") : centerLabel}
           </span>
         </div>
@@ -517,7 +596,7 @@ export function Donut({
             onMouseLeave={() => setHover(null)}
             onClick={() => onSlice?.(point)}
             className={cx(
-              "flex items-center gap-1.5 rounded px-1 py-[1px] text-[11.5px]",
+              "flex items-center gap-1.5 rounded px-1 py-[1px] text-sm",
               onSlice && "cursor-pointer",
               hover === index && "bg-sunken",
             )}
@@ -571,6 +650,7 @@ export function Sparkline({
   baseline?: "zero" | "range";
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
+  const redraw = useRedraw(values.join("|"), values.length > 1 && values.some((value) => value !== 0));
   const low = Math.min(...values);
   const high = Math.max(...values);
   const flat = baseline === "range" && high === low;
@@ -593,19 +673,16 @@ export function Sparkline({
   return (
     <div ref={ref} className="w-full" style={{ height }}>
       {width > 0 && points.length > 1 && (
-        <svg width={width} height={height} aria-hidden="true">
+        <svg key={redraw.key} width={width} height={height} aria-hidden="true">
           {area && <path d={area} fill={fill} />}
           <path
-            className="draw"
             d={line}
             fill="none"
             stroke={color}
             strokeWidth={1.5}
             strokeLinejoin="round"
             strokeLinecap="round"
-            pathLength={1}
-            strokeDasharray={1}
-            strokeDashoffset={1}
+            {...(redraw.animate ? WRITE_ON : {})}
           />
         </svg>
       )}
@@ -655,24 +732,26 @@ export function MiniStack({
   height?: number;
 }) {
   const total = parts.reduce((sum, part) => sum + part.value, 0) || 1;
+  const redraw = useRedraw(signatureOf(parts), hasValue(parts));
   return (
     <div
+      key={redraw.key}
       className="flex w-full overflow-hidden rounded-full bg-sunken"
       style={{ height }}
       role="img"
       aria-label={parts.map((part) => `${part.label} ${part.value}`).join(", ")}
     >
       {parts.map((part, index) => (
-        <div
-          key={part.label}
-          className="grow-x h-full"
-          title={`${part.label}: ${part.value}`}
-          style={{
-            width: `${(part.value / total) * 100}%`,
-            background: part.color ?? SERIES[index % SERIES.length],
-            animationDelay: `${index * 60}ms`,
-          }}
-        />
+        <Tooltip tip={`${part.label}: ${part.value}`} key={part.label}>
+          <div
+            className={redraw.animate ? "grow-x h-full" : "h-full"}
+            style={{
+              width: `${(part.value / total) * 100}%`,
+              background: part.color ?? SERIES[index % SERIES.length],
+              animationDelay: redraw.animate ? `${index * 60}ms` : undefined,
+            }}
+          />
+        </Tooltip>
       ))}
     </div>
   );

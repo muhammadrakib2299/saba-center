@@ -83,8 +83,8 @@ export function TwoFactorCard() {
   const enrolled = status.data?.enrolled;
 
   return (
-    <Panel title="Two-factor authentication" icon={<Icon.Lock size={13} {...ICON} />} rise={1}>
-      <p className="text-[12px] leading-relaxed text-muted">
+    <Panel title="Two-factor authentication" icon={<Icon.Lock size={13} {...ICON} />}>
+      <p className="text-sm leading-relaxed text-muted">
         A second step after your password: a 6-digit code from an authenticator app (Google
         Authenticator, Authy, 1Password). Someone who learns your password still cannot sign in
         as you without your phone.
@@ -96,10 +96,10 @@ export function TwoFactorCard() {
         <div className="mt-3 flex items-center gap-2.5 rounded-[7px] bg-good-soft px-3.5 py-3">
           <Icon.Check size={16} {...ICON} className="shrink-0 text-good" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-good">
+            <p className="flex items-center gap-2 text-base font-semibold text-good">
               On <Pill kind="plain" tone="good" value="Active" />
             </p>
-            <p className="text-[11.5px] text-muted">
+            <p className="text-sm text-muted">
               {status.data?.recovery_codes_left ?? "—"} recovery code
               {status.data?.recovery_codes_left === 1 ? "" : "s"} left.
             </p>
@@ -121,10 +121,10 @@ export function TwoFactorCard() {
         <div className="mt-3 flex items-center gap-2.5 rounded-[7px] bg-warn-soft px-3.5 py-3">
           <Icon.Alert size={16} {...ICON} className="shrink-0 text-warn" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-warn">
+            <p className="flex items-center gap-2 text-base font-semibold text-warn">
               Off <Pill kind="plain" tone="warn" value="Inactive" />
             </p>
-            <p className="text-[11.5px] text-muted">Your password alone signs you in.</p>
+            <p className="text-sm text-muted">Your password alone signs you in.</p>
           </div>
           {needsPassword && askPassword ? (
             <form
@@ -182,7 +182,7 @@ export function TwoFactorCard() {
               Signing in will go back to your password alone. You can set it up again at any
               time.
               {needsPassword && (
-                <label className="mt-3 block text-[11.5px] text-muted">
+                <label className="mt-3 block text-sm text-muted">
                   Your password, to confirm it is you
                   <SecretInput
                     autoComplete="current-password"
@@ -228,7 +228,7 @@ function Enrolling({
     <div className="mt-4 space-y-4">
       <ol className="space-y-4">
         <li>
-          <p className="text-[12.5px] font-semibold text-ink">
+          <p className="text-base font-semibold text-ink">
             1 &middot; Scan this in your authenticator app
           </p>
           <div className="mt-2 flex flex-wrap items-start gap-4">
@@ -238,8 +238,8 @@ function Enrolling({
               dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
             />
             <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] text-muted">Can't scan? Enter this key by hand:</p>
-              <code className="mt-1 block break-all rounded bg-sunken px-2 py-1.5 font-mono text-[12px] text-ink">
+              <p className="text-sm text-muted">Can't scan? Enter this key by hand:</p>
+              <code className="mt-1 block break-all rounded bg-sunken px-2 py-1.5 font-mono text-sm text-ink">
                 {setup.secret}
               </code>
             </div>
@@ -247,12 +247,12 @@ function Enrolling({
         </li>
 
         <li>
-          <p className="text-[12.5px] font-semibold text-ink">2 &middot; Save your recovery codes</p>
-          <p className="text-[11.5px] text-muted">
+          <p className="text-base font-semibold text-ink">2 &middot; Save your recovery codes</p>
+          <p className="text-sm text-muted">
             Use one of these to get in if you lose your phone. Each works once. This is the only
             time they are shown.
           </p>
-          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-[12.5px] text-ink">
+          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-base text-ink">
             {setup.recovery_codes.map((rc: string) => (
               <span key={rc} className="font-mono tabular-nums">
                 {rc}
@@ -281,7 +281,7 @@ function Enrolling({
         </li>
 
         <li>
-          <p className="text-[12.5px] font-semibold text-ink">3 &middot; Enter the code to confirm</p>
+          <p className="text-base font-semibold text-ink">3 &middot; Enter the code to confirm</p>
           <form
             className="mt-2 flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
@@ -290,12 +290,13 @@ function Enrolling({
             }}
           >
             <input
+              aria-label="The code your authenticator app shows"
               inputMode="numeric"
               autoComplete="one-time-code"
               placeholder="123456"
               className={cx(
                 inputClass,
-                "h-[38px] w-[140px] text-center font-mono text-[15px] tracking-[0.3em]",
+                "h-[38px] w-[140px] text-center font-mono text-lg tracking-[0.3em]",
               )}
               value={code}
               onChange={(event) => onCode(event.target.value)}
@@ -313,7 +314,7 @@ function Enrolling({
             </Button>
           </form>
           {!savedCodes && (
-            <p className="mt-1.5 text-[11px] text-warn">Save your recovery codes first.</p>
+            <p className="mt-1.5 text-xs text-warn">Save your recovery codes first.</p>
           )}
         </li>
       </ol>

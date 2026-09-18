@@ -20753,3 +20753,519 @@ marker matched*; and `country_closed` is in both skip-kind enumerations.
 corrected contract: the four §240 wall assertions, the §242 sync-reopen assertion, one in
 `test_p2_selling.py` (a `country_capacity` row now states the buyer's own date rather than
 inheriting a column default that no longer exists), and the *empty or unreadable* sentence.
+
+## §245 — A confirmation keeps the field it asked for · 2026-09-18
+
+**Asked.** Item 1 of the UI gap review (`docs/TODO.md` → *The UI gap review*): the type-to-confirm
+dialog opened with focus on ✕ instead of on the phrase field.
+
+**What was wrong — more than the review said.** `useDismiss` (`ui.tsx`), the focus trap every
+`Modal`, `Drawer` and `ConfirmDialog` shares, had three faults:
+
+1. **It moved focus to the first control after React had applied `autoFocus`**, so every dialog
+   that asks for focus on a field — ten of them, the sell confirmation among them — opened on ✕.
+2. **It re-ran on every render of the page behind it.** The effect depended on `onClose`, and 56
+   callers pass an arrow written inline. Inventory re-renders every 1.2s while anything is live,
+   so every 1.2s the sell dialog tore its overlay down, set it up again and put focus back on ✕,
+   mid-word. With focus on ✕, **the space in "TG GET" pressed ✕ and closed the dialog** — the
+   check below reproduces exactly that on HEAD.
+3. **It handed focus back to the wrong element.** "Previously" was read inside the effect, after
+   `autoFocus`, so it was the dialog's own field — gone by the time the dialog closed — and focus
+   fell to `<body>`; the next Tab started from the top of the page.
+
+**The fix.** The newest `onClose` is read through a ref, so the effect runs once per open; the
+opener is read during the first render, before `autoFocus`; focus is only moved in when nothing
+inside already holds it; and it is handed back only when the overlay's DOM has really gone, so
+React's development-mode rehearsal (clean-up and set-up again with the dialog still on screen)
+cannot move it out of the field either.
+
+**Verified.** `tsc -b` clean. A headless check — Playwright on the compiled components, with a
+parent re-rendering every 300ms and passing an inline `onCancel`, the shape Inventory has — is
+**red on HEAD** (the dialog closed at the space) and **9/9 green** after: focus on the field at
+open, kept through six re-renders while the phrase is typed slowly, Confirm enabled, Escape
+closes, focus back on the opener; a dialog with no `autoFocus` still focuses its first control,
+keeps it, and returns focus. There is no frontend test framework here, so the check is kept with
+the design-sync tooling: `app/web/.design-sync/checks/check-focus.mjs` (how to run: the README
+beside it).
+
+**Left open.** `useDismissable` — the menus' and popovers' version — has the same `onClose`
+dependency. It moves no focus, so it costs listeners rather than keystrokes; item 8 rebuilds it.
+
+## §246 — A toast arrives · 2026-09-18
+
+**Asked.** Item 2 of the UI gap review: toasts had no entrance.
+
+**What was wrong.** `toast.tsx` has put `toast-in` on every card since toasts were written;
+`styles.css` never defined it, so the class matched nothing and each toast appeared at full
+strength in one frame — easy to miss in a corner that may already hold two.
+
+**The fix.** `.toast-in` is defined in `styles.css`, reusing the drawer's `slide-in-right`
+keyframes at 200ms: one move from the side the stack lives on, once. The reduced-motion rule in
+`@layer base` already covers it. No new keyframes, no change to `toast.tsx`.
+
+**Verified.** Headless check (`app/web/.design-sync/checks/check-toast.mjs`) on the compiled
+stylesheet: `animation-name: slide-in-right`, one iteration, 0.2s — and 1e-06s with
+`prefers-reduced-motion: reduce` emulated. 6/6. On HEAD the computed name is `none`.
+
+## §247 — The selection bar stays off the sum · 2026-09-18
+
+**Asked.** Item 3 of the UI gap review: `DataTable`'s floating selection bar could cover the
+totals row.
+
+**What was wrong.** The bar floated at a fixed `bottom-4` of the table — 16px above its bottom
+edge, which is where two other things live: the totals row, `sticky bottom-0` in the scroll area
+once the rows overflow, and the table's own `footer` strip under it. The review named the first;
+the check found the second as well. Ticking rows on a table with totals hid the sum behind the
+bar that acts on those rows, and on a table with a foot strip it covered the strip. No screen
+combines totals with selection today; any table with a `footer` and a selection already did.
+
+**The fix.** The bar is placed by measurement (`useLayoutEffect`, a `ResizeObserver` on the table,
+its scroll area, the totals row and the strip). It still prefers the bottom — over empty space or
+the last rows — rises above the foot strip always, and above the totals row only when it would
+otherwise cover it, wherever that row is: pinned at the bottom of a long table, or straight under
+the last row of a short one.
+
+**Verified.** `tsc -b` clean. Headless check (`app/web/.design-sync/checks/check-table-bar.mjs`),
+five tables — long with totals, short with room below, short and tight, long with a foot strip,
+long with both: **five overlaps on HEAD** (14.9px and 28.9px and 29.1px over the sum, 12.9px over
+the strip twice), **11/11 clear** after, and the short table with room keeps the bar 17px from
+the bottom edge as before.
+
+**Also, not a code change.** Git reported CRLF in files this session had written through Python on
+Windows (`write_text` turns `\n` into `\r\n`). `.gitattributes` says `eol=lf` and git normalises
+on commit, so nothing reached history; the five files touched so far are back to LF on disk.
+
+## §248 — The charts draw what the data says · 2026-09-18
+
+**Asked.** Item 4 of the UI gap review: three chart faults.
+
+**1. The smoothed lines waved.** `smooth()` in `charts.tsx` (drawn by `AreaLine` and `Sparkline`)
+gave every point a horizontal tangent — control points at the height of the point they leave. It
+never overshoots, but it flattens the line at every sample, so thirty days of a steadily rising
+total drew as thirty little waves, under a comment that said *monotone cubic*. It is now monotone
+cubic: Steffen's tangents (the method d3's `curveMonotoneX` uses) — the smaller of the two
+neighbouring slopes, zero where the data turns.
+
+**2. A zero drew a bar.** `HBars` floored every bar at 2% so a small figure stays visible; the
+floor applied to zero too, so a country with *no buyer* drew the same sliver as one paying a cent.
+A value of zero or less now draws no bar; a positive one keeps the floor.
+
+**3. The price chart printed a label off its top — and the margin was not why.** The first fix,
+a price-scale margin sized to the pane in pixels (46px of room for an arrow and its price, where
+a fixed 14% gave 33px on the Prices page's 260px chart), is kept, but it did not move the label.
+Drawing each buyer alone did: alone, every arrow sat on its own line; together, **every arrow sat
+on the line added last**, in either order, and a fall on the other line printed its price above
+the chart. The chart's time scale is one list of moments for all its lines, and a line had no
+point at the moments only the other line moved. `densify` now gives each line a point at every
+line's moves (each carrying its own price). With two buyers on one country — the Prices page's
+ordinary case — the arrows were on the wrong line every time.
+
+**Verified.** `tsc -b` clean. Headless check (`app/web/.design-sync/checks/check-charts.mjs`): a
+linear series draws straight (HEAD 0.97px off the chord, now 0.00px), a rising series never leaves
+a pair's range between samples, a zero draws `0%` (HEAD `2%`) and a one-cent value still `2%`. The
+price chart is a canvas the DOM cannot be asked about, so it was looked at: both series orders
+render identically after, each arrow on its own line, every label inside the pane.
+
+## §249 — Every ink passes · 2026-09-18
+
+**Asked.** Item 5 of the UI gap review: contrast.
+
+**What was wrong.** `--c-faint` — hints, meta, secondary lines, 395 uses — measured 2.89:1 on
+the app ground, 3.03 on sunken, 3.22 on a panel and 3.37 on a popover by day; 3.77–4.42:1 by
+night. AA for text is 4.5:1. `docs/UI-UX.md` §10 said every pair was at least 4.5:1, measured.
+Every other token passed. Separately, six places dimmed text with `opacity`, which takes it off
+any token table: read notices at 60% (the sentence at 2.84:1), an inactive buyer's whole panel at
+70% (its meta at 2.87:1), the word *then* in Inventory's buyer cell at 60% (2.40:1), and accent
+text at 70% on the accent tint — a filter chip's label, two *through the account's own exit*
+hints, the live-run count — at 3.11:1.
+
+**The fix.** `--c-faint` is `#5c6a62` by day (4.63–5.41:1 across the four surfaces) and `#7f8f83`
+by night (4.63–5.43:1) — the lightest shades on the same hue that clear 4.6:1 on the darkest
+surface they are drawn on. `--c-muted` went one step deeper by day (`#46574c`, 6.0 → 7.0:1 on a
+panel), because faint had moved to within a whisker of it and the three inks read as two. The six
+opacity texts now say the same thing with the inks: a read notice keeps every line and loses
+only its emphasis (a faint icon, a muted regular-weight title); an inactive buyer's panel is
+recessed onto `bg-sunken`; the chip label and the hints are full accent, told apart by weight and
+size; *then* is faint like the rest of its line. The one opacity kept — a reply marker on your
+own chat bubble — measures 5.27:1 and 5.65:1.
+
+**Verified.** 52 pairs a theme (every text token on app, surface, raised and sunken; each tone on
+its own tint; each filled ink on its fill; the rail's inks): **8 below 4.5:1 before, 0 after**,
+in both themes. The table and its weakest pairs are written above the tokens in `styles.css`, and
+§10 and §8 of `docs/UI-UX.md` say what is true now.
+
+## §250 — One type scale · 2026-09-18
+
+**Asked.** Item 6 of the UI gap review: typography.
+
+**What was wrong.** 712 sizes written by hand in 53 files, on 23 different values from 8.5px to
+40px: 10.5, 11.5 and 12.5 among them, each half a pixel from a neighbour, and 120 uses under
+11px, twelve of them under 10. Nothing had a name, so every screen chose again. The one scale
+anybody wrote down, in the header of `ui.tsx`, said the page title was 15px; it was 13.5. The
+stylesheet had three more of its own, and the two SVG chart axes drew at 9.5.
+
+**The fix.** Eleven named steps in `@theme`: `text-2xs` 10, `xs` 11, `sm` 12, `base` 13, `md`
+14, `lg` 16, `xl` 18, `2xl` 22, `3xl` 26, `4xl` 32, `5xl` 40. Tailwind's rem steps are cleared
+first (`--text-*: initial`), so the names mean this app's pixels and nothing else. No class in
+the app used Tailwind's own names before (none at HEAD), so reusing them resized nothing that was
+already there. No step carries a line height; a size inherits the leading around it, as the
+hand-written ones did. Every size went to its nearest step, the half pixels up (10.5 → 11,
+11.5 → 12, 12.5 → 13), 13.5 → 13, and the big figures to 16/18/22/26/32/40. Nothing is set under
+10px. The stylesheet's own sizes are on the scale (the body `base`, table headings `sm`, the key
+cap `2xs`); the chart axes are `text-2xs`; the price chart's canvas reads `--text-xs` the way it
+already read its colours; the brand mark and a person's initials size with their box and stop at
+10px. A `text-2xl` on the account page's avatar that the avatar's own size always overrode is
+gone. `ui.tsx`'s header states the real scale. The previews written for the design-sync are kept
+out of the app's Tailwind scan (`@source not "../.design-sync"`), so nothing written there ends
+up in the app's stylesheet.
+
+**What the check found.** A new check, `.design-sync/checks/check-clipped.mjs`, loads thirteen
+screens of the seeded demo twice, once from a build of HEAD and once from this one, against the
+same live API. It lists every piece of text its own box cuts off. At 1440px nothing new was cut.
+At 1280px one thing was: a buyer card's **Prices** row, which the half pixel pushed 5px over.
+Three more rows on the same card were already cut at HEAD, with no title to read them by:
+**Lately** by 48px, **Their balance** by 8px, and the other card's **Lately**. The fix is in
+`Row`: a value that does not fit wraps onto a second line instead of being cut. Each fact on the
+buyer card holds together, so a row breaks between *184 countries up to $8.00* and *20m ago*,
+never inside either. `RelativeTime` never breaks inside itself, anywhere. The account drawer's
+**Folder** row had asked for `break-all` all along; `Row`'s `truncate` had been overriding it.
+
+**Verified.** `tsc -b` and `vite build` clean. The built CSS has eleven size utilities, each
+`font-size: var(--text-X)` and nothing else, and `text-[Npx]` appears nowhere in `src/`. The
+check passes at 1440px and 1280px: nothing newly cut. On Buyers, 4 strings are cut at 1280px
+where HEAD cut 6. Four strings that were already truncated run 2–6px longer. The two tables that
+already scrolled sideways at 1440px are 9px (Inventory, 1491px in 1199) and 5px (Sales, 1364px
+in 1188) wider; the Note and Buyer-said columns sit past the edge by design, which is why the
+last visible column looks cut under the pinned Actions. SVG chart labels measure 10px in the
+browser. Both themes checked by eye on seven screens.
+
+**Noticed, not changed.** The demo seed's sale for +48501234501 fails on
+`UNIQUE(buyer_id, account_phone)`. The fake TG-Lion chat already says *Congrats +48501234501*,
+and the app's first read of the buyer's history records that sale (`source = buyer_history`)
+before the seed's hand-record reaches it. The fault is in the seed's ordering, not the app, and
+it costs the demo one of its fourteen sales.
+
+## §251 — A tooltip that the keyboard can reach · 2026-09-18
+
+**Asked.** Item 7 of the UI gap review: tooltips.
+
+**What was wrong.** The backlog said 370 native `title`s. The true count is **190**: the other
+180 are component props that happen to be called `title` and are headings (Panel 46,
+EmptyState 33, ConfirmDialog 22, Modal 18, PageHeader 14 and so on). Of the 190, many were the
+only place a fact was stated: why a menu item is disabled, what a sale's state means, when its
+window closes, what a stat's arrow compares against. A native title appears after about a
+second, cannot be styled, never appears for the keyboard or on a touch screen, and on a
+*disabled* button can never be reached by the keyboard at all, because a disabled button is not
+in the tab order. Two were also broken outright:
+
+- `IconButton` spread the caller's props and then set `title={label}` after them, so every
+  caller's own title was overwritten. The dialog's *Minimize* explanation never showed.
+- The password field's *Caps* stamp is drawn with `pointer-events: none`, so its "Caps Lock is
+  on" title could never appear.
+
+**The fix.** `components/tooltip.tsx`, one element wrapped:
+
+- **Opening.** 400ms after the pointer arrives, or at once if a tip has just been showing. At
+  once on keyboard focus (`:focus-visible`, so not after a click).
+- **Closing.** It stays open while the pointer crosses into it (WCAG 1.4.13). Escape closes it
+  first, in the capture phase, before the drawer or menu behind it hears the key. A press
+  elsewhere, a scroll or a resize also close it.
+- **Touch.** A tap on a trigger that does nothing else toggles it. A lifted finger fires
+  `pointerleave`, which closed the tip at first; the check caught it.
+- **Screen readers.** The trigger's `aria-describedby` points at the sentence, which stays in a
+  hidden container the whole time, so it is read with the focus. The bubble on screen is
+  `aria-hidden`, so nothing is read twice.
+- **Nesting.** It opens on `pointerover`, not `pointerenter`. The innermost trigger claims the
+  event on its way up, so a sort button inside a heading cell shows one bubble, its own, instead
+  of the cell's flashing first.
+- **A disabled button with a tip is disabled with `aria-disabled`.** It stays in the tab order
+  so the reason can be read. It looks disabled (`button[aria-disabled]` in `styles.css`), and a
+  click on it, or the Enter that would submit its form, is stopped. `MenuItem` is always
+  disabled that way now, which is also what the menu pattern wants for item 8.
+
+Where the 190 went:
+
+- **Inside `ui.tsx`'s own components, converted once there:** `Button` and `IconButton` (an icon
+  button's label is its tooltip; a `title`, when given, is the longer sentence), `Pill`,
+  `MenuItem`, `Segmented`, `RelativeTime`, the panel header, the phone and country cells.
+- **The other 121, on plain elements in 35 files, by a codemod.** It wrapped each element,
+  dropped its `title`, moved any `key` onto the wrapper, used `describes={false}` where the title
+  repeated the `aria-label`, and used `whenClipped` where a truncating element's title was its
+  own text.
+- **Then by hand:**
+  - `whenClipped` on five truncating texts that open only while cut short: panel titles and
+    hints, a message's text, a run's error, the manual sale's reason line.
+  - `focusable` on seventeen facts stated nowhere else, each in a card, drawer, tile or footer:
+    the buyer card's five, the account drawer's two, the manual sale's *not yours yet*, the run
+    console's and the runs board's one each, the account page's three (the unread total and its
+    two clocks), the default account's note, a stat tile's comparison, *Private session*, and
+    the refused-sale mark in Sales, which also got a name (`role="img"`, "Refused by the
+    buyer").
+  - Not on table cells: the row's drawer carries those facts, and a tab stop per cell would
+    bury the page.
+  - A sortable heading's label now says the column's meaning and then "Click to sort"; before,
+    its "Sort by …" hid the meaning.
+  - The Caps stamp is announced once through a `role="status"` line.
+
+**What a second check caught.** A native `title` is also a control's name of last resort. A new
+check, `check-names.mjs`, reads Chrome's own accessibility tree on the same screens and states
+in HEAD's build and this one. It found 18 controls whose only name had been their title: the
+ten rail links when the rail is collapsed, and the eight *ask again* and *paste* icons in the
+Prices freshness strip. Each now has an `aria-label`, and its tooltip shows the same word
+(`describes={false}`) or, when the ask cannot be made, the reason why.
+
+**Verified.** `tsc -b` and `vite build` clean. `check-tooltip.mjs` passes **14/14** on the seeded
+demo:
+
+- no native `title` on twelve screens;
+- hover waits, then opens, and the trigger is described by a hidden `role="tooltip"` sentence;
+- leaving closes it, and a press hides it for as long as that pointer stays;
+- Tab opens it at once, and blur closes it;
+- a panel title that fits opens nothing, and the same title cut short shows itself whole;
+- Escape in the account drawer closes the tip and leaves the drawer, and the next Escape closes
+  the drawer;
+- a disabled row-menu item is focusable, shows its reason, and a click on it does nothing with
+  the menu still open;
+- a sortable heading shows one bubble;
+- a tap on a Sales time shows its tip, and a tap elsewhere hides it.
+
+`check-names.mjs` reports no control losing its name across 15 screens and states. Both themes
+checked by eye.
+
+**Noticed, for item 9.** The Inventory table has 28 controls with no accessible name at HEAD
+already (the row checkboxes and the select-all), and Activity has 2.
+
+## §252 — The keyboard reaches everything it is shown · 2026-09-18
+
+**Asked.** Item 8 of the UI gap review: keyboard accessibility.
+
+**What was wrong.**
+
+- **Tabs.** `Tabs` were plain buttons with `aria-current`: no `tablist`, and no arrow keys.
+- **Segmented controls.** A row of `aria-pressed` toggles, with one Tab stop per option, though
+  they choose one value.
+- **Menus.** `Dropdown` said `role="menu"` and held plain buttons, so a screen reader promised
+  arrow keys that did nothing. Portalled to the end of the page, an open menu was not even the
+  next thing Tab reached: Tab from the trigger skipped past it. Escape closed it and left the
+  focus on nothing. Two of the eleven dropdowns were not menus at all (the notices panel, and a
+  buyer's list of accounts) and still said `menu`.
+- **Copy buttons.** The ones in the number, value and country cells were `opacity-0` until the
+  cell was hovered, so keyboard focus landed on something invisible, and on a touch screen,
+  which has no hover, they never appeared.
+- **Smaller things.** The notification bell's name was "9 new" once anything arrived. A filled
+  box of the login-code field showed no focus, because its accent border was the focus style.
+
+**The fix.**
+
+- **Tabs** are a `tablist` of `tab`s with `aria-selected` and one tab stop. ← → move and wrap,
+  Home and End jump, and the tab the arrows land on is shown.
+- **`Segmented`** is a `radiogroup` of `radio`s. It is one choice from a few, so the arrows move
+  the choice, with one tab stop. Inventory's quick tabs and every date range use it.
+- **Menus.** The panel stays a `menu`, and its items are `menuitem`s, or `menuitemcheckbox`es
+  with `aria-checked` where they switch something (the table's View menu).
+  - Opening a menu focuses its first item (↑ on the trigger, its last). ↑ ↓ Home End move, and a
+    typed letter goes to the next item starting with it.
+  - Escape, Tab or a choice hand the focus back to the trigger. A press elsewhere leaves it where
+    the press put it, and an item that opened a dialog keeps the dialog's focus.
+  - The trigger is told `aria-haspopup` and `aria-expanded`, and ↓ or ↑ on it opens the menu.
+  - Disabled items (`aria-disabled`, §251) are reached by the arrows and do nothing on Enter.
+  - Section headings are hidden from screen readers (each item names itself), and dividers are
+    `separator`s.
+  - A focused item is filled and outlined *inside*, because the menu clips anything drawn
+    outside its items.
+- **The two panels that are not menus** pass `menu={false}` and a label. Each is a dialog named
+  *Notifications* or *The accounts this buyer is reached through*, and opening it puts the focus
+  inside, so the next Tab walks its contents.
+- **Copy buttons** appear on focus (`focus-within`) and always on a coarse pointer
+  (`pointer-coarse`).
+- **The smaller things.** The bell's name starts "Notifications —". A focused code box gets the
+  same soft ring as every other input.
+
+**Verified.** `tsc -b` and `vite build` clean. `check-keyboard.mjs`, driving the real keyboard on
+the seeded demo, passes **12/12**:
+
+- Settings' four tabs are a tablist with one tab stop; → selects the next, End the last, → from
+  the last wraps, and Home comes back.
+- On Sales, the date range's arrows move the choice (3d → 7d → 3d).
+- On an Inventory row:
+  - ↓ on *More* opens the menu on *Get the login code*, and the trigger reads `haspopup=menu`,
+    `expanded=true`.
+  - Every item is a menu item. ↓, End, Home and *h* go to *Sign other devices out*, *Sign out
+    (record the sale)*, back to the first, and to *Hold back*.
+  - Escape closes the menu with the focus on *More*. Enter opens it on an item, and Tab closes
+    it back onto *More*.
+  - The disabled *Sign other devices out* is reached by the arrows, and Enter on it opens
+    nothing.
+- The View menu's eleven switches say on or off.
+- The notices panel is a labelled dialog holding the focus.
+- A copy button tabbed to is at full opacity.
+
+`check-tooltip.mjs` is still 14/14, and `check-names.mjs` still reports no control losing its
+name.
+
+## §253 — A form control is named, described and marked · 2026-09-18
+
+**Asked.** Item 9 of the UI gap review: form accessibility.
+
+**What was wrong.**
+
+- **`Field` was one `<label>` around everything.** The control's name was therefore the label,
+  the hint and the error run together. The owner-account form's *Password, again* read as one
+  sentence with its error. Neither sentence was tied to the control as a description.
+- **An error was only colour on the sentence under the box.** Four forms drew a red border by
+  hand beside it. The account page's *New password, again* had the border and nothing else: no
+  words, and nothing a screen reader could find.
+- **`aria-invalid` appeared once in the whole app.**
+- **The accessibility tree (`check-names.mjs`) found 30 controls with no name at HEAD.** They
+  were Inventory's 27 row boxes and its select-all, and Activity's entity filter and its
+  rows-per-page select.
+  Placeholders stood in as names elsewhere and vanish at the first keystroke: the command
+  palette, the table's search and column filters, the 2FA code, a buyer's peer id, the
+  messages' buyer filter, and the buyer select in a new chat. The rows-per-page select stood
+  beside the word *Rows* without being tied to it. The login code's five boxes were five
+  anonymous inputs.
+
+**The fix.**
+
+- **`Field`, one control.** A lone `input`, `select` or `textarea`, or a component that passes
+  its props on to one (`SecretInput`, the PIN input), is wired by id. The label is its `<label
+  for>`. The hint, or when something is wrong the error, is its `aria-describedby`. An error sets
+  `aria-invalid` and is announced when it appears (`role="alert"`).
+- **`Field`, several controls.** A set of checkboxes (an API key's scopes) is a `group`, named by
+  the label and described by the hint.
+- **`inputClass` draws `aria-invalid`.** The border and the focus ring turn the bad colour, so
+  every box built on it shows an error the same way. The four hand-drawn borders are gone.
+  *New password, again* now says "These do not match." and is marked like the others.
+- **Two `Field`s were rebuilt around a single control.** The Sales buyer select's width box moved
+  outside it. The cloud-password step's own input-plus-eye became `SecretInput`, which also
+  gives it the Caps Lock warning.
+- **The import folder's input lost an `aria-label`.** It had called the control *Folder to import
+  from* while the screen said *Folder*, a workaround for the old wrapping label.
+- **`Checkbox` takes an `ariaLabel` for when it has no visible label.** `DataTable` names its
+  boxes: "Select every row on this page", and "Select" plus the row's `rowLabel` (Inventory
+  passes the masked number, the same as the screen) or "row N".
+- **Every other unnamed control has a name.** The code boxes are a group called *Login code*,
+  with a *Digit n of 5* in each.
+
+**Verified.** `tsc -b` and `vite build` clean. `check-names.mjs`, which reads Chrome's own
+accessibility tree against HEAD's build: **Inventory 28 unnamed → 0** (on the table, with a
+row's menu open, and with the drawer open), **Activity 2 → 0**, and every other screen and state
+at 0, with nothing newly unnamed. `check-forms.mjs` passes **6/6**:
+
+- On the import wizard, the owner-account dialog and a new API key, every field is named by
+  exactly its label and described by exactly its hint (1/1, 6/6, 2/2).
+- The scopes are one group named *What may it do?*.
+- Two passwords that differ mark the second box `invalid`. "These do not match." is announced
+  once and is its description, and the border computes to `--c-bad`.
+- Putting it right clears all of it.
+
+## §254 — Nothing moves because a page opened · 2026-09-18
+
+**Asked.** Item 10 of the UI gap review: motion.
+
+**What was wrong.** Motion was the default, not a choice. Every `Panel` played `rise` on every
+mount unless told a stagger step, most pages passed one (57 `rise={n}` props), and every `Stat`
+tile and five hand-built sections rose too. Every chart drew itself in on mount: bars grew,
+lines wrote on. A new check, `check-motion.mjs`, recorded every `animationstart` from the
+moment each page began, on HEAD's build. Opening a screen played:
+
+- the Dashboard: **22** (10 panels rising, 10 bars growing, 2 lines writing on)
+- Sales: 14 · Runs: 13 · Buyers: 10 · Settings: 10 · Prices: 9 · Inventory: 8
+- Imports: 4 · Users: 2 · Teams: 2 · Activity: 1 · Account: 1
+
+The two live lists that should move, the price-move feed and the import's handled pairs, rose
+all at once on opening as well, because every item already there was "new" to the list.
+
+**The fix.** The rule is at most one entrance per screen, and in practice none:
+
+- **Panels and tiles are drawn still.** `Panel`'s `rise` is an explicit opt-in that no screen
+  uses. The 57 props, the two card components' stagger props and the hard-coded `rise` classes
+  are gone, and `Stat` does not rise.
+- **Live lists move only for what arrives after the list was first seen.** `useArrivals(keys,
+  ready)` records the keys present when the list first loads. Only a later key gets `rise`, from
+  its first render, so it plays once on insertion. This covers a price move landing in the feed,
+  a pair finished while the import step is open, and a verdict that comes in while the page is
+  up. The last verdict, found on opening, is simply there.
+- **Charts draw in when what they show changes, not when they appear.** A screen clock in
+  `ui.tsx` is wound by the shell, during its own render, whenever the route moves to another
+  screen. `useRedraw` in `charts.tsx` draws still whatever a chart shows during the first 1.5s,
+  however often its data settles. After that, a drawing that appears or changes is re-mounted
+  under a new key and its entrance plays.
+- **Why a clock, not per-chart memory.** The first version remembered each chart's first data.
+  The check caught it twice. Sales' charts rose on opening because buyer names resolved a moment
+  after the data. And choosing *30d* drew nothing, because the chart re-mounts for the new range
+  and "remembered" the new data as its first. The clock belongs to the screen, so both come out
+  right.
+- **What still moves.** Motion that answers an action: menus, dialogs, drawers, toasts, tooltips,
+  the selection bar, a chart asked for another range. States that last: spinners, the live dot,
+  the unread ring, the loading shimmer. The sign-in card's own entrance is that screen's one.
+
+**Verified.** `tsc -b` and `vite build` clean. `check-motion.mjs` passes **13/13**:
+
+- Every one of the twelve screens opens with **0** entrances (from 1–22).
+- On Sales, choosing *30d* plays 10 chart entrances: the revenue line writes on and the buyer
+  and country bars grow.
+
+Everything else is still green: `check-tooltip` 14/14, `check-keyboard` 12/12, `check-forms`
+6/6, `check-names` no control unnamed, and `check-clipped` nothing newly cut.
+
+## §255 — Where the manual work is, measured · 2026-09-18
+
+**Asked.** Item 11 of the UI gap review: the "minimise the manual work" audit. The standing brief
+of 2026-09-15 says nothing is to be automated before an audit names where the manual work
+actually is, measured against the running app and the real data.
+
+**What was done.** `docs/MANUAL-WORK.md`, measured against this installation's own record and the
+code.
+
+- **The record was read only.** `data/app.db` was opened `mode=ro` while the app ran, and only
+  counts and dates were read. No number, name, note, buyer message or secret column was printed or
+  copied, and error texts were only grouped by class with digits masked, because some carry what
+  a buyer wrote.
+- **Eleven days:** 5,963 audit events, 1,597 of them a person's in 83 sittings, and 6,229
+  background tasks.
+- **Every figure is in events and sittings**, and every finding was checked against the code for
+  whether it is already handled.
+
+**What it found**, ranked:
+
+1. **The selling happens outside the app.** 980 of 1,017 sales were read back from the buyers'
+   own chats; the app's 28 runs made 30. Of their 71 offers, 21 sold and 18 failed, and 9 runs
+   failed outright.
+2. **The vault locks behind the operator.** 79 sign-ins and 72 unlocks, across 81 starts. A
+   restart signs everyone out, and the vault also locks when the last session expires after 60
+   idle minutes, which stops every background task that needs it. That is a deliberate security
+   position, and it means nothing can run unattended — the schedule page included. **Three options
+   are written down; the choice is the operator's**, and it comes before item 12.
+3. **Unreachable accounts.** 482 unreachable verifications, 96 stuck at unknown, and 240
+   unverified accounts marked dead by hand ahead of a verdict. Retrying is the app's job; the
+   verdict stays a person's, as one batch proposal.
+4. **The hand-sale drawer, opened to look.** 25 times, each within 47 s, and every opening
+   reserves the account.
+5. **Clear all data per account**, 69 requests, and 6. **password resets per account**, 34
+   requests. Both are a per-buyer policy away from automatic.
+7. **Price drops nobody can close.** No screen calls the acknowledgement, and a price drop never
+   closes itself.
+8. **282 accounts moved from dead back to set aside in ten minutes.** Put to the operator as a
+   question, not guessed at.
+9. **Frozen accounts, fixed since.** The first draft was wrong here. All 32 task failures were on
+   2026-09-10, on accounts not yet known to be frozen, and since §224 the error files the fate.
+10. **Credential-less rows, mostly fixed.** The importer has refused such pairs since 2026-08-25;
+    the 27 verified on 2026-09-15 were rows the D69 migration re-created.
+
+**How the first draft was corrected.** Four claims failed when checked, and the document says
+what they became:
+
+- **Runs.** The runs table's 34 rows are 28 runs plus six hand-sale records.
+- **The zero sold.** A run's own `sold` counter reads 0 while its offers sold 21. The runs did
+  sell; the counter does not count.
+- **"126 accounts without credentials, marked dead by hand".** Those rows were re-created after
+  the marking. Joined on the number and dated, they were accounts Telegram later refused.
+- **Frozen accounts and price alerts.** The code already handles more of both than the draft
+  said.
+
+**Noticed on the way.** `sell_runs.sold` is never kept up to date. It goes on the backlog ahead of
+the schedule page, which will report "sold today" from the same place.
+
+**Verified.** Every figure was re-derived when two did not reconcile. The queries are in the
+document's appendix and return counts only. The docs-match tests pass.

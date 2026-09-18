@@ -49,10 +49,12 @@ import {
   humanWindow,
   inputClass,
   money,
+  plural,
   problemOf,
   selectClass,
   useTicker,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa", "country_full"];
 
@@ -200,7 +202,7 @@ export function BuyersPage() {
                 reach still exists and still has sales; vanishing from the page without a word
                 would read as the buyer being gone. */}
             {pickedAccount === null && defaultAccount && rows.length < all.length && (
-              <p className="px-1 text-[11px] text-muted">
+              <p className="px-1 text-xs text-muted">
                 Showing what{" "}
                 <span className="font-medium text-ink">
                   {defaultAccount.label || defaultAccount.phone_masked}
@@ -217,19 +219,18 @@ export function BuyersPage() {
               </p>
             )}
             {shared > 0 && (
-              <p className="px-1 text-[11px] text-faint">
+              <p className="px-1 text-xs text-faint">
                 {shared} {shared === 1 ? "buyer is" : "buyers are"} reachable from more than one
                 account — shown once, with every route listed on the card.
               </p>
             )}
 
             <Grid cols={2}>
-              {rows.map((buyer, index) => (
+              {rows.map((buyer) => (
                 <BuyerCard
                   key={buyer.key}
                   buyer={buyer}
                   selectedAccount={fromAccount}
-                  rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
                   onMarkers={() => setOpen(buyer.key)}
                 />
               ))}
@@ -247,14 +248,12 @@ function BuyerCard({
   buyer,
   selectedAccount,
   onMarkers,
-  rise,
 }: {
   buyer: BuyerSummary;
   /** The phone chosen in the "by account" filter, or "" for every account. Picks which
    *  account's books the card shows, because a buyer keeps separate books per account. */
   selectedAccount: string;
   onMarkers: () => void;
-  rise: 1 | 2 | 3 | 4;
 }) {
   // Our side of the books for the chosen account: its own sales and offers with this buyer.
   // With "any account" the card falls back to the all-time figures and the app's share.
@@ -285,8 +284,7 @@ function BuyerCard({
       title={buyer.display_name}
       icon={<Icon.Buyers size={13} {...ICON} />}
       hint={buyer.bot_handle}
-      rise={rise}
-      className={cx(!buyer.active && "opacity-70")}
+      className={cx(!buyer.active && "bg-sunken")}
       actions={
         <>
           <Pill
@@ -321,22 +319,24 @@ function BuyerCard({
               {mine.sales}
               {" · "}
               {mine.sales > 0 && mine.revenue_cents === 0 ? (
-                <span
-                  className="text-muted"
-                  title="This buyer has never stated an amount for these sales, so nothing can be totalled. The sales are real; the price is not on record."
-                >
-                  never priced
-                </span>
+                <Tooltip tip="This buyer has never stated an amount for these sales, so nothing can be totalled. The sales are real; the price is not on record." focusable>
+                  <span
+                    className="text-muted"
+                  >
+                    never priced
+                  </span>
+                </Tooltip>
               ) : (
                 mine.revenue_display
               )}
               {buyer.sales_count !== mine.sales && (
-                <span
-                  className="ml-1.5 text-[11px] text-faint"
-                  title={`${buyer.sales_count} all-time with this buyer through every account this installation has held, worth ${buyer.revenue_display}. Sales through a signed-out account and sales traceable to no account stay on the books deliberately.`}
-                >
-                  of {buyer.sales_count} all-time
-                </span>
+                <Tooltip focusable tip={`${buyer.sales_count} all-time with this buyer through every account this installation has held, worth ${buyer.revenue_display}. Sales through a signed-out account and sales traceable to no account stay on the books deliberately.`}>
+                  <span
+                    className="ml-1.5 whitespace-nowrap text-xs text-faint"
+                  >
+                    of {buyer.sales_count} all-time
+                  </span>
+                </Tooltip>
               )}
             </span>
           ) : (
@@ -348,33 +348,36 @@ function BuyerCard({
                 about money reads as a broken integration rather than as a fact about the
                 buyer. BOT-STAR is 140 sales and 140 `price_source="unstated"`. Say which. */}
             {buyer.sales_count > 0 && buyer.revenue_cents === 0 ? (
-              <span
-                className="text-muted"
-                title="This buyer has never stated an amount for any of these sales, so nothing can be totalled. The sales are real; the price is not on record."
-              >
-                never priced
-              </span>
+              <Tooltip tip="This buyer has never stated an amount for any of these sales, so nothing can be totalled. The sales are real; the price is not on record." focusable>
+                <span
+                  className="text-muted"
+                >
+                  never priced
+                </span>
+              </Tooltip>
             ) : (
               buyer.revenue_display
             )}
           </span>
           {buyer.sales_count !== buyer.sales_count_here && (
-            <span
-              className="ml-1.5 text-[11px] text-faint"
-              title={`${buyer.sales_count_here} of these were sold through a connected account this app still holds, worth ${buyer.revenue_display_here}. The rest are hand sales with no observed seller, and a deleted account's takings — both stay on the books deliberately.`}
-            >
-              {buyer.sales_count_here} by this app
-            </span>
+            <Tooltip focusable tip={`${buyer.sales_count_here} of these were sold through a connected account this app still holds, worth ${buyer.revenue_display_here}. The rest are hand sales with no observed seller, and a deleted account's takings — both stay on the books deliberately.`}>
+              <span
+                className="ml-1.5 whitespace-nowrap text-xs text-faint"
+              >
+                {buyer.sales_count_here} by this app
+              </span>
+            </Tooltip>
           )}
             </>
           )}
           {buyer.refused_count > 0 && (
-            <span
-              className="ml-1.5 text-[11px] text-bad"
-              title={`${buyer.refused_count} of the sales on the books were refused by this buyer after the hand-over, ${money(buyer.refused_cents)} that will not come (D62). They are counted above and void in money terms.`}
-            >
-              · {buyer.refused_count} refused
-            </span>
+            <Tooltip focusable tip={`${buyer.refused_count} of the sales on the books were refused by this buyer after the hand-over, ${money(buyer.refused_cents)} that will not come (D62). They are counted above and void in money terms.`}>
+              <span
+                className="ml-1.5 whitespace-nowrap text-xs text-bad"
+              >
+                · {buyer.refused_count} refused
+              </span>
+            </Tooltip>
           )}
         </Row>
         <Row label="Offers">
@@ -382,7 +385,7 @@ function BuyerCard({
             <>
               {mine.offers}
               {buyer.offers_count !== mine.offers && (
-                <span className="ml-1.5 text-[11px] text-faint">
+                <span className="ml-1.5 whitespace-nowrap text-xs text-faint">
                   of {buyer.offers_count} all-time
                 </span>
               )}
@@ -391,7 +394,7 @@ function BuyerCard({
             <>
               {buyer.offers_count}
               {buyer.offers_count !== buyer.offers_count_here && (
-                <span className="ml-1.5 text-[11px] text-faint">
+                <span className="ml-1.5 whitespace-nowrap text-xs text-faint">
                   {buyer.offers_count_here} by this app
                 </span>
               )}
@@ -403,7 +406,7 @@ function BuyerCard({
         </Row>
         <Row label="Price command">
           {buyer.commands?.prices ? (
-            <code className="rounded bg-sunken px-1 font-mono text-[11px]">
+            <code className="rounded bg-sunken px-1 font-mono text-xs">
               {buyer.commands.prices}
             </code>
           ) : (
@@ -413,12 +416,12 @@ function BuyerCard({
         <Row label="Prices">
           {buyer.price_countries > 0 ? (
             <>
-              {buyer.price_countries} {buyer.price_countries === 1 ? "country" : "countries"}
+              <span className="whitespace-nowrap">{plural(buyer.price_countries, "country", "countries")}</span>
               {buyer.best_price_cents !== null && (
-                <span className="ml-1 text-faint">up to {money(buyer.best_price_cents)}</span>
+                <span className="ml-1 whitespace-nowrap text-faint">up to {money(buyer.best_price_cents)}</span>
               )}
               {buyer.prices_observed_at && (
-                <span className="ml-1 text-[10.5px] text-faint">
+                <span className="ml-1 text-xs text-faint">
                   <RelativeTime value={buyer.prices_observed_at} />
                 </span>
               )}
@@ -434,11 +437,13 @@ function BuyerCard({
         <Row label="Lately">
           {buyer.last_message_at ? (
             <span>
-              {buyer.lately_messages} message{buyer.lately_messages === 1 ? "" : "s"} in 24 h
-              {buyer.lately_received > 0 && <span className="ml-1 text-info">· {buyer.lately_received} received</span>}
-              {buyer.lately_sold > 0 && <span className="ml-1 text-good">· {buyer.lately_sold} credited</span>}
-              {buyer.lately_refused > 0 && <span className="ml-1 text-bad">· {buyer.lately_refused} refused</span>}
-              <span className="ml-1 text-[10.5px] text-faint">
+              <span className="whitespace-nowrap">
+                {plural(buyer.lately_messages, "message")} in 24 h
+              </span>
+              {buyer.lately_received > 0 && <span className="ml-1 whitespace-nowrap text-info">· {buyer.lately_received} received</span>}
+              {buyer.lately_sold > 0 && <span className="ml-1 whitespace-nowrap text-good">· {buyer.lately_sold} credited</span>}
+              {buyer.lately_refused > 0 && <span className="ml-1 whitespace-nowrap text-bad">· {buyer.lately_refused} refused</span>}
+              <span className="ml-1 whitespace-nowrap text-xs text-faint">
                 · last <RelativeTime value={buyer.last_message_at} />
               </span>
             </span>
@@ -450,7 +455,7 @@ function BuyerCard({
           {book?.account_id != null ? (
             <span className="font-mono tabular-nums">
               #{book.account_id}
-              {book.rank && <span className="ml-1 text-faint">{book.rank}</span>}
+              {book.rank && <span className="ml-1 whitespace-nowrap text-faint">{book.rank}</span>}
             </span>
           ) : (
             <span className="text-faint">{selectedAccount ? "not read here" : "not read"}</span>
@@ -461,13 +466,13 @@ function BuyerCard({
             <span className="font-mono tabular-nums">
               {money(book.balance_cents)}
               {book.sold_count !== null && (
-                <span className="ml-1 text-faint">· {book.sold_count} accts</span>
+                <span className="ml-1 whitespace-nowrap text-faint">· {book.sold_count} accts</span>
               )}
               {book.unverified_count ? (
-                <span className="ml-1 text-faint">· {book.unverified_count} unverified</span>
+                <span className="ml-1 whitespace-nowrap text-faint">· {book.unverified_count} unverified</span>
               ) : null}
               {book.fetched_at && (
-                <span className="ml-1 text-[10.5px] text-faint">
+                <span className="ml-1 text-xs text-faint">
                   <RelativeTime value={book.fetched_at} />
                 </span>
               )}
@@ -535,7 +540,7 @@ function BuyerNotes({ text }: { text: string }) {
       <p
         ref={ref}
         className={cx(
-          "mt-2.5 whitespace-pre-line break-words text-[11px] leading-relaxed text-muted",
+          "mt-2.5 whitespace-pre-line break-words text-xs leading-relaxed text-muted",
           !open && "line-clamp-4",
         )}
       >
@@ -546,7 +551,7 @@ function BuyerNotes({ text }: { text: string }) {
           type="button"
           // `block`, because the *Markers* button below is an inline-flex one and the two sat
           // on the same line with this one behind it.
-          className="mt-1 block text-[11px] font-medium text-accent hover:underline"
+          className="mt-1 block text-xs font-medium text-accent hover:underline"
           onClick={() => setOpen((current) => !current)}
         >
           {open ? "Show less" : "Read the rest"}
@@ -571,7 +576,7 @@ function BuyerNotes({ text }: { text: string }) {
 function SourceStrip({ sources }: { sources: BuyerSource[] }) {
   if (sources.length === 0) {
     return (
-      <p className="mt-2.5 flex items-center gap-1.5 rounded-[6px] bg-sunken px-2.5 py-1.5 text-[11px] text-muted">
+      <p className="mt-2.5 flex items-center gap-1.5 rounded-[6px] bg-sunken px-2.5 py-1.5 text-xs text-muted">
         <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
         No connected account has this chat yet
       </p>
@@ -584,13 +589,15 @@ function SourceStrip({ sources }: { sources: BuyerSource[] }) {
       <Dropdown
         width={260}
         align="left"
+        menu={false}
+        label="The accounts this buyer is reached through"
         trigger={({ open, toggle }) => (
           <button
             type="button"
             onClick={toggle}
             aria-expanded={open}
             className={cx(
-              "press flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-[11px] ring-1 transition-colors",
+              "press flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs ring-1 transition-colors",
               open ? "bg-accent-soft text-accent ring-accent" : "bg-sunken text-muted ring-line hover:text-ink",
             )}
           >
@@ -614,8 +621,8 @@ function SourceStrip({ sources }: { sources: BuyerSource[] }) {
               <li key={source.phone} className="flex items-center gap-2.5 px-3 py-1.5">
                 <SourceAvatar source={source} size={22} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-medium text-ink">{source.label}</p>
-                  <p className="truncate text-[10.5px] text-faint">
+                  <p className="truncate text-sm font-medium text-ink">{source.label}</p>
+                  <p className="truncate text-xs text-faint">
                     {source.username ? `@${source.username}` : source.phone_masked}
                     {source.seen_at && (
                       <>
@@ -654,7 +661,7 @@ function SourceAvatar({ source, size = 18 }: { source: BuyerSource; size?: numbe
   const hue = [...source.phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
   return (
     <span
-      className="flex shrink-0 items-center justify-center rounded-full text-[9px] font-semibold ring-1 ring-surface"
+      className="flex shrink-0 items-center justify-center rounded-full text-2xs font-semibold ring-1 ring-surface"
       style={{
         width: size,
         height: size,
@@ -671,7 +678,7 @@ function Tag({ tone, children }: { tone: "warn" | "neutral"; children: React.Rea
   return (
     <span
       className={cx(
-        "rounded px-1.5 py-0.5 text-[10.5px] font-medium",
+        "rounded px-1.5 py-0.5 text-xs font-medium",
         tone === "warn" ? "bg-warn-soft text-warn" : "bg-neutral-soft text-neutral",
       )}
     >
@@ -765,7 +772,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       header: "Pattern",
       filter: "text",
       value: (row) => row.pattern,
-      render: (row) => <span className="font-mono text-[11px]">{row.pattern}</span>,
+      render: (row) => <span className="font-mono text-xs">{row.pattern}</span>,
     },
     {
       key: "match",
@@ -773,7 +780,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       width: "64px",
       value: (row) => (row.is_regex ? "regex" : "text"),
       render: (row) => (
-        <span className="text-[11px] text-faint">{row.is_regex ? "regex" : "text"}</span>
+        <span className="text-xs text-faint">{row.is_regex ? "regex" : "text"}</span>
       ),
     },
     {
@@ -782,7 +789,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       width: "84px",
       filter: "select",
       value: (row) => row.source,
-      render: (row) => <span className="text-[11px] text-faint">{row.source}</span>,
+      render: (row) => <span className="text-xs text-faint">{row.source}</span>,
     },
     {
       key: "retire",
@@ -790,7 +797,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       width: "78px",
       render: (row) =>
         row.retired_at ? (
-          <span className="text-[11px] text-faint">retired</span>
+          <span className="text-xs text-faint">retired</span>
         ) : (
           <Button
             size="sm"
@@ -834,7 +841,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       </div>
 
       <section className="mt-3 rounded-[6px] border border-line p-3">
-        <h3 className="text-[12.5px] font-semibold text-ink">Add a marker</h3>
+        <h3 className="text-base font-semibold text-ink">Add a marker</h3>
         <div className="mt-2 grid gap-2.5 sm:grid-cols-[144px_1fr_auto]">
           <Field label="Kind">
             <select
@@ -864,7 +871,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
             />
           </Field>
           <div className="flex items-end pb-[2px]">
-            <label className="inline-flex h-[28px] cursor-pointer items-center gap-1.5 text-[11.5px] text-muted">
+            <label className="inline-flex h-[28px] cursor-pointer items-center gap-1.5 text-sm text-muted">
               <Checkbox
                 checked={isRegex}
                 onChange={(next) => {
@@ -903,7 +910,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
           >
             <p
               className={cx(
-                "flex items-start gap-1.5 text-[12px] leading-relaxed",
+                "flex items-start gap-1.5 text-sm leading-relaxed",
                 danger.is_dangerous ? "font-medium text-bad" : "text-muted",
               )}
             >
@@ -917,7 +924,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
                 : `Checked ${danger.total_checked} transcript(s); nothing would newly become a sale.`}
             </p>
             {danger.changed.length > 0 && (
-              <ul className="mt-1.5 space-y-0.5 font-mono text-[11px] text-muted">
+              <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-muted">
                 {danger.changed.slice(0, 6).map((change) => (
                   <li key={change.offer_id as number} className="truncate">
                     #{String(change.offer_id)} {String(change.before)} → {String(change.after)}:{" "}
@@ -926,7 +933,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
                 ))}
               </ul>
             )}
-            <p className="mt-1.5 text-[11px] text-muted">
+            <p className="mt-1.5 text-xs text-muted">
               Saving turns live runs off for this buyer until a dry run is reviewed again.
             </p>
           </div>
@@ -945,8 +952,8 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
             setRetiring(null);
           }}
           body={
-            <div className="space-y-2 text-[12.5px] leading-relaxed">
-              <p className="font-mono text-[11.5px] text-ink">{retiring.pattern}</p>
+            <div className="space-y-2 text-base leading-relaxed">
+              <p className="font-mono text-sm text-ink">{retiring.pattern}</p>
               <p className="text-muted">
                 It is retired, not deleted, so every past verdict can still be traced to the
                 rules that produced it (**N4**). Replies it used to match will classify as{" "}
@@ -1014,35 +1021,36 @@ function ShortName({ buyer }: { buyer: BuyerSummary }) {
   const value = draft ?? current;
 
   return (
-    <input
-      aria-label={`Short name for ${buyer.display_name}`}
-      title="How this buyer is drawn in Inventory's Worth column. Empty falls back to the full name."
-      value={value}
-      maxLength={40}
-      placeholder={buyer.display_name}
-      disabled={save.isPending}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (draft === null || draft.trim() === current) {
-          setDraft(null);
-          return;
-        }
-        save.mutate(draft.trim());
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-        // Escape reverts, the way the Inventory note cell does — one gesture for "no".
-        if (event.key === "Escape") {
-          setDraft(null);
-          event.currentTarget.blur();
-        }
-      }}
-      className={cx(
-        inputClass,
-        "h-[22px] w-full max-w-[150px] px-1.5 text-[11.5px]",
-        save.isPending && "opacity-60",
-      )}
-    />
+    <Tooltip tip="How this buyer is drawn in Inventory's Worth column. Empty falls back to the full name.">
+      <input
+        aria-label={`Short name for ${buyer.display_name}`}
+        value={value}
+        maxLength={40}
+        placeholder={buyer.display_name}
+        disabled={save.isPending}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (draft === null || draft.trim() === current) {
+            setDraft(null);
+            return;
+          }
+          save.mutate(draft.trim());
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          // Escape reverts, the way the Inventory note cell does — one gesture for "no".
+          if (event.key === "Escape") {
+            setDraft(null);
+            event.currentTarget.blur();
+          }
+        }}
+        className={cx(
+          inputClass,
+          "h-[22px] w-full max-w-[150px] px-1.5 text-sm",
+          save.isPending && "opacity-60",
+        )}
+      />
+    </Tooltip>
   );
 }
 
@@ -1068,27 +1076,28 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
 
   return (
     <>
-      <button
-        type="button"
-        disabled={set.isPending || !buyer.active}
-        onClick={() => (buyer.live_runs_enabled ? set.mutate(false) : setConfirming(true))}
-        title={
+      <Tooltip tip={
           buyer.active
             ? buyer.live_runs_enabled
               ? "This buyer can sign accounts out. Click to turn it off."
               : "Runs against this buyer destroy nothing. Click to allow live runs."
             : "An inactive buyer cannot have live runs."
-        }
-        className={cx(
-          "rounded-full px-2 py-0.5 text-[10.5px] font-medium ring-1 transition-colors",
-          buyer.live_runs_enabled
-            ? "bg-warn-soft text-warn ring-warn-line"
-            : "bg-sunken text-muted ring-line",
-          !buyer.active && "cursor-not-allowed opacity-60",
-        )}
-      >
-        {buyer.live_runs_enabled ? "live" : "dry only"}
-      </button>
+        }>
+        <button
+          type="button"
+          disabled={set.isPending || !buyer.active}
+          onClick={() => (buyer.live_runs_enabled ? set.mutate(false) : setConfirming(true))}
+          className={cx(
+            "rounded-full px-2 py-0.5 text-xs font-medium ring-1 transition-colors",
+            buyer.live_runs_enabled
+              ? "bg-warn-soft text-warn ring-warn-line"
+              : "bg-sunken text-muted ring-line",
+            !buyer.active && "cursor-not-allowed opacity-60",
+          )}
+        >
+          {buyer.live_runs_enabled ? "live" : "dry only"}
+        </button>
+      </Tooltip>
 
       {confirming && (
         <ConfirmDialog
@@ -1103,7 +1112,7 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
             set.mutate(true);
           }}
           body={
-            <div className="space-y-2 text-[12.5px] leading-relaxed">
+            <div className="space-y-2 text-base leading-relaxed">
               <p>
                 A live run to {buyer.display_name} hands each account over and then{" "}
                 <span className="text-bad">signs it out, deleting its session file
@@ -1152,7 +1161,8 @@ function PinnedPeer({ buyer }: { buyer: BuyerSummary }) {
     return (
       <span className="flex items-center gap-1.5">
         <input
-          className={cx(inputClass, "h-[24px] w-[150px] font-mono text-[11px]")}
+          aria-label={`Peer id for ${buyer.display_name}`}
+          className={cx(inputClass, "h-[24px] w-[150px] font-mono text-xs")}
           value={value}
           autoFocus
           inputMode="numeric"
@@ -1185,14 +1195,15 @@ function PinnedPeer({ buyer }: { buyer: BuyerSummary }) {
           Not pinned to a peer id — it cannot be talked to safely until it is.
         </span>
       )}
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        title="Only after confirming out of band. A handle that resolves somewhere new may be a theft in progress."
-        className="text-[11px] text-accent underline-offset-2 hover:underline"
-      >
-        change
-      </button>
+      <Tooltip tip="Only after confirming out of band. A handle that resolves somewhere new may be a theft in progress.">
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="text-xs text-accent underline-offset-2 hover:underline"
+        >
+          change
+        </button>
+      </Tooltip>
     </span>
   );
 }

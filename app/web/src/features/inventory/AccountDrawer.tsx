@@ -66,6 +66,7 @@ import {
 import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { useLoginCode } from "./useLoginCode";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
+import { Tooltip } from "../../components/tooltip";
 
 /** Six tabs. *Session · Sidecar · Actions* are the registrator console's own, by its own
  *  names, because an operator who works in both tools should not learn two shapes for one
@@ -198,7 +199,7 @@ export function AccountDrawer({
       subtitle={
         data ? (
           <span className="flex flex-col gap-1">
-            <span className="truncate text-[12px] text-ink">
+            <span className="truncate text-sm text-ink">
               <span className="font-medium">{identityName(data) || "No name set"}</span>
               <span className="text-muted">
                 {" · "}
@@ -318,9 +319,11 @@ export function AccountDrawer({
               </Row>
               <Row label="Paid">
                 {data.sold_unpriced ? (
-                  <span title="The buyer confirmed without stating an amount. It is not zero — it is unknown.">
-                    not stated
-                  </span>
+                  <Tooltip tip="The buyer confirmed without stating an amount. It is not zero — it is unknown." focusable>
+                    <span>
+                      not stated
+                    </span>
+                  </Tooltip>
                 ) : (
                   <span className="font-mono tabular-nums">{money(data.sold_price_cents ?? 0)}</span>
                 )}
@@ -365,7 +368,7 @@ export function AccountDrawer({
                   </span>
                   <button
                     type="button"
-                    className="text-[11.5px] text-muted hover:text-ink hover:underline disabled:opacity-60"
+                    className="text-sm text-muted hover:text-ink hover:underline disabled:opacity-60"
                     onClick={() => cancelReset.mutate()}
                     disabled={cancelReset.isPending}
                   >
@@ -460,7 +463,7 @@ export function AccountDrawer({
               ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
             ].map((key) => (
               <Row key={key} label={key}>
-                <span className="font-mono text-[11.5px]">
+                <span className="font-mono text-sm">
                   {formatFingerprint(data.device_fingerprint[key])}
                 </span>
                 {/* The raw value stays — this whole section exists so a fingerprint can be
@@ -469,14 +472,14 @@ export function AccountDrawer({
                     which IP stack to connect over, so `no` means IPv4, and the account is not
                     lacking a network. Said beside the value, never instead of it. */}
                 {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key]) && (
-                  <span className="ml-2 text-[11px] text-faint">
+                  <span className="ml-2 text-xs text-faint">
                     {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key])}
                   </span>
                 )}
               </Row>
             ))}
             {Object.keys(data.device_fingerprint).length === 0 && (
-              <p className="py-2 text-[12.5px] text-faint">No fingerprint was recorded with this account.</p>
+              <p className="py-2 text-base text-faint">No fingerprint was recorded with this account.</p>
             )}
           </Section>
           )}
@@ -486,15 +489,15 @@ export function AccountDrawer({
           {tab === "activity" && (
           <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
             {data.events.length === 0 ? (
-              <p className="py-2 text-[12.5px] text-faint">No events yet.</p>
+              <p className="py-2 text-base text-faint">No events yet.</p>
             ) : (
               <ol className="space-y-0">
                 {data.events.map((event, index) => (
                   <li
                     key={index}
-                    className="flex items-baseline gap-3 border-b border-line py-1.5 text-[12.5px] last:border-0"
+                    className="flex items-baseline gap-3 border-b border-line py-1.5 text-base last:border-0"
                   >
-                    <span className="w-[76px] shrink-0 text-[11px] text-faint">
+                    <span className="w-[76px] shrink-0 text-xs text-faint">
                       <RelativeTime value={event.at} />
                     </span>
                     <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
@@ -508,7 +511,7 @@ export function AccountDrawer({
                         <span className="ml-1.5 text-faint">— {event.detail.reason}</span>
                       )}
                     </span>
-                    <span className="ml-auto shrink-0 text-[11px] text-faint">{event.actor}</span>
+                    <span className="ml-auto shrink-0 text-xs text-faint">{event.actor}</span>
                   </li>
                 ))}
               </ol>
@@ -575,7 +578,7 @@ function Avatar({
 }) {
   const [broken, setBroken] = useState(false);
   const name = identityName(account);
-  const box = size === 32 ? "h-8 w-8 rounded-[7px] text-[12px]" : "h-14 w-14 rounded-full text-[15px]";
+  const box = size === 32 ? "h-8 w-8 rounded-[7px] text-sm" : "h-14 w-14 rounded-full text-lg";
   // What the avatar cannot show is on its hover: whether anybody has looked, and when.
   const status = !account.photo_at
     ? "Never looked inside — verify to fetch the photo and the chat counts"
@@ -592,26 +595,28 @@ function Avatar({
 
   if (account.has_photo && !broken) {
     return (
-      <img
-        src={api.accountPhotoUrl(phone, account.photo_at)}
-        alt={name ? `Profile photo of ${name}` : "Profile photo"}
-        onError={() => setBroken(true)}
-        title={status}
-        className={cx("shrink-0 border border-line object-cover", box)}
-      />
+      <Tooltip tip={status}>
+        <img
+          src={api.accountPhotoUrl(phone, account.photo_at)}
+          alt={name ? `Profile photo of ${name}` : "Profile photo"}
+          onError={() => setBroken(true)}
+          className={cx("shrink-0 border border-line object-cover", box)}
+        />
+      </Tooltip>
     );
   }
 
   // Deterministic from the number, so one account is the same colour every time.
   const hue = [...phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
   return (
-    <div
-      className={cx("flex shrink-0 items-center justify-center border border-line font-semibold", box)}
-      style={{ backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
-      title={status}
-    >
-      {initials || <Icon.Users size={size === 32 ? 14 : 20} {...ICON} />}
-    </div>
+    <Tooltip tip={status}>
+      <div
+        className={cx("flex shrink-0 items-center justify-center border border-line font-semibold", box)}
+        style={{ backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
+      >
+        {initials || <Icon.Users size={size === 32 ? 14 : 20} {...ICON} />}
+      </div>
+    </Tooltip>
   );
 }
 
@@ -726,8 +731,8 @@ function ConversationScanSection({
           <div className="grid grid-cols-4 gap-2 py-1.5">
             {tiles.map((tile) => (
               <div key={tile.label} className="rounded-md border border-line px-2 py-1.5">
-                <p className="text-[10.5px] uppercase tracking-[0.04em] text-faint">{tile.label}</p>
-                <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
+                <p className="text-xs uppercase tracking-[0.04em] text-faint">{tile.label}</p>
+                <p className="font-mono text-lg font-medium tabular-nums text-ink">
                   {tile.value ?? 0}
                 </p>
               </div>
@@ -741,14 +746,14 @@ function ConversationScanSection({
             {(dialogs.archived ?? 0) > 0 && (
               <span className="ml-2 text-faint">{dialogs.archived} archived</span>
             )}
-            <span className="ml-2 text-[11px] text-faint">
+            <span className="ml-2 text-xs text-faint">
               {scanned ? "classified by the scan" : "counted while verifying"} ·{" "}
               <RelativeTime value={countedAt} />
             </span>
           </Row>
         </>
       ) : (
-        <p className="py-2 text-[12.5px] text-faint">
+        <p className="py-2 text-base text-faint">
           Not counted yet. Verifying the account looks inside and counts what is there.
         </p>
       )}
@@ -788,7 +793,7 @@ function ConversationScanSection({
             Download CSV ({rows})
           </Button>
         )}
-        <label className="flex items-center gap-1.5 text-[12px] text-muted">
+        <label className="flex items-center gap-1.5 text-sm text-muted">
           <input
             type="checkbox"
             checked={storeDetails}
@@ -803,7 +808,7 @@ function ConversationScanSection({
       {scan.isError && <ErrorState error={scan.error} onRetry={() => scan.refetch()} />}
 
       {scan.data === null && !scan.isLoading && !scan.isError && (
-        <p className="py-1 text-[12.5px] text-faint">
+        <p className="py-1 text-base text-faint">
           Not classified yet. A scan counts what kinds of chats are here — no messages are read.
         </p>
       )}
@@ -819,7 +824,7 @@ function ConversationScanSection({
               value={scan.data.status}
             />
             {scan.data.started_at && (
-              <span className="text-[11px] text-faint">
+              <span className="text-xs text-faint">
                 {running ? "started" : "finished"}{" "}
                 <RelativeTime value={running ? scan.data.started_at : (scan.data.finished_at ?? scan.data.started_at)} />
               </span>
@@ -868,7 +873,7 @@ function ConversationRows({
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (conversations.length === 0) {
     return (
-      <p className="py-1 text-[12.5px] text-faint">
+      <p className="py-1 text-base text-faint">
         Counted, not listed — a scan queued by an import keeps no rows. Tick{" "}
         <span className="text-muted">keep the list</span> and rescan for one.
       </p>
@@ -876,12 +881,12 @@ function ConversationRows({
   }
   return (
     <div className="py-1">
-      <p className="mb-1 text-[11px] uppercase tracking-[0.05em] text-faint">
+      <p className="mb-1 text-xs uppercase tracking-[0.05em] text-faint">
         {conversations.length} conversations
       </p>
       <ul className="divide-y divide-line border-t border-line">
         {conversations.map((row) => (
-          <li key={row.id} className="flex items-center gap-2 py-1.5 text-[12px]">
+          <li key={row.id} className="flex items-center gap-2 py-1.5 text-sm">
             <span className="w-[76px] shrink-0">
               <Pill size="sm" kind="plain" value={row.conversation_type} />
             </span>
@@ -892,14 +897,14 @@ function ConversationRows({
               )}
             </span>
             {(row.is_pinned || row.is_archived) && (
-              <span className="shrink-0 text-[10.5px] text-faint">
+              <span className="shrink-0 text-xs text-faint">
                 {row.is_pinned ? "pinned" : ""}
                 {row.is_pinned && row.is_archived ? " · " : ""}
                 {row.is_archived ? "archived" : ""}
               </span>
             )}
             {row.last_activity_at && (
-              <span className="shrink-0 text-[10.5px] text-faint">
+              <span className="shrink-0 text-xs text-faint">
                 <RelativeTime value={row.last_activity_at} />
               </span>
             )}
@@ -950,23 +955,24 @@ function SecretRow({
           type="button"
           onClick={() => reveal.mutate()}
           disabled={reveal.isPending}
-          className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline disabled:opacity-60"
+          className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline disabled:opacity-60"
         >
           <Icon.Eye size={12} {...ICON} />
           {reveal.isPending ? "reading…" : "stored · show"}
         </button>
       ) : (
         <span className="inline-flex items-center gap-1.5">
-          <span className="break-all font-mono text-[11.5px]">{value}</span>
+          <span className="break-all font-mono text-sm">{value}</span>
           <CopyButton value={value} label={`Copy the ${label}`} size="sm" />
-          <button
-            type="button"
-            onClick={() => setValue(null)}
-            className="text-faint hover:text-ink"
-            title="Hide it again"
-          >
-            <Icon.EyeOff size={12} {...ICON} />
-          </button>
+          <Tooltip tip="Hide it again">
+            <button
+              type="button"
+              onClick={() => setValue(null)}
+              className="text-faint hover:text-ink"
+            >
+              <Icon.EyeOff size={12} {...ICON} />
+            </button>
+          </Tooltip>
         </span>
       )}
     </Row>
@@ -1037,7 +1043,7 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
           }
         }}
         className={cx(
-          "w-full resize-y rounded-[6px] border border-line bg-surface px-2 py-1.5 text-[12.5px] text-ink",
+          "w-full resize-y rounded-[6px] border border-line bg-surface px-2 py-1.5 text-base text-ink",
           "placeholder:text-faint focus:border-accent-line focus:outline-none",
           save.isPending && "opacity-60",
         )}
@@ -1078,7 +1084,7 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
           <div className="flex items-center justify-between gap-3">
             <span
               className={cx(
-                "font-mono text-[26px] font-semibold tracking-[0.22em]",
+                "font-mono text-3xl font-semibold tracking-[0.22em]",
                 reader.codeIsStale ? "text-warn" : "text-good",
               )}
             >
@@ -1087,7 +1093,7 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
             <div className="flex items-center gap-2.5">
               <span
                 className={cx(
-                  "font-mono tabular-nums text-[11.5px]",
+                  "font-mono tabular-nums text-sm",
                   reader.codeIsStale ? "text-warn" : "text-muted",
                 )}
               >
@@ -1096,20 +1102,20 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
               <CopyButton value={reader.code} label="Copy the code" />
             </div>
           </div>
-          <p className={cx("mt-1 text-[11.5px]", reader.codeIsStale ? "text-warn" : "text-good")}>
+          <p className={cx("mt-1 text-sm", reader.codeIsStale ? "text-warn" : "text-good")}>
             {reader.codeIsStale
               ? "This code may have expired. Ask the buyer to request another, then read a new one."
               : `${reader.note} Paste it to the buyer now — codes expire in minutes.`}
           </p>
         </div>
       ) : reader.phase === "waiting" ? (
-        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
+        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
             Listening for the code…{" "}
             <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
           </span>
-          <span className="ml-auto text-[11px] opacity-70">through the account's own exit</span>
+          <span className="ml-auto text-xs">through the account's own exit</span>
         </div>
       ) : (
         <Callout tone={reader.phase === "failed" ? "bad" : "warn"} compact>
@@ -1123,7 +1129,7 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
 function Section({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+      <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
         {icon}
         {title}
       </h3>
@@ -1134,7 +1140,7 @@ function Section({ title, icon, children }: { title: string; icon?: ReactNode; c
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline gap-3 border-b border-line py-1.5 text-[12.5px] last:border-0">
+    <div className="flex items-baseline gap-3 border-b border-line py-1.5 text-base last:border-0">
       <dt className="w-[110px] shrink-0 text-muted">{label}</dt>
       <dd className="min-w-0 flex-1 break-words text-ink">{children}</dd>
     </div>
@@ -1157,7 +1163,7 @@ function ReadinessSection({ phone }: { phone: string }) {
 
   return (
     <Section title="Ready to sell?" icon={<Icon.Check size={13} {...ICON} />}>
-      <div className="mb-1.5 flex flex-wrap items-baseline gap-2 text-[12.5px]">
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-2 text-base">
         <Pill
           size="sm"
           kind="plain"
@@ -1196,7 +1202,7 @@ function ReadinessChecks({
   const failed = checks.filter((check) => !check.ok);
   const passed = checks.filter((check) => check.ok);
   const row = (check: { key: string; label: string; ok: boolean; detail: string }) => (
-    <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-[12px]">
+    <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-sm">
       <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
         {check.ok ? "✓" : "✗"}
       </span>
@@ -1206,7 +1212,7 @@ function ReadinessChecks({
       </span>
       {/* The first failure is the one to act on — the rest are often downstream of it. */}
       {check.key === blocker && (
-        <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
+        <span className="shrink-0 text-xs font-semibold text-warn">fix this first</span>
       )}
     </div>
   );
@@ -1219,7 +1225,7 @@ function ReadinessChecks({
           <button
             type="button"
             onClick={() => setShowPassed((value) => !value)}
-            className="mt-0.5 flex w-full items-baseline gap-2 py-[3px] text-left text-[11.5px] text-faint hover:text-ink"
+            className="mt-0.5 flex w-full items-baseline gap-2 py-[3px] text-left text-sm text-faint hover:text-ink"
           >
             <span className="shrink-0 font-semibold text-good">✓</span>
             <span>
@@ -1280,19 +1286,19 @@ function fileValue(key: string, value: unknown): ReactNode {
     return (
       <span className="text-muted">
         stored · {length} characters
-        <span className="ml-1.5 text-[10.5px] text-faint">reveal it under Device</span>
+        <span className="ml-1.5 text-xs text-faint">reveal it under Device</span>
       </span>
     );
   }
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (Array.isArray(value) || typeof value === "object") {
-    return <span className="break-all font-mono text-[11px]">{JSON.stringify(value)}</span>;
+    return <span className="break-all font-mono text-xs">{JSON.stringify(value)}</span>;
   }
   const moment = asMoment(key, value);
   return (
-    <span className="break-all font-mono text-[11.5px]">
+    <span className="break-all font-mono text-sm">
       {String(value)}
-      {moment && <span className="ml-2 font-sans text-[11px] text-faint">{moment}</span>}
+      {moment && <span className="ml-2 font-sans text-xs text-faint">{moment}</span>}
     </span>
   );
 }
@@ -1331,7 +1337,7 @@ function PendingFromSidecar({ phone }: { phone: string }) {
   return (
     <Callout tone="warn" compact>
       <span className="font-medium">Still owed on this account</span>
-      <span className="ml-2 text-[11px] text-faint">
+      <span className="ml-2 text-xs text-faint">
         written by the registrator, into the sidecar
       </span>
       <dl className="mt-1">
@@ -1382,7 +1388,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="mb-1.5 flex w-full items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint hover:text-ink"
+        className="mb-1.5 flex w-full items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-faint hover:text-ink"
       >
         <Icon.File size={13} {...ICON} />
         {label}
@@ -1392,7 +1398,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
           className={cx("ml-auto transition-transform", open && "rotate-180")}
         />
       </button>
-      {!open && <p className="pb-1 text-[12px] text-faint">{blurb}</p>}
+      {!open && <p className="pb-1 text-sm text-faint">{blurb}</p>}
 
       {open && files.isLoading && <SkeletonText lines={6} />}
       {open && files.isError && <ErrorState error={files.error} onRetry={() => files.refetch()} />}
@@ -1418,11 +1424,11 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
           {only === "sidecar" && (
           <Section title={`Sidecar · ${data.sidecar.keys} keys`}>
             {!data.sidecar.present ? (
-              <p className="py-2 text-[12.5px] text-faint">
+              <p className="py-2 text-base text-faint">
                 No sidecar in the vault for this account.
               </p>
             ) : data.sidecar.error ? (
-              <p className="py-2 text-[12.5px] text-bad">{data.sidecar.error}</p>
+              <p className="py-2 text-base text-bad">{data.sidecar.error}</p>
             ) : (
               <>
                 {Object.entries(data.sidecar.mapped).map(([key, value]) => (
@@ -1435,7 +1441,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                     {/* Named for what it is: the rows above became columns, these never did.
                         Shown because the operator's own notes live down here — not because
                         the app intends to start reading them. */}
-                    <p className="mt-2.5 border-t border-line pt-2 text-[11px] uppercase tracking-[0.05em] text-faint">
+                    <p className="mt-2.5 border-t border-line pt-2 text-xs uppercase tracking-[0.05em] text-faint">
                       carried, but never read by the app
                     </p>
                     {Object.entries(data.sidecar.extra).map(([key, value]) => (
@@ -1455,18 +1461,18 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
             <>
           <Section title="Session database">
             {!data.session.present ? (
-              <p className="py-2 text-[12.5px] text-faint">
+              <p className="py-2 text-base text-faint">
                 No session file in the vault. A sold account's session is archived beside it at
                 settlement, so this is expected once it has been handed over.
               </p>
             ) : data.session.error ? (
-              <p className="py-2 text-[12.5px] text-bad">{data.session.error}</p>
+              <p className="py-2 text-base text-bad">{data.session.error}</p>
             ) : (
               <>
                 <Row label="Datacentre">
                   {data.session.dc_id ?? "—"}
                   {data.session.server_address && (
-                    <span className="ml-2 font-mono text-[11.5px] text-muted">
+                    <span className="ml-2 font-mono text-sm text-muted">
                       {data.session.server_address}:{data.session.port}
                     </span>
                   )}
@@ -1479,7 +1485,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                       className={data.session.auth_key_bytes === 256 ? "text-good" : "text-bad"}
                     >
                       {data.session.auth_key_bytes} bytes
-                      <span className="ml-1.5 text-[11px] text-faint">
+                      <span className="ml-1.5 text-xs text-faint">
                         {data.session.auth_key_bytes === 256 ? "whole" : "expected 256"}
                       </span>
                     </span>
@@ -1490,7 +1496,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                   {/* `entities` is how many peers this session has already met. A session that
                       has spoken to nobody reads differently from a lived-in one. */}
                   {data.session.tables.entities ?? 0} peers
-                  <span className="ml-2 text-[11px] text-faint">
+                  <span className="ml-2 text-xs text-faint">
                     {Object.entries(data.session.tables)
                       .filter(([name]) => name !== "entities")
                       .map(([name, count]) => `${name} ${count}`)
@@ -1503,16 +1509,16 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
 
           <Section title="On disk">
             <Row label="Folder">
-              <span className="break-all font-mono text-[11px]">{data.directory}</span>
+              <span className="break-all font-mono text-xs">{data.directory}</span>
             </Row>
             <Row label="sidecar.json">
               {data.sidecar.present ? (
                 <>
                   {bytes(data.sidecar.size)}
-                  <span className="ml-2 font-mono text-[11px] text-faint">
+                  <span className="ml-2 font-mono text-xs text-faint">
                     {(data.sidecar.sha256 ?? "").slice(0, 12)}
                   </span>
-                  <span className="ml-2 text-[11px] text-faint">
+                  <span className="ml-2 text-xs text-faint">
                     <RelativeTime value={data.sidecar.modified_at} />
                   </span>
                 </>
@@ -1524,10 +1530,10 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
               {data.session.present ? (
                 <>
                   {bytes(data.session.size)}
-                  <span className="ml-2 font-mono text-[11px] text-faint">
+                  <span className="ml-2 font-mono text-xs text-faint">
                     {(data.session.sha256 ?? "").slice(0, 12)}
                   </span>
-                  <span className="ml-2 text-[11px] text-faint">
+                  <span className="ml-2 text-xs text-faint">
                     <RelativeTime value={data.session.modified_at} />
                   </span>
                 </>

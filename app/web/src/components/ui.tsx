@@ -1893,6 +1893,18 @@ export function SearchInput({
 }
 
 /** Mutually exclusive choices, all visible. Better than a dropdown at five or fewer. */
+/** What a segment's count is about, when it is about something: stock that can go, a fate, a
+ *  wait. The open segment inverts its count whatever the tone, so the pill reads as one piece. */
+export type SegmentTone = "good" | "warn" | "bad" | "info" | "neutral";
+
+const SEGMENT_COUNT: Record<SegmentTone, string> = {
+  good: "bg-good-soft text-good",
+  warn: "bg-warn-soft text-warn",
+  bad: "bg-bad-soft text-bad",
+  info: "bg-info-soft text-info",
+  neutral: "bg-neutral-soft text-neutral",
+};
+
 export function Segmented<T extends string>({
   options,
   value,
@@ -1900,7 +1912,7 @@ export function Segmented<T extends string>({
   size = "md",
   ariaLabel,
 }: {
-  options: { value: T; label: ReactNode; title?: string; count?: number }[];
+  options: { value: T; label: ReactNode; title?: string; count?: number; tone?: SegmentTone }[];
   value: T;
   onChange: (next: T) => void;
   size?: "sm" | "md";
@@ -1914,6 +1926,7 @@ export function Segmented<T extends string>({
   // One choice out of a few, so a `radiogroup` (§252): one tab stop for the group, and the
   // arrows move the choice, which is what a segmented control is — not a row of toggles.
   const buttons = useRef(new Map<T, HTMLButtonElement>());
+  const group = useRef<HTMLDivElement | null>(null);
   const current = options.some((option) => option.value === value) ? value : options[0]?.value;
   const onKey = (event: React.KeyboardEvent, index: number) => {
     const next = arrowTo(event.key, index, options.length, "both");
@@ -1923,12 +1936,58 @@ export function Segmented<T extends string>({
     onChange(option.value);
     buttons.current.get(option.value)?.focus();
   };
+
+  /* **Which one is open, at a glance** (2026-09-18, §269, the operator on Inventory's tabs:
+     *"right now confusing which tab I am, make it more modern UI and add little animation"*).
+     The open segment was `bg-surface` on `bg-sunken` — in the dark theme #141c17 on #111814,
+     a difference the eye cannot find. It is a solid accent pill now, and one pill: it is drawn
+     once, under the buttons, and **slides** to the segment chosen, so the move itself says where
+     you went. Measured off the open button after every render that could move it — a count
+     changing its width, the window resizing — and placed without a transition the first time,
+     so a page does not open on a pill sliding in from the left edge. */
+  const [thumb, setThumb] = useState<{ left: number; width: number; moved: boolean } | null>(null);
+  const open = useRef(current);
+  open.current = current;
+  const place = useCallback(() => {
+    const button = open.current !== undefined ? buttons.current.get(open.current) : undefined;
+    if (!button || !group.current) {
+      setThumb(null);
+      return;
+    }
+    const left = button.offsetLeft;
+    const width = button.offsetWidth;
+    // The same place is the same state, so an unchanged measure re-renders nothing.
+    setThumb((was) =>
+      was && was.left === left && was.width === width ? was : { left, width, moved: was !== null },
+    );
+  }, []);
+  // After every render: the choice, or a count beside it, may have moved the open button.
+  useLayoutEffect(place);
+  // And when the group itself changes size without a render here — the window, a font.
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !group.current) return;
+    const observer = new ResizeObserver(place);
+    observer.observe(group.current);
+    return () => observer.disconnect();
+  }, [place]);
+
   return (
     <div
+      ref={group}
       role="radiogroup"
       aria-label={ariaLabel}
-      className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]"
+      className="relative inline-flex gap-[2px] rounded-[8px] border border-line-strong bg-sunken p-[2px]"
     >
+      {thumb && (
+        <span
+          aria-hidden
+          className={cx(
+            "absolute top-[2px] bottom-[2px] rounded-[6px] bg-accent shadow-[0_1px_3px_rgba(0,0,0,0.25)]",
+            thumb.moved && "transition-[transform,width] duration-[260ms] ease-[cubic-bezier(0.3,1.25,0.4,1)]",
+          )}
+          style={{ left: 0, width: thumb.width, transform: `translateX(${thumb.left}px)` }}
+        />
+      )}
       {options.map((option, index) => {
         const active = value === option.value;
         return (
@@ -1945,17 +2004,21 @@ export function Segmented<T extends string>({
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKey(event, index)}
               className={cx(
-                "press inline-flex items-center gap-1.5 rounded-[6px] font-medium",
-                size === "sm" ? "h-[22px] px-2 text-sm" : "h-[24px] px-2.5 text-sm",
-                active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
+                "press relative z-[1] inline-flex items-center gap-1.5 rounded-[6px] font-medium transition-colors duration-200",
+                size === "sm" ? "h-[24px] px-2.5 text-sm" : "h-[26px] px-3 text-sm",
+                active
+                  ? cx("text-accent-ink", !thumb && "bg-accent")
+                  : "text-muted hover:bg-surface hover:text-ink",
               )}
             >
               {option.label}
               {option.count !== undefined && (
                 <span
                   className={cx(
-                    "rounded-full px-1.5 text-2xs font-semibold tabular-nums",
-                    active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
+                    "rounded-full px-1.5 text-2xs font-semibold tabular-nums transition-colors duration-200",
+                    active
+                      ? "bg-[color-mix(in_srgb,var(--c-accent-ink)_18%,transparent)] text-accent-ink"
+                      : SEGMENT_COUNT[option.tone ?? "neutral"],
                   )}
                 >
                   {option.count}

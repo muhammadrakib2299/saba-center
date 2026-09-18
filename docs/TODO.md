@@ -559,7 +559,8 @@ built others". One commit each, in this order; the rest of this file follows aft
   both stay. **Done:** a checkbox that says what it arms (*Sell N accounts to the buyer — each is
   signed out on the buyer's receipt*), unticked again whenever the buyer, the account or the set
   changes, then *Start selling*. **D90** records the change.
-- [ ] **6. The Inventory tabs say which one is open.** *Asked mid-build:* "Active Stock 0 ·
+- [x] **6. The Inventory tabs say which one is open.** *Done — SESSION §269; the pill seen live on
+  Dead, the slide still to be watched (the tab was hidden).* *Asked mid-build:* "Active Stock 0 ·
   2FA Waiting 12 · Sold 83 · Frozen 11 · Dead 2251 · Duplicate 3 · Set aside 2 · All — add all of
   them like active tab button, right now confusing which tab I am, make it more modern UI and add
   little animation". Today the open tab differs from the rest only by its ink and its count's

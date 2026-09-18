@@ -51,6 +51,7 @@ import {
   isTypingTarget,
   selectClass,
   type FilterChip,
+  type SegmentTone,
 } from "./ui";
 import { Tooltip } from "./tooltip";
 
@@ -151,7 +152,8 @@ export type SortState = { key: string; dir: "asc" | "desc" } | null;
 export type QuickFilter = {
   value: string;
   onChange: (next: string) => void;
-  options: { value: string; label: ReactNode; count?: number; title?: string }[];
+  /** `tone` colours a tab's count by what it counts — stock, a fate, a wait (§269). */
+  options: { value: string; label: ReactNode; count?: number; title?: string; tone?: SegmentTone }[];
 };
 
 /** Tailwind's defaults, in the one place this file needs them as numbers. */

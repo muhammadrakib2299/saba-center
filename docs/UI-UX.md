@@ -2227,6 +2227,16 @@ Acceptance criteria, not polish. Every screen implements all eight.
 - Keyboard: `/` focuses search, `j`/`k` move rows, `Enter` opens the drawer, `Esc` closes,
   `Ctrl+Enter` submits. Full tab order; focus trapped in modals and returned on close.
 - Tabs and segmented controls are one tab stop each; ← → (and Home/End) move the choice (§252).
+- **The open segment is a solid accent pill, and it slides** (2026-09-18, §269, the operator on
+  Inventory's state tabs: *"right now confusing which tab I am, make it more modern UI and add
+  little animation"*). It was `bg-surface` on `bg-sunken` — in the dark theme #141c17 on
+  #111814, a difference nobody could find. One pill is drawn under the buttons and moves to the
+  segment chosen in 260ms with a small overshoot, so the move itself says where you went; it is
+  placed without a transition on first draw, so no page opens on a sliding pill, and reduced
+  motion drops the slide. Counts carry a tone where the segment names a kind of thing — on
+  Inventory, *Active Stock* green, *2FA Waiting* and *Frozen* amber, *Sold* violet, *Dead* and the
+  other verdicts red, the rest plain — and the open segment's count inverts onto the pill. Every
+  segmented control shares it: the Sales slice and range, the Prices windows, the rest.
   A menu opens on its first item — ↓ or ↑ on its trigger opens it too — and ↑ ↓ Home End and a
   typed letter move between items; Escape, Tab or a choice hand the focus back to the trigger. A
   disabled item is still reached, and does nothing. A dropdown that is not a menu is a labelled

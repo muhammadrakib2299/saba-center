@@ -58,6 +58,7 @@ import {
   problemOf,
   useTicker,
   type FilterChip,
+  type SegmentTone,
   type Tone,
 } from "../../components/ui";
 import {
@@ -116,6 +117,16 @@ const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplicate"] as
  *  quarantine with no fate at all — drop it there and every waiting account would be counted
  *  a second time under *Set aside*. */
 const FATE_TABS = FATES.filter((fate) => fate !== "waiting");
+/** What each fate's count is drawn in on its tab (§269): the verdicts in the bad ink, a freeze
+ *  that may lift in amber, a duplicate — the number is fine, a buyer already has it — plain. */
+const FATE_TONE: Record<string, SegmentTone> = {
+  banned: "bad",
+  frozen: "warn",
+  dead: "bad",
+  deleted: "bad",
+  waiting: "warn",
+  duplicate: "neutral",
+};
 /** The one tab that is neither an availability nor a disposition but an `or` over both. */
 const TWOFA_WAITING = "twofa_waiting";
 const FATE_LABEL: Record<string, string> = {
@@ -1697,7 +1708,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0 },
+              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0, tone: "good" as const },
               // Not a standing category. Imports are meant to produce accounts that sign
               // in, so in the ordinary case this is empty and the tab is not there.
               //
@@ -1709,7 +1720,7 @@ export function InventoryPage() {
               // holding them. So it appears only when something is actually waiting, under
               // the name D41 and the import report both use.
               ...((mix.unverified ?? 0) > 0
-                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
+                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0, tone: "neutral" as const }]
                 : []),
               // **2FA Waiting** — one tab over two halves of one mechanism (**D59**), at the
               // operator's request on 2026-09-15.
@@ -1731,6 +1742,7 @@ export function InventoryPage() {
                       value: TWOFA_WAITING,
                       label: "2FA Waiting",
                       count: (mix.locked_2fa ?? 0) + (dispo.waiting ?? 0),
+                      tone: "warn" as const,
                     },
                   ]
                 : []),
@@ -1738,12 +1750,12 @@ export function InventoryPage() {
               // filter is gone (§71 removed the standing Held tab and leaned on that filter;
               // this brings it back conditionally — present only when an account is held).
               ...((mix.held ?? 0) > 0
-                ? [{ value: "held", label: "Held", count: mix.held ?? 0 }]
+                ? [{ value: "held", label: "Held", count: mix.held ?? 0, tone: "info" as const }]
                 : []),
               ...((mix.offered ?? 0) > 0
-                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
+                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0, tone: "info" as const }]
                 : []),
-              { value: "sold", label: "Sold", count: mix.sold ?? 0 },
+              { value: "sold", label: "Sold", count: mix.sold ?? 0, tone: "info" as const },
               // The fate of stock that did not sell — the operator's own verdict, set from
               // the sell-by-hand drawer or a row action when a number could not be sold.
               // Each is a `quarantined` account carrying a `disposition`, so the tab filters
@@ -1751,14 +1763,14 @@ export function InventoryPage() {
               // it is not a tab (§71). Ordered after Sold, as asked.
               ...FATE_TABS.flatMap((fate) =>
                 (dispo[fate] ?? 0) > 0
-                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
+                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate], tone: FATE_TONE[fate] }]
                   : [],
               ),
               // What an operator set aside by hand *without* a stated fate. The fated ones —
               // including every number Telegram refused, which is filed as **Dead** since
               // **D69** — are counted under their own tabs above, so this is the remainder.
               ...(setAsideGeneric > 0
-                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
+                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric, tone: "neutral" as const }]
                 : []),
               ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               // Last, and on purpose. It is the way back rather than a state — every other

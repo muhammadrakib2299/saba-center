@@ -22016,3 +22016,35 @@ and not the layout. Now 300ms in and 220ms out, no overshoot.
 **Verified.** `tsc -b` and `npm run build` clean; the docs test green. **Not seen live**: there
 is no sellable stock on this machine (*Active Stock 0*), so the dialog cannot reach the state in
 which the tick is offered. The first import that brings stock shows it.
+
+## §269 — The open tab is a pill, and it slides · 2026-09-18, night
+
+**Asked** mid-build, from Inventory's state tabs (*Active Stock 0 · 2FA Waiting 12 · Sold 83 ·
+Frozen 11 · Dead 2251 · Duplicate 3 · Set aside 2 · All*): *"add all of them like active tab
+button, right now confusing which tab I am, make it more modern UI and add little animation if
+you want"*. Built ahead of item 5 of tonight's list because it is small and it is the screen the
+operator works in.
+
+**Why it was confusing.** The bar is the shared `Segmented`. The open segment was `bg-surface
+text-ink shadow-sm` on the group's `bg-sunken` — in the dark theme **#141c17 on #111814**, and
+its count's tint the only other difference.
+
+**What was built.**
+
+- **A solid accent pill under the open segment**, its label and count inverted onto it
+  (`text-accent-ink`); the others are quiet buttons that lift on hover.
+- **One pill, and it slides.** Drawn once beneath the buttons and moved to the chosen segment
+  (`translateX` and `width`, 260ms, a small overshoot), measured off the open button after every
+  render and whenever the group resizes — a count changing its width moves it too. Placed with no
+  transition the first time, so no page opens on a pill sliding in from the left. Reduced motion
+  drops the slide.
+- **Counts in their meaning's colour** — `Segmented` options take a `tone` (`SegmentTone`), and
+  `QuickFilter` carries it through `DataTable`: *Active Stock* green, *2FA Waiting* amber, *Sold*
+  violet, *Frozen* amber, *Dead*, *Banned* and *Deleted* red, *Duplicate*, *Set aside* and *All*
+  plain (`FATE_TONE` beside `FATE_LABEL`).
+- Every segmented control in the app gets the pill: the Sales slice and range, and the rest.
+
+**Verified.** `tsc -b` and `npm run build` clean. **Seen live** on :8765: the Dead tab open,
+*Dead 2251* on the blue pill, the counts in their colours. **Not yet watched: the slide** — the
+click that would have moved it landed while the operator's Chrome window was behind another
+one, and Chrome pauses a hidden tab.

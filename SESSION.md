@@ -22097,3 +22097,55 @@ Please wait… · ✅ Account received 💵 $0.20 ⏳ confirms in 18h*. **Not se
 flight — the typing dots, the plane moving, the confetti — because no run is going and there is no
 stock to start one with; and run 29's nine cards, because the browser stopped answering when its
 window went behind another.
+
+## §264–§270 — The session, end to end · 2026-09-18, evening and night, DESKTOP-1USL5GS
+
+**How it went.** The operator opened with *explore and analyse the project … tell what's complete
+and what's left, how many, and what the benefits are*, answered from the git history, this file,
+`TODO-NOW.md`, `docs/TODO.md`, `docs/MANUAL-WORK.md`, the reports and a read-only count of the live
+database. Then: *"do this right now, then go for built others"* — five things off the running app,
+the browser handed over to check each one live — and a sixth asked mid-build. Each was written into
+`docs/TODO.md` first, built, checked on :8765 where the screen allowed, and committed on its own.
+The evening's Import/2FA audit, committed earlier with no section here, was written up first as
+§264 so the numbering stays in order. Paused at 20:59 local (14:59 UTC) at the operator's request:
+*"update session and todo, then push code and then stop working for now"*.
+
+**The commits.**
+
+| Commit | § | What |
+|---|---|---|
+| `8341800` | 264, 265 | §264 written up; the Window column is a clock — `components/clock.tsx`, one shared second |
+| `98887f5` | 266 | the Sales tiles: a door each, the agreed total, the share, the next confirmations as live clocks, refusals with reasons, differences against the period before |
+| `e47ca0c` | 267 | the Note column reads short — `components/notes.ts`; the note itself untouched |
+| `c20854d` | 268 | **D90** — a run is started with one tick that names the buyer; the digit roll made crisper |
+| `978bff6` | 269 | the open tab is a solid pill that slides; counts in their meaning's colour |
+| `5539f42` | 270 | the run console is a conversation on a phone — `features/inventory/chat.ts` |
+
+Across the six: 25 files, +3,396 / −535. **Tests: 24 new** in two files, both of which run the
+browser's own TypeScript under Node against what the server really writes —
+`test_a_note_is_read_short.py` (20) and `test_a_run_reads_like_a_chat.py` (4). No Python behaviour
+changed, no migration, no restart needed: every change is in `dist`, and a reload shows it.
+
+**Seen live** in the operator's browser: the clocks ticking on Sales and in the Waiting tile; the
+four tiles, a press on one opening its slice and a second press closing it; the Dead tab's notes
+as tags; the tab pill on *Dead*; run 37 as a conversation on the phone. **Not seen live**, and why:
+the tick that starts a run (no sellable stock to open the dialog on), the pill *sliding* and run 29's
+nine cards (the browser stopped answering whenever its window went behind another — Chrome pauses
+a hidden tab), and a run *in flight* — the typing dots, the plane moving, the confetti — because
+nothing is running and there is nothing to run.
+
+**Found on the way.** This browser had the Note column switched off in *View*
+(`hidden: ["notes"]`), plausibly because of the paragraphs; switched back on to check §267. The
+first cut of the tile comparisons read *+633%* (22 sales against 3) — true, and useless; they say
+the difference now. The first digit roll smudged at twelve pixels; it is shorter. The phone's chat
+stopped short of the receipt on its own smooth scroll; only an upward scroll lets go now.
+
+**Left open**, for when the work resumes (`TODO-NOW.md` says the same):
+
+- **The full suite and the record** — owed since §256's morning run: seven code commits then, and
+  six more tonight. Stop the app and close Chrome first on this laptop (the memory note); ~30 min.
+  Then the README's test count (it still says 2,105 across 198 files; 206 files now).
+- The live checks above, whenever stock or a run makes them possible.
+- The rest of the backlog, in the order the whole-project read recommended — the vault decision,
+  the money fixes, the dead-stock report, the proxy-template fix, the security items — and the
+  schedule page last, as the operator decided.

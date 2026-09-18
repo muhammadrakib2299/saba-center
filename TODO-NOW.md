@@ -9,6 +9,25 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-09-18, night — paused at 20:59 local (14:59 UTC), everything committed and pushed
+
+**Paused at the operator's request** (*"update session and todo, then push code and then stop
+working for now, will start again after 2/3 hours"*). Six items built tonight, one commit each,
+§264–§270 — `SESSION.md` → *§264–§270 — The session, end to end* is the whole of it. **The app is
+running** on :8765 (pid 15216); every change tonight is web-only and already in `dist`, so a reload
+shows it and nothing needs a restart.
+
+**When the work resumes, in this order:**
+
+1. **The full suite** — owed since §256 (13 code commits since). Stop the app, close Chrome (and
+   VS Code if possible), then `scripts/run_suite_chunked.py > run.suite.log` in the foreground,
+   ~30 min. Then the record: the README's test count (206 files now), this file, `docs/TODO.md`.
+2. **The live checks still owed** — the sell tick (needs sellable stock), the tab pill sliding,
+   run 29's cards, and a run in flight on the phone (typing, the plane, the confetti).
+3. **The rest of the backlog**, in the recommended order: the vault decision (the operator's), the
+   money fixes, the dead-stock report, the proxy-template fix, the security items; the schedule
+   page last.
+
 ## 2026-09-18, night — five things off the running app, then the rest
 
 *Asked:* "do this right now, then go for built others" — five screens, the browser handed over

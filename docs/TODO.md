@@ -15,8 +15,10 @@ the six smaller items — five of them could send a number somewhere wrong; one 
 (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where the fault was
 reachable from a test. The one thing that session left open, the report's *Refused 0*, is §262.
 
-Last updated: **2026-09-18.** `ruff`, the format check, `tsc -b --force` and `npm run build`
-are clean. **62 migrations, head `6e2156a08d53`** — §260's unreachable streak, after §257's
+Last updated: **2026-09-18, night** (§264–§270: six items off the running app, all web-only —
+see *Five things off the running app* below). `ruff`, the format check, `tsc -b --force` and
+`npm run build` are clean. **63 migrations, head `a9d3f1c72e64`** (§264's sold-row repair, applied
+to the live database at 12:45Z). Before it: **62 at `6e2156a08d53`** — §260's unreachable streak, after §257's
 recount of the runs (`473c16eecb5b`); before them §244's `c3f7a1e94b26`, §242's `b8e1d5c2f7a4`
 and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
 said one was); §256 ran the suite first thing on 2026-09-18, on `a56b185` as committed: 197

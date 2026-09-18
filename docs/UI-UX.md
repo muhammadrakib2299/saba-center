@@ -973,6 +973,37 @@ it shows three things:
   code is never in it: the hand-over reads *"«login code»"*, and a green line says *code received
   and submitted through the authorized flow* without ever showing the value.
 
+**A conversation on a phone** (2026-09-18, §270 — the operator: *"the selling modal also looking
+so boring and showing too much text … make it like a mobile device, and our system nicely sent
+numbers and otp code like nice way chatting or conversation, add cartoon type vibes with
+animations"*). The three parts above are drawn again, and nothing they carried is gone:
+
+- **The road** under the title: a stop per account, coloured by how it went, and a paper plane ✈️
+  that flies to the account in flight — or lands on 🏁 when the run is over (💥 if it failed).
+  The fill is what has *come back*, and it stripes while the run is going. A stop is a button:
+  it puts that account on the phone.
+- **Stickers** for the run so far — *🎉 2 sold · $0.80 confirmed · 🙅 3 already had · 🚫 1
+  refused* — and for each account in the list: *💰 Sold*, *🎉 Paid*, *🙅 Duplicate*, *🚫 Refused*,
+  *💥 Failed*, *🚧 Full*, *⏳ Buyer's turn*, *💬 Talking*… The buyer's word outranks our sign-out
+  (D62) and a duplicate is not a sale. The account in flight breathes; a sticker that changes
+  lands with a bounce. The four facts — *Account · Buyer · Verification · Money* — sit under the
+  list, with *Mark as read* when a reply is waiting on a person.
+- **The phone.** A frame with its island, a clock and a battery; the buyer's name, *bot*, and
+  the stage with its ticking clock — or *typing…* while it is the buyer's turn, with three dots
+  bouncing in a grey bubble. Ours on the right in the accent colour with ✓✓, the buyer's on the
+  left, the app's own notes as small centred pills. Every line is read short by
+  `features/inventory/chat.ts` — *📲 Send a number*, *📱 +66951…725*, *🔑 Send the code*, *🔑 ● ● ●
+  ● ●*, *⏳ Please wait…*, a green **✅ Account received** card with *💵 $0.20* and *⏳ confirms in
+  18h*, *🙅 Already has this number*, *🚧 Thailand is full*, *🚫 Refused — spam*, *📨 Code found in
+  the account's chat* — and the buyer's exact words are on the hover. Numbers are masked, as the
+  list masks them; **the login code is a masked bubble with a glint across it and never the code**
+  (D44 — the transcript never held it, and a line that looks like one is drawn masked anyway).
+- **It moves when something happens.** A conversation opening arrives as a quick cascade; a line
+  landing in an open one pops in from its own side; the chat keeps the newest line in view until
+  the operator scrolls up. A sale that lands while the console is open throws confetti and a
+  *🎉 Sold!* — only one that lands: a run opened after the fact shows its stickers, not a party.
+  Reduced motion stops all of it.
+
 **The console can be put away** (2026-09-05, §155). A minimise control sits beside the close
 one, and a minimised run waits as a pill at the bottom right — buyer, `done/total`, money — one
 click from being open again. Closing a console was always safe (the run carries on either way)

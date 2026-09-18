@@ -21,7 +21,7 @@ Full list and what *done* means: `docs/TODO.md` → *Five things off the running
 `[x]` **3.** Note column → short dated tags, the whole sentence on the hover — §267
 `[x]` **4.** Start a run with one tick instead of typing the buyer's name — §268, **D90** (not seen live: no stock)
 `[x]` **6.** Inventory tabs → a clear open tab, a sliding pill — §269 (the slide itself not yet watched)
-`[ ]` **5.** Run console → a phone-style chat, short messages, a cartoon vibe, animated
+`[x]` **5.** Run console → a phone-style chat, short messages, a cartoon vibe, animated — §270 (seen on run 37; a live run still to be watched)
 
 **Then the others**, in the order the whole-project read recommended: write the evening's
 Import/2FA audit into `SESSION.md` as §264 (its code is committed and not written up); the full

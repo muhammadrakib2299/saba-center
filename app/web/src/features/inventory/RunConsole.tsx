@@ -1,5 +1,5 @@
 /**
- * Watching a run happen.
+ * Watching a run happen — as a conversation on a phone (§270).
  *
  * A run is a conversation with a bot, and the bot sets the pace: the number goes over, **then
  * the buyer asks for the login code**, then the code is sent, and only then does "Account
@@ -7,36 +7,35 @@
  * number — a run that treats them as the same thing reads a five-minute wait as a hang, which
  * is exactly what §77 found the hard way.
  *
- * So this shows the buyer's own sequence, from the stage the dialogue publishes as it walks the
- * script. Nothing here is invented to make a progress bar move: every stage is a real dialogue
- * step or a parsed buyer event, and the timeline is the transcript the run wrote.
+ * **Drawn as what it is** (2026-09-18, the operator: *"the selling modal also looking so boring
+ * and showing too much text … make it like a mobile device, and our system nicely sent numbers
+ * and otp code like nice way chatting or conversation, add cartoon type vibes with animations —
+ * it feel good to user when he watching the selling workflows"*). The run's accounts are a strip
+ * of stickers and a paper plane that flies to the one in flight; the account you are looking at
+ * is a chat on a phone — ours on the right, the buyer's on the left, the app's own notes as small
+ * pills in the middle — every line read short by `chat.ts`, with the buyer's exact words on the
+ * hover. The login code is a masked key bubble, never the code (**D44**: the transcript never
+ * held it). The buyer "types" while it is the buyer's turn, and a sale lands with confetti.
  *
- * The states are kept apart because they answer different questions. An account can be *handed
- * over* while the buyer is *still processing* while the money is *pending* — three facts, three
- * answers, and one "Status" column can only carry one of them.
+ * **Nothing here is invented to make it move.** Every sticker is a real verdict or a real stage,
+ * every bubble a line of the transcript the run wrote, and the plane sits on what has actually
+ * come back. The states are still kept apart because they answer different questions — an
+ * account can be *handed over* while the buyer is *still processing* while the money is
+ * *pending* — and the Facts under the list keep all four.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type LiveOffer, type LiveRun } from "../../api/client";
+import { useSecondClock } from "../../components/clock";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { stopReasonWords } from "../../components/readiness";
 import { useToast } from "../../components/toast";
-import {
-  Button,
-  CountryCell,
-  Modal,
-  Pill,
-  Progress,
-  cx,
-  money,
-  plural,
-  problemOf,
-  useTicker,
-} from "../../components/ui";
+import { Button, Flag, Modal, cx, money, plural, problemOf, timeLabel } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { readMessage, type ChatLine, type ChatTone } from "./chat";
 
 /** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
  *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
@@ -49,12 +48,8 @@ const STAGE_LABEL: Record<string, string> = {
   submitting_number: "Sending number",
   awaiting_otp_request: "Waiting for the buyer to ask",
   // "OTP requested" and "Classifying" were the last two words on this panel that were not
-  // the operator's. The whole rest of the app calls it a **login code** — the row action, the
-  // hold setting, the dimensions two functions below, which already read "Asked for the code"
-  // off this very stage — so the console was the one screen still saying OTP. And
-  // `classifying` is the app matching the buyer's reply against that buyer's markers, which
-  // is a name for our own machinery: what the operator is waiting for is us to read what the
-  // buyer said.
+  // the operator's. The whole rest of the app calls it a **login code**, and `classifying` is
+  // our own machinery: what the operator waits for is us to read what the buyer said.
   otp_requested: "The buyer asked for the code",
   reading_code: "Reading the code",
   code_sent: "Code sent",
@@ -69,23 +64,17 @@ const STAGE_LABEL: Record<string, string> = {
 /** Run states where the workflow is still going.
  *
  *  Lives here rather than in `RunsPage` because both need it and the board already imports
- *  from this file — the other direction would be a module cycle. "Live" is a fact about the
- *  run: a run mid-`stopping` is still talking to a buyer, and a `queued` one is the workflow
- *  somebody just started. */
+ *  from this file — the other direction would be a module cycle. */
 export const LIVE_RUN_STATES = new Set(["queued", "running", "stopping", "paused"]);
 
-/** The settlement journal, in the operator's words.
- *
- *  `settlement._journal` stamps each step of the irreversible sequence into the offer so a
- *  worker that dies part-way through can resume exactly where it stopped. The steps are real
- *  and worth showing — this is the minute in which an account stops being ours — but
- *  `settlement:archived` is a resume token, not a sentence. */
+/** The settlement journal, in the operator's words — `settlement:archived` is a resume token
+ *  the worker stamps into the offer, not a sentence. */
 const SETTLEMENT_STEP: Record<string, string> = {
-  asserted: "Checks passed — the sign-out will be attempted.",
-  archived: "A hash-verified copy of the credential is safely archived.",
+  asserted: "Checks passed — the sign-out is next.",
+  archived: "A hash-verified copy of the credential is archived.",
   sold: "The sale is on the books; the credential goes next.",
-  signed_out: "Signed out. The session file is deleted.",
-  purged: "The working copy has been purged.",
+  signed_out: "Signed out — the session file is deleted.",
+  purged: "The working copy is purged.",
 };
 
 /** Stages where we are waiting on the buyer rather than doing something.
@@ -98,29 +87,24 @@ const HANDED_OVER = new Set(["code_sent", "awaiting_receipt", "account_received"
  *  into two vocabularies for the same step. */
 export const label = (stage: string | null) => (stage ? (STAGE_LABEL[stage] ?? stage.replace(/_/g, " ")) : "—");
 
-/** The four dimensions, derived from the fields the run actually writes.
- *
- *  Derived here rather than stored: the backend keeps them as separate columns (`stage`,
- *  `state`, `verdict`, `handover_ack`/`signed_out`, and the sale), and this is the one place
- *  that turns them into words. */
+/** The four dimensions, derived from the fields the run actually writes — `stage`, `state`,
+ *  `verdict`, `handover_ack`/`signed_out` and the sale — and turned into words in one place. */
 function dimensions(offer: LiveOffer) {
   const stage = offer.stage ?? "";
 
-  // Two facts, not one. `log_out()` ends the authorisation *and* deletes the `.session`
-  // file — that deletion is the sale, and it is the thing that cannot be undone — so a panel
-  // that says only "Signed out" is reporting half of what just happened. The hash-verified
-  // archive copy is kept for the retention window and purged after it.
+  // Two facts, not one: `log_out()` ends the authorisation *and* deletes the `.session` file,
+  // and that deletion is the sale.
   const account = offer.signed_out
     ? "Signed out · session deleted"
     : offer.verdict === "rejected" && offer.handover_ack
       ? "Handed back · still ours"
       : offer.handover_ack || ["account_received", "buyer_processing", "classifying", "signing_out"].includes(stage)
-      ? "Held by buyer"
-      : HANDED_OVER.has(stage)
-        ? "Code sent"
-        : ["submitting_number", "awaiting_otp_request", "otp_requested", "reading_code"].includes(stage)
-          ? "Submitted"
-          : "Not sent";
+        ? "Held by buyer"
+        : HANDED_OVER.has(stage)
+          ? "Code sent"
+          : ["submitting_number", "awaiting_otp_request", "otp_requested", "reading_code"].includes(stage)
+            ? "Submitted"
+            : "Not sent";
 
   const buyer =
     stage === "otp_requested"
@@ -130,23 +114,16 @@ function dimensions(offer: LiveOffer) {
         : stage === "account_received" || stage === "buyer_processing"
           ? "Processing"
           : // A verdict with no conversation behind it — the exit was down, the session was
-            // revoked — is not the buyer answering; the buyer never heard of the number.
-            !offer.contacted && offer.state === "aborted"
+            // revoked — is not the buyer answering; the buyer never heard of the number. And a
+            // rehearsal transmits nothing.
+            (!offer.contacted && offer.state === "aborted") || offer.verdict === "rehearsed"
             ? "Not contacted"
-            : // A rehearsal transmits nothing: `dry_run` skips `submit_account`, which is
-              // where both remaining buyer dialogues open. `rehearsed` is a verdict about
-              // *us*, so falling through to the line below had this column reporting that a
-              // buyer which was never messaged had replied — while VERIFICATION, reading the
-              // same field two branches down, said "Rehearsed" correctly.
-              offer.verdict === "rehearsed"
-              ? "Not contacted"
-              : offer.verdict
-                ? "Answered"
-                : WAITING.has(stage)
-                  ? "Waiting"
-                  : "—";
+            : offer.verdict
+              ? "Answered"
+              : WAITING.has(stage)
+                ? "Waiting"
+                : "—";
 
-  // The buyer's verdict on the account, and then the sale's own verification.
   const verification = offer.sale?.verified_at
     ? "Verified"
     : offer.sale?.blocked_at
@@ -180,36 +157,47 @@ function dimensions(offer: LiveOffer) {
   return { account, buyer, verification, revenue };
 }
 
-/** One word for the table, and how it should read. */
-function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad" | "accent" | "neutral" | "info" } {
-  // The column is one word wide; the whole fact is on the row's title and in the panel.
-  // The buyer's refusal outranks our sign-out. An account handed back — "rejected due to
-  // spam!", edited over the receipt after we had already signed out — is not a sale, whatever
-  // became of the credential. A row reading "Signed out" for it was true and was not the news
-  // (D62); the panel keeps both facts.
-  if (offer.verdict === "rejected") return { text: "Refused", tone: "bad" };
-  if (offer.signed_out) return { text: "Signed out", tone: "info" };
-  if (offer.sale?.verified_at) return { text: "Verified", tone: "good" };
-  if (offer.sale?.blocked_at) return { text: "Blocked", tone: "bad" };
-  if (offer.verdict === "sold") return { text: "Sold", tone: "good" };
-  // A duplicate is not a sale. Every buyer we talk to answers "already exists" without taking
-  // the account, and all three ship with the door shut on it (`signout_on_duplicate`), so the
-  // number is spent with that buyer and nothing else happened — no hand-over, no money. A row
-  // reading "Sold" for it was the console counting revenue that is not coming. A duplicate a
-  // buyer *does* sign out on never reaches here: it has a sale, and the branches above it win.
-  if (offer.verdict === "duplicate") return { text: "Already sent", tone: "neutral" };
+type StickerTone = ChatTone;
+
+/** One account's outcome as a sticker: an emoji and a word, in the tone of what happened.
+ *
+ *  **The buyer's word outranks our sign-out** (D62): an account handed back — "rejected due to
+ *  spam!", edited over the receipt after we had signed out — is not a sale, whatever became of
+ *  the credential. And a duplicate is not a sale either: the buyer already had the number, and
+ *  nothing changed hands. */
+function sticker(offer: LiveOffer): { emoji: string; word: string; tone: StickerTone; busy?: boolean } {
+  if (offer.verdict === "rejected") return { emoji: "🚫", word: "Refused", tone: "bad" };
+  if (offer.sale?.verified_at) return { emoji: "🎉", word: "Paid", tone: "good" };
+  if (offer.sale?.blocked_at) return { emoji: "⛔", word: "Blocked", tone: "bad" };
+  if (offer.sale || offer.verdict === "sold") return { emoji: "💰", word: "Sold", tone: "good" };
+  if (offer.verdict === "duplicate") return { emoji: "🙅", word: "Duplicate", tone: "neutral" };
   // A connection that never completed is not a refusal: the buyer said nothing at all.
-  if (offer.verdict === "failed") return { text: "Failed", tone: "bad" };
-  if (offer.verdict === "blocked") return { text: "Blocked", tone: "bad" };
-  if (offer.verdict === "country_full") return { text: "Country full", tone: "warn" };
-  if (offer.verdict === "needs_2fa") return { text: "Needs 2FA", tone: "warn" };
-  if (offer.verdict === "rehearsed") return { text: "Rehearsed", tone: "neutral" };
-  if (offer.verdict === "skipped_already_tried") return { text: "Skipped", tone: "neutral" };
-  if (offer.stage === "done") return { text: "Done", tone: "neutral" };
-  if (!offer.stage || offer.stage === "queued") return { text: "Queued", tone: "neutral" };
-  if (WAITING.has(offer.stage)) return { text: "Waiting", tone: "warn" };
-  return { text: "Processing", tone: "accent" };
+  if (offer.verdict === "failed") return { emoji: "💥", word: "Failed", tone: "bad" };
+  if (offer.verdict === "blocked") return { emoji: "⛔", word: "Blocked", tone: "bad" };
+  if (offer.verdict === "country_full") return { emoji: "🚧", word: "Full", tone: "warn" };
+  if (offer.verdict === "needs_2fa") return { emoji: "🔐", word: "2FA", tone: "warn" };
+  if (offer.verdict === "rehearsed") return { emoji: "🧪", word: "Rehearsed", tone: "neutral" };
+  if (offer.verdict === "skipped_already_tried") return { emoji: "⏭️", word: "Skipped", tone: "neutral" };
+  if (offer.stage === "done") return { emoji: "🤷", word: "No sale", tone: "neutral" };
+  if (!offer.stage || offer.stage === "queued") return { emoji: "🕐", word: "Queued", tone: "neutral" };
+  if (WAITING.has(offer.stage)) return { emoji: "⏳", word: "Buyer's turn", tone: "warn", busy: true };
+  return { emoji: "💬", word: "Talking", tone: "info", busy: true };
 }
+
+const TONE_SOFT: Record<StickerTone, string> = {
+  good: "bg-good-soft text-good",
+  warn: "bg-warn-soft text-warn",
+  bad: "bg-bad-soft text-bad",
+  info: "bg-accent-soft text-accent",
+  neutral: "bg-neutral-soft text-neutral",
+};
+const TONE_DOT: Record<StickerTone, string> = {
+  good: "bg-good",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  info: "bg-accent",
+  neutral: "bg-line-strong",
+};
 
 export const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -232,19 +220,13 @@ export function RunConsole({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  useTicker(1000); // the elapsed clock, and nothing else
 
   const live = useQuery<LiveRun>({
     queryKey: ["live-run", runId],
     queryFn: () => api.liveRun(runId),
-    // Fast while it is running, then stop: a finished run does not change.
-    refetchInterval: (query) => {
-      const state = query.state.data?.state;
-      // `paused` is in LIVE_RUN_STATES and was missing from this list, so the console
-      // stopped refreshing the moment settlement paused a run -- the board still showed
-      // it live while this modal quietly went stale.
-      return LIVE_RUN_STATES.has(state ?? "") ? 1500 : false;
-    },
+    // Fast while it is running, then stop: a finished run does not change. `paused` is live —
+    // a console that stopped refreshing the moment settlement paused would go quietly stale.
+    refetchInterval: (query) => (LIVE_RUN_STATES.has(query.state.data?.state ?? "") ? 1500 : false),
   });
 
   const run = live.data;
@@ -259,15 +241,9 @@ export function RunConsole({
   const [picked, setPicked] = useState<number | null>(null);
   const current = offers.find((o) => o.offer_id === (picked ?? activeId)) ?? null;
 
-  /* Is there another connected account to run through?
-   *
-   * Runs overlap one-per-connected-account (§148), so *start another* is only an honest offer
-   * when an account is actually free — and if it is not, the reason is worth saying rather
-   * than greying a button. Both halves are already on screen elsewhere: the connected accounts
-   * and the runs that hold them. This is the same arithmetic `run_offers` does server-side;
-   * it is not a second rule, it is the same rule said early enough to be useful.
-   *
-   * Only asked while a run is live, which is the only time the button is drawn. */
+  /* Is there another connected account to run through? Runs overlap one per connected account
+     (§148), so *start another* is only an honest offer when one is actually free — the same
+     arithmetic `run_offers` does server-side, said early enough to be useful. */
   const sellers = useQuery({
     queryKey: ["sellers"],
     queryFn: api.sellers,
@@ -300,47 +276,66 @@ export function RunConsole({
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
 
-  // Same list, one source. A paused run hid its own Stop button, which is the one
-  // control an operator wants while a run is paused.
   const running = LIVE_RUN_STATES.has(run?.state ?? "");
 
-  /* What actually happened, counted from the sales rather than from `run.sold`.
-     `sold` counts a **sold verdict**, and both chat buyers acknowledge a number long before
-     they credit it — so a run that handed over an account, signed it out and booked $0.55
-     pending reported "0 sold · $0.00" next to a row reading SIGNED OUT. The ledger's counter
-     is right about what it counts; the header was asking it the wrong question.
-
-     The count itself now comes from the server as `run.booked`, so the Dashboard's last-run
-     line answers with the same number: this used to be the only place that knew, and the
-     Dashboard printed "0/1 sold" over a real sale for want of it. `confirmed` still reads the
-     offers, because whether the money has *landed* is per-sale and already in hand here. */
-  const booked = offers.filter((offer) => offer.sale);
+  /* What actually happened, counted from the sales rather than from `run.sold` — both chat
+     buyers acknowledge a number long before they credit it, so the ledger's counter answered a
+     different question. `run.booked` is the server's count, shared with the Dashboard. */
+  const booked = offers.filter((offer) => offer.sale && offer.verdict !== "rejected");
   const money_cents = run?.booked_cents ?? 0;
   const confirmed = booked.filter((offer) => offer.sale?.verified_at).length;
 
-  /* What has actually finished, for the bar.
-     `offered` counts what went *out*, which runs ahead of what has come back — the last
-     account is mid-conversation when that counter moves — so a bar built on it reads complete
-     while the buyer is still typing. The board draws the same distinction the same way. */
+  /* What has actually finished, for the plane. `offered` counts what went *out*, which runs
+     ahead of what has come back, so a bar built on it reads complete while the buyer types. */
   const done = offers.filter((offer) => !offer.stage || offer.stage === "done").length;
   const total = Math.max(run?.candidate_count ?? 0, offers.length);
 
+  /* A sale landing while the console is open is worth a moment: confetti over the phone. Only
+     one that *lands* — a run opened after the fact shows its stickers, not a party. */
+  const seenBooked = useRef<Set<number> | null>(null);
+  const [cheer, setCheer] = useState<number | null>(null);
+  useEffect(() => {
+    if (!run) return;
+    const now = new Set(booked.map((offer) => offer.offer_id));
+    if (seenBooked.current === null) {
+      seenBooked.current = now;
+      return;
+    }
+    const fresh = [...now].find((id) => !seenBooked.current?.has(id));
+    seenBooked.current = now;
+    if (fresh === undefined) return;
+    setCheer(fresh);
+    const timer = window.setTimeout(() => setCheer(null), 2400);
+    return () => window.clearTimeout(timer);
+    // `booked` is derived from `run` every render; the run is what changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run]);
+
+  const tally = useMemo(() => {
+    const count = (test: (offer: LiveOffer) => boolean) => offers.filter(test).length;
+    return {
+      sold: booked.length,
+      duplicate: count((o) => o.verdict === "duplicate" && !o.sale),
+      refused: count((o) => o.verdict === "rejected"),
+      failed: count((o) => o.verdict === "failed" || o.verdict === "blocked"),
+      nothing: count((o) => o.stage === "done" && !o.sale && !o.verdict?.match(/^(duplicate|rejected|failed|blocked|sold)$/)),
+    };
+  }, [offers, booked.length]);
+
   return (
     <Modal
-      width="lg"
+      width="xl"
       title={run ? `${run.dry_run ? "Dry run" : "Selling"} · ${run.display_name ?? run.buyer}` : "Run"}
       subtitle={
         run
           ? [
-              // `booked`, not `sold`: both chat buyers acknowledge a number hours before they
-              // credit it. This line used to read "0 of 3 offered · 1 sold" over the operator's
-              // own screen — a sale it had already booked, above a count that had not moved,
-              // because every counter on the run row was written once at the end (§155).
               booked.length
                 ? `${booked.length} sold · ${money(money_cents)}${confirmed < booked.length ? " pending" : " confirmed"}`
                 : run.dry_run
                   ? "a rehearsal — nothing sold"
-                  : "nothing sold yet",
+                  : running
+                    ? "on its way"
+                    : "nothing sold",
               stopReasonWords(run.stop_reason) ?? "",
             ]
               .filter(Boolean)
@@ -350,41 +345,22 @@ export function RunConsole({
       icon={<Icon.Sell size={16} {...ICON} />}
       onClose={onClose}
       onMinimize={onMinimize}
-      /* The one line that must not scroll away. The accounts table below it grows with the
-         run, and on a batch of twenty the header figures were the first thing off the top —
-         so "how far through is this" became a scroll. */
       head={
         run ? (
-          <div className="flex items-center gap-3">
-            <Progress
-              value={done}
-              max={Math.max(total, 1)}
-              tone={run.state === "failed" ? "bad" : running ? "accent" : "good"}
-              className="flex-1"
-            />
-            <span className="shrink-0 tabular-nums text-sm text-muted">
-              <span className="font-semibold text-ink">{done}</span> of {total}
-            </span>
-            {run.seller_label || run.seller_phone ? (
-              <Tooltip tip="The connected account this run is speaking through" focusable>
-                <span
-                  className="hidden shrink-0 truncate text-xs text-faint sm:block"
-                >
-                  via {run.seller_label ?? run.seller_phone}
-                </span>
-              </Tooltip>
-            ) : null}
-          </div>
+          <Journey
+            offers={offers}
+            total={total}
+            done={done}
+            running={running}
+            failed={run.state === "failed"}
+            activeId={activeId}
+            via={run.seller_label ?? run.seller_phone}
+            onPick={setPicked}
+          />
         ) : null
       }
       footer={
         <>
-          {/* On the left, away from the two that end things.
-              Runs overlap one-per-connected-account, and the moment an operator learns that is
-              the moment they are watching one — so the offer belongs here rather than only
-              back on a table they would have to close this to reach. Drawn only while this run
-              is live and another account is genuinely free; a greyed button teaches nothing,
-              and the sentence beside it is the same reason `run_offers` would give. */}
           {running && onStartAnother && (
             <span className="mr-auto flex items-center gap-2">
               <Button
@@ -402,9 +378,7 @@ export function RunConsole({
                 Start another run
               </Button>
               <span className="hidden text-xs text-faint lg:inline">
-                {freeSellers.length
-                  ? `${plural(freeSellers.length, "account")} free`
-                  : "every account is busy"}
+                {freeSellers.length ? `${plural(freeSellers.length, "account")} free` : "every account is busy"}
               </span>
             </span>
           )}
@@ -420,27 +394,23 @@ export function RunConsole({
     >
       <div className="space-y-3">
         {run?.dry_run && (
-          <p className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-sm text-muted">
-            A rehearsal. The buyer is greeted; the number and the login code are never sent.
-            Read the timeline below, then allow live runs for this buyer from the Buyers page.
+          <p className="rounded-[8px] border border-line bg-sunken px-3 py-2 text-sm text-muted">
+            🧪 A rehearsal — the buyer is greeted, and the number and the login code are never sent.
           </p>
         )}
-
         {run?.state === "failed" && (
-          <p className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
-            <span className="font-semibold">The run failed.</span>{" "}
+          <p className="rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
+            💥 <span className="font-semibold">The run failed.</span>{" "}
             {run.error ?? "Every account below says where it got to; nothing was handed over after the error."}
           </p>
         )}
-
-        {/* Ticked, but never taken — the console would otherwise show three rows for five
-            numbers and leave the operator to guess where the other two went. */}
+        {/* Ticked, but never taken — otherwise the strip shows three stops for five numbers. */}
         {(run?.skipped?.length ?? 0) > 0 && (
-          <div className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-sm">
-            <p className="text-muted">
-              {run!.skipped.length} ticked account{run!.skipped.length === 1 ? " was" : "s were"} not offered:
-            </p>
-            <ul className="mt-1 space-y-0.5">
+          <details className="rounded-[8px] border border-line bg-sunken px-3 py-2 text-sm">
+            <summary className="cursor-pointer text-muted">
+              ⏭️ {plural(run!.skipped.length, "ticked account")} not offered
+            </summary>
+            <ul className="mt-1.5 space-y-0.5">
               {run!.skipped.map((entry) => (
                 <li key={entry.phone_masked} className="flex items-baseline justify-between gap-3">
                   <span className="font-mono text-ink">{entry.phone_masked}</span>
@@ -448,86 +418,224 @@ export function RunConsole({
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         )}
 
-        {/* ---- the accounts, and where each one is ------------------------- */}
-        <div className="overflow-hidden rounded-[8px] border border-line">
-          <table className="w-full text-sm">
-            <thead className="thead">
-              <tr className="border-b border-line text-left text-xs text-faint">
-                <th className="w-[34px] px-2 py-1.5">#</th>
-                <th className="px-2 py-1.5">Number</th>
-                <th className="px-2 py-1.5">Stage</th>
-                <th className="w-[120px] px-2 py-1.5">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {offers.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-3 py-4 text-center text-sm text-muted">
-                    {live.isLoading ? "Reading the run…" : "The run has not reached an account yet."}
-                  </td>
-                </tr>
-              )}
-              {offers.map((offer, index) => {
-                const status = overall(offer);
-                const active = offer.offer_id === (picked ?? activeId);
-                return (
-                  <tr
-                    key={offer.offer_id}
-                    onClick={() => setPicked(offer.offer_id)}
-                    className={cx(
-                      "cursor-pointer border-b border-line last:border-0",
-                      active ? "bg-accent-soft" : "hover:bg-sunken",
-                    )}
-                  >
-                    <td className="px-2 py-1.5 text-faint font-mono tabular-nums">{index + 1}</td>
-                    <td className="px-2 py-1.5">
-                      <span className="font-mono text-ink">{offer.phone_masked}</span>
-                    </td>
-                    <td className="px-2 py-1.5 text-muted">{label(offer.stage)}</td>
-                    <td className="px-2 py-1.5">
-                      <Pill value={status.text} kind="plain" tone={status.tone} size="sm" dot />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        {run && <Tally tally={tally} money_cents={money_cents} confirmed={confirmed} />}
 
-        {/* ---- the account it is on ---------------------------------------- */}
-        {current && <CurrentAccount offer={current} />}
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="flex min-w-0 flex-col gap-3">
+            <AccountList
+              offers={offers}
+              loading={live.isLoading}
+              selectedId={picked ?? activeId}
+              activeId={running ? activeId : null}
+              onPick={setPicked}
+            />
+            {current && <Facts offer={current} />}
+          </div>
+          <Phone
+            buyer={run?.display_name ?? run?.buyer ?? "Buyer"}
+            offer={current}
+            running={running}
+            cheer={cheer !== null}
+          />
+        </div>
       </div>
     </Modal>
   );
 }
 
-function CurrentAccount({ offer }: { offer: LiveOffer }) {
+/* --------------------------------------------------------------- the strip */
+
+/** The run's road: a stop per account, coloured by how it went, and a paper plane that flies to
+ *  the one in flight — or lands at the end. The fill is what has *come back*, not what went out. */
+function Journey({
+  offers,
+  total,
+  done,
+  running,
+  failed,
+  activeId,
+  via,
+  onPick,
+}: {
+  offers: LiveOffer[];
+  total: number;
+  done: number;
+  running: boolean;
+  failed: boolean;
+  activeId: number | null;
+  via: string | null;
+  onPick: (id: number) => void;
+}) {
+  const stops = Math.max(total, 1);
+  const activeIndex = offers.findIndex((offer) => offer.offer_id === activeId);
+  // Where the plane is: over the account in flight, or at the end once the run has finished.
+  const at = running && activeIndex >= 0 ? (activeIndex + 0.5) / stops : done >= stops ? 1 : done / stops;
+  const drawStops = stops <= 30;
+  return (
+    <div className="flex items-center gap-3">
+      <div className="relative h-8 min-w-0 flex-1">
+        <div className="absolute inset-x-3 top-1/2 h-[5px] -translate-y-1/2 overflow-hidden rounded-full bg-sunken">
+          <div
+            className={cx(
+              "h-full rounded-full transition-[width] duration-700 ease-out",
+              failed ? "bg-bad" : running ? "journey-fill" : "bg-good",
+            )}
+            style={{ width: `${(done / stops) * 100}%` }}
+          />
+        </div>
+        {drawStops && (
+          <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-around">
+            {Array.from({ length: stops }, (_, index) => {
+              const offer = offers[index];
+              const look = offer ? sticker(offer) : null;
+              return offer ? (
+                <Tooltip key={offer.offer_id} tip={`${offer.phone_masked} · ${look?.word}`}>
+                  <button
+                    type="button"
+                    aria-label={`${offer.phone_masked}: ${look?.word}`}
+                    onClick={() => onPick(offer.offer_id)}
+                    className={cx(
+                      "h-[11px] w-[11px] rounded-full border-2 border-raised transition-transform hover:scale-125",
+                      TONE_DOT[look?.tone ?? "neutral"],
+                      look?.busy && "journey-now",
+                    )}
+                  />
+                </Tooltip>
+              ) : (
+                <span key={`stop-${index}`} className="h-[11px] w-[11px] rounded-full border-2 border-raised bg-line" />
+              );
+            })}
+          </div>
+        )}
+        <span
+          aria-hidden
+          className={cx("journey-plane absolute top-1/2 text-[18px] leading-none", !running && "journey-landed")}
+          style={{ left: `calc(12px + (100% - 24px) * ${Math.min(1, Math.max(0, at))})` }}
+        >
+          {running ? "✈️" : failed ? "💥" : "🏁"}
+        </span>
+      </div>
+      <span className="shrink-0 tabular-nums text-sm text-muted">
+        <span className="font-semibold text-ink">{done}</span> of {total}
+      </span>
+      {via && (
+        <Tooltip tip="The connected account this run is speaking through" focusable>
+          <span className="hidden shrink-0 truncate text-xs text-faint sm:block">via {via}</span>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+/** The run so far, in stickers — only the ones that have happened. */
+function Tally({
+  tally,
+  money_cents,
+  confirmed,
+}: {
+  tally: { sold: number; duplicate: number; refused: number; failed: number; nothing: number };
+  money_cents: number;
+  confirmed: number;
+}) {
+  const chips: { key: string; emoji: string; text: string; tone: StickerTone }[] = [];
+  if (tally.sold)
+    chips.push({
+      key: "sold",
+      emoji: "🎉",
+      text: `${tally.sold} sold · ${money(money_cents)} ${
+        confirmed >= tally.sold ? "confirmed" : confirmed === 0 ? "pending" : `· ${confirmed} confirmed`
+      }`,
+      tone: "good",
+    });
+  if (tally.duplicate) chips.push({ key: "dup", emoji: "🙅", text: `${tally.duplicate} already had`, tone: "neutral" });
+  if (tally.refused) chips.push({ key: "ref", emoji: "🚫", text: `${tally.refused} refused`, tone: "bad" });
+  if (tally.failed) chips.push({ key: "fail", emoji: "💥", text: `${tally.failed} failed`, tone: "bad" });
+  if (tally.nothing) chips.push({ key: "none", emoji: "🤷", text: `${tally.nothing} no sale`, tone: "neutral" });
+  if (chips.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {chips.map((chip) => (
+        <span
+          // Keyed on the words, so a count that moves pops.
+          key={`${chip.key}:${chip.text}`}
+          className={cx("sticker-pop inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium", TONE_SOFT[chip.tone])}
+        >
+          <span aria-hidden>{chip.emoji}</span>
+          {chip.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Every account in the run, as a card with its sticker. The one in flight breathes; the one
+ *  shown on the phone is outlined. */
+function AccountList({
+  offers,
+  loading,
+  selectedId,
+  activeId,
+  onPick,
+}: {
+  offers: LiveOffer[];
+  loading: boolean;
+  selectedId: number | null;
+  activeId: number | null;
+  onPick: (id: number) => void;
+}) {
+  if (offers.length === 0)
+    return (
+      <p className="rounded-[10px] border border-dashed border-line px-3 py-6 text-center text-sm text-muted">
+        {loading ? "Reading the run…" : "🕐 The run has not reached an account yet."}
+      </p>
+    );
+  return (
+    <ol className="console-scroll grid max-h-[272px] gap-1.5 pr-1 sm:grid-cols-2">
+      {offers.map((offer, index) => {
+        const look = sticker(offer);
+        const selected = offer.offer_id === selectedId;
+        return (
+          <li key={offer.offer_id}>
+            <button
+              type="button"
+              onClick={() => onPick(offer.offer_id)}
+              aria-pressed={selected}
+              className={cx(
+                "press flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left transition-colors",
+                selected ? "border-accent-line bg-accent-soft" : "border-line bg-surface hover:border-line-strong hover:bg-sunken",
+                offer.offer_id === activeId && "console-live",
+              )}
+            >
+              <span className="w-4 shrink-0 text-right font-mono text-2xs text-faint">{index + 1}</span>
+              <Flag iso={offer.country_iso} />
+              <span className="min-w-0 flex-1 truncate font-mono text-sm text-ink">{offer.phone_masked}</span>
+              <span
+                key={look.word}
+                className={cx("sticker-pop inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold", TONE_SOFT[look.tone])}
+              >
+                <span aria-hidden>{look.emoji}</span>
+                {look.word}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The four facts about the account on the phone, and the one act it may need. */
+function Facts({ offer }: { offer: LiveOffer }) {
   const dim = dimensions(offer);
   const toast = useToast();
   const queryClient = useQueryClient();
-  const elapsed = offer.stage_at ? Date.now() - Date.parse(offer.stage_at) : null;
-  const waiting = offer.stage ? WAITING.has(offer.stage) : false;
-  const first = offer.timeline[0]?.at ? Date.parse(offer.timeline[0].at) : null;
-
-  /* The review the dry-run ritual asks for, where the transcript actually is. A reply the
-     classifier could not place, or an offer that ended flagged, is "waiting on a person"
-     until somebody says they have read it — and until now nothing in the UI could say so,
-     so the Dashboard's *Replies unread* count only ever grew. */
+  /* A reply nobody could place is "waiting on a person" until somebody says they read it. Not a
+     receipt: the server's own count has excluded an acknowledged hand-over since D29, and a
+     button on every successful one moved no number anywhere. */
   const [read, setRead] = useState(false);
-  /* A receipt is not an unread reply.
-   *
-   * The server's own count of this has had a third clause since D29 — *"A receipt reads
-   * `unknown` by design; it is not an unread reply"* — and the browser did not, so **Mark as
-   * read** appeared on every successful hand-over: eleven of them on one twelve-account run,
-   * each a button whose press moved no number anywhere, because the dashboard had already
-   * excluded them. Three offers in this database carry a `reviewed_at` that was spent that
-   * way. `handover_ack` was on the payload the whole time.
-   *
-   * `offer.reviewed` is the other half: the local flag alone meant a reload re-armed the
-   * button on an offer somebody had already read. */
   const needsReading =
     !read &&
     !offer.reviewed &&
@@ -545,102 +653,341 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
     onError: (error) => toast.error("Could not mark it", problemOf(error)?.detail),
   });
 
+  const facts: [string, string, string][] = [
+    ["📤", "Account", dim.account],
+    ["🗣️", "Buyer", dim.buyer],
+    ["🔎", "Verification", dim.verification],
+    ["💵", "Money", dim.revenue],
+  ];
+  const settlement = offer.detail?.startsWith("settlement:")
+    ? (SETTLEMENT_STEP[offer.detail.slice("settlement:".length)] ?? "Going through the one-way door.")
+    : null;
+
   return (
-    <section className="rounded-[7px] border border-line bg-surface p-3.5">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-2.5">
-          <CountryCell iso={offer.country_iso} name={offer.country_name} compact />
-          <span className="font-mono text-lg font-semibold text-ink">{offer.phone_masked}</span>
+    <section className="rounded-[12px] border border-line bg-surface p-3">
+      <header className="mb-2 flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <Flag iso={offer.country_iso} />
+          <span className="truncate font-mono text-md font-semibold text-ink">{offer.phone_masked}</span>
         </span>
-        <span className="flex items-center gap-2 text-sm text-muted">
-          <span className="text-ink">{label(offer.stage)}</span>
-          {elapsed !== null && offer.stage !== "done" && (
-            <span className="font-mono tabular-nums text-faint">{mmss(elapsed)}</span>
-          )}
-          {needsReading && (
-            <Button size="sm" loading={review.isPending} onClick={() => review.mutate()}>
-              <Icon.Check size={11} {...ICON} />
-              Mark as read
-            </Button>
-          )}
-        </span>
+        {needsReading && (
+          <Button size="sm" loading={review.isPending} onClick={() => review.mutate()}>
+            <Icon.Check size={11} {...ICON} />
+            Mark as read
+          </Button>
+        )}
       </header>
-
-      {waiting && (
-        <p className="mt-1.5 text-sm text-muted">
-          Waiting on {offer.buyer} — nothing is wrong; the next move is the buyer&apos;s.
-        </p>
-      )}
-
-      {/* The four dimensions, side by side. One status field cannot say all of this. */}
-      <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          ["Account", dim.account],
-          ["Buyer", dim.buyer],
-          ["Verification", dim.verification],
-          ["Revenue", dim.revenue],
-        ].map(([name, value]) => (
-          <div key={name} className="rounded-[7px] border border-line bg-sunken px-2.5 py-1.5">
-            <dt className="text-xs uppercase tracking-wide text-faint">{name}</dt>
-            <dd className="mt-0.5 text-sm font-medium text-ink">{value}</dd>
+      <dl className="grid grid-cols-2 gap-1.5">
+        {facts.map(([emoji, name, value]) => (
+          <div key={name} className="rounded-[8px] bg-sunken px-2.5 py-1.5">
+            <dt className="text-2xs uppercase tracking-wide text-faint">
+              <span aria-hidden className="mr-1">{emoji}</span>
+              {name}
+            </dt>
+            <dd className="mt-0.5 truncate text-sm font-medium text-ink" title={value}>
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
-
-      {offer.otp_received && (
-        <p className="mt-2.5 flex items-center gap-2 rounded-[7px] border border-good bg-good-soft px-3 py-2 text-sm text-good">
-          <Icon.Check size={12} {...ICON} />
-          The login code arrived and went to the buyer. It is never shown here and never
-          written down.
+      {(settlement || (offer.detail && !settlement)) && (
+        <p className="mt-2 line-clamp-2 text-xs text-muted" title={offer.detail ?? undefined}>
+          {settlement ?? offer.detail}
         </p>
       )}
-
-      {/* `settlement:archived` is a **crash-recovery journal marker**, not a sentence.
-          `settlement._journal` writes each step of the one-way door into `error_detail` so a
-          worker that dies mid-settlement resumes where it stopped — which is load-bearing and
-          must keep being written. What it must not do is appear on screen raw, under the
-          heading where an error would go: an operator reading `settlement:archived` beside a
-          live sale has no way to know it is progress rather than a fault. */}
-      {offer.detail &&
-        (offer.detail.startsWith("settlement:") ? (
-          <p className="mt-2 text-sm text-muted">
-            {SETTLEMENT_STEP[offer.detail.slice("settlement:".length)] ??
-              "Going through the one-way door."}
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-muted">{offer.detail}</p>
-        ))}
-
-      {/* ---- the timeline, from the transcript the run wrote ---------------
-          Boxed and scrolled inside itself. A buyer's receipt is not one line: TG-Lion's is
-          six, with a rule and three bulleted facts, and TG GET's is four — so a two-account
-          run pushed the console past the window and the operator lost the table, the stages
-          and the stop control off the top of the screen. The transcript is the part that
-          grows without bound, so it is the part that gets a bound. */}
-      <h4 className="mt-3 text-xs uppercase tracking-wide text-faint">Timeline</h4>
-      <ol className="console-scroll mt-1.5 max-h-[260px] space-y-1 rounded-[6px] border border-line bg-sunken px-2.5 py-2">
-        {offer.timeline.length === 0 && (
-          <li className="text-sm text-faint">Nothing sent yet.</li>
-        )}
-        {offer.timeline.map((entry, index) => {
-          const at = Date.parse(entry.at);
-          const offset = first !== null && !Number.isNaN(at) ? mmss(at - first) : "";
-          return (
-            <li key={index} className="flex items-baseline gap-2 text-sm">
-              <span className="w-[42px] shrink-0 font-mono tabular-nums text-faint">{offset}</span>
-              <span
-                className={cx(
-                  "w-[52px] shrink-0 text-xs uppercase tracking-wide",
-                  entry.direction === "in" ? "text-accent" : entry.direction === "out" ? "text-good" : "text-faint",
-                )}
-              >
-                {entry.direction === "in" ? "buyer" : entry.direction === "out" ? "sent" : "system"}
-              </span>
-              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-muted">{entry.text}</span>
-            </li>
-          );
-        })}
-      </ol>
     </section>
+  );
+}
+
+/* ---------------------------------------------------------------- the phone */
+
+/** The account's conversation with the buyer, on a phone. */
+function Phone({
+  buyer,
+  offer,
+  running,
+  cheer,
+}: {
+  buyer: string;
+  offer: LiveOffer | null;
+  running: boolean;
+  cheer: boolean;
+}) {
+  const lines = useMemo(
+    () => (offer?.timeline ?? []).map((entry, index) => ({ ...readMessage(entry), at: entry.at, key: `${index}:${entry.at}` })),
+    [offer],
+  );
+  // The buyer is "typing" while it is the buyer's turn in a run that is still going.
+  const typing = !!(running && offer?.stage && WAITING.has(offer.stage));
+
+  /* Which lines were already there when this conversation came on screen: those arrive as a
+     quick cascade, and anything after them pops in on its own, when it lands. */
+  const view = useRef<{ id: number | null; first: number }>({ id: null, first: 0 });
+  if (view.current.id !== (offer?.offer_id ?? null)) view.current = { id: offer?.offer_id ?? null, first: lines.length };
+
+  /* Keep the newest line in view — unless the operator has scrolled *up* to read. Only an upward
+     move lets go: the first cut asked "am I near the bottom?" on every scroll event, and its own
+     smooth scroll to the bottom starts from the top, so the first event said *no* and the chat
+     stopped short of the receipt it was scrolling to. A new conversation lands at the bottom at
+     once; a line arriving in one already open glides there. */
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const stick = useRef(true);
+  const lastTop = useRef(0);
+  const shown = useRef<number | null>(null);
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const fresh = shown.current !== (offer?.offer_id ?? null);
+    shown.current = offer?.offer_id ?? null;
+    if (fresh) stick.current = true;
+    if (!stick.current) return;
+    const bottom = () => box.scrollTo({ top: box.scrollHeight, behavior: fresh ? "auto" : "smooth" });
+    bottom();
+    // Again once the cascade has laid itself out and any emoji has taken its width.
+    const frame = requestAnimationFrame(bottom);
+    const later = window.setTimeout(bottom, 700);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(later);
+    };
+  }, [lines.length, typing, offer?.offer_id]);
+
+  return (
+    <div className="phone mx-auto" role="group" aria-label={`The conversation with ${buyer}`}>
+      <div className="phone-screen">
+        <span className="phone-island" aria-hidden />
+        <StatusBar />
+        <div className="phone-head">
+          <Icon.ChevronLeft size={16} {...ICON} className="shrink-0 text-accent" />
+          <span className="phone-avatar" aria-hidden>
+            🤖
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-ink">{buyer}</span>
+            <span className={cx("block truncate text-2xs", typing ? "text-accent" : "text-faint")}>
+              {offer ? (
+                typing ? (
+                  "typing…"
+                ) : offer.stage && offer.stage !== "done" ? (
+                  <>
+                    {label(offer.stage)}
+                    {offer.stage_at && <Elapsed since={offer.stage_at} />}
+                  </>
+                ) : (
+                  "bot"
+                )
+              ) : (
+                "bot"
+              )}
+            </span>
+          </span>
+          {offer && <Flag iso={offer.country_iso} />}
+        </div>
+
+        <div
+          ref={scroller}
+          role="log"
+          aria-label={`Messages with ${buyer}`}
+          className="phone-chat"
+          onScroll={(event) => {
+            const box = event.currentTarget;
+            if (box.scrollTop < lastTop.current - 4) stick.current = false;
+            else if (box.scrollHeight - box.scrollTop - box.clientHeight < 48) stick.current = true;
+            lastTop.current = box.scrollTop;
+          }}
+        >
+          {!offer ? (
+            <p className="chat-note">🕐 Waiting for the run to reach an account</p>
+          ) : lines.length === 0 ? (
+            <p className="chat-note">✉️ Nothing sent yet</p>
+          ) : (
+            lines.map((line, index) => (
+              <Bubble
+                key={`${offer.offer_id}:${line.key}`}
+                line={line}
+                at={line.at}
+                delay={index < view.current.first ? Math.min(index, 12) * 55 : 0}
+              />
+            ))
+          )}
+          {typing && (
+            <div className="flex justify-start">
+              <span className="chat-bubble chat-in chat-pop flex items-center gap-1 py-2.5" aria-label={`${buyer} is typing`}>
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="phone-input" aria-hidden>
+          <span className="min-w-0 flex-1 truncate rounded-full bg-sunken px-3 py-1.5 text-xs text-faint">
+            {running ? "🤖 Selling on its own…" : "Message"}
+          </span>
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-ink">
+            <Icon.Sell size={13} {...ICON} />
+          </span>
+        </div>
+
+        {cheer && <Confetti />}
+      </div>
+    </div>
+  );
+}
+
+/** The phone's clock, the only part of the phone that moves every second. */
+function StatusBar() {
+  const now = useSecondClock();
+  return (
+    <div className="phone-status" aria-hidden>
+      <span className="tabular-nums">{timeLabel(new Date(now).toISOString())}</span>
+      <span className="flex items-center gap-1">
+        <span className="phone-signal">
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="phone-battery">
+          <i />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** How long the account has been at its stage, ticking. */
+function Elapsed({ since }: { since: string }) {
+  const now = useSecondClock();
+  return <span className="ml-1 font-mono tabular-nums">{mmss(now - Date.parse(since))}</span>;
+}
+
+/** One line of the conversation. */
+function Bubble({ line, at, delay }: { line: ChatLine; at: string; delay: number }) {
+  const style = delay ? { animationDelay: `${delay}ms` } : undefined;
+  const when = Number.isNaN(Date.parse(at)) ? "" : timeLabel(at);
+  if (line.side === "note")
+    return (
+      <Tooltip tip={line.original}>
+        <p className={cx("chat-note chat-pop", NOTE_TONE[line.tone])} style={style}>
+          {line.emoji && <span aria-hidden className="mr-1">{line.emoji}</span>}
+          {line.text}
+        </p>
+      </Tooltip>
+    );
+  const mine = line.side === "out";
+  return (
+    <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
+      <Tooltip tip={line.original}>
+        <div
+          className={cx("chat-bubble chat-pop", mine ? "chat-out" : cx("chat-in", IN_TONE[line.tone]))}
+          style={style}
+        >
+          <BubbleBody line={line} />
+          <span className="chat-time">
+            {when}
+            {mine && <Icon.CheckCheck size={12} {...ICON} className="ml-0.5 inline" />}
+          </span>
+        </div>
+      </Tooltip>
+    </div>
+  );
+}
+
+const IN_TONE: Record<ChatTone, string> = {
+  good: "chat-in-good",
+  warn: "chat-in-warn",
+  bad: "chat-in-bad",
+  info: "",
+  neutral: "",
+};
+const NOTE_TONE: Record<ChatTone, string> = {
+  good: "text-good",
+  warn: "text-warn",
+  bad: "text-bad",
+  info: "text-accent",
+  neutral: "",
+};
+
+function BubbleBody({ line }: { line: ChatLine }) {
+  switch (line.kind) {
+    case "command":
+      return <span className="font-mono text-xs font-semibold opacity-90">{line.text}</span>;
+    case "number":
+      return (
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden>📱</span>
+          <span className="font-mono text-md font-semibold tracking-wide">{line.text}</span>
+        </span>
+      );
+    case "code":
+      return (
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden>🔑</span>
+          <span className="code-dots" aria-label="the login code, never shown">
+            ● ● ● ● ●
+          </span>
+        </span>
+      );
+    case "receipt":
+      return (
+        <span className="block">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <span aria-hidden>✅</span>
+            {line.text}
+          </span>
+          {(line.price || line.confirmsIn) && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {line.price && <span className="chat-chip">💵 {line.price}</span>}
+              {line.confirmsIn && <span className="chat-chip">⏳ confirms in {line.confirmsIn}</span>}
+            </span>
+          )}
+        </span>
+      );
+    case "wait":
+      return (
+        <span className="flex items-center gap-1.5 italic opacity-80">
+          <span aria-hidden>⏳</span>
+          {line.text}
+        </span>
+      );
+    default:
+      return (
+        <span className={cx("flex items-start gap-1.5", line.kind === "paid" && "font-semibold")}>
+          {line.emoji && <span aria-hidden>{line.emoji}</span>}
+          <span className="min-w-0">{line.text}</span>
+        </span>
+      );
+  }
+}
+
+/** A sale that landed while the console was open. Colours from the theme, pieces spread by a
+ *  fixed pattern rather than at random, so two renders never disagree. */
+function Confetti() {
+  const colours = ["var(--c-good)", "var(--c-accent)", "var(--c-warn)", "var(--c-bad)", "var(--c-info)"];
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden>
+      {Array.from({ length: 22 }, (_, index) => {
+        const angle = (index / 22) * Math.PI * 2;
+        const reach = 70 + ((index * 37) % 60);
+        return (
+          <span
+            key={index}
+            className="confetti-piece"
+            style={
+              {
+                background: colours[index % colours.length],
+                "--dx": `${Math.round(Math.cos(angle) * reach)}px`,
+                "--dy": `${Math.round(Math.sin(angle) * reach + 90)}px`,
+                "--rot": `${(index * 97) % 540 - 270}deg`,
+                animationDelay: `${(index % 5) * 30}ms`,
+              } as React.CSSProperties
+            }
+          />
+        );
+      })}
+      <span className="cheer">🎉 Sold!</span>
+    </div>
   );
 }

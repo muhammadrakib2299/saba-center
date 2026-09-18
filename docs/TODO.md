@@ -567,7 +567,8 @@ built others". One commit each, in this order; the rest of this file follows aft
   tint. **Done:** every tab a button, the open one on a raised pill that slides to the tab you
   pick, the count in the tab's own tone; built before item 5 because it is small and on the
   screen the operator works in.
-- [ ] **5. The run console is a phone.** Today it is a table of stages, four boxes of state and a
+- [x] **5. The run console is a phone.** *Done — SESSION §270; seen live on run 37. A run in
+  flight (typing, the plane moving, confetti) is still to be watched — no stock to run.* Today it is a table of stages, four boxes of state and a
   transcript of raw bot text (a TG-LioN receipt alone is six lines). **Done:** the run's accounts
   as a strip of stickers with a paper plane flying to the one in flight; the conversation drawn on
   a phone — ours on the right, the buyer's on the left, the app's own notes as small centred

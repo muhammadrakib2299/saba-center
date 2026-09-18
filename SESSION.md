@@ -22048,3 +22048,52 @@ its count's tint the only other difference.
 *Dead 2251* on the blue pill, the counts in their colours. **Not yet watched: the slide** — the
 click that would have moved it landed while the operator's Chrome window was behind another
 one, and Chrome pauses a hidden tab.
+
+## §270 — The run console is a conversation on a phone · 2026-09-18, night
+
+**Asked**, of the console on a live TG-LioN run (quoting its rows and its timeline): *"think
+about this modal, make it interesting not boring … don't need to show in UI full text like make
+it short and clean, and this modal make it like a mobile device and our system nicely sent numbers
+and otp code like nice way chatting or conversation, add cartoon type vibes with animations — it
+feel good to user when he watching the selling workflows"*.
+
+**Read first.** The runs here (read-only; numbers masked in what was printed): run 37, one Thai
+number to TG-LioN — `/sell`, *Send phone number ⌕ Prices*, the number, *🔵 Please wait...*,
+*[🇹🇭]-Send Code …*, two system lines, `«login code»`, *Please wait...*, and a six-line receipt; run
+29, nine numbers, three *👎 Number already exists*; run 30 and 36 through TG GET, with its
+*Welcome …*, *🔄 Processing*, *The code sent to number …*, *- Checking code..*, a four-line receipt
+and *❕| Error, phone number capacity for this country is full!*. Every system line the run writes
+was read in `selling.py`.
+
+**What was built.**
+
+- **`features/inventory/chat.ts`** — `readMessage` reads each transcript line into a bubble:
+  side, kind (*command · number · code · ask-number · ask-code · wait · receipt · paid · refusal ·
+  duplicate · full · text*), a few words, an emoji; a receipt's price and wait (*$0.20*, *18h*,
+  *6h* from *21600 seconds*); refusals read before confirmations, because TG GET edits a refusal
+  over its own receipt. Every number masked; the code never digits.
+- **The console** (`RunConsole.tsx`, rewritten around the same queries, the same polling, the same
+  stop and start-another): the road with its plane, the stickers, the account cards, the facts,
+  and the phone — as `docs/UI-UX.md` describes. `LIVE_RUN_STATES`, `WAITING`, `label` and `mmss`
+  are exported as before for the board.
+- **`styles.css`** — the phone, the bubbles, the typing dots, the code's glint, the plane's bob,
+  the stripes, the pulse, the sticker bounce, the confetti and the cheer, every one cut by the
+  reduced-motion rule.
+
+**Found while looking at it live.** The chat stopped short of the receipt: its own smooth scroll
+to the bottom starts at the top, and the first cut read the first scroll event as the operator
+having scrolled away. Only an upward move lets go now, and a new conversation lands at the bottom
+at once.
+
+**Tests.** `test_a_run_reads_like_a_chat.py`, **4**, run under Node against the real buyers'
+sentences with the numbers swapped: each line reads as what it is; a receipt says its money and
+its wait; no number is drawn whole, in the bubble or its hover; the code is never digits, even
+from a line that looks like one. `ruff` clean; `tsc -b` and `npm run build` clean.
+
+**Seen live** on :8765, run 37: the road landed on 🏁, *🎉 1 sold · $0.20 pending*, the card *💰
+Sold*, and the phone reading *📲 Send a number · 📱 +66951…725 ✓✓ · ⏳ Please wait… · 🔑 Send the
+code · 📨 Code found in the account's chat · ⏱️ Code in hand — holding 1s · 🔑 ● ● ● ● ● ✓✓ · ⏳
+Please wait… · ✅ Account received 💵 $0.20 ⏳ confirms in 18h*. **Not seen live:** a run in
+flight — the typing dots, the plane moving, the confetti — because no run is going and there is no
+stock to start one with; and run 29's nine cards, because the browser stopped answering when its
+window went behind another.

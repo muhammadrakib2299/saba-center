@@ -59,13 +59,27 @@ joins Active Stock*, off; on, a ten-minute sweep clears new stock and nothing go
 `[x]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243) —
 §262: `scan_status` counts refused rows the way the History row does, and the sentences under it
 say *on Inventory under Dead* instead of *in quarantine*
-`[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the
-Claude Design connection is down this session)
+`[!]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run — **the rebuild needs
+the operator**: the converter (`app/web/.ds-sync/`) is staged only by the `/design-sync` skill,
+which the operator starts, and the Claude Design connection refused this session's login (HTTP
+403 — `/design-login`). The six demo-based checks don't need the converter and are ready: a base
+build of `a56b185` in `app/web/.design-sync/.cache/base/app/web/dist-base` (gitignored), the
+working build in `app/web/dist`; Playwright 1.62.0 goes in a scratch folder (`npm i
+playwright@1.62.0`, Chromium 1234 is cached). **Not run yet — memory, below**
 `[x]` **8 · The notes that were out of date** — §263. The three named here were already put
 right by §256; the read for others found seven more — this file's item 12 line, `MANUAL-WORK.md`
 (item 2 deferred, item 10's heading, *once per buyer*, the automatic-work table), the migration
 count in `ARCHITECTURE.md` (41 → 62) and `UI-UX.md` on who retries an unreachable account
-`[ ]` **9 · The full suite again, every gate, and the record** — `SESSION.md`, `docs/TODO.md`
+`[ ]` **9 · The full suite again, every gate, and the record** — `SESSION.md`, `docs/TODO.md`,
+the README's test count (2,105 across 198 files; 204 files now)
+
+`[!]` **Stopped for memory, 2026-09-18 ~17:00 BST.** Claude Code's low-memory guard stopped the
+second half of §262's neighbour run (37 of 74 files; the first half was 365 passed · 5 skipped),
+with **0.7–1.1 GB free of 7.9 GB** — Chrome 3.6 GB (31 processes), VS Code 1.3 GB. §262 was
+committed with its gate recorded as incomplete (its unrun files were read against the change).
+**Before going on: close Chrome (and VS Code if possible), then run, one at a time:** §262's
+second half, item 7's six demo checks (`scripts/serve_demo.py --seed`, then
+`.design-sync/checks/README.md`), and item 9's chunked full suite
 
 `[!]` **Still the operator's:** the vault's lifetime (goes with the schedule page), and why 282
 dead accounts were set aside on 2026-09-15 on the other machine (MANUAL-WORK.md item 8).

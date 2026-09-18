@@ -136,7 +136,7 @@ def list_prices(
     closed = {
         (row.buyer_id, row.country_iso): row.closed_by
         for row in session.scalars(
-            select(CountryCapacity).where(CountryCapacity.closed_by == CountryCapacity.OPERATOR)
+            select(CountryCapacity).where(CountryCapacity.closed_by.is_not(None))
         )
     }
     return [

@@ -263,3 +263,62 @@ def test_a_full_country_is_not_the_buyer_having_seen_it(one_account) -> None:
     report = _report(one_account)
 
     assert report.best_buyer == "tglion", "it may be offered again when the country reopens"
+
+
+def test_a_number_parked_in_2fa_waiting_is_not_a_blocker_either(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """Finding 12 — §243's own bug, one bucket over, on the same panel.
+
+    The exempt list was `QUARANTINED` alone, so `locked_2fa` rows were still run through the
+    seven checks and still failed the `twofa` one. The Health scan's callout says *"25 carry a
+    cloud password nobody here holds — in **2FA Waiting**, with the reset queued"*, whose whole
+    point is that nothing needs clicking, and three lines below it the blockers list said
+    *25 · cloud password we do not hold — fix this first* about the same rows. `HELD` has the
+    same shape and belongs with *offered* — a buyer is holding the number.
+    """
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE)
+    make_pair(source, "2385912118")
+    Importer().run(source)
+
+    with session_scope() as session:
+        parked = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert parked is not None
+        parked.availability = Availability.LOCKED_2FA
+        parked.twofa_present = True
+
+        held = session.scalar(select(Account).where(Account.phone != PHONE))
+        assert held is not None
+        held.availability = Availability.HELD
+
+    with session_scope() as session:
+        summary = readiness.summarise(session)
+
+    assert summary.set_aside == 1, "the reset is already under way (D84)"
+    assert summary.in_flight == 1, "a buyer is holding it"
+    assert summary.blockers == {}, "and neither is a thing to fix first"
+    assert (
+        summary.ready + summary.in_flight + summary.set_aside + sum(summary.blockers.values())
+        == summary.total
+    )
+
+
+def test_a_wall_session_is_told_it_cannot_be_reset(one_account) -> None:
+    """Finding 3, on the readiness check that points at the way out.
+
+    `cloud_password_gap` is *a password we do not hold* **and can ask Telegram to remove*.
+    A session saved at the wall was never signed in, so the reset the detail names is not a
+    thing it can do, and the check has to say the other sentence.
+    """
+    with session_scope() as session:
+        account = session.scalar(select(Account))
+        account.twofa_present = True
+        account.twofa_wall = True
+        session.flush()
+
+        check = next(c for c in readiness.for_account(session, account).checks if c.key == "twofa")
+        assert not check.ok
+        assert "never signed in" in check.detail
+        assert "reset it from the drawer" not in check.detail

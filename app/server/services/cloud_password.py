@@ -134,6 +134,10 @@ def park_gap_rows(session: Session, *, limit: int = 25, actor: str = "scheduler"
             Account.availability == Availability.SELLABLE,
             Account.twofa_present.is_(True),
             Account.twofa_password_enc.is_(None),
+            # A session saved at the cloud-password wall is parked by nothing here: the way
+            # out of 2FA Waiting is the seven-day reset, and it was never signed in, so
+            # moving it there would only put it in a queue it can never leave (§240).
+            Account.twofa_wall.is_(False),
         )
         .order_by(Account.id)
         .limit(limit)
@@ -155,9 +159,16 @@ def park_gap_rows(session: Session, *, limit: int = 25, actor: str = "scheduler"
 
 
 def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
-    """One open reset task per account. Says whether this call created it."""
+    """One open reset task per account. Says whether this call created it.
+
+    Refuses outright for a session saved at the cloud-password wall: a reset is a request a
+    *signed-in* session makes, and the registrator never signed this one in. Enqueuing it
+    raises `AuthKeyUnregistered` at the far end and leaves a dead task behind (§240).
+    """
     from ..worker import enqueue
 
+    if account.twofa_wall:
+        return False
     open_task = session.scalar(
         select(Task).where(
             Task.kind == "reset_cloud_password",
@@ -195,6 +206,15 @@ def request_reset(session: Session, phone: str, *, actor: str) -> Task:
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("A sold account is not ours to touch.")
+    if account.twofa_wall:
+        # A reset is a request made *by a signed-in session*, and the registrator saved this
+        # one at the wall without ever signing in. Enqueuing it raises `AuthKeyUnregistered`
+        # at the far end and lands as a dead task — 23 of them per import, by §240's own
+        # figure — so it is refused here, in words, where a person can read it (§240).
+        raise ConflictError(
+            "This session was saved at the cloud-password wall and was never signed in, so "
+            "Telegram cannot be asked to remove the password. Nothing here can recover it."
+        )
     if not account.twofa_present:
         raise ConflictError("Telegram lists no cloud password on this account.")
     open_task = session.scalar(
@@ -387,6 +407,9 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
             # A password we *hold* is not this problem: the account can be signed into, and
             # `R2`'s gap is about the ones nobody here has.
             Account.twofa_password_enc.is_(None),
+            # And one saved at the wall cannot ask: `queue_reset` refuses it below, so
+            # leaving it in here would buy one refused call per account per hour.
+            Account.twofa_wall.is_(False),
         )
         .order_by(Account.id)
         .limit(limit)

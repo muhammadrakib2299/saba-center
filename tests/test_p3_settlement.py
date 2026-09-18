@@ -12,7 +12,13 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.server.domain.states import Availability, Liveness, OfferState, Verdict
+from app.server.domain.states import (
+    AccountDisposition,
+    Availability,
+    Liveness,
+    OfferState,
+    Verdict,
+)
 from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import Account, Offer, Sale, SellRun
 from app.server.infra.telegram import VerifyOutcome, set_gateway
@@ -230,6 +236,36 @@ class TestTheDoor:
             assert account.availability is Availability.SOLD
             assert account.liveness is Liveness.DEAD
             assert sale.price_cents == 100
+
+    async def test_a_sold_duplicate_leaves_the_duplicate_tab(self, live_world) -> None:
+        """Finding 15. `settle` wrote `availability = sold`, `liveness = dead` and
+        `sold_offer_id`, and never cleared `disposition` — which §239 now writes on **every**
+        duplicate rather than only the last buyer's. The Duplicate tab filters on `disposition`,
+        not on `availability`, so a sold number went on showing as set-aside stock: the status
+        cell read *duplicate*, `by_disposition` double-counted it, and the row offered *Put back
+        to sellable*, which `set_availability` then refused with *A sold account is terminal*.
+        """
+        _fake, offer_id, _token = live_world
+        with session_scope() as session:
+            offer = session.get(Offer, offer_id)
+            offer.verdict = Verdict.DUPLICATE
+            # `signout_on_duplicate` defaults to True on the model, so this is every buyer
+            # the operator adds; the two seeds that turn it off never reach the door at all.
+            buyers_service.get_buyer(session, "tglion").signout_on_duplicate = True
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            account.disposition = AccountDisposition.DUPLICATE
+
+        await settlement.settle(offer_id)
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            assert account.availability is Availability.SOLD
+            assert account.disposition is None, "sold is not a fate, and the tab reads the fate"
+            rows, _total = inventory.list_accounts(
+                session,
+                inventory.AccountFilter(disposition=[AccountDisposition.DUPLICATE]),
+            )
+            assert [row.phone for row in rows] == []
 
     async def test_the_sale_carries_the_sentence_the_buyer_sent(self, live_world) -> None:
         """*Buyer said* reads `Sale.raw_price_line`, and this path wrote ``None`` into it.

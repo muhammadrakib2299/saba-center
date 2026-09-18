@@ -320,15 +320,28 @@ which blocks live runs.
    seconds. The run now does what the button does, with the same freshness bound, so a stale
    code can never be handed over as this sale's.
 
-   When there genuinely is no code, the transcript says **which of three things** the chat
+   When there genuinely is no code, the transcript says **which of four things** the chat
    held: a code older than the window (it *was* delivered), recent traffic with no codes in it
-   (what SMS delivery looks like from in here), or nothing at all.
+   (what SMS delivery looks like from in here), nothing at all, or — since §244 — that the chat
+   **could not be read**, which is the absence of evidence rather than evidence of absence and
+   is never acted on as silence.
 
    And it does not spend three listens to learn that (§241, **D85**). After one missed listen
    the run asks whether Telegram has written *anything* to the account since the buyer asked;
    when it has not, the read stops, the transcript says so, the row's note reads *the login
    code never reached this account's Telegram*, and the run moves to the next number. A chat
-   Telegram is still writing to earns the buyer's other attempts as before.
+   Telegram is still writing to earns the buyer's other attempts as before, and so does one that
+   could not be read.
+
+   **The window is measured from the moment the buyer acknowledged the number**, not from the
+   time spent inside the listen, and it is the longer of the two readings — everything between
+   the acknowledgement and the first listen is 10–30 seconds the arithmetic used to leave out
+   (§244).
+
+   **The rest of the script still runs.** The early stop ends the *listening*; it does not
+   abandon the conversation, because by then the number is already in the buyer's hands and
+   their verdict — *already exists*, *frozen*, *deleted* — is still to come. Reading it here is
+   what keeps it filed against the number it is about instead of against the next one (§244).
 3. The code is extracted and **held**, then the **seller client** sends it to the buyer.
 
    It is not forwarded at the instant it arrives. `otp_submit_delay_seconds` (**1 s** by default,

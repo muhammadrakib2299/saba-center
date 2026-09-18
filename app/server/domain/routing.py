@@ -31,6 +31,12 @@ class BuyerQuote:
     already_offered: bool = False
     policy_blocked: str = ""
     """Non-empty when this buyer will not take this account: needs 2FA, needs sign-out…"""
+    closed_by: str | None = None
+    """Who shut this country for this buyer, when :attr:`capacity` is ``FULL``.
+
+    ``"operator"`` is the operator's own close on the Prices page (§242) — a different fact
+    from the buyer publishing *Full*, and it wants different words: nothing but the operator
+    reopens it, so *refresh the prices* is not the answer. ``None`` is the buyer's own."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +60,9 @@ def _blocked_reason(quote: BuyerQuote, max_age_seconds: int | None) -> str:
     if quote.policy_blocked:
         return quote.policy_blocked
     if quote.capacity is Capacity.FULL:
-        return "country full"
+        # The operator's own close reads as theirs. A caller told *country full* refreshes the
+        # price list, which is precisely what cannot lift this one (§242).
+        return "closed by you" if quote.closed_by == "operator" else "country full"
     if quote.price_cents is None:
         return "no price"
     if (

@@ -401,14 +401,22 @@ def list_imports(
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
-    # Of the refused, the ones the delivery brought in already unable to sign in: sessions the
-    # registrator saved at the cloud-password wall (§240). From the import's own items, since
-    # Telegram's refusal files them `dead` beside the plain refusals.
+    # Sessions the delivery brought in already unable to sign in: the registrator saved them at
+    # the cloud-password wall (§240). **Its own count, over the same rows `admitted` and
+    # `refused` are counted over** — not a subset of `refused`, which is what it used to claim
+    # and could not be: it was counted off `import_items` at *admission*, and `refused` off
+    # `accounts` at *dial time*, so `walled > refused` fell out of three ordinary situations —
+    # the scan has not dialled yet, the operator deleted the dead rows, or a wall session
+    # verified alive after all. Two populations cannot assert containment.
     walled = dict(
         session.execute(
-            select(ImportItem.import_id, func.count(ImportItem.id))
-            .where(ImportItem.import_id.in_(ids), ImportItem.detail == importing.WALL_NOTE)
-            .group_by(ImportItem.import_id)
+            select(Account.import_id, func.count(Account.id))
+            .where(
+                Account.import_id.in_(ids),
+                Account.deleted_at.is_(None),
+                Account.twofa_wall.is_(True),
+            )
+            .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
     out: list[ImportSummary] = []

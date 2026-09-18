@@ -7,11 +7,16 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-15.** The last **full** green run was **1,980 passed · 5 skipped · 0
-failed** across 181 files, at §228. **§229–§234 add 24 tests across 5 files and the suite has
-not been run end to end since** — the neighbourhoods are green, and `ruff`, the format check,
-the secret scan, `tsc -b --force` and `npm run build` are clean. 57 migrations, head
-`d4e9b3a71c58`; **none of the six adds a migration.**
+**2026-09-18 — the §239–§243 review is the first section below, and §244 closed it: all fifteen
+findings fixed, plus the six smaller items.** Five of them could send a number somewhere wrong.
+One migration (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where
+the fault was reachable from a test. Nothing else in this file was touched.
+
+Last updated: **2026-09-18.** `ruff`, the format check, `tsc -b --force` and `npm run build`
+are clean. **60 migrations, head `c3f7a1e94b26`** — §244's, and the only one since §236's
+`e7b3c9d1a2f4` and §242's `b8e1d5c2f7a4`. The full-suite figure for §244 is in `SESSION.md` and
+in [`TODO-NOW.md`](../TODO-NOW.md); the run before it was 197 files, **2,065 passed · 5 skipped ·
+0 failed**, at §243.
 
 **§231 — the queue stops lying about work it already has.** Three faults read off the running
 queue in four minutes: the cloud-password reset sorted *below* bulk clears and sat pending for
@@ -507,6 +512,39 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## ✅ The §239–§243 review — 15 findings, **all fixed** · read and fixed 2026-09-18
+
+A ten-angle read of the shipped tree (`305430f`), verified a second time against the source,
+every `file:line` re-checked by hand. Fifteen findings — five of them able to send a number
+somewhere wrong — plus six smaller items. **§244 closed all twenty-one**; the finding-by-finding
+record, with what each one cost and what was changed, is `SESSION.md` → *§244 — The §239–§243
+review, fixed*. Three things worth carrying forward from it:
+
+* **Two facts were sharing columns with two other facts**, and in both cases either write could
+  destroy the other. Migration `c3f7a1e94b26` separates them: `accounts.twofa_wall` (the
+  registrator's password wall, which is deliberately *not* `twofa_present`, because that flag is
+  what `cloud_password_gap` is built from and everything reading the gap offers a reset a session
+  that never signed in cannot ask for) and `country_capacity.closed_at`/`closed_note` with a
+  nullable `last_full_at` (the operator's close, which no longer writes the price sync's three).
+* **An absent fact and a failed read are not the same fact.** `ServiceChatState.unreadable`
+  exists because `[]` was standing for both, and a run ended on it.
+* **A break taken before a hand-over is not the same break taken after one.** `code_never_came`
+  was reusing `no_code_is_coming`'s, and the buyer's late verdict was landing on the next number.
+
+### Checked in the same read, and clean — do not re-spend the effort
+
+The Alembic chain has a single head (`b8e1d5c2f7a4` then, `c3f7a1e94b26` now; 60 files, no branch
+points, no dangling `down_revision`); `_full_pairs`/`eligible`'s set→dict change is key-membership
+only with no external caller; `ImportItem.phone == Account.phone` (both `cand.phone`), so
+`items.get(account.phone)` matches; `buyers_left_for` returns keys, so `Buyer.key.in_(left)` is
+right and `display_name` is non-nullable; `session.get(CountryCapacity, (buyer.id, iso))` matches
+the declared PK order at all four call sites; the TanStack keys `["prices"]`/`["sell-overview"]`
+match exactly; `set_aside` is plumbed end to end and `total == ready + in_flight + set_aside +
+Σblockers` holds; no CLAUDE.md exists anywhere in the governing chain; both enforced ruff gates
+pass clean.
 
 ---
 

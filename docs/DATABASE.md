@@ -194,7 +194,8 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `has_photo` / `photo_at` | INTEGER / TEXT | the profile photo. `has_photo=0` **with** a `photo_at` means we looked and there is none; both null means nobody has looked — the drawer draws those differently. The JPEG lives in the vault, not the row |
 | `dialogs` / `dialogs_at` | TEXT (JSON) / TEXT | chat counts by kind — `private`, `bots`, `groups`, `channels`, `archived`, `unread`, `total`. Filled by verification, the only moment the account is legitimately open |
 | `twofa_present` | INTEGER | |
-| `twofa_password_enc` | BLOB | the **R2** gap is `twofa_present=1 AND twofa_password_enc IS NULL` |
+| `twofa_password_enc` | BLOB | the **R2** gap is `twofa_present=1 AND twofa_password_enc IS NULL AND twofa_wall=0` |
+| `twofa_wall` | INTEGER | The registrator saved this session **at** the cloud-password wall and never signed in (§240). A password stands, and it is deliberately *not* `twofa_present`: that flag is what `cloud_password_gap` is built from, and everything reading the gap offers the seven-day reset — a request only a signed-in session can make. Written at import from the sidecar's own `twofa_state`, never by Telegram |
 | `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
 | `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
@@ -499,8 +500,19 @@ is what makes inventory decay measurable (**M9**, **N6**).
 
 *Rules: B11, B27*
 
-`buyer_id` · `country_iso` (PK together) · `last_full_at` · `reopen_after_at` · `note`. Turns "the bot said this country is full" into a fact with an expiry,
-so the matrix stops offering into a wall and the knowledge outlives the run.
+`buyer_id` · `country_iso` (PK together) · `last_full_at` · `reopen_after_at` · `note` ·
+`closed_by` · `closed_at` · `closed_note`. Turns "the bot said this country is full" into a
+fact with an expiry, so the matrix stops offering into a wall and the knowledge outlives the
+run.
+
+**Two facts, two sets of columns.** `last_full_at` / `reopen_after_at` / `note` are the
+**buyer's** published *Full*, written by the price sync and by a run that was told the country
+is full; `closed_by` / `closed_at` / `closed_note` are the **operator's** close on the Prices
+page (§242). Either may stand alone and both may stand at once, so neither write can destroy
+the other — which is what happened while the close borrowed the buyer's three: *Don't offer*
+made a self-healing 24h Full permanent, and *Offer again* deleted a Full the buyer's list still
+published. A row exists while at least one side of it does; `last_full_at IS NULL` is a row
+that exists only for a close.
 
 ### 3.18 `tasks`
 
@@ -723,11 +735,13 @@ LEFT JOIN buyer_country_prices p
       AND p.delisted_at IS NULL AND p.observed_at > :fresh_since
 LEFT JOIN country_capacity cc
        ON cc.buyer_id = b.id AND cc.country_iso = a.country_iso
-      AND (cc.reopen_after_at IS NULL OR cc.reopen_after_at > :now)
+      AND (cc.closed_by IS NOT NULL
+           OR (cc.last_full_at IS NOT NULL
+               AND (cc.reopen_after_at IS NULL OR cc.reopen_after_at > :now)))
 WHERE a.availability = 'sellable'
   AND a.deleted_at IS NULL
   AND o.id IS NULL                    -- one number, one offer          (B6)
-  AND cc.buyer_id IS NULL             -- country not currently full     (B11)
+  AND cc.buyer_id IS NULL             -- not full, and not closed by you (B11, §242)
 GROUP BY a.country_iso, b.id;
 ```
 

@@ -695,14 +695,22 @@ function PriceCell({
   }
 
   const ageSeconds = Math.round((Date.now() - new Date(row.observed_at).getTime()) / 1000);
-  // Struck through like a full country: a price that stands and will not be offered (§242).
-  const full = row.capacity === "full" || !!row.closed_by;
+  // **Two flags, because one was driving two different things.** `shut` decides the strike,
+  // the greyed price and the chatter that is pointless on a price nobody can sell at — and
+  // an operator's close is all of those. It was also driving the *word* under the cell, so
+  // a country the operator shut read `0.90 FULL`, indistinguishable from a Full the buyer
+  // published, and the answer to Full is *Refresh prices* — the one thing the sync is now
+  // specifically forbidden from undoing. `readiness.py` states the requirement for exactly
+  // this case: a country shut here reads **closed by you**, not **full**.
+  const closed = !!row.closed_by;
+  const shut = row.capacity === "full" || closed;
 
   return (
     <span
       className="inline-flex items-center justify-end gap-1"
       title={
         [
+          closed ? "You closed this country for this buyer; only you reopen it" : null,
           row.raw_line,
           `read from the ${row.source}`,
           row.qty_wanted !== null ? `wants ${row.qty_wanted}` : null,
@@ -711,13 +719,13 @@ function PriceCell({
           .join(" · ") || undefined
       }
     >
-      {row.qty_wanted !== null && !full && (
+      {row.qty_wanted !== null && !shut && (
         <span className="rounded bg-accent-soft px-1 text-[10px] font-semibold font-mono tabular-nums text-accent">
           ×{row.qty_wanted}
         </span>
       )}
-      {ageSeconds > 6 * 3600 && !full && <Age seconds={ageSeconds} />}
-      {change && !full && (
+      {ageSeconds > 6 * 3600 && !shut && <Age seconds={ageSeconds} />}
+      {change && !shut && (
         <span
           className={cx(
             "text-[10px] font-semibold",
@@ -731,14 +739,20 @@ function PriceCell({
       <span
         className={cx(
           "font-mono tabular-nums",
-          full && "text-faint line-through",
-          !full && isBest && "font-semibold text-good",
-          !full && !isBest && "text-ink",
+          shut && "text-faint line-through",
+          !shut && isBest && "font-semibold text-good",
+          !shut && !isBest && "text-ink",
         )}
       >
         {money(row.price_cents)}
       </span>
-      {full && <span className="text-[9.5px] font-semibold uppercase text-faint">full</span>}
+      {closed ? (
+        <span className="text-[9.5px] font-semibold uppercase text-bad">closed by you</span>
+      ) : (
+        row.capacity === "full" && (
+          <span className="text-[9.5px] font-semibold uppercase text-faint">full</span>
+        )
+      )}
     </span>
   );
 }

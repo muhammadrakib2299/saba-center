@@ -182,6 +182,8 @@ def check(session: Session) -> list[Finding]:
             Account.availability == Availability.SELLABLE,
             Account.twofa_present.is_(True),
             Account.twofa_password_enc.is_(None),
+            # A wall session cannot take the advice this finding gives (§240).
+            Account.twofa_wall.is_(False),
         )
         .order_by(Account.id)
     ).all()

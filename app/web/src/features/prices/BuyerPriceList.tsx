@@ -26,6 +26,7 @@ import { countryName } from "../../components/countries";
 import { Flag } from "../../components/flag";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { useToast } from "../../components/toast";
 import {
   Age,
   Drawer,
@@ -36,6 +37,7 @@ import {
   cx,
   inputClass,
   money,
+  problemOf,
 } from "../../components/ui";
 
 type Sort = "price" | "country" | "read";
@@ -59,17 +61,43 @@ export function BuyerPriceList({
   /* Shut a country for this buyer, or open it again (§242). The price stays on record and
      is drawn struck through with *not offered* on it; the hourly sync cannot undo the close.
      Run 29 sent four numbers to a buyer that has never delivered a login code for their
-     country, and there was no control anywhere to stop the next run doing the same. */
+     country, and there was no control anywhere to stop the next run doing the same.
+
+     **A close that fails says so, twice: on the row and in a toast.** This declared
+     `onSuccess` alone, so a 403 from `buyers.manage`, a 409, or a dropped request left the
+     button re-enabling and nothing else happening — and the operator walked away believing
+     the country was shut while the next run sent numbers into it. That is the outcome §242
+     exists to prevent, produced by the screen that prevents it. */
   const queryClient = useQueryClient();
+  const toast = useToast();
+  /** Which country is in flight, so one click greys out one row and not all 240 of them. */
+  const [moving, setMoving] = useState<string | null>(null);
+  /** The last failure, kept on the row: a toast goes, and this is what the country still is. */
+  const [failed, setFailed] = useState<{ iso: string; words: string } | null>(null);
   const toggle = useMutation({
     mutationFn: (row: PriceRow) =>
       row.closed_by
         ? api.openCountry(buyer.key, row.country_iso)
         : api.closeCountry(buyer.key, row.country_iso),
     onSuccess: () => {
+      setFailed(null);
       queryClient.invalidateQueries({ queryKey: ["prices"] });
       queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
     },
+    onError: (error: unknown, row: PriceRow) => {
+      const problem = problemOf(error);
+      const words =
+        problem?.detail ||
+        (error instanceof Error ? error.message : "The server did not answer.");
+      setFailed({ iso: row.country_iso, words });
+      toast.error(
+        row.closed_by
+          ? `${countryName(row.country_iso)} is still closed for ${buyer.display_name}`
+          : `${countryName(row.country_iso)} is still open for ${buyer.display_name}`,
+        words,
+      );
+    },
+    onSettled: () => setMoving(null),
   });
 
   const mine = useMemo(() => {
@@ -95,7 +123,8 @@ export function BuyerPriceList({
   /* What the list is worth knowing at a glance: how many countries, the top price, and how
      many of them this buyer has stopped taking. A full country is still a published price
      and is not a price you can sell at. */
-  const full = mine.filter((row) => row.capacity === "full").length;
+  const full = mine.filter((row) => row.capacity === "full" && !row.closed_by).length;
+  const closed = mine.filter((row) => !!row.closed_by).length;
   const top = mine.reduce((best, row) => Math.max(best, row.price_cents), 0);
   const newest = mine.reduce((latest, row) => Math.max(latest, Date.parse(row.observed_at)), 0);
 
@@ -150,10 +179,24 @@ export function BuyerPriceList({
           />
         </div>
 
-        {full > 0 && (
+        {(full > 0 || closed > 0) && (
           <p className="rounded-[6px] border border-warn-soft bg-warn-soft px-2.5 py-1.5 text-[11.5px] text-warn">
-            {full} of these {full === 1 ? "is" : "are"} full — a published price this buyer is not
-            taking stock at today. They are crossed out below and take no part in routing.
+            {full > 0 && (
+              <>
+                {full} of these {full === 1 ? "is" : "are"} full — a published price this buyer is
+                not taking stock at today.
+              </>
+            )}
+            {/* The two are counted apart because only one of them lifts itself. The header
+                said "N of these are full" over rows the operator had struck through by hand,
+                which reads as the buyer's doing and points at *Refresh prices*. */}
+            {closed > 0 && (
+              <>
+                {full > 0 ? " " : ""}
+                You have closed {closed} of them yourself; nothing but you reopens those.
+              </>
+            )}{" "}
+            They are crossed out below and take no part in routing.
           </p>
         )}
 
@@ -240,16 +283,32 @@ export function BuyerPriceList({
                     <button
                       type="button"
                       className="press text-[10.5px] text-accent hover:underline disabled:opacity-50"
-                      disabled={toggle.isPending}
-                      onClick={() => toggle.mutate(row)}
+                      /* This row, not every row: one shared `isPending` greyed out all ~240
+                         with no sign of which one was moving. */
+                      disabled={moving === row.country_iso}
+                      onClick={() => {
+                        setMoving(row.country_iso);
+                        toggle.mutate(row);
+                      }}
                       title={
                         row.closed_by
                           ? "Offer this country to this buyer again."
                           : "Stop offering this country to this buyer. The price stays on record; the hourly sync cannot reopen it."
                       }
                     >
-                      {row.closed_by ? "Offer again" : "Don't offer"}
+                      {moving === row.country_iso
+                        ? "Working…"
+                        : row.closed_by
+                          ? "Offer again"
+                          : "Don't offer"}
                     </button>
+                    {/* In place, and not only in a toast: a toast goes after twenty seconds
+                        and the row is where the operator will look again. */}
+                    {failed?.iso === row.country_iso && (
+                      <span className="max-w-[220px] text-right text-[10px] leading-snug text-bad">
+                        Did not go through — {failed.words}
+                      </span>
+                    )}
                   </span>
                 </li>
               );

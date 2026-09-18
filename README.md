@@ -15,7 +15,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > buyer's own books are read live — **near-real-time from buyer channels (every minute), hourly
 > from the bots** — and **ninety days of every buyer's bot conversation and channel posts are
 > kept per connected account**, topped up every five minutes, with every screen following the
-> record live. The engine is exercised by **1,985 tests across 181 files** against an in-memory
+> record live. The engine is exercised by **2,105 tests across 198 files** against an in-memory
 > Telegram.
 >
 > **The workflows close their own loops** (§220–§228, 2026-09-15). Work that used to stop and
@@ -447,7 +447,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,985 tests (run chunked; see below)
+.venv/Scripts/python.exe -m pytest                    # 2,105 tests (run chunked; see below)
 python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -504,7 +504,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,985 tests, incl. acceptance against the real folders
+├── tests/                    # 2,105 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

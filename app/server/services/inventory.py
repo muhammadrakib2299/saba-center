@@ -245,12 +245,19 @@ def stats(session: Session) -> dict[str, Any]:
             .order_by(func.count(Account.id).desc())
         ).all()
     )
+    # *N with a 2FA gap*, under the Inventory mix on the dashboard. **Stock, not history**:
+    # the count had no availability filter at all, so every sold number and every dead one
+    # stayed in it for ever, and §240's wall sessions — which the flag then included — added
+    # 23 per import to a figure the operator reads as sellable stock at risk. A gap only
+    # means something where it can still be closed, and a wall session's cannot be (§240).
     twofa_gap = (
         session.scalar(
             select(func.count(Account.id)).where(
                 Account.deleted_at.is_(None),
                 Account.twofa_present.is_(True),
                 Account.twofa_password_enc.is_(None),
+                Account.twofa_wall.is_(False),
+                Account.availability.notin_([Availability.SOLD, Availability.QUARANTINED]),
             )
         )
         or 0
@@ -644,10 +651,15 @@ def refuse_account(
     # Appended, never assigned (§198): the line above it may be the import saying the session
     # was saved at the cloud-password wall (§240) — the *why* that this sentence lacks — or
     # the operator's own words. A re-dial that answers the same sentence adds nothing.
+    #
+    # **Anywhere in the note, not only at the end.** `endswith` only holds while this is the
+    # last thing that wrote here, and it is not: a scrub, `outcomes.file_outcome` and
+    # `refuse_after_handover` all append below it, after which every re-scan cycle added the
+    # same sentence again and the note grew without bound.
     existing = (account.notes or "").rstrip()
     if not existing:
         account.notes = note
-    elif not existing.endswith(note):
+    elif note not in existing:
         account.notes = f"{existing}\n{note}"
     account.held_reason = None
     account.updated_at = utcnow()

@@ -75,7 +75,26 @@ async def test_an_empty_service_chat_says_nothing_was_ever_delivered(account) ->
 
     report = await verification.read_login_code(PHONE, timeout_s=0)
 
-    assert "empty or unreadable" in report.detail
+    assert "is empty" in report.detail
+    assert "has ever been delivered" in report.detail
+
+
+@pytest.mark.asyncio
+async def test_a_chat_that_could_not_be_read_says_so_instead(account) -> None:
+    """*Empty or unreadable* was one sentence for two opposite facts (§239–§243 review,
+    finding 1). An empty chat is evidence — Telegram has never written here — and a failed
+    read is the absence of evidence, which is a different thing to tell the operator and a
+    different thing to do about it.
+    """
+    account.service_chat = ServiceChatState(
+        unreadable=True, error="0 bytes read on a total of 8 expected bytes"
+    )
+
+    report = await verification.read_login_code(PHONE, timeout_s=0)
+
+    assert "could not be read" in report.detail
+    assert "0 bytes read" in report.detail
+    assert "has ever been delivered" not in report.detail
 
 
 @pytest.mark.asyncio

@@ -93,6 +93,10 @@ class AccountSummary(BaseModel):
     twofa_present: bool
     twofa_password_stored: bool
     """The R2 gap is ``twofa_present and not twofa_password_stored`` — visible, never the secret."""
+    twofa_wall: bool = False
+    """The registrator saved this session at the cloud-password wall — never signed in (§240).
+    A password stands and **no reset can be asked for**, so the screen that would offer one
+    reads this first and says the sentence instead of drawing the button."""
     proxy_id: int | None
     proxy_health: str | None = None
     """ok · degraded · dead · unknown, from the last exit check. The exit is half the
@@ -260,6 +264,7 @@ class AccountSummary(BaseModel):
             dial_code=account.dial_code or dial_code_for(account.country_iso),
             twofa_present=bool(account.twofa_present),
             twofa_password_stored=account.twofa_password_enc is not None,
+            twofa_wall=bool(account.twofa_wall),
             proxy_id=account.proxy_id,
             proxy_health=proxy_health,
             import_id=account.import_id,
@@ -656,8 +661,10 @@ class ImportScanOut(BaseModel):
     quarantined: int = 0
     """Pairs this import refused: a broken session, or a sidecar too thin to dial."""
     twofa_wall: int = 0
-    """Pairs the registrator saved at the cloud-password wall — never signed in (§240). Counted
-    inside `rejected` once Telegram has answered; named here so the verdict can say so."""
+    """Accounts this import admitted that the registrator had saved at the cloud-password wall —
+    never signed in (§240). **Its own count over the admitted rows, not a subset of `rejected`**:
+    it is known at admission, `rejected` is known at dial time, and a wall session that verifies
+    alive belongs to the first and not the second."""
     availability: dict[str, int] = Field(default_factory=dict)
     """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
     readiness: ReadinessSummaryOut | None = None
@@ -720,8 +727,11 @@ class ImportSummary(BaseModel):
     dead by hand counts too, which is right for the question this column asks: what did this
     folder bring in that turned out to be no good."""
     twofa_wall: int = 0
-    """Of `refused`, how many the registrator had saved at the cloud-password wall — sessions
-    that never signed in (§240). Not a fault Telegram found; one the delivery arrived with."""
+    """How many of the accounts this delivery brought in the registrator had saved at the
+    cloud-password wall — sessions that never signed in (§240). Not a fault Telegram found; one
+    the delivery arrived with, and **counted beside `refused` rather than inside it**: the two
+    are read at different moments, and a wall session that verifies alive is in this and not in
+    that."""
 
 
 class ActiveImportOut(BaseModel):

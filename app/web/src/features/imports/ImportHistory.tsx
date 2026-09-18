@@ -217,7 +217,7 @@ export function ImportHistory({
                 <b className="font-mono tabular-nums">{row.refused}</b> dead
               </span>
               {row.twofa_wall > 0 && (
-                <span title="Of the dead: sessions the registrator saved at the cloud-password wall and never signed in. A fault the delivery arrived with, not one Telegram found (§240).">
+                <span title="Of the numbers this delivery brought in: sessions the registrator saved at the cloud-password wall and never signed in. A fault the delivery arrived with, not one Telegram found — counted beside the dead rather than inside them, because the two are known at different moments (§240).">
                   <b className="font-mono tabular-nums">{row.twofa_wall}</b> at the password wall
                 </span>
               )}

@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-57 migrations, schema head `d4e9b3a71c58`; the test count is in `README.md`.
+60 migrations, schema head `c3f7a1e94b26`; the test count is in `README.md`.
 
 ---
 
@@ -2617,3 +2617,43 @@ list that said *open* deleted the row. `closed_by = "operator"` names the hand; 
 such a row alone; the pre-flight refuses with *you closed DE for this buyer* under the verdict
 that does not spend the number (**B6**). Not switched on for any country — that is the
 operator's call on the Prices page.
+
+*Corrected three days later by **D86**: two of these three shipped by writing a new fact into a
+column that already meant something else, and either writer could destroy the other.*
+
+### D86 — A fact that another writer owns gets a column of its own
+
+*2026-09-18, §244. The §239–§243 review found the same mistake made twice in one afternoon's
+work, in two files that have nothing to do with each other.*
+
+**The rule.** When a new fact is *nearly* the same as one already stored, it does not go in that
+column. It gets its own, and every reader is taught to ask which one it means. The test for
+"nearly" is not whether the two are usually true together — it is whether **anything can write
+one of them without meaning the other**. If something can, the shared column is a race with no
+lock on it.
+
+**What it cost to learn.** §240 read *the registrator saved this session at the cloud-password
+wall* into `twofa_present`, because a password does stand on such a number. But
+`twofa_present AND no stored password` **is** `cloud_password_gap`, and every consumer of the gap
+offers the seven-day reset — a request only a signed-in session can make, which this one never
+was. One click enqueued a task that comes back `AuthKeyUnregistered`, 23 per import, and the
+dashboard counted every dead wall session as sellable stock at risk for ever. §242 gave the
+operator's country close a `closed_by` and left it writing `last_full_at`, `reopen_after_at` and
+`note` — the price sync's own three. *Don't offer* on a buyer's self-healing 24-hour Full made
+that Full permanent; *Offer again* deleted a Full the buyer's list still published, after which
+runs walked numbers into a full country until a later sync happened to write the row back.
+
+**What it costs.** A column and a migration per fact, and a predicate on the model that every
+reader calls instead of writing the condition out — `Account.cloud_password_gap` /
+`cloud_password_unreachable`, `CountryCapacity.shut(now)` / `buyer_full(now)` /
+`operator_closed`. That last part is not optional: the reason the first version of each of these
+went wrong in four places at once is that the condition was spelled out at each of them.
+
+**Reconsider if:** a fact is genuinely a refinement of another — one that nothing can write
+independently, ever — in which case one column with a documented meaning is honest and a second
+is a synchronisation problem nobody asked for.
+
+**The same rule, applied to a value rather than a column.** `ServiceChatState` returned
+`newest_age_s is None` for *the chat is empty* and for *the read failed*, and a caller ended a
+run on the first of those. An absent fact and a failed read are not one fact either; `unreadable`
+is its own flag for the same reason.

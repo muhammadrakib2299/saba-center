@@ -566,8 +566,16 @@ def _explain_missing_code(state) -> str:
       change that; the buyer has to be told to use the app code, or the number cannot be sold
       this way.
     * **Nothing at all.** Telegram has never written to this account's service chat.
+    * **The read failed.** Nothing is known, and saying *nothing was delivered* would be
+      inventing an answer out of a dropped exit (§241).
     """
     window = get_settings().login_code_recent_seconds
+    if getattr(state, "unreadable", False):
+        detail = f" ({state.error})" if getattr(state, "error", "") else ""
+        return (
+            "Telegram's service chat for this account could not be read" + detail + ", so "
+            "nothing is known about what arrived. Check the account's exit and try again."
+        )
     if state.code_age_s is not None:
         return (
             f"A login code did arrive — {_human_age(state.code_age_s)} ago, older than the "
@@ -576,8 +584,8 @@ def _explain_missing_code(state) -> str:
         )
     if state.newest_age_s is None:
         return (
-            "Telegram's service chat for this account is empty or unreadable — no login code "
-            "has ever been delivered here."
+            "Telegram's service chat for this account is empty — no login code has ever been "
+            "delivered here."
         )
     return (
         f"Telegram is talking to this account (last message {_human_age(state.newest_age_s)} "

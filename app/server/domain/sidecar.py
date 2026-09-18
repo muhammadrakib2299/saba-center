@@ -109,10 +109,21 @@ class Sidecar:
 
         The registrator says so in ``twofa_state``. Such a pair dials as *dead — Telegram holds
         no authorisation*, which is true and says nothing about why: 23 of the 36 dead in the
-        operator's import #13 were these, filed beside 13 plain refusals under one word. A
-        password stands on the number, so :attr:`twofa_present` says so too — but nothing here
-        is the §222 path: a reset needs a signed-in session, and this one never was (§240).
+        operator's import #13 were these, filed beside 13 plain refusals under one word.
+
+        **Only when the password is not here.** ``twofa_state`` is genuinely multi-valued —
+        this vault holds nine distinct values, `flood` ×148 and `wall_only` ×21 among them —
+        so a file carrying a real ``twoFA`` *and* a state like ``session_dead`` is an ordinary
+        pair whose registrator noted where the session ended. Reading the state first labelled
+        it unrecoverable and told the operator *"nothing here can recover them"* about a number
+        whose password we hold and which is sellable as it stands.
+
+        A password stands on the number either way, and it is **not** :attr:`twofa_present`:
+        that flag is the one every reset path is gated on, and nothing here is the §222 path —
+        a reset needs a signed-in session, and this one never was (§240).
         """
+        if (self.twofa or "").strip():
+            return False
         return (self.twofa_state or "").strip().lower() in WALL_STATES
 
     @property
@@ -133,8 +144,14 @@ class Sidecar:
         Believing the flag is not inventing a password: ``twofa`` stays empty, so `R2`'s gap —
         *a password we do not hold* — reads exactly as it should, and the cloud-password reset
         (**D59**) is the way out that the readiness check already points at.
+
+        **The wall is deliberately not a third way to say yes.** A password does stand on a
+        session saved at the wall, and saying so here put it into ``cloud_password_gap``, whose
+        every consumer offers the reset — the one way out a session that was never signed in
+        can never take. It is :attr:`twofa_wall`, which the import writes to a column of its
+        own (§240, corrected).
         """
-        return bool((self.twofa or "").strip()) or self.twofa_protected or self.twofa_wall
+        return bool((self.twofa or "").strip()) or self.twofa_protected
 
     @property
     def missing_required(self) -> tuple[str, ...]:

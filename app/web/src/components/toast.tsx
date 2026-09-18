@@ -15,10 +15,19 @@
  *   nothing here formats a credential.
  */
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 
 import { Alert, Check, Info, X } from "./icons";
+import { setMutationErrorReporter } from "./mutationErrors";
 
 type Tone = "success" | "error" | "info";
 
@@ -66,6 +75,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }),
     [push, dismiss],
   );
+
+  // Every write that fails without a word of its own comes out here. The `QueryClient` is
+  // built outside React, so it cannot reach this hook; it calls the module beside this one,
+  // and this is where that module learns how to speak.
+  useEffect(() => {
+    setMutationErrorReporter(api.error);
+    return () => setMutationErrorReporter(null);
+  }, [api]);
 
   return (
     <ToastContext.Provider value={api}>

@@ -214,7 +214,27 @@ async def test_an_empty_service_chat_says_so():
     await interpreter.run(SCRIPT, PHONE)
     said = " ".join(entry["text"] for entry in interpreter.transcript)
 
-    assert "empty or unreadable" in said
+    assert "is empty" in said
+    assert "has ever been delivered" in said
+
+
+async def test_a_service_chat_that_could_not_be_read_says_that_instead():
+    """*Empty or unreadable* was one sentence for two opposite facts (§244). An empty chat is
+    evidence and a failed read is the absence of it, and the run must not act on the second as
+    though it were the first."""
+    account = Account(
+        in_chat=None,
+        pushed=None,
+        state=ServiceChatState(unreadable=True, error="0 bytes read on a total of 8"),
+    )
+    interpreter = _run(account)
+
+    await interpreter.run(SCRIPT, PHONE)
+    said = " ".join(entry["text"] for entry in interpreter.transcript)
+
+    assert "could not be read" in said
+    assert "has ever been delivered" not in said
+    assert account.waits == 3, "all three attempts: nothing here proves Telegram was silent"
 
 
 async def test_a_code_too_old_to_use_is_reported_rather_than_hidden():

@@ -177,6 +177,11 @@ def stock(data_dir: Path, tmp_path: Path):
         account.country_iso = "ve"
         for key, cents in (("tglion", 90), ("tg_get2", 85), ("botstar", 80)):
             buyer = buyers_service.get_buyer(session, key)
+            # Live runs are earned, never defaulted (**C1**), and *buyers left to try* means
+            # buyers a run can be started for: a bot the operator has not reviewed is a hand
+            # sale, and naming it as "left to try" is the defect **D85** cites (§239–§243
+            # review, finding 7). So the fixture says what the real installation says.
+            buyer.live_runs_enabled = True
             session.add(BuyerCountryPrice(buyer_id=buyer.id, country_iso="ve", price_cents=cents))
     yield
 
@@ -513,3 +518,62 @@ class TestARunFilesWhatItCouldNotSell:
             assert account.availability is Availability.SELLABLE
             assert account.disposition is None
             assert not account.notes
+
+
+def test_the_duplicate_note_never_names_a_buyer_the_run_cannot_try(stock) -> None:
+    """Finding 7. `buyers_left_for` filtered on `Buyer.active`, a live price and *not spent*,
+    and on nothing else — so it named buyers with live runs off, buyers whose country the
+    operator had just closed (§242), buyers reporting the country full, and buyers whose price
+    is too old for `readiness` to route on. Since §239 that note is the only information behind
+    the Release click: Release returns the number to the pool and the pre-flight refuses it.
+    """
+    from app.server.services import buyers as buyers_service
+
+    with session_scope() as session:
+        account = _account(session)
+
+        # The operator shuts VE for TG GET, and BOT - STAR is hand-sale only.
+        buyers_service.close_country(session, "tg_get2", "ve", note="no codes from here")
+        buyers_service.get_buyer(session, "botstar").live_runs_enabled = False
+        session.flush()
+
+        outcome = outcomes.duplicate_outcome(
+            session, account, buyer_id=_buyer_id(session, "tglion")
+        )
+        assert outcome.words == "already sent — by hand only: BOT - STAR, TG GET"
+
+        # And a run agrees with the note, which is the whole point of the note: the closed
+        # country is refused at the door, and the hand-sale-only bot cannot start a run at all.
+        shut = buyers_service.get_buyer(session, "tg_get2")
+        taken, skipped = selling.eligible(session, shut, [PHONE])
+        assert taken == []
+        assert [why.kind for _phone, why in skipped] == ["country_closed"]
+        assert not buyers_service.get_buyer(session, "botstar").live_runs_enabled
+
+
+def test_a_price_too_old_to_route_on_is_not_a_buyer_left_to_try(stock) -> None:
+    """The freshness rule `readiness.for_account` applies three lines from where it names the
+    best buyer, applied here too: a six-hour-old price does not route, so a run started on the
+    strength of it would be refused.
+    """
+    from datetime import timedelta
+
+    from app.server.infra.db import utcnow
+
+    with session_scope() as session:
+        account = _account(session)
+        for key in ("tg_get2", "botstar"):
+            row = session.scalar(
+                select(BuyerCountryPrice).where(
+                    BuyerCountryPrice.buyer_id == _buyer_id(session, key),
+                    BuyerCountryPrice.country_iso == "ve",
+                )
+            )
+            assert row is not None
+            row.observed_at = utcnow() - timedelta(hours=9)
+        session.flush()
+
+        outcome = outcomes.duplicate_outcome(
+            session, account, buyer_id=_buyer_id(session, "tglion")
+        )
+        assert outcome.words == "already sent — by hand only: BOT - STAR, TG GET"

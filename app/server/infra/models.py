@@ -338,9 +338,25 @@ class Account(Base):
     twofa_password_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     """``twofa_present AND twofa_password_enc IS NULL`` is the recurring failure (R2)."""
 
+    twofa_wall: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Was this session **saved at the cloud-password wall** — never signed in (§240)?
+
+    Its own column because it is its own fact, and §240 filed it under `twofa_present`
+    instead: a password does stand on such a number, so the flag read true, and every
+    consumer of `cloud_password_gap` then offered the one way out that this number can
+    never take. A reset is a request made *by a signed-in session*, and the registrator
+    never had one. So the drawer's button, the hourly sweep and `queue_reset` must all be
+    able to tell *we do not hold the password* from *nobody can ask for it to go*.
+
+    Written at import from the registrator's own `twofa_state`, and never by Telegram:
+    Telegram's answer about a cloud password lands in `twofa_present` (**D41**), and this
+    says where the *file* came from.
+    """
+
     @property
     def cloud_password_gap(self) -> bool:
-        """**R2** as one question: does a cloud password stand that nobody here holds?
+        """**R2** as one question: does a cloud password stand that nobody here holds —
+        **and can it be removed**?
 
         A password we *hold* signs the account in for a buyer — the hand-sale reveals it and
         a run sends it when asked — so it is not this problem. One we do **not** hold is what
@@ -349,8 +365,25 @@ class Account(Base):
         sweep starts its reset and the import's Health scan files it under *cloud password*;
         until §236 each of those spelled the test out on its own, and one of them did not
         act on it at all.
+
+        **A wall session is not this.** Every one of those responses ends in the seven-day
+        reset, and a session saved at the wall cannot ask for one — it was never signed in.
+        §240 put the wall into `twofa_present` and so into this property, which is how one
+        click came to enqueue a `reset_cloud_password` against an unauthorised session:
+        `AuthKeyUnregistered`, a dead task, 23 of them per import. It is
+        :attr:`cloud_password_unreachable` instead, which has its own sentence and no button.
         """
-        return bool(self.twofa_present) and self.twofa_password_enc is None
+        return bool(self.twofa_present) and self.twofa_password_enc is None and not self.twofa_wall
+
+    @property
+    def cloud_password_unreachable(self) -> bool:
+        """A password stands, we do not hold it, and **nothing here can ask for it to go**.
+
+        The wall's own answer, kept apart from :attr:`cloud_password_gap` because the two
+        want opposite things on screen: the gap wants a reset button, and this wants the
+        sentence saying why there is not one.
+        """
+        return bool(self.twofa_wall) and self.twofa_password_enc is None
 
     cost_cents: Mapped[int | None] = mapped_column(Integer)
     """[Q1] — null until the production cost is known. The column exists from day one."""
@@ -1015,7 +1048,22 @@ class BuyerChannelPost(Base):
 
 
 class CountryCapacity(Base):
-    """ "That country is full" outlives the run that discovered it (**B11**)."""
+    """ "That country is full" outlives the run that discovered it (**B11**).
+
+    **Two facts share this row, and they are independent.** The buyer publishes *Full* and
+    takes it back a day later; the operator shuts a country for a buyer and only the operator
+    reopens it. §242 gave the second one a `closed_by` and left both writing the *same* three
+    columns, so either could destroy the other: *Don't offer* on a buyer's own self-healing
+    Full made it permanent, and *Offer again* deleted the buyer's Full outright while their
+    list still published it — after which runs walked numbers into a full country until the
+    next sync happened to re-create the row.
+
+    So the columns are split by hand: :attr:`last_full_at` and :attr:`reopen_after_at` and
+    :attr:`note` are the **buyer's** fact, written only by the price sync and by a run that
+    was told the country is full; :attr:`closed_by`, :attr:`closed_at` and
+    :attr:`closed_note` are the **operator's**. Either may stand alone, both may stand at
+    once, and a row exists while at least one of them does.
+    """
 
     __tablename__ = "country_capacity"
 
@@ -1023,16 +1071,52 @@ class CountryCapacity(Base):
         ForeignKey("buyers.id", ondelete="CASCADE"), primary_key=True
     )
     country_iso: Mapped[str] = mapped_column(String(2), primary_key=True)
-    last_full_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    last_full_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the **buyer** last said this country is full. ``NULL`` when they never have and
+    the row exists only because the operator shut the country.
+
+    **No column default.** It had ``default=utcnow``, which SQLAlchemy applies to a value that
+    is ``None`` at insert — so an operator's close, which passes ``None`` on purpose, got a
+    date anyway and the row read as a Full the buyer never published. Every writer states it,
+    so there is nothing for a default to do."""
     reopen_after_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the buyer's *Full* lapses. ``NULL`` alongside a :attr:`last_full_at` means it
+    stands until a list says otherwise."""
     note: Mapped[str | None] = mapped_column(Text)
+    """Why the **buyer's** side of this row is here — *published as Full in the price list*,
+    *buyer reported the country full during a run*. Never the operator's words."""
     closed_by: Mapped[str | None] = mapped_column(String(24))
-    """Who shut it. ``None`` is the price sync's own *Full*, reopened by the next list that
-    says open; :attr:`OPERATOR` is the operator's hand, which the sync leaves alone (§242)."""
+    """Who shut it. ``None`` means nobody did and only the buyer's *Full* (if any) stands;
+    :attr:`OPERATOR` is the operator's hand, which the sync leaves alone (§242)."""
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the operator shut it. Kept apart from :attr:`last_full_at` so that closing a
+    country does not overwrite the date the buyer last published it full."""
+    closed_note: Mapped[str | None] = mapped_column(Text)
+    """The operator's own words for the close, beside — not over — the buyer's :attr:`note`."""
 
     OPERATOR = "operator"
     """The one value ``closed_by`` takes today. Every reader already treats a row with no
     ``reopen_after_at`` as closed until further notice; this says *whose* further notice."""
+
+    @property
+    def operator_closed(self) -> bool:
+        """Has the operator shut this country for this buyer? Only they can lift it."""
+        return self.closed_by is not None
+
+    def buyer_full(self, now: datetime) -> bool:
+        """Is the **buyer's** own *Full* standing right now?
+
+        A ``last_full_at`` with no ``reopen_after_at`` is a Full that stands until a list says
+        open — the shape every row carried before the columns were split, so a legacy row
+        reads exactly as it did.
+        """
+        if self.last_full_at is None:
+            return False
+        return self.reopen_after_at is None or self.reopen_after_at > now
+
+    def shut(self, now: datetime) -> bool:
+        """Will this country be offered to this buyer right now? ``True`` means no."""
+        return self.operator_closed or self.buyer_full(now)
 
 
 class PriceAlert(Base):

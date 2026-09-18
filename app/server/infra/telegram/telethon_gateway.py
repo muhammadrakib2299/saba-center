@@ -60,6 +60,16 @@ _PROXY_TYPE = {"socks4": 1, "socks5": 2, "http": 3}
 #: Telegram's service account. Login codes arrive from here and nowhere else.
 SERVICE_NOTIFICATIONS_ID = 777000
 
+
+class _ServiceChatUnreadable(Exception):
+    """The service chat could not be read at all — a dropped exit, a DC reset, no such chat.
+
+    Internal to this module: every public method turns it back into whatever *its* caller can
+    act on. It exists because ``[]`` cannot: an empty read and an empty chat are opposite
+    facts, and one of this gateway's callers ends a run on the second of them (§241).
+    """
+
+
 #: How long to wait for the message a button press produces (TG-Lion's price list).
 CLICK_REPLY_TIMEOUT_S = 45
 
@@ -459,15 +469,33 @@ class TelethonAccountSession:
             self._client.remove_event_handler(on_message)
 
     async def recent_login_code(self, max_age_s: int) -> str | None:
-        """The newest login code already sitting in the service chat, if it is fresh."""
-        for age, code in await self._service_chat_codes():
+        """The newest login code already sitting in the service chat, if it is fresh.
+
+        A read that fails answers *no code* here, which is what it has always answered and is
+        the safe answer for this question: there is no code to hand over. The *other* question
+        — did Telegram write anything at all — cannot be answered that way, and
+        :meth:`service_chat_state` is where it is asked.
+        """
+        try:
+            seen = await self._service_chat_codes()
+        except _ServiceChatUnreadable:
+            return None
+        for age, code in seen:
             if code is not None and age <= max_age_s:
                 return code
         return None
 
     async def service_chat_state(self) -> ServiceChatState:
-        """See :meth:`Gateway.service_chat_state`. Read-only; never consumes anything."""
-        seen = await self._service_chat_codes()
+        """See :meth:`Gateway.service_chat_state`. Read-only; never consumes anything.
+
+        A failed read comes back as ``unreadable``, not as an empty chat. The two were one
+        value, and the caller that decides *the login code never came* on the strength of an
+        empty chat was therefore deciding it on a dropped socket (§241, corrected).
+        """
+        try:
+            seen = await self._service_chat_codes()
+        except _ServiceChatUnreadable as exc:
+            return ServiceChatState(unreadable=True, error=str(exc)[:200])
         if not seen:
             return ServiceChatState()
         codes = [age for age, code in seen if code is not None]
@@ -493,8 +521,11 @@ class TelethonAccountSession:
         try:
             messages = await self._client.get_messages(SERVICE_NOTIFICATIONS_ID, limit=10)
         except Exception as exc:  # the chat may not exist yet on a fresh account
+            # Raised rather than returned as `[]`: an empty list here is indistinguishable
+            # from a chat Telegram has genuinely never written to, and one caller acts on
+            # that silence by ending a run. `service_chat_state` turns this into a state.
             log.info("telegram.service_chat_unreadable", detail=str(exc)[:120])
-            return []
+            raise _ServiceChatUnreadable(str(exc)) from exc
         out: list[tuple[int, str | None]] = []
         for message in messages or []:
             stamp = getattr(message, "date", None)

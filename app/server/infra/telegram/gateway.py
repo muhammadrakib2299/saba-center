@@ -199,11 +199,17 @@ class Identity:
 class ServiceChatState:
     """What Telegram's own service chat (777000) holds for this account, right now.
 
-    Read when no code was found, so the miss can say *why*. The three cases need three
-    different responses from the operator and used to be one silent "nothing came":
+    Read when no code was found, so the miss can say *why*. The cases need different responses
+    from the operator and used to be one silent "nothing came":
 
-    * ``newest_age_s is None`` — the service chat is empty or unreadable. Telegram has never
-      written to this account. A login code was not delivered here.
+    * :attr:`unreadable` — **the read itself failed**. Nothing is known about this chat, and in
+      particular *nothing arrived* is not known. Its own state since §241's review: it was
+      folded into "``newest_age_s is None``" together with *empty*, and the caller that ends a
+      run early on silence therefore ended it on a dropped socket. These accounts dial through
+      a residential SOCKS5 exit and the 2026-09-02 condition — the DC reset mid-read — is
+      exactly how the read fails.
+    * ``newest_age_s is None`` and not unreadable — the service chat is **empty**. Telegram has
+      never written to this account. A login code was not delivered here.
     * a code, older than the freshness window — it **was** delivered, we called it stale. The
       operator can still try it; only they know when the buyer asked.
     * no code, but recent traffic — Telegram is talking to this account and is not sending
@@ -211,10 +217,18 @@ class ServiceChatState:
     """
 
     newest_age_s: int | None = None
-    """Age of the newest message in the service chat, in seconds. ``None`` when there is none."""
+    """Age of the newest message in the service chat, in seconds. ``None`` when there is none
+    **or when the chat could not be read** — :attr:`unreadable` is what tells those apart."""
     code_age_s: int | None = None
     """Age of the newest message that *looks like* a login code, if any."""
     messages_seen: int = 0
+    unreadable: bool = False
+    """Did the read fail? A gateway swallows what ``get_messages`` throws — a fresh account has
+    no such chat, and one unreachable read must not abort a verification — so the failure has
+    to arrive as a value or it arrives as a silence. **Nothing below may be read as evidence
+    when this is true.**"""
+    error: str = ""
+    """What went wrong, for the row and the log. Never a credential."""
 
 
 @dataclass(slots=True)

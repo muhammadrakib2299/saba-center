@@ -470,6 +470,13 @@ def close_country(
     right for a *Full* it published and wrong for a close the operator meant. ``closed_by``
     names the hand, and :func:`pricing._upsert` leaves that hand's rows alone.
 
+    **The buyer's own columns are not touched.** §242 wrote this close into ``last_full_at``,
+    ``reopen_after_at`` and ``note`` — the three the price sync owns — so closing a country
+    the buyer had published as a self-healing 24-hour Full made that Full permanent, and
+    :func:`pricing._upsert` would then refuse to delete the row for good. The operator's
+    close is ``closed_by``/``closed_at``/``closed_note`` and nothing else; whatever the buyer
+    last said stands beside it, untouched, and reappears on its own when the close is lifted.
+
     Idempotent: closing a closed country refreshes the note and the date and audits again.
     """
     buyer = get_buyer(session, key)
@@ -479,20 +486,19 @@ def close_country(
     words = (note or "").strip() or "closed by hand on the Prices page"
     row = session.get(CountryCapacity, (buyer.id, iso))
     if row is None:
+        # No buyer fact here at all: `last_full_at` stays null, which is what tells every
+        # reader this row is the operator's close and not a Full nobody published.
         row = CountryCapacity(
             buyer_id=buyer.id,
             country_iso=iso,
-            last_full_at=utcnow(),
+            last_full_at=None,
             reopen_after_at=None,
-            note=words,
-            closed_by=CountryCapacity.OPERATOR,
+            note=None,
         )
         session.add(row)
-    else:
-        row.last_full_at = utcnow()
-        row.reopen_after_at = None
-        row.note = words
-        row.closed_by = CountryCapacity.OPERATOR
+    row.closed_by = CountryCapacity.OPERATOR
+    row.closed_at = utcnow()
+    row.closed_note = words
     session.flush()
     audit.record(
         session,
@@ -507,17 +513,36 @@ def close_country(
 
 
 def open_country(session: Session, key: str, iso: str, *, actor: str = "operator") -> None:
-    """Lift a close — the operator's, or the sync's own *Full* if that is what stands (§242).
+    """Lift **the operator's own close**, and leave whatever the buyer said standing (§242).
 
-    Deleting the row is what the sync itself does when a list says *open*, so the two ways
-    of reopening leave the same nothing behind. Opening a country that is not closed is not
-    an error: the operator asked for a state, and that is the state.
+    It used to delete the row outright, on the reasoning that deleting is what the sync does
+    when a list says *open*. That is true of a row the sync owns and false of this one: the
+    buyer's published *Full* lives in the same row, so *Offer again* erased a Full the buyer's
+    list still carried — and `preflight`, `eligible`, `readiness` and `pricing.quotes_for` all
+    then read the country as open and walked numbers into it until a later sync happened to
+    write the row back, which `_supersedes` can hold off for longer than the hour it sounds.
+
+    So only the operator's three columns are cleared. The row goes when nothing is left in it
+    — no close, and no Full from the buyer — which leaves exactly the nothing the sync's own
+    reopen leaves. Opening a country that is not closed is not an error: the operator asked
+    for a state, and that is the state.
+
+    The country code is validated here as it is in :func:`close_country`. It was not, so a
+    typo'd iso — one this row is keyed on — answered ``200`` and did nothing at all.
     """
     buyer = get_buyer(session, key)
     iso = (iso or "").strip().lower()
+    if len(iso) != 2 or not iso.isalpha():
+        raise ValidationError(f"{iso!r} is not a two-letter country code.")
     row = session.get(CountryCapacity, (buyer.id, iso))
+    was_closed = row is not None and row.operator_closed
     if row is not None:
-        session.delete(row)
+        row.closed_by = None
+        row.closed_at = None
+        row.closed_note = None
+        if row.last_full_at is None:
+            # Nothing the buyer ever said is in this row; it existed only for the close.
+            session.delete(row)
         session.flush()
     audit.record(
         session,
@@ -525,7 +550,7 @@ def open_country(session: Session, key: str, iso: str, *, actor: str = "operator
         actor=actor,
         entity_type="buyer",
         entity_id=key,
-        after={"country_iso": iso, "was_closed": row is not None},
+        after={"country_iso": iso, "was_closed": was_closed},
     )
     log.info("buyer.country_opened", buyer=key, country=iso, actor=actor)
 

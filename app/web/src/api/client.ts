@@ -1283,6 +1283,10 @@ export type AccountSummary = {
   dial_code: string | null;
   twofa_present: boolean;
   twofa_password_stored: boolean;
+  /** The registrator saved this session at the cloud-password wall and never signed in
+   *  (§240). A password stands and **no reset can be asked for**, so the screen that offers
+   *  one reads this first. */
+  twofa_wall: boolean;
   proxy_id: number | null;
   proxy_health: string | null;
   import_id: number | null;
@@ -2299,6 +2303,9 @@ export type SellOverview = {
       buyer: string;
       price_cents: number | null;
       capacity: string;
+      /** `"operator"` when the operator shut this country for this buyer on the Prices page
+       *  (§242) — a `full` that no price refresh lifts. Null is the buyer's own Full. */
+      closed_by: string | null;
       price_age_seconds: number | null;
       active: boolean;
     }[];
@@ -2355,8 +2362,10 @@ export type SkippedAccount = {
   phone_masked: string;
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
-   *  `unknown_phone` · `not_sellable` · `already_offered` · `country_full` · `dead_exit`.
-   *  A `retry_tried` recovers exactly the `already_offered` ones. */
+   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_offered` ·
+   *  `country_full` · `country_closed` · `dead_exit`.
+   *  A `retry_tried` recovers exactly the `already_offered` ones; `country_closed` is the
+   *  operator's own close on the Prices page and only they lift it (§242). */
   kind: string;
 };
 

@@ -320,12 +320,10 @@ def preflight(
 
     if account.country_iso:
         capacity = session.get(CountryCapacity, (buyer.id, account.country_iso))
-        if capacity is not None and (
-            capacity.reopen_after_at is None or capacity.reopen_after_at > utcnow()
-        ):
+        if capacity is not None and capacity.shut(utcnow()):
             # The same verdict either way — `country_full` is not "spent" (**B6**) — and the
             # operator's own close says so in the operator's own words (§242).
-            if capacity.closed_by == CountryCapacity.OPERATOR:
+            if capacity.operator_closed:
                 return PreflightResult(
                     False,
                     Verdict.COUNTRY_FULL,
@@ -444,9 +442,10 @@ class SkipReason:
 
     kind: str
     """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_offered``
-    · ``country_full`` · ``dead_exit``. **B6**'s deliberate re-offer covers exactly
-    ``already_offered``; ``shared`` is a date, and the account goes on its own once it comes;
-    ``twofa_gap`` is the hourly sweep's to move (**D84**)."""
+    · ``country_full`` · ``country_closed`` · ``dead_exit``. **B6**'s deliberate re-offer
+    covers exactly ``already_offered``; ``shared`` is a date, and the account goes on its own
+    once it comes; ``twofa_gap`` is the hourly sweep's to move (**D84**); ``country_closed``
+    is the operator's own hand and only the operator lifts it (§242)."""
     text: str
 
     def __str__(self) -> str:  # so an f-string or a log line still reads as before
@@ -494,7 +493,7 @@ def eligible(
         for row in session.scalars(
             select(CountryCapacity).where(CountryCapacity.buyer_id == buyer.id)
         )
-        if row.reopen_after_at is None or row.reopen_after_at > now
+        if row.shut(now)
     }
     dead_exits = set(session.scalars(select(Proxy.id).where(Proxy.health == "dead")))
 
@@ -538,7 +537,7 @@ def eligible(
             )
         elif account.country_iso and account.country_iso in full:
             iso = account.country_iso.upper()
-            if full[account.country_iso].closed_by == CountryCapacity.OPERATOR:
+            if full[account.country_iso].operator_closed:
                 # The operator's own close (§242), in the operator's own words.
                 skipped.append(
                     (
@@ -711,6 +710,17 @@ class DialogueInterpreter:
         #: message in every chat was hours old throughout. Set here so the script skips the
         #: waits that follow and the row can say why (§241).
         self.code_never_came = False
+        #: The monotonic moment the buyer acknowledged the number — which is the moment a
+        #: login code could first have been sent.
+        #:
+        #: `code_never_came` asks *has Telegram written anything since the buyer asked*, and
+        #: the answer was measured as `attempt × wait`: only the time spent inside
+        #: `wait_for_login_code`. Everything between the buyer's acknowledgement and the first
+        #: listen is outside that — the buyer's own reply latency, the `await kind=code_requested`
+        #: step, the pre-loop `recent_login_code`, and a round trip per miss — 10 to 30 seconds
+        #: the window did not account for, while `SERVICE_CHAT_CLOCK_SLACK_S` is documented as
+        #: slack for *clock skew* and is not a budget for it. This is the honest mark.
+        self.acknowledged_at: float | None = None
         #: Did the buyer, in its own words, say it has the number?
         #:
         #: Set only by `_note_event`, so it is the buyer's **own markers** that answer —
@@ -736,6 +746,18 @@ class DialogueInterpreter:
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
 
+    def _acknowledge(self) -> None:
+        """The buyer has the number. Note when, once — the first word is the one that counts.
+
+        From here a login code can be on its way, so this is where the *has Telegram written
+        since the buyer asked* clock starts. Later acknowledgements (TG GET says *Account
+        received* after its own ``Send Code``) must not push the mark forward, or the window
+        shrinks back to the thing it was widened to stop being.
+        """
+        self.buyer_acknowledged = True
+        if self.acknowledged_at is None:
+            self.acknowledged_at = asyncio.get_running_loop().time()
+
     async def _telegram_wrote_since(self, seconds: int) -> bool:
         """Has Telegram written *anything* to this account's service chat in ``seconds``?
 
@@ -745,12 +767,33 @@ class DialogueInterpreter:
         number is what it looks like from here — and two more listens change nothing.
         A message that is *not* a code says the channel is open, and earns the other attempts.
 
-        A read that fails answers *yes*: a run must not give up on a code because the
-        explanation could not be read.
+        **A read that fails answers *yes*, and it took a state to make that true.** This
+        promised the same thing with ``except Exception: return True`` and nothing ever
+        reached it: the gateway swallowed everything ``get_messages`` throws, logged
+        `telegram.service_chat_unreadable` and returned an empty list, so a failed read
+        arrived here as ``newest_age_s is None`` — as *silence* — and returned ``False``. One
+        residential SOCKS5 exit resetting the DC mid-read (the 2026-09-02 condition the
+        comment at the call site cites) was enough to skip the other two attempts, break the
+        script, and write *the login code never reached this account's Telegram* on the row:
+        a claim about Telegram made from a failed read of our own socket. ``unreadable`` is
+        its own state now, and only *empty* means silence.
         """
         try:
             state = await self.account_client.service_chat_state()
-        except Exception:  # pragma: no cover - the fallback is the old behaviour
+        except Exception:  # pragma: no cover - a gateway that raises rather than reports
+            return True
+        if state.unreadable:
+            self._log(
+                "system",
+                "the account's own Telegram could not be read"
+                + (f" ({state.error})" if state.error else "")
+                + " — not deciding anything from that",
+            )
+            return True
+        if state.code_age_s is not None:
+            # A login code is sitting in the chat. Whatever the arithmetic says about the
+            # window, Telegram did write here, and *the code never came* is not a sentence
+            # this run may put on the row while the code is on screen.
             return True
         if state.newest_age_s is None:
             return False
@@ -814,10 +857,10 @@ class DialogueInterpreter:
         if expect_phone and event.phone and event.phone != expect_phone:
             return
         if event.kind is EventKind.CODE_REQUESTED:
-            self.buyer_acknowledged = True
+            self._acknowledge()
             self._stage(OfferStage.OTP_REQUESTED)
         elif event.kind is EventKind.RECEIVED:
-            self.buyer_acknowledged = True
+            self._acknowledge()
             self._stage(OfferStage.ACCOUNT_RECEIVED)
         elif event.kind in NO_CODE_IS_COMING and not self.no_code_is_coming:
             # Said once, in the transcript, so the operator reading the timeline afterwards
@@ -857,7 +900,25 @@ class DialogueInterpreter:
             # was handed over here, so the offer stays on the wait it was standing in until
             # `_offer_one` writes `done` a moment later, and a crash in between leaves a row
             # that says it was waiting rather than one that claims a hand-over.
-            if self.no_code_is_coming or self.code_never_came:
+            #
+            # **`code_never_came` is deliberately not here, and was.** This break justifies
+            # itself with *"nothing was handed over here"*, which is true of
+            # `no_code_is_coming` — the buyer's words, said *before* `submit_account` — and
+            # false of `code_never_came`, which is decided after the number is already in the
+            # buyer's hands. Taking it there skipped `await kind=received`, `sign_out_required`,
+            # `await_final` and `classify`, so the buyer's own verdict sixty seconds later
+            # ("already exists", "frozen", "deleted") was never read: §239's duplicate filing
+            # could not fire, `result.verdict` stayed UNKNOWN, and the reply landed instead
+            # inside the **next** account's await window, where `_note_event` judges a
+            # phone-less message as being about the offer in hand. A's verdict, filed
+            # against B.
+            #
+            # §241's saving is kept where it was measured. The two long `await`s are patient
+            # and `buyer_acknowledged` is already true, so they settle on their first poll
+            # instead of sitting out 120–180 seconds each; what is spent is `await_final`'s
+            # 45–60, and that one is the point — it is the window the buyer's verdict arrives
+            # in, and draining it here is what keeps the verdict on the account it is about.
+            if self.no_code_is_coming:
                 break
 
             if verb in ("send", "submit_account"):
@@ -1098,13 +1159,25 @@ class DialogueInterpreter:
                             )
                             break
                         # Nothing by push and nothing in the chat. Before spending another
-                        # attempt, ask whether Telegram has written *anything* here during the
-                        # time listened so far — the buyer's own wait, times the attempts made,
-                        # rather than a clock: the listen is what the buyer configured, and a
-                        # fake that answers at once must read the same as a real forty seconds.
-                        # When nothing has, the code is not coming this way, and the other
-                        # attempts would only buy the bot two more nags (§241).
+                        # attempt, ask whether Telegram has written *anything* here since the
+                        # buyer asked. When nothing has, the code is not coming this way, and
+                        # the other attempts would only buy the bot two more nags (§241).
+                        #
+                        # **The longer of the two readings.** `attempt × wait` is the buyer's
+                        # own configured listen and is the floor, so a fake that answers at
+                        # once still reads as a real forty seconds and the suite stays fast.
+                        # The monotonic mark is the truth when real time has run longer —
+                        # everything between the acknowledgement and here is outside the
+                        # arithmetic, and on a live run that is 10–30 seconds. Counting it out
+                        # is how a *new login* notice written 70 seconds ago read as silence,
+                        # and how a code delivered just outside `login_code_recent_seconds`
+                        # ended the run with the code sitting in the chat — the very
+                        # regression the *same two calls, same order* fix above was written
+                        # to prevent.
                         listened = attempt * wait
+                        if self.acknowledged_at is not None:
+                            since = asyncio.get_running_loop().time() - self.acknowledged_at
+                            listened = max(listened, int(since))
                         if not await self._telegram_wrote_since(listened):
                             self.code_never_came = True
                             self._log(
@@ -2731,6 +2804,13 @@ async def _offer_one(
                         note="buyer reported the country full during a run",
                     )
                 )
+            else:
+                # The buyer's half of an existing row, refreshed. It used to be left alone —
+                # so a country the operator had closed never recorded the buyer's own *full*
+                # at all, and lifting the close reopened a country the buyer had just refused.
+                existing.last_full_at = utcnow()
+                existing.reopen_after_at = utcnow() + timedelta(hours=24)
+                existing.note = "buyer reported the country full during a run"
 
         audit.record(
             session,
@@ -2765,7 +2845,10 @@ async def _offer_one(
         price_cents=result.price_cents,
         quoted_price_cents=result.quoted_price_cents
         or (handover.price_cents if handover else None),
-        detail=result.reason,
+        # The same sentence the row and `offer.error_detail` carry. It was `result.reason`
+        # here and `reason` there, so a run whose number never got its code reported
+        # *no marker matched* as its `stop_reason` while the row beside it said why (§241).
+        detail=reason,
         offer_id=offer_id,
         transcript=interpreter.transcript,
         sign_out_required=interpreter.sign_out_required or bool(requires_sign_out),

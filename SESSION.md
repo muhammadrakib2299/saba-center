@@ -20585,3 +20585,171 @@ re-dialled 43 with the operator's vault open — 7 sellable, 36 dead, as before,
 *36 dead*: `scan.rejected` counts pre-D69 quarantine rows and is always 0 now. Germany for
 TG-LioN is not shut — one click on Prices, the operator's call. The three `NEEDS_2FA` tests
 still model a sign-in shape the product never takes (§236's note stands).
+
+## §244 — The §239–§243 review, fixed · 2026-09-18
+
+**Asked:** the review filed on this date in [`docs/TODO.md`](docs/TODO.md) — fifteen findings
+across the five sections shipped on 2026-09-15 (`305430f`), five of them able to send a number
+somewhere wrong — plus the six smaller items under them. *"all need to fix."*
+
+**The shape of it.** Fifteen findings, three faults. Two of those faults are one mistake made
+twice: **a new fact was written into a column that already meant something else**, and in both
+cases the borrowed column's real owner could destroy the borrower, or be destroyed by it. So
+this session is mostly one migration and a good many readers taught to ask the right question.
+
+### The two facts that got columns of their own — migration `c3f7a1e94b26`
+
+**`accounts.twofa_wall`.** §240 read the registrator's *saved at the cloud-password wall* into
+`twofa_present`, because a password genuinely does stand on such a number. True, and the wrong
+place: `twofa_present AND twofa_password_enc IS NULL` **is** `cloud_password_gap`, and every
+consumer of the gap offers the seven-day reset — which is a request a *signed-in* session makes,
+and this one never was. Three consumers acted on it: the drawer drew the button
+(`AccountActions.tsx`); `queue_reset` refused only on SOLD, so a click enqueued a
+`reset_cloud_password` that comes back `AuthKeyUnregistered` and lands as a dead task (23 per
+import by §240's own figure); and `inventory.stats` counted the gap with no availability filter
+at all, which the dashboard renders as *N with a 2FA gap* — a number the operator reads as
+sellable stock at risk, inflated by every dead wall session for ever. The wall is its own column
+now, `cloud_password_gap` excludes it, `cloud_password_unreachable` is the fact that replaces it,
+and the readiness check has a third sentence instead of pointing at a button that cannot work.
+`twofa_present` itself is left exactly as it stands: Telegram's answer writes it (**D41**), and a
+migration cannot re-ask.
+
+**`country_capacity.closed_at` / `.closed_note`, and a nullable `last_full_at`.** §242 gave the
+operator's close a `closed_by` and left it writing `last_full_at`, `reopen_after_at` and `note` —
+the price sync's own three. Either write destroyed the other. `BuyerPriceList` renders the toggle
+on every row and a sync-published Full has `closed_by == null`, so its button reads *Don't offer*:
+one click took `close_country`'s else-branch, cleared the reopen date, and made a buyer's
+self-healing 24-hour Full **permanent** — after which `pricing._upsert` would refuse to delete the
+row for good. *Offer again* then ran `session.delete(row)` unconditionally and **erased the
+buyer's own Full** while their list still published it, so `preflight`, `eligible`, `readiness`
+and `pricing.quotes_for` all read the country as open and runs walked numbers into a full country
+until a later sync happened to re-create the row — which `_supersedes` can hold off for
+considerably longer than the hour it sounds. The two facts own different columns now, either may
+stand alone, both may stand at once, and `CountryCapacity.shut(now)` is the one predicate every
+reader asks. `open_country` clears only what the operator set, deletes the row only when nothing
+is left in it, and validates the ISO code — which it did not, so a typo'd iso answered `200` and
+did nothing.
+
+### The five that move stock
+
+1. **`selling.py` — a read that fails answers *no*, not *yes*.** `_telegram_wrote_since` promised
+   in its own docstring that an unreadable chat earns the other attempts and could never deliver
+   it: `telethon_gateway` swallowed everything `get_messages` throws, logged
+   `telegram.service_chat_unreadable` and returned `[]`, so a failed read arrived as
+   `newest_age_s is None` — as *silence* — and the function returned `False`. One residential
+   SOCKS5 exit resetting the DC mid-read, the exact 2026-09-02 condition the call site cites, was
+   enough to skip attempts 2 and 3, break the script, and write *the login code never reached this
+   account's Telegram* on the row and in `offer.error_detail`: a claim about Telegram made from a
+   failed read of our own socket. `ServiceChatState` carries `unreadable` and `error` now; the
+   gateway raises internally and every public method turns it into whatever *its* caller can act
+   on — `recent_login_code` still answers *no code*, which is the safe answer to that question.
+   `verification._explain_missing_code` gained the fourth sentence, and *empty or unreadable* —
+   one sentence for two opposite facts — is two sentences.
+2. **`importing.name_wall_sessions` — *Scan again* overruled Telegram, and nothing put it back.**
+   It wrote `account.twofa_present = True` unconditionally on every re-scan, where `verification`
+   declares itself the authority *in both directions* and `cloud_password` clears the flag after a
+   reset. A pre-§240 number that had verified alive with no cloud password was flipped by one
+   click, the route committed while the re-verify was still only queued, the hourly
+   `park_gap_rows` moved it to **2FA Waiting**, and `sweep` started a seven-day Telegram reset for
+   a password that does not exist. It writes `twofa_wall` now, idempotently, and excludes
+   `Availability.SOLD` — the same exclusion `schedule_scan` makes a hundred lines below, and
+   without which a sold row had its note rewritten and its `updated_at` bumped.
+3. **`sidecar.twofa_present` no longer ORs in the wall** — the column above.
+4. **`country_capacity`** — the column above.
+5. **`selling.py` — the script was abandoned *after* the hand-over.** `code_never_came` reused the
+   `no_code_is_coming` break, whose own comment justifies itself with *"Nothing was handed over
+   here"* — true of `no_code_is_coming`, which the buyer's words set **before** submission, and
+   false of `code_never_came`, which is decided after `submit_account`. Both shipped scripts place
+   `await kind=received`, `sign_out_required`, `await_final` and `classify` after `read_otp`, and
+   all were skipped: so the buyer's own verdict sixty seconds later was never read — §239's
+   same-commit duplicate filing silently did not fire — and the reply landed instead inside the
+   **next** account's await window, where `_note_event` explicitly judges a phone-less message as
+   being about the offer in hand. A's verdict, filed against B. The script runs on now. §241's
+   saving is kept where it was measured: `buyer_acknowledged` is already true, so the two long
+   patient `await`s settle on their first poll instead of sitting out 120–180 seconds each; what
+   is spent is `await_final`'s 45–60, and that one *is* the point — it is the window the verdict
+   arrives in.
+
+### The ten that mislead, and the six smaller ones
+
+6. **A close that fails says nothing.** The mutation declared only `onSuccess` and `main.tsx`
+   built the `QueryClient` with `defaultOptions.queries` and no `MutationCache`, so a 403 from
+   `buyers.manage`, a 409 or a dropped request left the button re-enabling and nothing else
+   happening — the operator believes DE is shut and the next run sends numbers there, which is the
+   outcome §242 exists to prevent. There is a `MutationCache` `onError` under every write on every
+   screen now (`components/mutationErrors.ts` bridges it to the toast, which lives inside the
+   provider the cache cannot reach), this mutation says it twice — a toast and a line that stays
+   on the row — and `disabled` is keyed to the row instead of greying out all ~240.
+7. **The Duplicate note named buyers the run can never try.** `buyers_left_for` filtered on
+   `Buyer.active`, a live price and *not spent*, and nothing else — no `CountryCapacity` (so
+   neither a run-reported full country nor §242's close removed a buyer), no freshness rule, no
+   `live_runs_enabled`, which is the very defect **D85** cites as its reason for reversing D73. It
+   reads `runnable_buyers_for` now, which asks what `_preflight` asks. And an empty list had four
+   meanings where the words gave three: *by hand only: …* is the fourth, and it is the one that
+   matters, because it names the thing Release cannot do and a hand sale can.
+8. **`pricing.quotes_for` was the fourth reader `closed_by` was never taught** — the one the
+   migration text named. `BuyerQuote.closed_by` carries it, `routing._blocked_reason` says
+   *closed by you*, and the matrix hands it on.
+9. **The wall was tested before the password we hold.** `_sidecar_twofa` checked `twofa_wall`
+   first, so a sidecar with a real `twoFA` *and* `twofa_state: session_dead` — plausible, this
+   vault holds nine distinct states — was labelled unrecoverable, previewed with the bad-tone
+   pill, and told the operator *"nothing here can recover them"* about a number that needs no
+   recovering. `Sidecar.twofa_wall` is false whenever a password is present.
+10. **The wall count was taken from a different table than *refused***, and asserted to be a
+    subset of it. It is counted off the accounts now, over the same rows, and says so *beside* the
+    refusals — three ordinary situations produce `walled > refused`. It is also counted off a
+    **column** rather than off a 61-character prose sentence, so rewording the note no longer
+    zeroes every historical figure with nothing failing.
+11. **The matrix cell printed FULL over the operator's own close.** One flag drove the strike and
+    the word; two flags now, and the word is *closed by you*.
+12. **§243's bug, one bucket over, on the same panel.** The exempt list was `QUARANTINED` alone,
+    so `LOCKED_2FA` rows still failed the `twofa` check and the blockers list read *N · cloud
+    password we do not hold — fix this first* three lines under a callout whose whole point is
+    that nothing needs clicking. `PARKED` exempts them; `HELD` joined `IN_FLIGHT`, where a number
+    a buyer is holding belongs.
+13. **Readiness said *closed by you* only when every buyer was closed** — so two buyers, one shut
+    by hand and one publishing Full, produced *every buyer listing it is full*: false about both,
+    and it hid the one the operator could act on.
+14. **The listen window forgot everything before the listen.** `attempt × wait` measures only the
+    time inside `wait_for_login_code`; the buyer's reply latency, the `await kind=code_requested`
+    step, the pre-loop `recent_login_code` and the per-miss round trips are 10–30 seconds outside
+    it, and `SERVICE_CHAT_CLOCK_SLACK_S` is documented as *clock skew* slack, not a budget for
+    overhead. A monotonic mark is taken at the acknowledgement and the window is the **longer** of
+    the two readings — so a fake that answers at once still reads as a real forty seconds and the
+    suite stays fast. Belt and braces beside it: a chat holding a login code is never called
+    silence, whatever the arithmetic says.
+15. **A sold duplicate stayed in the Duplicate tab.** `settle` wrote `availability = sold` and
+    never cleared `disposition`, which §239 now writes on every duplicate rather than only the
+    last buyer's — so the row showed as set-aside stock, the status cell read *duplicate*,
+    `by_disposition` double-counted it, and *Put back to sellable* was refused with *A sold account
+    is terminal*. A sale is not a fate.
+
+*The smaller six:* `name_wall_sessions` lost its redundant Account fetch and its full ImportItem
+materialisation; `WALL_NOTE` is no longer a count key; the price-list header counts closes apart
+from fulls, because only one of them lifts itself; `refuse_account`'s dedupe tests the whole note
+rather than its tail, which any other appender defeated, growing the note without bound across
+re-scan cycles; §241's reason reaches `OfferOutcome.detail`, so `stop_reason` stops saying *no
+marker matched*; and `country_closed` is in both skip-kind enumerations.
+
+**Files.** `app/server/infra/models.py` (both columns, `shut`/`buyer_full`/`operator_closed`,
+`cloud_password_gap`, `cloud_password_unreachable`) · `migrations/versions/c3f7a1e94b26_*.py` ·
+`domain/sidecar.py` · `domain/routing.py` · `infra/telegram/gateway.py`,
+`infra/telegram/telethon_gateway.py` · `services/selling.py`, `importing.py`, `buyers.py`,
+`pricing.py`, `readiness.py`, `outcomes.py`, `inventory.py`, `settlement.py`, `cloud_password.py`,
+`verification.py`, `consistency.py`, `notifications.py` · `api/schemas.py`,
+`api/routes/imports.py`, `api/routes/selling.py` · `web/src/main.tsx`,
+`components/mutationErrors.ts`, `components/toast.tsx`, `api/client.ts`,
+`features/prices/BuyerPriceList.tsx`, `features/prices/PricesPage.tsx`,
+`features/inventory/AccountActions.tsx`, `features/imports/ImportHistory.tsx`,
+`features/imports/vocabulary.tsx` · `docs/DATABASE.md`, `docs/API.md`, `docs/TODO.md`,
+`TODO-NOW.md`.
+
+**Tests** — new file `test_a_write_that_failed_says_so.py` (4). Added to existing files:
+`test_a_session_saved_at_the_password_wall_is_named.py` (+5),
+`test_a_code_that_never_comes_is_not_waited_for.py` (+3),
+`test_a_country_closed_for_a_buyer_is_not_offered.py` (+5),
+`test_a_number_that_did_not_sell_lands_where_the_buyer_put_it.py` (+2), `test_readiness.py` (+2),
+`test_a_missing_login_code_says_why.py` (+1), `test_p3_settlement.py` (+1). Rewritten to the
+corrected contract: the four §240 wall assertions, the §242 sync-reopen assertion, one in
+`test_p2_selling.py` (a `country_capacity` row now states the buyer's own date rather than
+inheriting a column default that no longer exists), and the *empty or unreadable* sentence.

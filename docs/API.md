@@ -554,7 +554,10 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  and did not hand it over) · `wall` (the registrator saved
                                  the session *at* the password wall and never signed in;
                                  it imports for the record and Telegram refuses it, §240)
-                                 · null — with `twofa_held`, `twofa_protected` and
+                                 · null. **`held` is tested first**: `twofa_state` records
+                                 where the session ended and is multi-valued, so a file with
+                                 a real password *and* `session_dead` is a held pair, not an
+                                 unrecoverable one — with `twofa_held`, `twofa_protected` and
                                  `twofa_wall` counted over the new pairs (§236, **D84**).
                                  A protected number spends about a week in 2FA Waiting
                                  after verification; the Review step says so first. Never
@@ -607,7 +610,11 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  duplicates, twofa_wall, done, verification_skipped}
                                  `twofa_wall` is how many of this delivery the registrator
                                  had saved at the cloud-password wall — never signed in —
-                                 which `GET /imports` also carries per row (§240).
+                                 which `GET /imports` also carries per row (§240). Counted
+                                 over the accounts this import admitted, **beside** `rejected`
+                                 rather than inside it: the wall is known at admission and a
+                                 refusal after the dial, so a wall session that verifies alive
+                                 is in the first and not the second.
                                  `outcomes.needs_2fa` is filed by **availability** since
                                  §236 — a `locked_2fa` row, or one waiting on its reset —
                                  whatever the dial answered: a signed-in session with a
@@ -727,7 +734,11 @@ POST   /buyers/{key}/countries/{iso}/close  {note?} → {buyer, country_iso, clo
                                      record, the pre-flight refuses with *you closed DE
                                      for this buyer*, and the hourly price sync cannot
                                      reopen it — only the call below does
-POST   /buyers/{key}/countries/{iso}/open   lifts the close (or the sync's own *Full*)
+POST   /buyers/{key}/countries/{iso}/open   lifts **your** close and leaves whatever the
+                                     buyer published standing: a *Full* on their own list is
+                                     theirs to take back, and deleting it here sent runs into
+                                     a full country. The row goes when neither side is left.
+                                     Refuses a code that is not two letters, as close does
 ```
 
 `live_runs_enabled` is on `PATCH /buyers/{key}` and nowhere else. It had no setter at all

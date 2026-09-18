@@ -33,7 +33,22 @@ from .pricing import DEFAULT_MAX_AGE
 
 #: An availability that is not `sellable` but is not a *fault* either — the account is
 #: mid-flight or deliberately held, and saying "not ready" about it would be noise.
-IN_FLIGHT = {Availability.OFFERED, Availability.SOLD}
+#:
+#: ``HELD`` is here because a buyer that acknowledged the number is holding it while the
+#: sign-out is owed: that is an offer in flight by any reading, and running it through the
+#: seven checks reported it as a *blocker* on the panel that is telling the operator to wait.
+IN_FLIGHT = {Availability.OFFERED, Availability.SOLD, Availability.HELD}
+
+#: Availabilities that are **parked**: out of the pool, and with work already under way or a
+#: fate recorded. Not ready, and not a work item either — which is the whole distinction §243
+#: drew for `quarantined` and then drew for that bucket alone.
+#:
+#: ``LOCKED_2FA`` is the one that was missed, on the same panel and one bucket over: the Health
+#: scan's own callout says *"25 carry a cloud password nobody here holds — in 2FA Waiting, with
+#: the reset queued"*, whose point is that **nothing needs clicking**, and three lines below it
+#: the blocker list said *25 · cloud password we do not hold — fix this first* about the very
+#: same rows. That is §243's complaint restated about work **D84** says is already running.
+PARKED = {Availability.QUARANTINED, Availability.LOCKED_2FA}
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +96,7 @@ def _full_pairs(session: Session, now) -> dict[tuple[int, str], str | None]:
     return {
         (row.buyer_id, row.country_iso): row.closed_by
         for row in session.scalars(select(CountryCapacity))
-        if row.reopen_after_at is None or row.reopen_after_at > now
+        if row.shut(now)
     }
 
 
@@ -236,18 +251,28 @@ def for_account(
     report.checks.append(Check("other_sessions", "Other sessions", sessions_ok, sessions_detail))
 
     # 4. R2: a cloud password we do not hold means the buyer cannot finish the sale.
-    gap = bool(account.twofa_present) and account.twofa_password_enc is None
-    report.checks.append(
-        Check(
-            "twofa",
-            "2FA",
-            not gap,
+    #
+    # Three answers, not two. A password we do not hold has a way out — the seven-day reset —
+    # and a session saved at the cloud-password wall does not: it was never signed in, so
+    # there is no session to ask with, and telling the operator to *reset it from the drawer*
+    # points at a button that has no effect (§240).
+    gap = account.cloud_password_gap
+    walled = account.cloud_password_unreachable
+    if gap:
+        twofa_detail = (
             "a cloud password is set and we do not hold it — reset it from the drawer; "
             "Telegram removes it after seven days"
-            if gap
-            else ("password stored" if account.twofa_present else "none set"),
         )
-    )
+    elif walled:
+        twofa_detail = (
+            "saved at the cloud-password wall — a password stands, this session was never "
+            "signed in, and nothing here can ask Telegram to remove it"
+        )
+    elif account.twofa_present:
+        twofa_detail = "password stored"
+    else:
+        twofa_detail = "none set"
+    report.checks.append(Check("twofa", "2FA", not (gap or walled), twofa_detail))
 
     # 5. Country — routing is per country, so an unresolved one can never be priced.
     iso = (account.country_iso or "").lower()
@@ -302,16 +327,31 @@ def for_account(
     elif listed:
         # The operator's own hand, named as such (§242): a country shut on the Prices page
         # reads *closed by you*, not *full*, because nothing but the operator reopens it.
+        #
+        # **Whenever any of them is theirs, not only when all of them are.** This branch is
+        # reached whenever no buyer is *live* for the country, which a published `Full` or a
+        # sync row reaches as easily as a close — so with two buyers pricing DE, one shut by
+        # the operator and one publishing Full, `len(shut) == len(listed)` failed and the
+        # drawer said *every buyer listing it is full*: false about both, and it hid the one
+        # of the two the operator can actually act on. `preflight` and `eligible` name their
+        # hand correctly for the same pair; this is the third reader saying the same thing.
         shut = [
             buyer.display_name
             for buyer, _row in listed
             if full.get((buyer.id, iso)) == CountryCapacity.OPERATOR
         ]
-        detail = (
-            "closed by you for " + ", ".join(shut)
-            if shut and len(shut) == len(listed)
-            else "every buyer listing it is full"
-        )
+        if shut and len(shut) == len(listed):
+            detail = "closed by you for " + ", ".join(shut)
+        elif shut:
+            detail = (
+                "closed by you for "
+                + ", ".join(shut)
+                + f"; the other {len(listed) - len(shut)} listing it "
+                + ("is" if len(listed) - len(shut) == 1 else "are")
+                + " full"
+            )
+        else:
+            detail = "every buyer listing it is full"
     else:
         detail = "no active buyer is listing this country"
     report.checks.append(Check("buyer", "A buyer wants it", bool(offers), detail))
@@ -377,12 +417,14 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
         if account.availability in IN_FLIGHT:
             out.in_flight += 1
             continue
-        if account.availability is Availability.QUARANTINED:
+        if account.availability in PARKED:
             # Set aside is not on the work list. Import #13's panel read *35 not verified yet —
             # fix this first* about thirty-five numbers Telegram had just verified and refused:
             # the `alive` check fails for a dead account, and the panel's word for that key is
             # *not verified yet*. Counted on its own so the total still adds up and the panel
-            # can say what it is (§243).
+            # can say what it is (§243) — and `PARKED`, not `QUARANTINED` alone, so the 2FA
+            # Waiting rows the callout above it calls *already under way* stop appearing in
+            # the list underneath as something to fix first.
             out.set_aside += 1
             continue
         report = for_account(session, account, prices=prices, full=full, spent=spent, now=now)

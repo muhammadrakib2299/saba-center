@@ -71,7 +71,12 @@ export function ActionRow({
   const sold = account.availability === "sold";
   const offered = account.availability === "offered";
   const others = account.other_sessions ?? 0;
-  const gap = account.twofa_present && !account.twofa_password_stored;
+  /* A password nobody here holds — and one that can actually be asked to go.
+     A session the registrator saved at the cloud-password wall was never signed in, so there
+     is no session to make the request with: the button enqueued a reset that came back
+     `AuthKeyUnregistered` and left a dead task, 23 per import (§240). It says so instead. */
+  const walled = account.twofa_wall && !account.twofa_password_stored;
+  const gap = account.twofa_present && !account.twofa_password_stored && !walled;
   const resetQueued = account.waiting_kind === "twofa_reset";
 
   return (
@@ -130,6 +135,15 @@ export function ActionRow({
           <Icon.Lock size={12} {...ICON} />
           Reset the cloud password
         </Button>
+      )}
+      {walled && !sold && (
+        <span
+          className="inline-flex items-center gap-1 rounded-[6px] border border-line px-1.5 py-1 text-[11px] text-faint"
+          title="The registrator saved this session at the cloud-password wall and never signed in. A reset is a request a signed-in session makes, so there is nothing here to make it with."
+        >
+          <Icon.Lock size={12} {...ICON} />
+          Password wall — no reset possible
+        </span>
       )}
       <Button
         size="sm"

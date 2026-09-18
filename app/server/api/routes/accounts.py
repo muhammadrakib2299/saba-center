@@ -332,7 +332,10 @@ def export_csv(
                 account.liveness.value,
                 safe(" ".join(p for p in (account.first_name, account.last_name) if p)),
                 safe(account.username or ""),
-                "set" if account.twofa_present else "",
+                # A password stands either way; the wall says it can never be asked to go.
+                ("wall" if account.twofa_wall else "set")
+                if account.twofa_present or account.twofa_wall
+                else "",
                 account.last_verified_at.isoformat() if account.last_verified_at else "",
                 account.verify_result or "",
                 health.get(account.proxy_id, "") if account.proxy_id else "",

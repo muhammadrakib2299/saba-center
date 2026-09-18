@@ -315,13 +315,16 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
           locked === 1 ? "is" : "are"
         } in 2FA Waiting with the reset queued.`
       : "";
-  // Refused, and known to be so before the dial: the registrator saved these at the
-  // cloud-password wall and never signed in (§240). Said with the refusal, so "Telegram
-  // refused 36" does not read as thirty-six sessions that died since the delivery.
+  // Known before the dial: the registrator saved these at the cloud-password wall and never
+  // signed in (§240). Said beside the refusal, so "Telegram refused 36" does not read as
+  // thirty-six sessions that died since the delivery — **and not as a subset of it**, which
+  // it was worded as and is not: this is counted over everything the delivery brought in,
+  // the refusal is counted after the dial, and a wall session that verifies alive is in the
+  // first and not the second.
   const walled = scan?.twofa_wall ?? 0;
   const atTheWall =
     walled > 0
-      ? ` ${walled} of ${walled === 1 ? "that was" : "those were"} saved at the cloud-password wall by the registrator — never signed in.`
+      ? ` ${walled} of the numbers this delivery brought in ${walled === 1 ? "was" : "were"} saved at the cloud-password wall by the registrator — never signed in.`
       : "";
 
   if (report && report.imported === 0 && report.found > 0) {

@@ -9,6 +9,44 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## Where this stands — 2026-09-18 — §244: the §239–§243 review is fixed, all fifteen
+
+`[x]` **All fifteen findings and all six smaller items are fixed.** The read stands as it was
+written — every `file:line` in it was true — and `SESSION.md` → *§244 — The §239–§243 review,
+fixed* is the finding-by-finding record. `docs/TODO.md` keeps the short version and the
+*checked and clean* list, so nobody re-spends that effort.
+
+`[!]` **A migration runs on the next start: `c3f7a1e94b26`.** It adds `accounts.twofa_wall`,
+adds `country_capacity.closed_at` / `closed_note`, makes `country_capacity.last_full_at`
+nullable, and moves any operator close already on the tree out of the buyer's three columns
+into its own. It **backfills `twofa_wall`** from the two places §240 already wrote the wall
+down — the import item's detail and the note line on the row — so the 23 in import #13 arrive
+named. It does **not** touch `twofa_present`: Telegram's answer writes that (**D41**), and a
+migration cannot re-ask. Rehearsal on a snapshot before the real start is worth the minute.
+
+`[x]` **The five that move stock, in one line each.** An unreadable service chat is its own
+state and no longer reads as *the code never came*; *Scan again* writes `twofa_wall` and never
+`twofa_present`, and skips sold rows; the password wall is its own column and no screen offers
+a reset against a session that never signed in; the buyer's Full and the operator's close own
+different columns, so neither write destroys the other; and `code_never_came` no longer takes
+the **pre**-hand-over break, so the buyer's late verdict is read against the number it is about
+rather than against the next one.
+
+`[x]` **The ten that mislead are fixed too** — including a `MutationCache` `onError` in
+`main.tsx`, which is a floor under *every* write on every screen, not just the one that was
+caught. Any mutation that declares no `onError` of its own now surfaces the server's own
+sentence in a toast instead of failing in silence.
+
+`[ ]` **Nothing is committed yet.** The tree carries the code, the tests, the migration,
+`SESSION.md` §244, `docs/TODO.md`, `docs/DATABASE.md`, `docs/API.md` and this block.
+
+`[!]` **Next start:** unlock the vault, let the migration run, then look at **Inventory → 2FA
+Waiting** and at any row that used to offer *Reset the cloud password* — a wall session now
+reads *Password wall — no reset possible* instead of drawing a button that could never work.
+Germany for TG-LioN on Prices is still the operator's call, and is still not switched on.
+
+---
+
 ## Where this stands — 2026-09-15, ~18:10 local, DESKTOP-1USL5GS — §239 · §240 · §241 · §242 · §243 committed and pushed
 
 **The app is stopped**, at the operator's request. It last ran on this tree (restarted 17:25,

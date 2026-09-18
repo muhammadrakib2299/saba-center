@@ -45,8 +45,9 @@ from ..domain.buyer_messages import BuyerEvent, EventKind
 from ..domain.states import AccountDisposition, AccountEventKind, Availability
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Buyer, BuyerCountryPrice, Offer
+from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Offer
 from . import audit, inventory
+from .pricing import DEFAULT_MAX_AGE
 
 log = get_logger("outcomes")
 
@@ -147,17 +148,73 @@ def priced_buyers_for(session: Session, account: Account) -> list[tuple[int, str
     ]
 
 
+def runnable_buyers_for(session: Session, account: Account) -> list[tuple[int, str]]:
+    """Of the buyers publishing a price for this country, the ones a **run could actually
+    try** right now.
+
+    :func:`priced_buyers_for` answers a question about the market — *who pays for this
+    country* — and that is not the question a *Release* click turns on. The Duplicate note it
+    fed named buyers no run could reach, which is the very defect **D85** cites as its reason
+    for reversing D73: on the operator's stock the "buyers left to try" were the two
+    hand-sale-only bots, so the number sat reading *2 buyers left to try*, was never tried,
+    and came round to the same buyer again.
+
+    So this asks what the run asks, in the run's own order:
+
+    * the buyer can be run at all — live runs on, a pinned peer, a settlement path and a
+      script. `_preflight` refuses each of these by name, and NewOne Receiver is every one of
+      them at once: `live_runs_enabled`, and a mini app with no dialogue (**D20**).
+    * the country is not shut for that buyer — the buyer's own *Full*, **or** the operator's
+      close (§242), which `buyers_left_for` could not see at all because it never read
+      `country_capacity`.
+    * the price is fresh enough to route on, the same `DEFAULT_MAX_AGE` `readiness.for_account`
+      applies three lines from where it names the best buyer.
+    """
+    if not account.country_iso:
+        return []
+    iso = account.country_iso
+    now = utcnow()
+    shut = {
+        row.buyer_id
+        for row in session.scalars(
+            select(CountryCapacity).where(CountryCapacity.country_iso == iso)
+        )
+        if row.shut(now)
+    }
+    fresh_since = now - DEFAULT_MAX_AGE
+    out: list[tuple[int, str]] = []
+    for buyer, price in session.execute(
+        select(Buyer, BuyerCountryPrice)
+        .join(BuyerCountryPrice, BuyerCountryPrice.buyer_id == Buyer.id)
+        .where(
+            Buyer.active.is_(True),
+            Buyer.live_runs_enabled.is_(True),
+            Buyer.supports_automated_settlement.is_(True),
+            Buyer.peer_id.is_not(None),
+            BuyerCountryPrice.country_iso == iso,
+            BuyerCountryPrice.delisted_at.is_(None),
+            BuyerCountryPrice.capacity != "full",
+        )
+    ).all():
+        if buyer.id in shut or not (buyer.dialogue or []):
+            continue
+        if price.observed_at < fresh_since:
+            continue
+        out.append((buyer.id, buyer.key))
+    return out
+
+
 def buyers_left_for(
     session: Session, account: Account, *, exclude_buyer_id: int | None = None
 ) -> list[str]:
-    """Which buyers could still be offered this number — active, publishing a price for its
-    country, not already spent on it.
+    """Which buyers a run could still be started for with this number — reachable, open for
+    its country, priced freshly enough to route on, and not already spent on it.
 
-    The same three questions the run's own pre-flight asks (**B6**, **B27**), asked here about
+    The same questions the run's own pre-flight asks (**B6**, **B27**, §242), asked here about
     *every* buyer rather than about the one in hand. An account with no country resolves to an
     empty list: nothing can be routed without one, so there is no next buyer to wait for.
     """
-    rows = priced_buyers_for(session, account)
+    rows = runnable_buyers_for(session, account)
     # Spent already: any offer of this number to that buyer that reached a verdict of its own.
     # `country_full` and `stopped` are not spent — the run never asked — which is the same
     # exception `_preflight` makes when it decides whether a number is still offerable.
@@ -178,22 +235,60 @@ def buyers_left_for(
 def duplicate_outcome(session: Session, account: Account, *, buyer_id: int) -> Outcome:
     """*Number already exists* — filed as **Duplicate** the moment a buyer says it (§239).
 
-    The words carry the one fact a release needs: which buyers pricing this country have not
-    been offered the number. :func:`buyers_left_for` answers that the way the run's own
-    pre-flight would (**B6**), and :func:`priced_buyers_for` keeps *nobody else prices it*
-    apart from *everybody has seen it* — opposite facts that both come back as an empty list.
-    Named by display name, because the note is read on the row and a key is not a name.
+    The words carry the one fact a release needs: which buyers a run could still be started
+    for with this number. Since §239 that note is the *only* information behind the Release
+    click, so it has to name buyers the run would actually accept — :func:`buyers_left_for`
+    asks what `_preflight` asks (**B6**, **B27**, §242) rather than merely who publishes a
+    price. Named by display name, because the note is read on the row and a key is not a name.
+
+    **Four answers, because an empty list has four meanings** and three of them used to come
+    back as *every buyer for this country has seen it*: nobody else prices the country at all;
+    everybody who does has been offered it; or somebody does, has not seen it, and cannot be
+    run right now — a country the operator closed, a buyer's *Full*, a price too old to route
+    on, a bot with no script. The last one is the one worth saying, because it is the one that
+    changes on its own.
     """
     left = buyers_left_for(session, account, exclude_buyer_id=buyer_id)
     if left:
         names = dict(
             session.execute(select(Buyer.key, Buyer.display_name).where(Buyer.key.in_(left))).all()
         )
-        words = "already sent — not yet: " + ", ".join(names.get(key, key) for key in left)
-    elif not any(other != buyer_id for other, _ in priced_buyers_for(session, account)):
+        return Outcome(
+            "already sent — not yet: " + ", ".join(names.get(key, key) for key in left),
+            Availability.QUARANTINED,
+            AccountDisposition.DUPLICATE,
+        )
+
+    others = [other for other, _ in priced_buyers_for(session, account) if other != buyer_id]
+    if not others:
         words = "already sent — nobody else prices this country"
     else:
-        words = "already sent — every buyer for this country has seen it"
+        spent = set(
+            session.scalars(
+                select(Offer.buyer_id).where(
+                    Offer.account_id == account.id,
+                    Offer.dry_run.is_(False),
+                    Offer.verdict.notin_(["country_full", "stopped"]),
+                )
+            ).all()
+        )
+        unspent = [other for other in others if other not in spent]
+        if not unspent:
+            words = "already sent — every buyer for this country has seen it"
+        else:
+            # Somebody prices it and has not seen it, and no run can reach them: live runs
+            # off, a mini app, no script, a country shut, a price too old to route on. That
+            # is not *every buyer has seen it*, and it is not *release it for a run* either —
+            # it is a hand sale, which is the one thing the operator can still do about it.
+            names = dict(
+                session.execute(
+                    select(Buyer.id, Buyer.display_name).where(Buyer.id.in_(unspent))
+                ).all()
+            )
+            words = "already sent — by hand only: " + ", ".join(
+                names.get(other, str(other))
+                for other in sorted(unspent, key=lambda i: names.get(i, ""))
+            )
     return Outcome(words, Availability.QUARANTINED, AccountDisposition.DUPLICATE)
 
 

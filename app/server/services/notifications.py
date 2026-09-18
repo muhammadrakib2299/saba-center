@@ -595,6 +595,8 @@ def collect(session: Session) -> list[dict]:
             Account.deleted_at.is_(None),
             Account.twofa_present.is_(True),
             Account.twofa_password_enc.is_(None),
+            # A wall session cannot take the reset this notice asks for (§240).
+            Account.twofa_wall.is_(False),
             Account.availability == Availability.SELLABLE,
         )
     )

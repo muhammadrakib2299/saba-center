@@ -438,6 +438,10 @@ def _upsert(
         report.unchanged += 1
         return
 
+    # The buyer's own three columns, written here and nowhere else. The operator's close
+    # shares the row and keeps its own (§242, corrected): neither side can overwrite the
+    # other, so a Full published over a closed country is recorded truthfully and reappears
+    # the moment the close is lifted.
     if quote.capacity is Capacity.FULL:
         report.full_countries.append(quote.country_iso)
         capacity_row = session.get(CountryCapacity, (buyer.id, quote.country_iso))
@@ -453,15 +457,19 @@ def _upsert(
             )
         else:
             capacity_row.last_full_at = now
-            # An operator's close has no reopen date, and keeps none (§242).
-            if capacity_row.closed_by != CountryCapacity.OPERATOR:
-                capacity_row.reopen_after_at = now + timedelta(hours=24)
+            capacity_row.reopen_after_at = now + timedelta(hours=24)
+            capacity_row.note = "published as Full in the price list"
     elif quote.capacity is Capacity.OPEN:
         # The list says it is open again; let the matrix offer it — unless the operator shut
-        # it, which the buyer's list has no say over (§242).
+        # it, which the buyer's list has no say over (§242). The buyer's half of the row is
+        # cleared either way, so lifting the close later does not resurrect a stale Full.
         capacity_row = session.get(CountryCapacity, (buyer.id, quote.country_iso))
-        if capacity_row is not None and capacity_row.closed_by != CountryCapacity.OPERATOR:
-            session.delete(capacity_row)
+        if capacity_row is not None:
+            capacity_row.last_full_at = None
+            capacity_row.reopen_after_at = None
+            capacity_row.note = None
+            if not capacity_row.operator_closed:
+                session.delete(capacity_row)
 
     if existing is None:
         session.add(
@@ -575,11 +583,16 @@ def quotes_for(
             select(BuyerCountryPrice).where(BuyerCountryPrice.country_iso.in_(countries))
         )
     }
-    full = {
-        (row.buyer_id, row.country_iso)
-        for row in session.scalars(select(CountryCapacity))
-        if row.reopen_after_at is None or row.reopen_after_at > now
-    }
+    # Buyer × country → who shut it: ``CountryCapacity.OPERATOR`` for the operator's hand,
+    # ``None`` for the buyer's own *Full*. **The fourth reader of `closed_by`**, and the one
+    # §242's own migration named and did not teach: it returned a bare set, so the price row
+    # said *not offered / closed by you* and the Sell overview said **Full** about the same
+    # buyer × country in the same second — and the operator, reading Full, refreshes prices
+    # to clear a Full the sync is now specifically forbidden from clearing.
+    shut: dict[tuple[int, str], str | None] = {}
+    for row in session.scalars(select(CountryCapacity)):
+        if row.shut(now):
+            shut[(row.buyer_id, row.country_iso)] = row.closed_by
 
     out: dict[str, list[BuyerQuote]] = {}
     for iso in countries:
@@ -590,13 +603,15 @@ def quotes_for(
             # it. Keeping the stale number would route stock to a buyer that has said no.
             if price is not None and price.delisted_at is not None:
                 price = None
-            capacity = Capacity.FULL if (buyer.id, iso) in full else Capacity.OPEN
+            pair = (buyer.id, iso)
+            capacity = Capacity.FULL if pair in shut else Capacity.OPEN
             age = int((now - price.observed_at).total_seconds()) if price else None
             row_quotes.append(
                 BuyerQuote(
                     buyer_key=buyer.key,
                     price_cents=price.price_cents if price else None,
                     capacity=capacity,
+                    closed_by=shut.get(pair),
                     price_age_seconds=age,
                     active=buyer.active,
                     live_runs_enabled=buyer.live_runs_enabled,
@@ -631,6 +646,9 @@ def matrix(session: Session, stock: dict[str, int]) -> dict:
                         "buyer": q.buyer_key,
                         "price_cents": q.price_cents,
                         "capacity": q.capacity.value,
+                        # So the overview can say *closed by you* where the Prices page does,
+                        # rather than printing the buyer's word over the operator's (§242).
+                        "closed_by": q.closed_by,
                         "price_age_seconds": q.price_age_seconds,
                         "active": q.active,
                     }

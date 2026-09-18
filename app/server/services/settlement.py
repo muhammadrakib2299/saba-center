@@ -548,6 +548,14 @@ async def settle(
         # The run parks an acknowledged account as *held* with "awaiting sign-out" while the
         # door is open; the sign-out just happened, and a sold row must not go on saying so.
         account.held_reason = None
+        # Nor may it go on carrying a *fate*. A fate is why a number was set aside, and this
+        # one sold — but the Duplicate tab (and the Status cell, and `by_disposition`) filter
+        # on `disposition`, not on `availability`, so a sold row kept showing as set-aside
+        # stock and offered *Put back to sellable*, which `set_availability` then refused
+        # with *"A sold account is terminal…"*. Since §239 files a duplicate on **every**
+        # buyer's word rather than only the last one's, every buyer that signs out on a
+        # duplicate reaches this line with one on the row.
+        account.disposition = None
         account.updated_at = utcnow()
 
         # Earlier attempts at this number with this buyer are over. A sign-out that failed

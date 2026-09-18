@@ -522,11 +522,19 @@ WALL_NOTE = "saved at the cloud-password wall — the registrator never signed i
 
 
 def _sidecar_twofa(sidecar: Sidecar) -> str | None:
-    """The sidecar's word on a cloud password, in the preview's four-valued vocabulary."""
-    if sidecar.twofa_wall:
-        return "wall"
+    """The sidecar's word on a cloud password, in the preview's four-valued vocabulary.
+
+    **The password we hold is asked about first.** ``twofa_state`` records where the
+    registrator left the session and is multi-valued — nine distinct values in this vault —
+    so a file carrying a real ``twoFA`` beside ``twofa_state: session_dead`` is a plain
+    ``held`` pair with a note about its session. Testing the wall first made ``held``
+    unreachable for it, previewed it with the bad-tone *password wall* pill and told the
+    operator nothing could recover a number that needs no recovering.
+    """
     if (sidecar.twofa or "").strip():
         return "held"
+    if sidecar.twofa_wall:
+        return "wall"
     if sidecar.twofa_protected:
         return "protected"
     return None
@@ -666,29 +674,61 @@ def _preview_one(
 # ------------------------------------------------------------ the health scan
 
 
-def name_wall_sessions(session: Session, import_id: int) -> int:
+def name_wall_sessions(
+    session: Session, import_id: int, *, accounts: list[Account] | None = None
+) -> int:
     """Say on the row what the registrator said in the file, for an import taken in before §240.
 
     A re-scan re-dials every account of the import. Before it does, each account's own
     sidecar in the vault is read once more, and a session the registrator saved at the
     cloud-password wall gets what today's import writes: the note line, first, above whatever
-    Telegram answered; the item's own detail, so the History row and the scan count it; and
-    the flag, because a password stands on the number. Idempotent — a row that already says
-    it is left alone — and total: an unreadable sidecar is skipped, never a reason to stop
-    the scan. Returns how many were named.
+    Telegram answered; the item's own detail; and ``twofa_wall``, which is the row's own word
+    for it. Idempotent in every write — a row that already says it is left alone — and total:
+    an unreadable sidecar is skipped, never a reason to stop the scan. Returns how many were
+    named.
+
+    **What it must not write is `twofa_present`.** That flag is Telegram's answer
+    (`verification` calls itself the authority *in both directions*, and `cloud_password`
+    clears it after a reset); §240 set it here unconditionally on every re-scan, so one click
+    of *Scan again* silently overruled both and could not be undone by either. A sellable
+    number that had verified alive with no cloud password was flipped, parked in **2FA
+    Waiting** by the hourly sweep, and given a seven-day reset for a password that does not
+    exist. The wall is a fact about the *file*, and it has a column of its own.
+
+    **Sold rows are left alone**, the same exclusion `schedule_scan` makes a hundred lines
+    below: a sold number is not this import's to re-annotate, and rewriting its note only
+    moved its `updated_at`.
 
     The vault copies a sidecar as it came, so this needs no passphrase; it is the same read
     the account drawer does.
+
+    ``accounts`` is the set `schedule_scan` is about to queue against, handed in so the same
+    rows are not selected twice in one pass; it is the same query when nothing is handed in.
     """
     vault = Vault(get_settings())
-    accounts = list(
-        session.scalars(
-            select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
+    if accounts is None:
+        accounts = list(
+            session.scalars(
+                select(Account).where(
+                    Account.import_id == import_id,
+                    Account.deleted_at.is_(None),
+                    Account.availability != Availability.SOLD,
+                )
+            )
         )
-    )
+    if not accounts:
+        return 0
+    # One query for the items, and only the phones this pass can actually touch: the largest
+    # import here is 276 accounts and every one of them was being materialised whichever way
+    # its sidecar read.
+    phones = [account.phone for account in accounts]
     items = {
         item.phone: item
-        for item in session.scalars(select(ImportItem).where(ImportItem.import_id == import_id))
+        for item in session.scalars(
+            select(ImportItem).where(
+                ImportItem.import_id == import_id, ImportItem.phone.in_(phones)
+            )
+        )
     }
     named = 0
     for account in accounts:
@@ -702,7 +742,9 @@ def name_wall_sessions(session: Session, import_id: int) -> int:
             line = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {WALL_NOTE}"
             account.notes = f"{line}\n{account.notes.strip()}" if account.notes else line
             account.updated_at = utcnow()
-        account.twofa_present = True
+        if not account.twofa_wall:
+            account.twofa_wall = True
+            account.updated_at = utcnow()
         item = items.get(account.phone)
         if item is not None and item.detail != WALL_NOTE:
             item.detail = WALL_NOTE
@@ -733,11 +775,6 @@ def schedule_scan(
     """
     from ..worker import enqueue
 
-    # A deliberate re-scan is also the repair path for an import taken in before §240: the
-    # registrator's own word on a session is read from the vault and written on the row,
-    # so the re-dial that follows lands under a note that says why.
-    wall_named = name_wall_sessions(session, import_id) if rerun else 0
-
     accounts = list(
         session.scalars(
             select(Account).where(
@@ -747,6 +784,11 @@ def schedule_scan(
             )
         )
     )
+    # A deliberate re-scan is also the repair path for an import taken in before §240: the
+    # registrator's own word on a session is read from the vault and written on the row,
+    # so the re-dial that follows lands under a note that says why. It is handed the rows
+    # this pass already holds rather than selecting the same set a second time.
+    wall_named = name_wall_sessions(session, import_id, accounts=accounts) if rerun else 0
     queued = 0
     if verify:
         for account in accounts:
@@ -972,12 +1014,16 @@ def scan_status(session: Session, import_id: int) -> dict:
         or 0
     )
     # Sessions the registrator saved at the cloud-password wall (§240). Counted from the
-    # import's own items rather than from the accounts, because Telegram's refusal files them
-    # `dead` beside the plain refusals and the row's disposition then cannot tell them apart.
+    # **accounts**, on the column that holds the fact — not by matching a 61-character prose
+    # sentence against `ImportItem.detail`, which made the wording of a note the key of a
+    # count: rewording it would have zeroed every historical figure with nothing failing, and
+    # a re-import that wrote a different detail already reported 0.
     twofa_wall = (
         session.scalar(
-            select(func.count(ImportItem.id)).where(
-                ImportItem.import_id == import_id, ImportItem.detail == WALL_NOTE
+            select(func.count(Account.id)).where(
+                Account.import_id == import_id,
+                Account.deleted_at.is_(None),
+                Account.twofa_wall.is_(True),
             )
         )
         or 0
@@ -1656,6 +1702,9 @@ class Importer:
             ),
             device_fingerprint=sidecar.device_fingerprint,
             twofa_present=sidecar.twofa_present,
+            # Its own fact, in its own column: a password stands, and this session can never
+            # ask for it to be removed because it was never signed in (§240, corrected).
+            twofa_wall=sidecar.twofa_wall,
             twofa_password_enc=secret_box.encrypt(
                 sidecar.twofa, table="accounts", column="twofa", row=phone
             ),

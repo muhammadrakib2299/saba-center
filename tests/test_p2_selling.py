@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.server.domain.classifier import Marker, classify, danger_report, rules_version
 from app.server.domain.states import Availability, Liveness, OfferState, Verdict
-from app.server.infra.db import session_scope
+from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import (
     Account,
     Buyer,
@@ -336,7 +336,14 @@ class TestPreflight:
     async def test_a_full_country_is_skipped_without_a_message(self, selling_world) -> None:
         with session_scope() as session:
             buyer = buyers_service.get_buyer(session, "tglion")
-            session.add(CountryCapacity(buyer_id=buyer.id, country_iso="es", note="full"))
+            # `last_full_at` is the buyer's own fact and is stated: since the operator's close
+            # got columns of its own, a row with none of the buyer's columns set is a row that
+            # exists only for a close, and it no longer carries a date by default.
+            session.add(
+                CountryCapacity(
+                    buyer_id=buyer.id, country_iso="es", last_full_at=utcnow(), note="full"
+                )
+            )
 
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 

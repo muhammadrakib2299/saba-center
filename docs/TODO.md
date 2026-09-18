@@ -14,9 +14,10 @@ the fault was reachable from a test. Nothing else in this file was touched.
 
 Last updated: **2026-09-18.** `ruff`, the format check, `tsc -b --force` and `npm run build`
 are clean. **60 migrations, head `c3f7a1e94b26`** — §244's, and the only one since §236's
-`e7b3c9d1a2f4` and §242's `b8e1d5c2f7a4`. The full-suite figure for §244 is in `SESSION.md` and
-in [`TODO-NOW.md`](../TODO-NOW.md); the run before it was 197 files, **2,065 passed · 5 skipped ·
-0 failed**, at §243.
+`e7b3c9d1a2f4` and §242's `b8e1d5c2f7a4`. **No full run was recorded after §244** (this line
+said one was); §256 ran the suite first thing on 2026-09-18, on `a56b185` as committed: 197
+files, **2,090 passed · 5 skipped · 1 failed** — a stale assertion, fixed there. The run before
+that was §243's, **2,065 passed**.
 
 **§231 — the queue stops lying about work it already has.** Three faults read off the running
 queue in four minutes: the cloud-password reset sorted *below* bulk clears and sat pending for

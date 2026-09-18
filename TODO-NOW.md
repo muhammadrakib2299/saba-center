@@ -9,6 +9,56 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## Where this stands — 2026-09-18, afternoon — the rest of the gap review, one by one
+
+*Asked:* "go to built one by one, and complete all task … then update session and md files then
+commit locally, just skip this task for now, we will built this page at end of this project
+Schedule Page, rest of task please complete all one by one." **Item 12 (the schedule page) is
+deferred to the end of the project, and the vault-lifetime decision goes with it.** Everything
+else left in *The UI gap review* is built here, in this order, one commit each, locally.
+
+Read against the code and this machine's database before anything was planned (counts only):
+
+* **Follow-up 4 (the drawer reserves on opening) was already fixed by §221** — `ManualSell.tsx`
+  reserves at the first committing step (`ensureReserved`). The audit counted the same 25
+  pre-fix openings §221 did. Closed with that evidence; nothing to build.
+* **Follow-up 6 (password resets as a policy) is already the policy.** Since §222 the hourly
+  `twofa_sweep` starts a reset for every locked account on its own, re-queues one whose task
+  died, and is switched by *Clear cloud passwords automatically*. All 5 hand resets on this
+  machine are dated 2026-09-14, the day before. Closed with that evidence.
+* **`sell_runs.sold` is written, but only while the run is alive.** Buyers credit hours later
+  (`reconciliation` sets the offer to `sold` then) and nothing recounts the run, so a run's row
+  keeps `0 sold` for ever. No screen reads it (the console and Dashboard read `booked`); the API
+  and `GET /state` do.
+* **Clearing is not per buyer on this machine.** 36 accounts cleared by hand; the ones that sold
+  went to all three buyers. Of 18 incomplete clears, 12 were the username fault fixed on 09-11
+  and 5 were Telegram's *frozen* refusal — which the clear never files, 3 of them after §224.
+* **The 86 accounts stuck at *unknown* here were all marked dead by hand**, never answered by
+  Telegram, all with credentials and an exit. A late *alive* already clears a hand-dead fate
+  (D69), so retrying them can only recover stock.
+
+`[x]` **0 · The gate owed since §243** — §256: the full suite on `a56b185`, before any code
+change, **2,090 passed · 5 skipped · 1 failed** (197 files, 35 min, app running). The failure was
+a stale assertion — `test_rescan_endpoint` never learned §240's `wall_named` — fixed; 25/25
+`[~]` **1 · A run's `sold` follows the buyer's later word** — recount on a late verdict, backfill
+`[ ]` **2 · No action a frozen or credential-less row cannot take** (items 9, 10) — and a clear
+that meets Telegram's *frozen* files the fate
+`[ ]` **3 · A price drop closes itself** (item 7) — on recovery; a short list on a whole one;
+reading the notice acknowledges what it stands for
+`[ ]` **4 · Unreachable accounts are retried by the app, and proposed once** (item 3)
+`[ ]` **5 · Clearing as a switch, not a chore** (item 5) — one installation-wide setting, off
+`[ ]` **6 · The import report stops saying *Refused 0* beside *36 dead*** (from §239–§243)
+`[ ]` **7 · The design-sync bundle rebuilt** over items 7–10, checks re-run (no upload: the
+Claude Design connection is down this session)
+`[ ]` **8 · The notes that were out of date** — this file's §244 block, `docs/TODO.md:17`,
+`docs/MANUAL-WORK.md` items 4 and 6
+`[ ]` **9 · The full suite again, every gate, and the record** — `SESSION.md`, `docs/TODO.md`
+
+`[!]` **Still the operator's:** the vault's lifetime (goes with the schedule page), and why 282
+dead accounts were set aside on 2026-09-15 on the other machine (MANUAL-WORK.md item 8).
+
+---
+
 ## Where this stands — 2026-09-18 — the UI gap review: twelve items, built one by one
 
 *Asked:* "Contrast improve, Typography normalize, Tooltip dependency, Keyboard accessibility
@@ -69,7 +119,10 @@ written — every `file:line` in it was true — and `SESSION.md` → *§244 —
 fixed* is the finding-by-finding record. `docs/TODO.md` keeps the short version and the
 *checked and clean* list, so nobody re-spends that effort.
 
-`[!]` **A migration runs on the next start: `c3f7a1e94b26`.** It adds `accounts.twofa_wall`,
+`[x]` **The migration ran** — `schema.upgraded revision=c3f7a1e94b26` at 2026-09-18 07:17:27Z
+(read in `run.logs` by §256). What it did, as written before it ran:
+
+**A migration runs on the next start: `c3f7a1e94b26`.** It adds `accounts.twofa_wall`,
 adds `country_capacity.closed_at` / `closed_note`, makes `country_capacity.last_full_at`
 nullable, and moves any operator close already on the tree out of the buyer's three columns
 into its own. It **backfills `twofa_wall`** from the two places §240 already wrote the wall
@@ -90,8 +143,8 @@ rather than against the next one.
 caught. Any mutation that declares no `onError` of its own now surfaces the server's own
 sentence in a toast instead of failing in silence.
 
-`[ ]` **Nothing is committed yet.** The tree carries the code, the tests, the migration,
-`SESSION.md` §244, `docs/TODO.md`, `docs/DATABASE.md`, `docs/API.md` and this block.
+`[x]` **Committed** as `4c7b6eb` (this line said *"nothing is committed yet"* until §256 read
+it against `git log`).
 
 `[!]` **Next start:** unlock the vault, let the migration run, then look at **Inventory → 2FA
 Waiting** and at any row that used to offer *Reset the cloud password* — a wall session now

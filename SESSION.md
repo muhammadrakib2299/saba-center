@@ -21269,3 +21269,46 @@ the schedule page, which will report "sold today" from the same place.
 
 **Verified.** Every figure was re-derived when two did not reconcile. The queries are in the
 document's appendix and return counts only. The docs-match tests pass.
+
+## §256 — The gate owed since §243, paid before anything else · 2026-09-18
+
+**Asked.** *"go to built one by one, and complete all task … just skip this task for now, we will
+built this page at end of this project Schedule Page."* The rest of *The UI gap review* is built
+in the sections after this one, one commit each. The schedule page (item 12) waits for the end of
+the project, and the vault-lifetime decision (`docs/MANUAL-WORK.md` item 2) goes with it.
+
+**First, the gate.** The last full run on record was §243's: 197 files, 2,065 passed. §244 then
+changed twelve server services and added a migration, and §245–§254 touched more than fifty web
+files, and the Python suite reads both (`test_docs_match_the_build` reads the documents; several
+tests read `.tsx` source). `docs/TODO.md` said the §244 figure was recorded in this file and in
+`TODO-NOW.md`. It was in neither. So the suite was run first, on `a56b185` exactly as committed,
+before a line of this session's code: `scripts/run_suite_chunked.py > run.suite.log`, seven groups,
+07:41 → 08:16 UTC, with the app running beside it on :8765.
+
+**2,090 passed · 5 skipped · 1 failed, 197 files.** The failure was a test describing the world
+before a change:
+
+* `test_p6_manual_sales_and_scan.py::test_rescan_endpoint` asserted the *Scan again* answer as
+  `{"verify_queued": 1, "proxy_check": 1}`. §240 (`305430f`) added `wall_named` to that answer
+  and documented it in `docs/API.md`; the assertion was never updated. The route has been
+  `response_model=dict` throughout, so the key reached the response from `305430f` on. The test
+  now asserts the whole documented answer. `test_p6_manual_sales_and_scan.py`: 25 passed.
+
+**The memory was not the reason the gate kept slipping.** This machine has 7.9 GB and was at
+0.5 GB free with the app, Chrome, VS Code and three Claude sessions running — but the commit limit
+is 21.4 GB (13.5 used), so the suite pages rather than dies, and the app itself is ~300 MB of it.
+The run did not need the app stopped.
+
+**Read before planning, and recorded so it is not re-spent** (counts only, `data/app.db` opened
+`mode=ro`):
+
+* **Follow-up 4 of the audit was already done.** *The hand-sale drawer reserves on opening* was
+  fixed by §221 on 2026-09-15 (`ManualSell.tsx` reserves at the first committing step,
+  `ensureReserved`). The audit's 25 openings are the same 25 pre-fix openings §221 counted.
+* **Follow-up 6 was already the policy.** Since §222 the hourly `twofa_sweep` starts a reset for
+  every locked account, re-queues one whose task died, and is switched by *Clear cloud passwords
+  automatically* (on by default). All five hand resets on this machine are dated 2026-09-14, the
+  day before §222.
+* **`TODO-NOW.md`'s §244 block was stale** — *"nothing is committed"* and *"a migration runs on
+  the next start"*: §244 is `4c7b6eb`, and `run.logs` has `schema.upgraded
+  revision=c3f7a1e94b26` at 07:17:27Z today.

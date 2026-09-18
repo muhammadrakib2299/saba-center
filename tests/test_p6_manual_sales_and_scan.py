@@ -225,7 +225,10 @@ def test_rescan_endpoint(gateway: FakeGateway, client: TestClient, tmp_path: Pat
     report = Importer().run(tmp_path / "d")
     _unlock(client)
     body = client.post(f"/api/v1/imports/{report.import_id}/rescan", headers=CSRF).json()
-    assert body == {"verify_queued": 1, "proxy_check": 1}
+    # The whole answer, as `docs/API.md` states it. `wall_named` joined it with §240 — how many
+    # sessions a re-scan found saved at the cloud-password wall — and this assertion still
+    # described the answer from before, so it failed on every full run from then on (§256).
+    assert body == {"verify_queued": 1, "proxy_check": 1, "wall_named": 0}
 
 
 # ------------------------------------------------------------ login codes

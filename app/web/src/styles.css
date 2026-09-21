@@ -73,6 +73,10 @@
   --color-bad: var(--c-bad);
   --color-bad-soft: var(--c-bad-soft);
   --color-bad-ink: var(--c-bad-ink);
+  /* A bad-toned border: the same mix the clock's cells use. `border-bad-line` was written in
+     four places with no colour behind it — Tailwind makes no rule for a name it does not know,
+     so each border fell back to the text colour, an ink outline since 2026-08-26 (§271). */
+  --color-bad-line: color-mix(in srgb, var(--c-bad) 40%, transparent);
   --color-info: var(--c-info);
   --color-info-soft: var(--c-info-soft);
   --color-neutral: var(--c-neutral);

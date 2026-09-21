@@ -520,7 +520,10 @@ export function Stat({
             {value}
           </p>
           {delta && delta.value !== 0 && (
-            <Tooltip tip={delta.label} focusable>
+            // A tab stop of its own only where the tile is not a button: a focusable thing
+            // inside a button is invalid HTML and a second stop for the same tile, and there
+            // the tile's own tip carries the comparison instead (below, §271).
+            <Tooltip tip={delta.label} focusable={!onClick}>
               <span
                 className={cx(
                   "flex items-center gap-0.5 text-xs font-semibold",
@@ -599,7 +602,12 @@ export function Stat({
         {body}
       </button>
     );
-    return hint ? <Tooltip tip={hint}>{button}</Tooltip> : button;
+    /* One tip for the one control: the comparison first, then what pressing it does. The tile's
+       hint used to be the only tip on the button while the ▲/▼ chip inside kept its own, and
+       focusing the chip opened the hint over it — so the keyboard could never read the
+       comparison at all (§271). */
+    const tip = [delta && delta.value !== 0 ? delta.label : null, hint].filter(Boolean).join("\n");
+    return tip ? <Tooltip tip={tip}>{button}</Tooltip> : button;
   }
   return (
     <div className={base} data-tour={tourId}>
@@ -932,13 +940,19 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
   offered: "accent",
   sold: "info",
   quarantined: "bad",
-  // The four fates a set-aside account can carry. They are dispositions, not availabilities,
-  // but a Pill drawn from one shares this map: frozen reads as recoverable (warn — TG-Lion's
-  // 7-day recovery), banned/dead as terminal (bad), deleted as gone (neutral).
+  // The fates a set-aside account can carry. They are dispositions, not availabilities, but a
+  // Pill drawn from one shares this map: frozen reads as recoverable (warn — TG-Lion's 7-day
+  // recovery), banned/dead as terminal (bad), deleted as gone (neutral), a duplicate as a
+  // number that is fine and already had (neutral), and *waiting* as the other half of the
+  // 2FA Waiting tab (warn, like `locked_2fa`) — it had no entry and stamped grey under an amber
+  // tab. Inventory's tab counts read this same map, so a count and the stamps it counts can
+  // no longer disagree (§271).
   frozen: "warn",
   banned: "bad",
   dead: "bad",
   deleted: "neutral",
+  duplicate: "neutral",
+  waiting: "warn",
 };
 
 /** What a state is called on screen, where the wire name would be misread.
@@ -1894,16 +1908,11 @@ export function SearchInput({
 
 /** Mutually exclusive choices, all visible. Better than a dropdown at five or fewer. */
 /** What a segment's count is about, when it is about something: stock that can go, a fate, a
- *  wait. The open segment inverts its count whatever the tone, so the pill reads as one piece. */
-export type SegmentTone = "good" | "warn" | "bad" | "info" | "neutral";
-
-const SEGMENT_COUNT: Record<SegmentTone, string> = {
-  good: "bg-good-soft text-good",
-  warn: "bg-warn-soft text-warn",
-  bad: "bg-bad-soft text-bad",
-  info: "bg-info-soft text-info",
-  neutral: "bg-neutral-soft text-neutral",
-};
+ *  wait. The open segment inverts its count whatever the tone, so the pill reads as one piece.
+ *
+ *  The same tones as a `Pill`, drawn by the same `toneClass`: a copy of five of the six had
+ *  been made for the counts, and the counts had drifted from the stamps they count (§271). */
+export type SegmentTone = Tone;
 
 export function Segmented<T extends string>({
   options,
@@ -1946,8 +1955,13 @@ export function Segmented<T extends string>({
      changing its width, the window resizing — and placed without a transition the first time,
      so a page does not open on a pill sliding in from the left edge. */
   const [thumb, setThumb] = useState<{ left: number; width: number; moved: boolean } | null>(null);
-  const open = useRef(current);
-  open.current = current;
+  /* The pill marks the open segment, and only an open one. When the value is none of these — a
+     filter this bar has no tab for (the Dashboard's 2FA slice, `?ready=true`, a tab whose count
+     fell to 0) — nothing is drawn: measured off `current`, which falls back to the first option
+     for the keyboard's sake, the pill sat on *Active Stock* over rows that were not its (§271). */
+  const chosen = options.some((option) => option.value === value) ? value : undefined;
+  const open = useRef(chosen);
+  open.current = chosen;
   const place = useCallback(() => {
     const button = open.current !== undefined ? buttons.current.get(open.current) : undefined;
     if (!button || !group.current) {
@@ -2018,7 +2032,7 @@ export function Segmented<T extends string>({
                     "rounded-full px-1.5 text-2xs font-semibold tabular-nums transition-colors duration-200",
                     active
                       ? "bg-[color-mix(in_srgb,var(--c-accent-ink)_18%,transparent)] text-accent-ink"
-                      : SEGMENT_COUNT[option.tone ?? "neutral"],
+                      : toneClass(option.tone ?? "neutral"),
                   )}
                 >
                   {option.count}

@@ -9,6 +9,33 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-09-21 — the §265–§270 review: all 32 findings fixed (§271), committed and pushed, **not yet built**
+
+*Asked:* "fix all buggs, errors, gaps, we found recently, after fix all must be update todo and
+sesiond md files". The review read `a9069d7..69e07b0` (§265–§270) and found **32 items**; every
+one is fixed in the working tree — `SESSION.md` → *§271* is the record, `docs/TODO.md` → *The
+§265–§270 review* the summary. Started 17:09 local (11:09 UTC). **The app is not running.**
+
+`[x]` **All 32 fixed** — 23 code and test files, 7 new tests (each watched red first), two docs updated
+(`UI-UX.md`, D90 in `DECISIONS.md`). Server half: a refused sale is no longer *booked*
+(`services/selling.booked_by_run`, read by the board, the console and the bell), and the ledger's
+*blocked* leaves out a sale verified by hand. No migration.
+`[x]` The targeted tests: the two Node readers (29), the 41 neighbouring files (**526 passed**),
+`tsc -b --force` clean, `ruff` and the format check clean.
+`[x]` The record: `SESSION.md` §271, `docs/TODO.md`, this file.
+
+**Next, in this order:**
+
+1. `[x]` **Committed and pushed** to `origin/main`, one commit for §271 (asked: *"push code"*).
+2. `[ ]` **`npm run build`** — close Chrome first (1.4 GB free with it open; the memory note).
+   Until then `dist` is §270's and a reload shows none of this.
+3. `[ ]` **Start the app** — the server half (booked, the ledger's buckets, the bell) needs it.
+4. `[ ]` **Watch live:** a tick and one Enter (nothing starts), a stopped run's stickers, a Sales
+   tile's tip on focus, the tab pill with no tab open.
+5. `[ ]` **The full suite** — still owed since §256. Stop the app, close Chrome, ~30 min.
+
+---
+
 ## 2026-09-18, night — paused at 20:59 local (14:59 UTC), everything committed and pushed
 
 **Paused at the operator's request** (*"update session and todo, then push code and then stop

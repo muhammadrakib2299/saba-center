@@ -22149,3 +22149,146 @@ stopped short of the receipt on its own smooth scroll; only an upward scroll let
 - The rest of the backlog, in the order the whole-project read recommended — the vault decision,
   the money fixes, the dead-stock report, the proxy-template fix, the security items — and the
   schedule page last, as the operator decided.
+
+## §271 — The §265–§270 review, and every finding fixed · 2026-09-21, DESKTOP-1USL5GS
+
+**Asked.** A `/code-review` of the session's six web commits (`a9069d7..69e07b0`) ran at max
+effort; the operator stopped it in its last step and then asked it to *continue*, so it was
+finished here from its own record. Then: *"fix all buggs, errors, gaps, we found recently, after
+fix all must be update todo and sesiond md files"*. The findings went into `docs/TODO.md` first
+(*The §265–§270 review*, 32 items, each with what *done* means) and were fixed in that order.
+Started 17:09 local (11:09 UTC). The app was not running; 1.4 GB free with Chrome open.
+
+**The review.** Ten finder angles over the diff — line by line, removed behaviour, cross-file,
+language pitfalls, wrappers, reuse, simplification, efficiency, altitude, and conventions (no
+`CLAUDE.md` applies anywhere) — and every candidate put to a verifier: **31 confirmed, 2
+plausible, 1 refuted**. The refuted one is the phone's *typing…* during the buyer's stages, which
+is the documented §270 design; startup recovery never leaves a run *paused*. A last sweep for what
+a first pass tends to miss — moved code that dropped a guard, setState during render, index keys,
+global regex state, the new tests' own setup — found nothing new.
+
+**Could start, or mis-say, a sale.**
+
+- **The sell tick (D90).** Enter ticked an unticked box *and* started a ticked one, so a double
+  press — or one Enter held long enough to auto-repeat — ticked and started an irreversible run;
+  and a preview that flickered a blocker remounted the box already ticked and focused, one Enter
+  from starting. Now Space ticks, Enter only starts, a repeat does nothing, and the tick is taken
+  back whenever the run stops being ready. *The account speaking* is the one the preview names:
+  left on *whichever the server picks*, that pick moves when the account starts another run.
+- **A refused sale was booked.** `booked_by_run` counted every sale on a run's offers, refused
+  ones included, while §270's console left them out of its count — so the console read *1 sold ·
+  $1.20 pending* over one $0.60 sale, and the bell, from its own copy of the query, said *1 booked
+  · 1 failed* about one account. It lives in `services/selling.py` now, beside `recount` (which has
+  said a refused sale earns nothing since §257), leaves refused sales out (**D62**), and the runs
+  routes, the console and the bell all read the one definition.
+- **`$X agreed` counted a blocked sale twice** once it was marked verified by hand: `verify_sale`
+  writes only `verified_at` (so *Back to waiting* can restore it), and `_blocked()` did not leave
+  verified sales out. The server's four buckets are disjoint now, and the tile reads
+  `blocked_count` as it is.
+- **The console's tally** counted a blocked account with a sale as sold *and* failed, and a
+  rehearsal as *N no sale*: each account is in one chip now, and *🧪 rehearsed* is its own.
+- **`chat.ts` misread real sentences**, each checked against `buyer_messages.py` and run under
+  Node. BOT - STAR's *cannot be confirmed because the bot session … removed* was a green **Paid**
+  (now *🚫 Refused — bot session gone*); TG GET's short *Cannot verify the number* was plain text
+  (a refusal now); TG-LioN's *Send Password [two-step]* read *Wants two-step removed* (it *asks*,
+  and goes on if it gets one — *Asks for the 2FA password*); TG GET's expiry read *Deleted*,
+  because its reason line quotes *deleted or withdrawn* (the expiry is read first now); a failed
+  read of the account's chat read *No code in the account's chat* — the conclusion §241 refuses
+  to draw (*Couldn't read the account's chat*); TG GET's ban lost its end time, masked as a phone
+  number and cut to the first line (a date is not a number now, and the bubble says *Banned until
+  2026-08-26 02:08:29 AM*); the rehearsal and *Note:* lines printed the whole number (masked).
+- **A verdict about the number before** lands in this one's wait — the run logs every reply it
+  hears, and only then asks whose number it names — and was drawn as this account's own *Paid* or
+  *Frozen*. `readMessage` takes the account's masked number now, and a line naming another says
+  so: *↪️ About 58414…567 — Paid $0.60*.
+- **The Note cell.** Telegram's verdict carries no date and sorted as the oldest line, so on any
+  row with two dated lines the reason it is *Dead* fell under *+N more*; it is dated by its place
+  now, as new as every line written above it. *Refused it as frozen* read *Sold before · $0.60*;
+  it reads *Frozen before · TG GET*.
+
+**The screen said the wrong thing, or stopped.**
+
+- **Confetti never ended.** Its reset timer belonged to the effect that spots a new sale, whose
+  cleanup ran on every 1.5s poll. It has its own effect now, and the confetti is keyed on the
+  sale, so each sale that lands gets its own.
+- **The phone stopped following** after an account switch — the browser's scroll clamp read as
+  the operator scrolling up — and when the typing dots went. Being at the bottom is checked first.
+- **A stopped run looked alive** — *⏳ Buyer's turn* / *💬 Talking*, and a stop pulsing for ever.
+  A run that has ended says *⏹️ Stopped here* or *⏹️ Not reached*.
+- **The tab pill sat on *Active Stock*** whenever the filter matched no tab. No pill is drawn
+  then, and the Dashboard's 2FA slice opens the *2FA Waiting* tab, the one tab that holds it
+  (**D59**).
+- ***Refused: None*, in green, when the summary failed.** Every tile reads *—* then, and *Sales*
+  says the figures could not be read.
+- **The ▲/▼ windows drifted** on a page left open. The window's start moves on with the page's
+  minute ticker; no query key carries it, so rows do not refetch because a minute passed, and each
+  fetch asks with the fresh start — react-query 5.102.2 hands every render's options to the query
+  (`queryObserver.js`: `this.#currentQuery.setOptions(this.options)`).
+- **The Waiting tile's *+N more* and the Refused tile's reasons counted one 200-row page.** The
+  count is the server's now, and the reasons say how many older ones the page did not reach.
+- **Note tags showed the UTC day** — a day early for anything written after 18:00 UTC here — and
+  so did *2FA reset →*, from the writer's `DD Mon HH:MMZ`. Both are the operator's day now.
+- **`clip()` cut an emoji or a flag in half**, and a lone surrogate draws as `�`. It cuts between
+  graphemes now (`Intl.Segmenter`), and there is one copy: `chat.ts` imports `notes.ts`'s, with
+  the `.ts` extension Node needs to run it in the test (`allowImportingTsExtensions` is on;
+  `noEmit` was already set).
+- **`border-bad-line` named no colour.** `--color-bad-line` is the mix the clock's cells already
+  use. The tick's card and the reason chips get their border, and the two older uses (the run's
+  error, the blockers box) have one for the first time since 2026-08-26.
+- **A tooltip taller than the window began above its top.** It starts at the edge, is capped at
+  the window's height and scrolls inside, and a scroll inside it no longer closes it.
+
+**Keyboard, touch and screen readers.**
+
+- **On a Sales tile the keyboard could never read the ▲/▼ comparison**: focusing the chip opened
+  the tile's hint over it. There is one tip on the tile now — the comparison, then what pressing it
+  does — the chip is no tab stop inside a button, and `Tooltip`'s focus handler claims the event
+  the way its pointer handler already did, so an outer trigger never opens over an inner one.
+- **On a touch screen**, a tip inside a button no longer toggles on a tap (`closest`, not
+  `matches`), so tapping a next-due row stopped opening and closing the table's slice.
+- **The console:** the road's stops were read out twice (`describes={false}`); the road is a
+  progress bar to a screen reader again, as the `Progress` it replaced was; *Mark as read* belongs
+  to its account (the facts are keyed); the hover no longer shows the raw `settlement:*` token.
+
+**Cost and duplication.**
+
+- **Tab counts** take their colour from the Status stamps' own map (`AVAILABILITY_TONE`, which
+  gains `waiting` and `duplicate`); five tabs had disagreed with their own rows. `SegmentTone` is
+  `Tone`, and *info* is the theme's violet in the console and the Note dots too.
+- **The live window bar** scales with a `transform` instead of starting a one-second `width`
+  transition every second on every waiting row, which laid out the table under it each frame.
+- **The Runs page's page-wide one-second ticker** re-rendered the whole board and the open console
+  every second. The one part of a card that moves, its *held at this step* clock (`HeldFor`),
+  asks the shared clock itself now, and only on a live card.
+- `maskNumber` drops the `+`, as `phones.mask` does; *Share* is `Progress`; *Composition* draws
+  `MiniStack` beside its legend, as Inventory does; the two Node-run tests share one runner,
+  `run_typescript`, in `conftest.py`.
+
+**Considered and left.** `chat.ts` re-reading what the server already parsed (the server stores
+no words for a bubble; the real fix is a field on the transcript line, not a second copy); the
+console's endless stripe and pulse animations (live runs only, and reduced motion stops them);
+`Countdown`'s unused `size`/`tone` options; the Phone's two refs that both track the offer; the
+next-due list re-sorting at most 200 rows each second.
+
+**Tests.** Watched red first: with the four server files set aside, the two new server tests
+failed; with the two readers set aside, the eight new or changed reader tests failed. Both went
+green with the fixes. Seven are new — `test_a_refused_sale_is_not_booked`,
+`test_a_blocked_sale_marked_verified_by_hand_is_counted_once`,
+`test_the_day_is_the_operators_day_not_utcs`, `test_telegrams_verdict_keeps_its_written_place`,
+`test_a_clipped_line_never_ends_in_half_a_character`, `test_a_date_is_not_a_phone_number` and
+`test_a_verdict_about_another_number_says_so` — plus ten real sentences in the chat reader's table
+and one in the note reader's. The **41 files** that touch the ledger, the runs' routes, the bell or
+the Dashboard, run in chunks of ten in the foreground: **526 passed**, none skipped or failed.
+`tsc -b --force` is clean (heap capped at 900 MB), and `ruff check` and `ruff format --check` are
+clean on every changed Python file.
+
+**Not done here, and why.**
+
+- **`npm run build`.** This laptop had 1.4 GB free with Chrome open, and the memory note says the
+  build needs Chrome closed — so `dist` still holds §270's build, and a reload shows none of this
+  until it is built.
+- **The server changes need the app started again** (it was not running) — the booked count, the
+  ledger's buckets and the bell.
+- **Nothing was seen live**, because the app was stopped. Worth watching when it runs: a tick and a
+  single Enter (nothing starts), a stopped run's stickers, a Sales tile's tip on focus.
+- **The full suite** — owed since §256, now with this on top. Stop the app, close Chrome.

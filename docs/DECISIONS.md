@@ -2775,6 +2775,13 @@ deleted, and that cannot be undone* — and **Start selling** is dead until it i
 is taken back whenever what it named changes: the buyer, the connected account speaking, the
 re-offer switch, or the set of numbers the preview will take. Space ticks it, Enter then starts.
 
+*§271 made the code say exactly that.* As first built, Enter ticked an unticked box as well as
+starting a ticked one, so a double press — or one Enter held long enough to repeat — ticked *and*
+started the run; and a tick outlived a preview that flickered a blocker, coming back ticked and
+focused. Now Enter never ticks, a key's repeat does nothing, the tick is also taken back whenever
+the run stops being ready, and *the account speaking* is the one the preview names, not only the
+one picked in the dialog.
+
 **Why the guard is not weaker where it counts.** The typed name was checked only in the browser.
 What the server enforces — and still does, unchanged — is **D48**'s first two acts: the buyer's
 own live-runs switch, and a single-use confirm token minted over exactly the numbers the preview

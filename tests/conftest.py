@@ -7,9 +7,13 @@ folders — it never writes to them, because the importer copies (B20).
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sqlite3
+import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -259,3 +263,51 @@ def safe_mode_off(monkeypatch) -> None:
     monkeypatch.setenv("TGSELL_SAFE_MODE", "false")
     config.reset_settings_cache()
     app_settings.reset_cache()
+
+
+# ------------------------------------------------ the browser's own TypeScript, under Node
+
+
+def node_for_typescript() -> list[str]:
+    """The command that runs a `.ts` file as it is — or a skip where Node cannot.
+
+    For the tests that hold the browser's pure readers to what the server writes
+    (`test_a_note_is_read_short`, `test_a_run_reads_like_a_chat`). Each carried a copy of its
+    own until §271.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is not installed here; the web build's own machine runs this")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
+    major, minor = (int(part) for part in version.lstrip("v").split(".")[:2])
+    if (major, minor) < (22, 6):
+        pytest.skip(f"Node {version} cannot run TypeScript; 22.6 or newer can")
+    # Type stripping is on by default from 23.6; before that it takes the flag.
+    return [node] if (major, minor) >= (23, 6) else [node, "--experimental-strip-types"]
+
+
+def run_typescript(
+    module: Path, call: str, payload: Any, tmp_path: Path, *, tz: str | None = None
+) -> Any:
+    """``call`` — a JavaScript expression over ``mod`` (the module) and ``input`` (``payload``,
+    as JSON) — evaluated under Node, and its value returned. ``tz`` pins the zone the clock
+    reads, for whatever turns a moment into a day."""
+    script = tmp_path / "run.mjs"
+    script.write_text(
+        "import { readFileSync } from 'node:fs';\n"
+        "const mod = await import(process.argv[2]);\n"
+        "const input = JSON.parse(readFileSync(0, 'utf-8'));\n"
+        f"process.stdout.write(JSON.stringify({call}));\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [*node_for_typescript(), str(script), module.as_uri()],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        env={**os.environ, "TZ": tz} if tz else None,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)

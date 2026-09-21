@@ -23,9 +23,6 @@ halves together:
 
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +39,7 @@ from app.server.services import (
     scrubbing,
     verification,
 )
+from tests.conftest import run_typescript
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTES_TS = ROOT / "app/web/src/components/notes.ts"
@@ -137,40 +135,15 @@ def _lines() -> dict[str, str | None]:
         "Handed over before: a sale of $0.00 is on the books from 2026-09-08. Imported again 2026-09-15.": "Sold before",
         "Handed over before: TG GET credited it on 2026-09-07 10:00Z; a sale of $0.60 is on the books from 2026-09-07. Imported again 2026-09-15.": "Sold before · TG GET paid",
         "Handed over before: TG GET refused it on 2026-09-07 10:00Z (🔓 : Rz12Db). Imported again 2026-09-15.": "Refused before · TG GET",
+        # §271: the importer's *refused it as frozen* read past as a sale whenever one stood by.
+        "Handed over before: TG GET refused it as frozen on 2026-09-07 10:00Z; a sale of $0.60 is on the books from 2026-09-07. Imported again 2026-09-15.": "Frozen before · TG GET",
     }
 
 
-def _node() -> list[str]:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("Node is not installed here; the web build's own machine runs this")
-    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
-    major, minor = (int(part) for part in version.lstrip("v").split(".")[:2])
-    if (major, minor) < (22, 6):
-        pytest.skip(f"Node {version} cannot run TypeScript; 22.6 or newer can")
-    # Type stripping is on by default from 23.6; before that it takes the flag.
-    return [node] if (major, minor) >= (23, 6) else [node, "--experimental-strip-types"]
-
-
-def _read(lines: list[str], tmp_path: Path) -> list[dict]:
-    script = tmp_path / "read.mjs"
-    script.write_text(
-        "import { readFileSync } from 'node:fs';\n"
-        "const mod = await import(process.argv[2]);\n"
-        "const lines = JSON.parse(readFileSync(0, 'utf-8'));\n"
-        "process.stdout.write(JSON.stringify(lines.map((line) => mod.readLine(line))));\n",
-        encoding="utf-8",
+def _read(lines: list[str], tmp_path: Path, *, tz: str | None = None) -> list[dict]:
+    return run_typescript(
+        NOTES_TS, "input.map((line) => mod.readLine(line))", lines, tmp_path, tz=tz
     )
-    done = subprocess.run(
-        [*_node(), str(script), NOTES_TS.as_uri()],
-        input=json.dumps(lines),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
 
 
 def test_every_line_the_app_writes_has_a_short_reading(tmp_path: Path) -> None:
@@ -202,6 +175,53 @@ def test_the_day_is_the_day_the_line_was_written(tmp_path: Path) -> None:
     )
     assert dated["day"] == "18 Sep"
     assert undated["day"] is None
+
+
+def test_the_day_is_the_operators_day_not_utcs(tmp_path: Path) -> None:
+    """§271. The stamps are UTC; every other date on the row is the operator's own. Read as
+    written, a line from 20:30Z carried the day before at UTC+6 — six hours of every day."""
+    late = [
+        f"2026-09-18 20:30Z — Import: {importing.WALL_NOTE}",
+        "2026-09-18 10:45Z — Cloud password: reset asked; Telegram completes 18 Sep 20:05Z",
+    ]
+    (wall, reset) = _read(late, tmp_path, tz="Asia/Dhaka")
+    assert wall["day"] == "19 Sep"
+    assert reset["short"] == "2FA reset → 19 Sep"
+    (wall, reset) = _read(late, tmp_path, tz="UTC")
+    assert wall["day"] == "18 Sep"
+    assert reset["short"] == "2FA reset → 18 Sep"
+
+
+def test_telegrams_verdict_keeps_its_written_place(tmp_path: Path) -> None:
+    """§271. The verdict is the line that says *why* a row is on the Dead tab, and it carries
+    no date. Sorted as the oldest of all, it fell under the cell's `+N more` on any row with
+    two dated lines — two 2FA lines and then the dead verification, say."""
+    note = "\n".join(
+        [
+            _cloud("found at verification; reset queued"),
+            _cloud(f"reset asked; Telegram completes {WHEN:%d %b %H:%M}Z"),
+            "Telegram answered dead: the auth key is not registered",
+        ]
+    )
+    shown = run_typescript(
+        NOTES_TS, "mod.readNote(input).map((line) => line.short)", note, tmp_path
+    )
+    assert shown[0] == "Dead · key revoked", shown
+
+
+def test_a_clipped_line_never_ends_in_half_a_character(tmp_path: Path) -> None:
+    """§271. A slice counts UTF-16 units: an emoji on the edge kept one half and drew as `�`,
+    and a flag — two characters that draw as one — could keep one of its two."""
+    cut = run_typescript(
+        NOTES_TS,
+        "input.map(([text, max]) => mod.clip(text, max))",
+        [["A" * 23 + "🎉🎉 tail", 24], ["pressed " + "🇹🇭" * 7 + " 0.20$", 17]],
+        tmp_path,
+    )
+    for text in cut:
+        assert "�" not in text
+        assert not any(0xD800 <= ord(ch) <= 0xDFFF for ch in text), repr(text)
+    assert cut[1] == "pressed 🇹🇭🇹🇭…", "a flag is two characters and one picture"
 
 
 #: The words each writer begins its line with, in the source that writes them — the half the

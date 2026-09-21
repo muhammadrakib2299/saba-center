@@ -640,28 +640,9 @@ def start_run(
     return TaskOut.model_validate(task)
 
 
-def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, int]]:
-    """``{run_id: (sales, cents)}`` — what each run actually handed over and booked.
-
-    One aggregate for the whole list rather than a query per row, and **one definition** of
-    the figure. The console used to compute this in the browser, from the offers it happened
-    to be holding, with a comment explaining why it could not use ``run.sold``; the Dashboard
-    never got the same treatment and printed ``0/1 sold`` over a sale. Two screens answering
-    one question have to answer it the same way, so the answer is computed here.
-    """
-    if not run_ids:
-        return {}
-    rows = session.execute(
-        select(
-            Offer.run_id,
-            func.count(Sale.id),
-            func.coalesce(func.sum(Sale.price_cents), 0),
-        )
-        .join(Sale, Sale.offer_id == Offer.id)
-        .where(Offer.run_id.in_(run_ids))
-        .group_by(Offer.run_id)
-    ).all()
-    return {int(run_id): (int(count), int(cents)) for run_id, count, cents in rows}
+#: What each run handed over and booked — defined once, in the service, where the bell reads it
+#: too (§271).
+booked_by_run = selling.booked_by_run
 
 
 def _newest_first():

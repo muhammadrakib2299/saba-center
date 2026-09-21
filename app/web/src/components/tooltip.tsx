@@ -155,15 +155,20 @@ export function Tooltip({
       if (node.current?.contains(target) || bubble.current?.contains(target)) return;
       hide();
     };
+    // A scroll *inside* the bubble is someone reading a tip too tall for the window (§271).
+    const onScroll = (event: Event) => {
+      if (bubble.current?.contains(event.target as Node)) return;
+      hide();
+    };
     window.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPress, true);
-    window.addEventListener("scroll", hide, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", hide);
     window.addEventListener("blur", hide);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onPress, true);
-      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", hide);
       window.removeEventListener("blur", hide);
       lastClosedAt = Date.now();
@@ -205,9 +210,12 @@ export function Tooltip({
       left = placed === "right" ? anchor.right + GAP : anchor.left - GAP - width;
       top = anchor.top + anchor.height / 2 - height / 2;
     }
+    // Clamped into the window with its *start* winning: a bubble taller than the window began
+    // above the top, where its first lines could not be reached, and any scroll closed it
+    // (§271). It is capped at the window's height now and scrolls inside itself.
     setAt({
-      top: Math.min(Math.max(EDGE, top), window.innerHeight - height - EDGE),
-      left: Math.min(Math.max(EDGE, left), window.innerWidth - width - EDGE),
+      top: Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE)),
+      left: Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE)),
     });
   }, [open, side, tip]);
 
@@ -268,7 +276,10 @@ export function Tooltip({
   };
   const onPointerDown = (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
-    if (event.pointerType === "touch" && !element.matches(INTERACTIVE)) {
+    // "A trigger that does nothing else" — and one *inside* a button does something else: the
+    // tap on a next-due row inside the Waiting tile opened the tip and the table's slice at
+    // once, and the second tap, to close the tip, closed the slice (§271).
+    if (event.pointerType === "touch" && !element.closest(INTERACTIVE)) {
       if (whenClipped && !cut()) return;
       if (open) hide();
       else show();
@@ -278,7 +289,12 @@ export function Tooltip({
     hide();
   };
   const onFocus = (event: FocusEvent) => {
+    // The same claim as `onPointerOver`'s, for the keyboard: focus reaches the innermost
+    // trigger first and then bubbles, and the outer one used to open over the inner (§271).
+    const native = event.nativeEvent as globalThis.FocusEvent & { tipClaimed?: boolean };
+    if (native.tipClaimed) return;
     if (whenClipped && !cut()) return;
+    native.tipClaimed = true;
     if ((event.target as HTMLElement).matches(":focus-visible")) show();
   };
 
@@ -314,7 +330,7 @@ export function Tooltip({
           <div
             ref={bubble}
             aria-hidden="true"
-            className="pop tip-in fixed z-[110] max-w-[320px] whitespace-pre-line px-2.5 py-1.5 text-sm leading-snug text-ink"
+            className="pop tip-in fixed z-[110] max-h-[calc(100vh-16px)] max-w-[320px] overflow-y-auto whitespace-pre-line px-2.5 py-1.5 text-sm leading-snug text-ink"
             // Measured before it is placed: hidden for that one frame, never display:none.
             style={{ top: at?.top ?? 0, left: at?.left ?? 0, visibility: at ? "visible" : "hidden" }}
             onPointerEnter={clear}

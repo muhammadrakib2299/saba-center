@@ -13,22 +13,19 @@ and **the login code is never drawn as digits** (**D44**), even from a line that
 
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from tests.conftest import run_typescript
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAT_TS = ROOT / "app/web/src/features/inventory/chat.ts"
 
 #: (direction, what was written, the kind it must read as, the words it must say)
 LINES = [
-    # what we send
+    # what we send — masked the way the list beside it masks (the server's `phones.mask`)
     ("out", "/sell", "command", "/sell"),
     ("out", "/start", "command", "/start"),
-    ("out", "+66951234567", "number", "+66951…567"),
+    ("out", "+66951234567", "number", "66951…567"),
     ("out", "«login code»", "code", "Login code"),
     # TG-LioN
     ("in", "Send phone number ⌕ Prices", "ask-number", "Send a number"),
@@ -67,9 +64,40 @@ LINES = [
         "text",
         "Wants two-step removed",
     ),
+    # §271 — four real sentences the first cut read as something they are not
+    ("in", "[⚠️]-Send Password [two-step]", "text", "Asks for the 2FA password"),
+    (
+        "in",
+        "⚠️ Number verification expired.. \n- Number: +380964802015\n"
+        "- Nothing was added to your balance..\n- Reason: Number deleted or withdrawn..",
+        "refusal",
+        "Expired — nothing added",
+    ),
+    ("in", "❗ Cannot verify the number +5581985014584", "refusal", "Refused — could not verify"),
+    (
+        "in",
+        "❗ Cannot verify the account with number +447507346261, you have an active session "
+        "you haven't logged out from. Please wait 24 hours to verify the number ⏰•",
+        "text",
+        "Another device is on it — 24h",
+    ),
+    (
+        "in",
+        "📵 | You are banned due to too many incorrect code requests!\n"
+        "Your ban will end in : 2026-08-26 02:08:29 AM",
+        "text",
+        "Banned until 2026-08-26 02:08:29 AM",
+    ),
     # BOT - STAR
     ("in", "⚠️ ⚠️ Error, the number is already registered.", "duplicate", "Already has this number"),
     ("in", "🎉 Congratulations, number +66951234567 confirmed", "paid", "Paid"),
+    (
+        "in",
+        "❕ The account cannot be confirmed because the bot session with the number has been "
+        "removed +584248888865!",
+        "refusal",
+        "Refused — bot session gone",
+    ),
     # the run's own notes
     (
         "system",
@@ -108,6 +136,24 @@ LINES = [
         "text",
         "Couldn't sign in to the account",
     ),
+    # §271: a read that failed is not an empty chat (§241), in either of the server's sentences
+    (
+        "system",
+        "the account's own Telegram could not be read (ConnectionError: 0 bytes read) — not "
+        "deciding anything from that",
+        "text",
+        "Couldn't read the account's chat",
+    ),
+    (
+        "system",
+        "Telegram's service chat for this account could not be read (ConnectionError), so nothing "
+        "is known about what arrived. Check the account's exit and try again.",
+        "text",
+        "Couldn't read the account's chat",
+    ),
+    # §271: both carry the whole number, and both were drawn with it
+    ("system", "dry run — would submit +66951234567, and did not", "text", None),
+    ("system", "Note: 🇬🇧 Account +447123456789 received!", "text", None),
 ]
 
 RECEIPTS = [
@@ -126,43 +172,18 @@ RECEIPTS = [
 ]
 
 
-def _node() -> list[str]:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("Node is not installed here; the web build's own machine runs this")
-    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
-    major, minor = (int(part) for part in version.lstrip("v").split(".")[:2])
-    if (major, minor) < (22, 6):
-        pytest.skip(f"Node {version} cannot run TypeScript; 22.6 or newer can")
-    return [node] if (major, minor) >= (23, 6) else [node, "--experimental-strip-types"]
-
-
 def _read(entries: list[dict], tmp_path: Path) -> list[dict]:
-    script = tmp_path / "read.mjs"
-    script.write_text(
-        "import { readFileSync } from 'node:fs';\n"
-        "const mod = await import(process.argv[2]);\n"
-        "const entries = JSON.parse(readFileSync(0, 'utf-8'));\n"
-        "process.stdout.write(JSON.stringify(entries.map((e) => mod.readMessage(e))));\n",
-        encoding="utf-8",
-    )
-    done = subprocess.run(
-        [*_node(), str(script), CHAT_TS.as_uri()],
-        input=json.dumps(entries),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
+    """`own` on an entry is the account's number as the list masks it, for the reader to tell
+    a line about it from a line about another."""
+    return run_typescript(CHAT_TS, "input.map((e) => mod.readMessage(e, e.own))", entries, tmp_path)
 
 
 def test_each_line_reads_as_what_it_is(tmp_path: Path) -> None:
     read = _read([{"direction": d, "text": t} for d, t, _, _ in LINES], tmp_path)
     for (direction, text, kind, words), got in zip(LINES, read, strict=True):
         assert got["kind"] == kind, (text, got)
-        assert got["text"] == words, (text, got["text"])
+        if words is not None:
+            assert got["text"] == words, (text, got["text"])
         side = {"out": "out", "in": "in", "system": "note"}[direction]
         assert got["side"] == side
 
@@ -176,12 +197,48 @@ def test_a_receipt_says_the_money_and_the_wait(tmp_path: Path) -> None:
 
 
 def test_no_number_is_drawn_whole(tmp_path: Path) -> None:
-    """The list beside the chat masks every number; the chat and its hovers must not undo it."""
-    read = _read([{"direction": d, "text": t} for d, t, _, _ in LINES], tmp_path)
-    for got in read:
+    """The list beside the chat masks every number; the chat and its hovers must not undo it —
+    the receipts and the app's own notes included, which the first cut never fed it (§271)."""
+    entries = [{"direction": d, "text": t} for d, t, _, _ in LINES]
+    entries += [{"direction": "in", "text": text} for text, _, _ in RECEIPTS]
+    for got in _read(entries, tmp_path):
         for shown in (got["text"], got["original"]):
-            assert "951234567" not in shown and "4141234567" not in shown
-            assert "7123456789" not in shown
+            assert "951234567" not in shown and "4141234567" not in shown, shown
+            assert "7123456789" not in shown and "8888865" not in shown, shown
+
+
+def test_a_date_is_not_a_phone_number(tmp_path: Path) -> None:
+    """§271. TG GET's ban says until when on its second line; `2026-08-26 02:08:29` is ten
+    digits with dashes between them, and the mask took it for a number — in the hover as well,
+    so the one fact worth keeping was unreadable anywhere in the console."""
+    ban = (
+        "📵 | You are banned due to too many incorrect code requests!\n"
+        "Your ban will end in : 2026-08-26 02:08:29 AM"
+    )
+    (got,) = _read([{"direction": "in", "text": ban}], tmp_path)
+    assert "2026-08-26 02:08:29" in got["text"]
+    assert "2026-08-26 02:08:29" in got["original"]
+
+
+def test_a_verdict_about_another_number_says_so(tmp_path: Path) -> None:
+    """§271. The run logs every reply it hears into the transcript of the account it is on, and
+    only then asks whose number the reply names — so TG-LioN's verdict on the number before
+    lands in this one's wait. Drawn as this account's own green *Paid* or red *Frozen*, it
+    contradicted the sticker beside it."""
+    own = "66951…567"
+    about_this, about_that, frozen_that = _read(
+        [
+            {"direction": "in", "text": "🎉 Congrats +66951234567 Add 0.60$", "own": own},
+            {"direction": "in", "text": "🎉 Congrats +584141234567 Add 0.60$", "own": own},
+            {"direction": "in", "text": "❄️ Freeze +584141234567 No Add", "own": own},
+        ],
+        tmp_path,
+    )
+    assert (about_this["kind"], about_this["text"]) == ("paid", "Paid $0.60")
+    for other in (about_that, frozen_that):
+        assert other["kind"] == "text" and other["tone"] == "neutral", other
+        assert other["about"] == "58414…567"
+        assert other["text"].startswith("About 58414…567"), other["text"]
 
 
 def test_the_login_code_is_never_drawn_as_digits(tmp_path: Path) -> None:

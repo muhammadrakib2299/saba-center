@@ -38,7 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
-import { Composition, NextDue, Reasons, Share, change, periodWords } from "./tiles";
+import { Composition, NextDue, Reasons, change, periodWords } from "./tiles";
 import {
   Button,
   CountryCell,
@@ -54,6 +54,7 @@ import {
   PageHeader,
   Panel,
   PhoneCell,
+  Progress,
   RelativeTime,
   Segmented,
   dayLabel,
@@ -200,7 +201,16 @@ export function SalesPage() {
     onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
   });
   const days = Number(range);
-  const from = useMemo(() => new Date(Date.now() - days * DAY_MS).toISOString(), [days]);
+  /* The window's start moves on with the page's minute ticker. Fixed at the first render, the
+     window grew for as long as the page stayed open while the period before it stayed exactly
+     `days` long, and the ▲/▼ compared a day and a half with a day (§271). No query key carries
+     it — each fetch (an event, a focus, a verify) asks with the minute's start, the window and
+     the one before it alike — so rows on screen do not refetch because a minute passed. */
+  const minute = Math.floor(Date.now() / 60_000);
+  const from = useMemo(
+    () => new Date(minute * 60_000 - days * DAY_MS).toISOString(),
+    [days, minute],
+  );
 
   // One page, and the server does the narrowing.
   //
@@ -329,13 +339,15 @@ export function SalesPage() {
     enabled: (summary.data?.rejected_count ?? 0) > 0,
   });
   const s = summary.data;
+  /** The figures could not be read. A tile says so rather than a zero — *Refused: None*, in
+   *  green, was good news about something nobody knew (§271). */
+  const unread = !s && summary.isError;
   const before = period ? previous.data : undefined;
   const verifiedCents = (s?.verified_cents ?? 0) + (s?.adjustments_cents ?? 0);
-  // Blocked is counted by the server apart from waiting, and may overlap a later credit — so
-  // the bar takes it as what is left once the three verdicts are counted, and never twice.
-  const blockedOnly = s
-    ? Math.max(0, s.count - s.verified_count - s.pending_count - s.rejected_count)
-    : 0;
+  // The server's four buckets are disjoint: verified, waiting, blocked on our sign-out, refused.
+  // Blocked used to keep a sale the operator had since marked verified, so the agreed total
+  // counted that sale twice (§271); the server leaves it out of *blocked* now.
+  const blockedOnly = s?.blocked_count ?? 0;
   const agreedCents = verifiedCents + (s?.pending_cents ?? 0) + (s?.blocked_cents ?? 0);
   const pricedVerified = (s?.verified_count ?? 0) - (s?.unpriced_verified_count ?? 0);
   const average = pricedVerified > 0 ? Math.round((s?.verified_cents ?? 0) / pricedVerified) : null;
@@ -745,7 +757,7 @@ export function SalesPage() {
           <Grid cols={4}>
             <Stat
               label="Sales"
-              value={s?.count ?? 0}
+              value={unread ? "—" : (s?.count ?? 0)}
               icon={<Icon.Sales size={13} {...ICON} />}
               loading={summary.isLoading}
               onClick={() => openSlice("all")}
@@ -766,7 +778,9 @@ export function SalesPage() {
                   ? `${money(agreedCents)} agreed${
                       s.unpriced_count ? ` · ${s.unpriced_count} name no amount` : ""
                     }`
-                  : undefined
+                  : unread
+                    ? "the figures could not be read — the panel below says why"
+                    : undefined
               }
               chart={
                 s && s.count > 0 ? (
@@ -788,7 +802,7 @@ export function SalesPage() {
                 verified figure because a correction is only ever made against money counted. */}
             <Stat
               label="Verified"
-              value={money(verifiedCents)}
+              value={unread ? "—" : money(verifiedCents)}
               tone="good"
               icon={<Icon.Money size={13} {...ICON} />}
               loading={summary.isLoading}
@@ -820,7 +834,7 @@ export function SalesPage() {
               chart={
                 s && s.count > 0 ? (
                   <div className="space-y-1">
-                    <Share part={s.verified_count} whole={s.count} />
+                    <Progress value={s.verified_count} max={s.count} tone="good" />
                     {average !== null && (
                       <p className="text-xs text-muted">
                         <span className="font-mono tabular-nums text-ink">{money(average)}</span> a
@@ -836,7 +850,7 @@ export function SalesPage() {
                 Blocked is its own bucket: waiting on a sign-out, not on the clock. */}
             <Stat
               label="Waiting"
-              value={money(s?.pending_cents ?? 0)}
+              value={unread ? "—" : money(s?.pending_cents ?? 0)}
               tone={overdue > 0 ? "warn" : undefined}
               icon={<Icon.Clock size={13} {...ICON} />}
               loading={summary.isLoading}
@@ -860,7 +874,7 @@ export function SalesPage() {
               }
               chart={
                 pending > 0 && waitingRows.data ? (
-                  <NextDue rows={waitingRows.data.items} buyerName={buyerName} />
+                  <NextDue rows={waitingRows.data.items} buyerName={buyerName} inside={pending} />
                 ) : undefined
               }
             />
@@ -870,21 +884,23 @@ export function SalesPage() {
                 words. */}
             <Stat
               label="Refused"
-              value={s && s.rejected_count > 0 ? money(s.rejected_cents) : "None"}
-              tone={(s?.rejected_count ?? 0) > 0 ? "bad" : "good"}
+              value={!s ? "—" : s.rejected_count > 0 ? money(s.rejected_cents) : "None"}
+              tone={!s ? "neutral" : s.rejected_count > 0 ? "bad" : "good"}
               icon={<Icon.Alert size={13} {...ICON} />}
               loading={summary.isLoading}
               onClick={() => openSlice("refused")}
               active={show === "refused"}
               hint="Sales the buyer refused after the hand-over — show only those below"
               sub={
-                s && s.rejected_count > 0
-                  ? `${s.rejected_count} sale${s.rejected_count === 1 ? "" : "s"} handed back · ${refusedShare}% of ${s.count}`
-                  : "no buyer refused a sale in this window"
+                !s
+                  ? undefined
+                  : s.rejected_count > 0
+                    ? `${s.rejected_count} sale${s.rejected_count === 1 ? "" : "s"} handed back · ${refusedShare}% of ${s.count}`
+                    : "no buyer refused a sale in this window"
               }
               chart={
                 (s?.rejected_count ?? 0) > 0 && refusedRows.data ? (
-                  <Reasons rows={refusedRows.data.items} />
+                  <Reasons rows={refusedRows.data.items} of={s?.rejected_count} />
                 ) : undefined
               }
             />

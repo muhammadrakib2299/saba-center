@@ -40,7 +40,15 @@ def _rejected() -> object:
 
 
 def _blocked() -> object:
-    return Sale.blocked_at.is_not(None), Sale.rejected_at.is_(None)
+    """Waiting on our sign-out, and neither refused nor since confirmed.
+
+    A blocked sale the operator marks verified by hand keeps its ``blocked_at`` — ``verify_sale``
+    writes only ``verified_at``, so *Back to waiting* returns it to where it was — and while this
+    left verified sales in, that sale was money in two buckets at once: the Sales tile added the
+    two and read *$1.80 agreed* over one $0.90 sale (§271). Reconciliation's own credit clears
+    ``blocked_at``; a hand verification is the one path that does not.
+    """
+    return Sale.blocked_at.is_not(None), Sale.rejected_at.is_(None), Sale.verified_at.is_(None)
 
 
 def _pending() -> object:

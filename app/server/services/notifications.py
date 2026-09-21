@@ -54,6 +54,7 @@ from ..infra.models import (
 from .price_history import UNSTATED
 from .proxies import IN_SERVICE
 from .reconciliation import RECONSTRUCTED
+from .selling import booked_by_run
 
 #: Highest first. A feed sorted by time alone buries the one thing that matters.
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
@@ -717,19 +718,8 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
         .order_by(SellRun.ended_at.desc())
         .limit(NEWS_LIMIT)
     ).all()
-    booked: dict[int, tuple[int, int]] = {}
-    if runs:
-        for run_id, count, cents in session.execute(
-            select(
-                Offer.run_id,
-                func.count(Sale.id),
-                func.coalesce(func.sum(Sale.price_cents), 0),
-            )
-            .join(Sale, Sale.offer_id == Offer.id)
-            .where(Offer.run_id.in_([run.id for run in runs]))
-            .group_by(Offer.run_id)
-        ).all():
-            booked[int(run_id)] = (int(count), int(cents))
+    # The same count the board and the console print — a refused sale is not booked (§271).
+    booked = booked_by_run(session, [run.id for run in runs])
     for run in runs:
         buyer = buyers.get(run.buyer_id)
         name = buyer.display_name if buyer else "a buyer"

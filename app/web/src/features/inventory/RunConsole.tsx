@@ -165,7 +165,10 @@ type StickerTone = ChatTone;
  *  spam!", edited over the receipt after we had signed out — is not a sale, whatever became of
  *  the credential. And a duplicate is not a sale either: the buyer already had the number, and
  *  nothing changed hands. */
-function sticker(offer: LiveOffer): { emoji: string; word: string; tone: StickerTone; busy?: boolean } {
+function sticker(
+  offer: LiveOffer,
+  running: boolean,
+): { emoji: string; word: string; tone: StickerTone; busy?: boolean } {
   if (offer.verdict === "rejected") return { emoji: "🚫", word: "Refused", tone: "bad" };
   if (offer.sale?.verified_at) return { emoji: "🎉", word: "Paid", tone: "good" };
   if (offer.sale?.blocked_at) return { emoji: "⛔", word: "Blocked", tone: "bad" };
@@ -179,23 +182,32 @@ function sticker(offer: LiveOffer): { emoji: string; word: string; tone: Sticker
   if (offer.verdict === "rehearsed") return { emoji: "🧪", word: "Rehearsed", tone: "neutral" };
   if (offer.verdict === "skipped_already_tried") return { emoji: "⏭️", word: "Skipped", tone: "neutral" };
   if (offer.stage === "done") return { emoji: "🤷", word: "No sale", tone: "neutral" };
+  // A run that has ended is talking to nobody. An account it left part-way — a stop, a crash, a
+  // power cut, which recovery closes as *stopped* without touching the stage — is where the run
+  // ended, and it read *Buyer's turn* and pulsed as if the chat were still going (§271).
+  if (!running)
+    return !offer.stage || offer.stage === "queued"
+      ? { emoji: "⏹️", word: "Not reached", tone: "neutral" }
+      : { emoji: "⏹️", word: "Stopped here", tone: "neutral" };
   if (!offer.stage || offer.stage === "queued") return { emoji: "🕐", word: "Queued", tone: "neutral" };
   if (WAITING.has(offer.stage)) return { emoji: "⏳", word: "Buyer's turn", tone: "warn", busy: true };
   return { emoji: "💬", word: "Talking", tone: "info", busy: true };
 }
 
+// `info` is the theme's own info ink, the violet the Status stamps and the tab counts use; this
+// file and the Note dots had it as the accent blue, so one word meant two colours (§271).
 const TONE_SOFT: Record<StickerTone, string> = {
   good: "bg-good-soft text-good",
   warn: "bg-warn-soft text-warn",
   bad: "bg-bad-soft text-bad",
-  info: "bg-accent-soft text-accent",
+  info: "bg-info-soft text-info",
   neutral: "bg-neutral-soft text-neutral",
 };
 const TONE_DOT: Record<StickerTone, string> = {
   good: "bg-good",
   warn: "bg-warn",
   bad: "bg-bad",
-  info: "bg-accent",
+  info: "bg-info",
   neutral: "bg-line-strong",
 };
 
@@ -280,8 +292,14 @@ export function RunConsole({
 
   /* What actually happened, counted from the sales rather than from `run.sold` — both chat
      buyers acknowledge a number long before they credit it, so the ledger's counter answered a
-     different question. `run.booked` is the server's count, shared with the Dashboard. */
-  const booked = offers.filter((offer) => offer.sale && offer.verdict !== "rejected");
+     different question. A refused sale is not a sale (D62), here or on the server: this is the
+     rule `run.booked` counts by, so the money beside it — `run.booked_cents`, the figure the
+     board, the Dashboard and the bell print too — is the money of exactly these. It was not,
+     and the console read *1 sold · $1.20 pending* over one $0.60 sale (§271). */
+  const booked = useMemo(
+    () => offers.filter((offer) => offer.sale && offer.verdict !== "rejected"),
+    [offers],
+  );
   const money_cents = run?.booked_cents ?? 0;
   const confirmed = booked.filter((offer) => offer.sale?.verified_at).length;
 
@@ -303,24 +321,39 @@ export function RunConsole({
     }
     const fresh = [...now].find((id) => !seenBooked.current?.has(id));
     seenBooked.current = now;
-    if (fresh === undefined) return;
-    setCheer(fresh);
+    if (fresh !== undefined) setCheer(fresh);
+  }, [run, booked]);
+  /* The party ends on its own clock. The timer used to belong to the effect above, whose
+     cleanup runs on every poll: the next one, 1.5s into a 2.4s party, cancelled the timer that
+     ends it, the cheer never cleared, and the sale after it got no confetti at all (§271). A
+     new sale restarts the clock, and the confetti — keyed on the sale — plays again. */
+  useEffect(() => {
+    if (cheer === null) return;
     const timer = window.setTimeout(() => setCheer(null), 2400);
     return () => window.clearTimeout(timer);
-    // `booked` is derived from `run` every render; the run is what changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run]);
+  }, [cheer]);
 
   const tally = useMemo(() => {
     const count = (test: (offer: LiveOffer) => boolean) => offers.filter(test).length;
+    /* Each account in exactly one chip, the one its sticker would put it in. A blocked account
+       with a sale booked is sold and waiting on a sign-out, and it was counted as failed as well
+       — *1 sold* and *1 failed* about one account. A rehearsal is not *no sale* (§271). */
+    const sold = new Set(booked.map((offer) => offer.offer_id));
+    const unsold = (offer: LiveOffer) => !sold.has(offer.offer_id);
     return {
       sold: booked.length,
-      duplicate: count((o) => o.verdict === "duplicate" && !o.sale),
+      duplicate: count((o) => unsold(o) && o.verdict === "duplicate"),
       refused: count((o) => o.verdict === "rejected"),
-      failed: count((o) => o.verdict === "failed" || o.verdict === "blocked"),
-      nothing: count((o) => o.stage === "done" && !o.sale && !o.verdict?.match(/^(duplicate|rejected|failed|blocked|sold)$/)),
+      failed: count((o) => unsold(o) && (o.verdict === "failed" || o.verdict === "blocked")),
+      rehearsed: count((o) => o.verdict === "rehearsed"),
+      nothing: count(
+        (o) =>
+          unsold(o) &&
+          o.stage === "done" &&
+          !o.verdict?.match(/^(duplicate|rejected|failed|blocked|sold|rehearsed)$/),
+      ),
     };
-  }, [offers, booked.length]);
+  }, [offers, booked]);
 
   return (
     <Modal
@@ -430,15 +463,18 @@ export function RunConsole({
               loading={live.isLoading}
               selectedId={picked ?? activeId}
               activeId={running ? activeId : null}
+              running={running}
               onPick={setPicked}
             />
-            {current && <Facts offer={current} />}
+            {/* Keyed: *Mark as read* pressed for one account is not an answer for the next,
+                and the button stayed hidden for every account after it (§271). */}
+            {current && <Facts key={current.offer_id} offer={current} />}
           </div>
           <Phone
             buyer={run?.display_name ?? run?.buyer ?? "Buyer"}
             offer={current}
             running={running}
-            cheer={cheer !== null}
+            cheer={cheer}
           />
         </div>
       </div>
@@ -477,7 +513,17 @@ function Journey({
   return (
     <div className="flex items-center gap-3">
       <div className="relative h-8 min-w-0 flex-1">
-        <div className="absolute inset-x-3 top-1/2 h-[5px] -translate-y-1/2 overflow-hidden rounded-full bg-sunken">
+        {/* The road is a progress bar to a screen reader too, as the `Progress` bar it
+            replaced was (§271): how many of the run's accounts have come back. */}
+        <div
+          role="progressbar"
+          aria-label="Accounts finished"
+          aria-valuemin={0}
+          aria-valuemax={stops}
+          aria-valuenow={Math.min(done, stops)}
+          aria-valuetext={`${done} of ${total}`}
+          className="absolute inset-x-3 top-1/2 h-[5px] -translate-y-1/2 overflow-hidden rounded-full bg-sunken"
+        >
           <div
             className={cx(
               "h-full rounded-full transition-[width] duration-700 ease-out",
@@ -490,9 +536,11 @@ function Journey({
           <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-around">
             {Array.from({ length: stops }, (_, index) => {
               const offer = offers[index];
-              const look = offer ? sticker(offer) : null;
+              const look = offer ? sticker(offer, running) : null;
               return offer ? (
-                <Tooltip key={offer.offer_id} tip={`${offer.phone_masked} · ${look?.word}`}>
+                // The tip is the stop's name, which its `aria-label` already says — described
+                // as well, every stop was read out twice (§271).
+                <Tooltip key={offer.offer_id} tip={`${offer.phone_masked} · ${look?.word}`} describes={false}>
                   <button
                     type="button"
                     aria-label={`${offer.phone_masked}: ${look?.word}`}
@@ -536,7 +584,14 @@ function Tally({
   money_cents,
   confirmed,
 }: {
-  tally: { sold: number; duplicate: number; refused: number; failed: number; nothing: number };
+  tally: {
+    sold: number;
+    duplicate: number;
+    refused: number;
+    failed: number;
+    rehearsed: number;
+    nothing: number;
+  };
   money_cents: number;
   confirmed: number;
 }) {
@@ -553,6 +608,8 @@ function Tally({
   if (tally.duplicate) chips.push({ key: "dup", emoji: "🙅", text: `${tally.duplicate} already had`, tone: "neutral" });
   if (tally.refused) chips.push({ key: "ref", emoji: "🚫", text: `${tally.refused} refused`, tone: "bad" });
   if (tally.failed) chips.push({ key: "fail", emoji: "💥", text: `${tally.failed} failed`, tone: "bad" });
+  if (tally.rehearsed)
+    chips.push({ key: "reh", emoji: "🧪", text: `${tally.rehearsed} rehearsed`, tone: "neutral" });
   if (tally.nothing) chips.push({ key: "none", emoji: "🤷", text: `${tally.nothing} no sale`, tone: "neutral" });
   if (chips.length === 0) return null;
   return (
@@ -578,12 +635,14 @@ function AccountList({
   loading,
   selectedId,
   activeId,
+  running,
   onPick,
 }: {
   offers: LiveOffer[];
   loading: boolean;
   selectedId: number | null;
   activeId: number | null;
+  running: boolean;
   onPick: (id: number) => void;
 }) {
   if (offers.length === 0)
@@ -595,7 +654,7 @@ function AccountList({
   return (
     <ol className="console-scroll grid max-h-[272px] gap-1.5 pr-1 sm:grid-cols-2">
       {offers.map((offer, index) => {
-        const look = sticker(offer);
+        const look = sticker(offer, running);
         const selected = offer.offer_id === selectedId;
         return (
           <li key={offer.offer_id}>
@@ -691,7 +750,9 @@ function Facts({ offer }: { offer: LiveOffer }) {
         ))}
       </dl>
       {(settlement || (offer.detail && !settlement)) && (
-        <p className="mt-2 line-clamp-2 text-xs text-muted" title={offer.detail ?? undefined}>
+        // The hover repeats a detail the two lines may have cut — never the settlement's own
+        // token, which is a resume marker for the worker and not a sentence (§271).
+        <p className="mt-2 line-clamp-2 text-xs text-muted" title={settlement ? undefined : (offer.detail ?? undefined)}>
           {settlement ?? offer.detail}
         </p>
       )}
@@ -711,10 +772,17 @@ function Phone({
   buyer: string;
   offer: LiveOffer | null;
   running: boolean;
-  cheer: boolean;
+  /** The sale that just landed, while its confetti plays. */
+  cheer: number | null;
 }) {
   const lines = useMemo(
-    () => (offer?.timeline ?? []).map((entry, index) => ({ ...readMessage(entry), at: entry.at, key: `${index}:${entry.at}` })),
+    () =>
+      (offer?.timeline ?? []).map((entry, index) => ({
+        // This account's own number, so a verdict about the one before it says whose it is.
+        ...readMessage(entry, offer?.phone_masked),
+        at: entry.at,
+        key: `${index}:${entry.at}`,
+      })),
     [offer],
   );
   // The buyer is "typing" while it is the buyer's turn in a run that is still going.
@@ -791,8 +859,12 @@ function Phone({
           className="phone-chat"
           onScroll={(event) => {
             const box = event.currentTarget;
-            if (box.scrollTop < lastTop.current - 4) stick.current = false;
-            else if (box.scrollHeight - box.scrollTop - box.clientHeight < 48) stick.current = true;
+            // At the bottom is at the bottom, however it got there. A conversation that gets
+            // shorter clamps the scroll *up* with nobody touching it — the next account coming
+            // on, the typing dots going — and read as the operator scrolling away, it left the
+            // chat behind for good (§271). Only a move up from above the last lines lets go.
+            if (box.scrollHeight - box.scrollTop - box.clientHeight < 48) stick.current = true;
+            else if (box.scrollTop < lastTop.current - 1) stick.current = false;
             lastTop.current = box.scrollTop;
           }}
         >
@@ -830,13 +902,15 @@ function Phone({
           </span>
         </div>
 
-        {cheer && <Confetti />}
+        {cheer !== null && <Confetti key={cheer} />}
       </div>
     </div>
   );
 }
 
-/** The phone's clock, the only part of the phone that moves every second. */
+/** The phone's clock. It and the stage's `Elapsed` are the only parts of the console that move
+ *  every second, and each asks the shared clock itself — no host re-renders the console for
+ *  them (the Runs page's page-wide ticker did, until §271). */
 function StatusBar() {
   const now = useSecondClock();
   return (
@@ -906,7 +980,7 @@ const NOTE_TONE: Record<ChatTone, string> = {
   good: "text-good",
   warn: "text-warn",
   bad: "text-bad",
-  info: "text-accent",
+  info: "text-info",
   neutral: "",
 };
 

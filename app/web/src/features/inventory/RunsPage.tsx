@@ -33,6 +33,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { api, type RunCard } from "../../api/client";
+import { useSecondClock } from "../../components/clock";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { stopReasonWords } from "../../components/readiness";
@@ -53,7 +54,6 @@ import {
   money,
   plural,
   problemOf,
-  useTicker,
   type Tone,
 } from "../../components/ui";
 import { LIVE_RUN_STATES, RunConsole, WAITING, label, mmss } from "./RunConsole";
@@ -94,6 +94,15 @@ function ending(run: RunCard): string | null {
 
 /* ------------------------------------------------------------------ one card */
 
+/** How long a run has been at its step, ticking. The one part of a card that moves every
+ *  second, so it alone asks the shared clock: a page-wide one-second ticker used to drive it,
+ *  and re-rendered the whole board every second — the open console with it, every stop and
+ *  every bubble on the phone (§271). */
+function HeldFor({ since }: { since: string }) {
+  const now = useSecondClock();
+  return <>{mmss(now - Date.parse(since))}</>;
+}
+
 function RunTile({
   run,
   onOpen,
@@ -110,7 +119,6 @@ function RunTile({
   // Held on the buyer rather than doing something — the distinction the console draws, drawn
   // the same way here so a stalled workflow reads stalled on both screens.
   const waiting = current?.stage ? WAITING.has(current.stage) : false;
-  const held = current?.stage_at ? Date.now() - Date.parse(current.stage_at) : 0;
 
   /* The bar counts what has *come back*, not what was sent. `offered` runs ahead of `done` on
      a live run — the last account is mid-conversation when the counter says it went out — and
@@ -193,7 +201,7 @@ function RunTile({
                 <span
                   className="shrink-0 tabular-nums text-faint"
                 >
-                  {mmss(held)}
+                  <HeldFor since={current.stage_at} />
                 </span>
               </Tooltip>
             )}
@@ -278,7 +286,6 @@ function RunTile({
 export function RunsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
-  useTicker(1000); // the "held at this step" clocks, and nothing else
 
   const [params, setParams] = useSearchParams();
   const openId = params.get("run") ? Number(params.get("run")) : null;

@@ -15,6 +15,7 @@
  */
 
 import type { SaleRow } from "../../api/client";
+import { MiniStack } from "../../components/charts";
 import { Countdown, useSecondClock } from "../../components/clock";
 import { saidWord } from "../../components/sale";
 import { Flag, cx } from "../../components/ui";
@@ -28,32 +29,29 @@ const TONE_BG: Record<Tone, string> = {
   bad: "bg-bad",
   neutral: "bg-line-strong",
 };
+const TONE_COLOUR: Record<Tone, string> = {
+  good: "var(--c-good)",
+  warn: "var(--c-warn)",
+  bad: "var(--c-bad)",
+  neutral: "var(--c-line-strong)",
+};
 
 export type Part = { key: string; label: string; count: number; tone: Tone; hint?: string };
 
 /** One bar split by what has happened to the money, and the counts under it in the same colours.
  *  A state with nothing in it keeps its place in the legend at 0 — *0 refused* is news too — and
- *  takes no room in the bar. */
+ *  takes no room in the bar.
+ *
+ *  The bar is the app's own `MiniStack`, beside a legend of its own, as Inventory draws its
+ *  stacks: this had re-made the same six-pixel track and already drifted from it (§271). */
 export function Composition({ parts }: { parts: Part[] }) {
-  const total = parts.reduce((sum, part) => sum + part.count, 0);
   return (
     <div className="space-y-1.5">
-      <div
-        role="img"
-        aria-label={parts.map((part) => `${part.count} ${part.label}`).join(", ")}
-        className="flex h-[6px] w-full gap-px overflow-hidden rounded-full bg-sunken"
-      >
-        {total > 0 &&
-          parts
-            .filter((part) => part.count > 0)
-            .map((part) => (
-              <span
-                key={part.key}
-                className={cx("h-full transition-[width] duration-500 ease-out", TONE_BG[part.tone])}
-                style={{ width: `${(part.count / total) * 100}%` }}
-              />
-            ))}
-      </div>
+      <MiniStack
+        parts={parts
+          .filter((part) => part.count > 0)
+          .map((part) => ({ label: part.label, value: part.count, color: TONE_COLOUR[part.tone] }))}
+      />
       <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-muted">
         {parts.map((part) => (
           <span key={part.key} className="inline-flex items-center gap-1">
@@ -67,33 +65,20 @@ export function Composition({ parts }: { parts: Part[] }) {
   );
 }
 
-/** A share of a whole as a bar: *20 of 22*. */
-export function Share({ part, whole, tone = "good" }: { part: number; whole: number; tone?: Tone }) {
-  const fraction = whole > 0 ? Math.min(1, part / whole) : 0;
-  return (
-    <div
-      role="img"
-      aria-label={`${part} of ${whole}`}
-      className="h-[6px] w-full overflow-hidden rounded-full bg-sunken"
-    >
-      <span
-        className={cx("block h-full rounded-full transition-[width] duration-500 ease-out", TONE_BG[tone])}
-        style={{ width: `${fraction * 100}%` }}
-      />
-    </div>
-  );
-}
-
 /** Which buyer pays next, and when — the sales still inside their windows, soonest first, each
  *  on its own clock. The one question the Waiting figure raises that nothing else on the page
  *  answered: the table sorts by it, but only once you open the slice and find the column. */
 export function NextDue({
   rows,
   buyerName,
+  inside,
   limit = 2,
 }: {
   rows: SaleRow[];
   buyerName: (key: string) => string;
+  /** How many are inside their windows, by the server's count over the whole window — the rows
+   *  are one page of 200, and past it *+N more* counted the page, not the window (§271). */
+  inside?: number;
   limit?: number;
 }) {
   const now = useSecondClock();
@@ -131,24 +116,31 @@ export function NextDue({
           </li>
         );
       })}
-      {due.length > limit && (
-        <li className="text-xs text-faint">+{due.length - limit} more waiting</li>
+      {Math.max(due.length, inside ?? 0) > limit && (
+        <li className="text-xs text-faint">
+          +{Math.max(due.length, inside ?? 0) - Math.min(due.length, limit)} more waiting
+        </li>
       )}
     </ul>
   );
 }
 
-/** Why the refused ones were refused, in the buyers' own words, counted: *spam 2 · frozen 1*. */
-export function Reasons({ rows }: { rows: SaleRow[] }) {
+/** Why the refused ones were refused, in the buyers' own words, counted: *spam 2 · frozen 1*.
+ *  `of` is the server's count of refusals in the window; the rows are one page, so past it the
+ *  chips say how many they did not read rather than passing a page off as the window (§271). */
+export function Reasons({ rows, of }: { rows: SaleRow[]; of?: number }) {
   const counts = new Map<string, number>();
+  let read = 0;
   for (const row of rows) {
     if (!row.rejected_at) continue;
+    read += 1;
     const word = saidWord(row.said) || "no reason given";
     counts.set(word, (counts.get(word) ?? 0) + 1);
   }
   if (counts.size === 0) return null;
+  const unread = Math.max(0, (of ?? 0) - read);
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       {[...counts.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([word, count]) => (
@@ -160,6 +152,7 @@ export function Reasons({ rows }: { rows: SaleRow[] }) {
             <span className="font-mono font-semibold tabular-nums">{count}</span>
           </span>
         ))}
+      {unread > 0 && <span className="text-xs text-faint">+{unread} older, not read</span>}
     </div>
   );
 }

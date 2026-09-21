@@ -1813,6 +1813,38 @@ def recount(session: Session, run: SellRun) -> dict[str, int]:
     return counts
 
 
+def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """``{run_id: (sales, cents)}`` — what each run actually handed over and booked.
+
+    One aggregate for the whole list rather than a query per row, and **one definition** of
+    the figure — the board, the console, the Dashboard's last run and the bell all read this.
+    The console used to compute it in the browser, from the offers it happened to be holding,
+    with a comment explaining why it could not use ``run.sold``; the Dashboard never got the
+    same treatment and printed ``0/1 sold`` over a sale. Two screens answering one question
+    have to answer it the same way, so the answer is computed here. (The bell kept a copy of
+    this query of its own until §271.)
+
+    **A refused sale is not booked** (**D62**, §271). The buyer's word outranks our sign-out:
+    an account the buyer handed back keeps its sale row, stamped ``rejected_at``, and earns
+    nothing — which is what :func:`recount` has said since §257. Counted here, the console read
+    *1 sold · $1.20 pending* over one $0.60 sale, and the bell said *1 booked · 1 failed* about
+    one account.
+    """
+    if not run_ids:
+        return {}
+    rows = session.execute(
+        select(
+            Offer.run_id,
+            func.count(Sale.id),
+            func.coalesce(func.sum(Sale.price_cents), 0),
+        )
+        .join(Sale, Sale.offer_id == Offer.id)
+        .where(Offer.run_id.in_(run_ids), Sale.rejected_at.is_(None))
+        .group_by(Offer.run_id)
+    ).all()
+    return {int(run_id): (int(count), int(cents)) for run_id, count, cents in rows}
+
+
 def follow_late_verdicts(session: Session, offer_ids) -> list[int]:
     """Recount every *finished* run one of these offers belongs to. Returns the runs that moved.
 

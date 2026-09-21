@@ -205,9 +205,19 @@ export function SellSelectionModal({
      re-offer switched, or the numbers the preview will take. Not on every preview — the preview
      refetches when the window regains focus and mints a fresh token each time, over the same
      set, and a tick that vanished whenever the operator glanced at another window would be a
-     tick that has to be given twice. */
-  const namedSet = `${buyer}|${sellerPhone}|${retryTried}|${(data?.candidates ?? []).join(",")}`;
+     tick that has to be given twice.
+
+     *The account speaking* is the one the preview names, not only the one picked here: left on
+     "whichever the server picks", that pick moves when the account it named starts another run
+     or cools down, and a tick given under one account must not arm a run through another. */
+  const namedSet = `${buyer}|${sellerPhone}|${data?.seller_phone ?? ""}|${retryTried}|${(data?.candidates ?? []).join(",")}`;
   useEffect(() => setConfirmed(false), [namedSet]);
+  /* …and whenever the run stops being ready. The box is drawn only while it is, so a blocker
+     that flickers in on a refetch unmounts it; ticked across that, it came back ticked and
+     focused, and a single Enter started the run. */
+  useEffect(() => {
+    if (!ready) setConfirmed(false);
+  }, [ready]);
   const buyerName = data?.display_name ?? buyer;
   const count = data?.count ?? phones.length;
 
@@ -447,8 +457,12 @@ export function SellSelectionModal({
                 onKeyDown={(event) => {
                   if (event.key !== "Enter") return;
                   event.preventDefault();
-                  if (!confirmed) setConfirmed(true);
-                  else if (armed && !start.isPending) start.mutate();
+                  // Space ticks it, Enter then starts — never both from one key. Enter used to
+                  // tick an unticked box too, so a double press, or one Enter held long enough
+                  // to repeat, ticked *and* started an irreversible run. A repeat is never a
+                  // second decision.
+                  if (event.repeat || !armed || start.isPending) return;
+                  start.mutate();
                 }}
               />
               <span className="text-sm leading-snug">

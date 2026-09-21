@@ -38,19 +38,61 @@ export type NoteLine = {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** `2026-09-18` → `18 Sep`. The year is the one the operator is living in; a note is recent. */
+/** `2026-09-18` → `18 Sep`, for a line that names a date and no time. The year is the one the
+ *  operator is living in; a note is recent. */
 function dayOf(iso: string): string {
   const [, month, day] = iso.split("-").map(Number);
   return `${day} ${MONTHS[month - 1] ?? ""}`.trim();
 }
 
-/** At most `max` characters, on a word boundary, with an ellipsis only when something went. */
+/** The day a moment fell on **here** — the operator's calendar, which every other date on the
+ *  row is printed in. The stamps are UTC, so read as written a line from 20:30Z carried the day
+ *  before for anyone east of Greenwich: six hours of every day, on this installation (§271). */
+function localDay(at: number): string {
+  const when = new Date(at);
+  return `${when.getDate()} ${MONTHS[when.getMonth()]}`;
+}
+
+/** When Telegram says a password reset completes — `17 Sep 08:05Z`, the writer's UTC — as a day
+ *  on the same calendar. The year is the stamp's, or the next one when the month has wrapped. */
+function completesOn(day: string, month: string, time: string | undefined, stamp: string): string {
+  const index = MONTHS.findIndex((name) => name.toLowerCase() === month.toLowerCase());
+  if (index < 0 || !time) return `${Number(day)} ${month}`;
+  const [year, stampMonth] = stamp.split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+  return localDay(Date.UTC(index + 1 < stampMonth ? year + 1 : year, index, Number(day), hours, minutes));
+}
+
+/** At most `max` characters, on a word boundary, with an ellipsis only when something went.
+ *
+ *  The one copy: `features/inventory/chat.ts` imports it rather than keeping its own (§271). */
 export function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= max) return flat;
-  const cut = flat.slice(0, max);
+  const cut = upTo(flat, max);
   const space = cut.lastIndexOf(" ");
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:—-]+$/, "")}…`;
+}
+
+let graphemes: Intl.Segmenter | null | undefined;
+
+/** The longest start of `text`, at most `max` UTF-16 units, that ends between two whole
+ *  characters as the eye counts them. A bare `slice` counts units, so an emoji on the edge lost
+ *  its second half and drew as `�` (§271) — and the buyers write flags, two characters that
+ *  draw as one. */
+function upTo(text: string, max: number): string {
+  if (graphemes === undefined)
+    graphemes = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  if (graphemes === null) {
+    const cut = text.slice(0, max);
+    return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+  }
+  let end = 0;
+  for (const { segment } of graphemes.segment(text)) {
+    if (end + segment.length > max) break;
+    end += segment.length;
+  }
+  return text.slice(0, end);
 }
 
 /** A buyer's own sentence, taken off the end of a line: ` — "👎 Number already exists"`. */
@@ -120,7 +162,8 @@ export function readLine(line: string): NoteLine {
   const dated = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})Z\s+—\s+(.*)$/.exec(full);
   if (dated) {
     const [, date, time, body] = dated;
-    const stamped = { ...base, day: dayOf(date), at: Date.parse(`${date}T${time}:00Z`) };
+    const at = Date.parse(`${date}T${time}:00Z`);
+    const stamped = { ...base, day: localDay(at), at };
 
     if (/^Import: saved at the cloud-password wall/i.test(body))
       return { ...stamped, short: "Password wall · never signed in", tone: "warn" };
@@ -132,8 +175,13 @@ export function readLine(line: string): NoteLine {
       if (/already queued/i.test(said)) return { ...stamped, short: "2FA found · reset already queued", tone: "warn" };
       if (/found on the row/i.test(said)) return { ...stamped, short: "2FA found · moved to Waiting", tone: "warn" };
       if (/found at verification/i.test(said)) return { ...stamped, short: "2FA found · reset queued", tone: "warn" };
-      const done = /completes (\d{1,2} \w{3})/i.exec(said);
-      if (/reset asked/i.test(said)) return { ...stamped, short: done ? `2FA reset → ${done[1]}` : "2FA reset asked", tone: "info" };
+      const done = /completes (\d{1,2}) (\w{3})(?: (\d{2}:\d{2})Z)?/i.exec(said);
+      if (/reset asked/i.test(said))
+        return {
+          ...stamped,
+          short: done ? `2FA reset → ${completesOn(done[1], done[2], done[3], date)}` : "2FA reset asked",
+          tone: "info",
+        };
       if (/removed/i.test(said)) return { ...stamped, short: "2FA removed · back in stock", tone: "good" };
       if (/refused|failed|could not/i.test(said)) return { ...stamped, short: `2FA reset refused`, tone: "bad" };
       return { ...stamped, short: `2FA · ${clip(said, 24)}`, tone: "info" };
@@ -185,11 +233,13 @@ export function readLine(line: string): NoteLine {
   const before = /^Handed over before: (.*?)\.?\s*Imported again (\d{4}-\d{2}-\d{2})\.?$/i.exec(full);
   if (before) {
     const history = before[1];
-    const refused = /(.+?) refused it on/i.exec(history);
+    // `importing._note_prior_handover` says *refused it*, or *refused it as frozen* — and a
+    // freeze read past as *Sold before · $0.60* whenever a sale stood beside it (§271).
+    const refused = /(.+?) refused it(?: as (\w+))? on/i.exec(history);
     const credited = /(.+?) credited it on/i.exec(history);
     const sale = /a sale of \$([\d.]+)/i.exec(history);
     const short = refused
-      ? `Refused before · ${clip(refused[1].replace(/\s*\|\s*API$/i, ""), 12)}`
+      ? `${refused[2] ? `${refused[2].charAt(0).toUpperCase()}${refused[2].slice(1).toLowerCase()}` : "Refused"} before · ${clip(refused[1].replace(/\s*\|\s*API$/i, ""), 12)}`
       : credited
         ? `Sold before · ${clip(credited[1].replace(/\s*\|\s*API$/i, ""), 12)} paid`
         : sale && Number(sale[1]) > 0
@@ -220,12 +270,18 @@ export function readNote(note: string | null | undefined): NoteLine[] {
     .filter(Boolean)
     .map(readLine);
   const typed = lines.filter((line) => line.typed);
+  // Newest first. An undated line — Telegram's verdict, the line that says *why* a row is on
+  // the Dead tab — is dated by its place: the app only appends it, so it is at least as new as
+  // every dated line written above it, and newer on a tie. Read as undated it sorted as the
+  // oldest of all, and on any row with two dated lines it fell under `+N more` (§271).
+  let newest = 0;
   const machine = lines
-    .map((line, index) => ({ line, index }))
+    .map((line, index) => {
+      if (line.at !== null) newest = Math.max(newest, line.at);
+      return { line, index, at: line.at ?? newest };
+    })
     .filter(({ line }) => !line.typed)
-    // Newest first; an undated line (Telegram's verdict) keeps its place among them by order
-    // of writing, which for these is oldest-first, so a later index reads as newer.
-    .sort((a, b) => (b.line.at ?? 0) - (a.line.at ?? 0) || b.index - a.index)
+    .sort((a, b) => b.at - a.at || b.index - a.index)
     .map(({ line }) => line);
   return [...typed, ...machine];
 }

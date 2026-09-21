@@ -7,6 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-09-21 — the §265–§270 review leads, and is closed.** A max-effort review of the six web
+commits §265–§270 found 32 things — three of them able to start a sale or mis-say one — and
+**§271 fixed all 32** (server: a refused sale is no longer *booked*, and the ledger's *blocked*
+leaves out a sale verified by hand). Owed: `npm run build` with Chrome closed, the app started
+again, then the full suite. Its section below says what to carry forward.
+
 **2026-09-18 — two sections lead.** *The UI gap review* comes first: items 1–11 built
 (§245–§255), the audit's follow-ups built or closed with evidence (§256–§261), and item 12, the
 schedule page, **deferred by the operator to the end of the project**, with the vault decision it
@@ -15,9 +21,12 @@ the six smaller items — five of them could send a number somewhere wrong; one 
 (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where the fault was
 reachable from a test. The one thing that session left open, the report's *Refused 0*, is §262.
 
-Last updated: **2026-09-18, night** (§264–§270: six items off the running app, all web-only —
-see *Five things off the running app* below). `ruff`, the format check, `tsc -b --force` and
-`npm run build` are clean. **63 migrations, head `a9d3f1c72e64`** (§264's sold-row repair, applied
+Last updated: **2026-09-21** (§271: the §265–§270 review, all 32 findings fixed — see *The
+§265–§270 review* below; no migration). `ruff`, the format check and `tsc -b --force` are clean
+on it, and its 41 neighbouring test files pass (526); **`npm run build` is owed** — this laptop
+had 1.4 GB free with Chrome open. Before it, 2026-09-18, night (§264–§270: six items off the
+running app, all web-only — see *Five things off the running app* below): `ruff`, the format
+check, `tsc -b --force` and `npm run build` clean. **63 migrations, head `a9d3f1c72e64`** (§264's sold-row repair, applied
 to the live database at 12:45Z). Before it: **62 at `6e2156a08d53`** — §260's unreachable streak, after §257's
 recount of the runs (`473c16eecb5b`); before them §244's `c3f7a1e94b26`, §242's `b8e1d5c2f7a4`
 and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
@@ -521,6 +530,30 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## ✅ The §265–§270 review — 32 findings, **all fixed** · read and fixed 2026-09-21
+
+*Asked, of the review's findings: "fix all buggs, errors, gaps, we found recently, after fix all
+must be update todo and sesiond md files".* A max-effort read of §265–§270's six web commits
+(`a9069d7..69e07b0`): ten finder angles, every candidate put to a verifier (31 confirmed, 2
+plausible, 1 refuted — the phone's *typing…*, which is the documented design), and a sweep for
+what the first pass missed, which found nothing new. **§271 fixed all 32**; the finding-by-finding
+record, with what each one cost and what was changed, is `SESSION.md` → *§271 — The §265–§270
+review, and every finding fixed*. Three things worth carrying forward from it:
+
+* **A refused sale is not booked, anywhere.** `booked_by_run` lives in `services/selling.py` and
+  leaves refused sales out (**D62**); the runs board, the console, the Dashboard's last run and the
+  bell all read that one definition — the bell had kept a copy of its own.
+* **The ledger's four buckets are disjoint.** A blocked sale marked verified by hand is verified
+  and nothing else, so *agreed* never counts it twice.
+* **The sell tick is D90 as written:** Space ticks, Enter only starts, a key's repeat does nothing,
+  and the tick goes whenever the run stops being ready.
+
+- [ ] **Owed before any of it is on screen:** `npm run build` — close Chrome first on this laptop
+  (the memory note) — and the app started again for the server half. Then watch a tick and a
+  single Enter, a stopped run's stickers, and a Sales tile's tip on focus.
 
 ---
 

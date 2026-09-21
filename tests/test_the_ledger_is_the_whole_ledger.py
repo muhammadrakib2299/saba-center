@@ -180,6 +180,31 @@ def test_every_sale_lands_in_exactly_one_state(ledger) -> None:
     ) == out.gross_cents
 
 
+def test_a_blocked_sale_marked_verified_by_hand_is_counted_once(ledger) -> None:
+    """§271. *Mark verified* writes only `verified_at`, so a blocked sale confirmed by hand keeps
+    its `blocked_at` — and the blocked bucket kept it too. The Sales tile adds verified, waiting
+    and blocked into *agreed*, so that one $0.90 sale read as $1.80 agreed."""
+    with session_scope() as session:
+        _sale(
+            session,
+            buyer=_buyer(session, "tglion"),
+            phone="34600333219",
+            cents=90,
+            ago=timedelta(days=1),
+            blocked_at=utcnow(),
+            verified_at=utcnow(),
+        )
+
+    out = _summary()
+
+    assert (out.blocked_count, out.blocked_cents) == (0, 0), "confirmed is not also blocked"
+    assert (out.verified_count, out.verified_cents) == (4, 40 + 70 + 90)
+    assert out.verified_count + out.pending_count + out.blocked_count + out.rejected_count == (
+        out.count
+    )
+    assert _rows(status="blocked", page_size=200).total == 0
+
+
 # ---------------------------------------------------------------- "not stated" is not zero
 
 

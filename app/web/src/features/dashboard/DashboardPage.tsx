@@ -468,7 +468,17 @@ export function DashboardPage() {
                     centerValue={stats.data?.total ?? 0}
                     centerLabel="accounts"
                     colorFor={(point) => AVAILABILITY_COLOR[point.id ?? point.label] ?? "var(--c-neutral)"}
-                    onSlice={(point) => navigate(`/inventory?availability=${point.id ?? point.label}`)}
+                    onSlice={(point) => {
+                      const state = point.id ?? point.label;
+                      // 2FA-locked stock is one half of Inventory's *2FA Waiting* tab (D59) and
+                      // has no tab of its own; linked as a bare availability, it opened a table
+                      // with no tab lit and nothing on screen naming the filter (§271).
+                      navigate(
+                        state === "locked_2fa"
+                          ? "/inventory?twofa_waiting=true"
+                          : `/inventory?availability=${state}`,
+                      );
+                    }}
                   />
                 )}
               </Panel>

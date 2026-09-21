@@ -22,7 +22,7 @@ import pytest
 from sqlalchemy import select
 
 from app.server.domain.states import Verdict
-from app.server.infra.db import session_scope
+from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import Offer, Sale, SellRun
 from app.server.services import buyers as buyers_service
 from app.server.services import selling, settlement
@@ -107,6 +107,32 @@ async def test_the_console_and_the_list_agree(selling_world, client, monkeypatch
 
     assert (live["booked"], live["booked_cents"]) == (listed["booked"], listed["booked_cents"])
     assert live["booked"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_sale_is_not_booked(selling_world, client, monkeypatch) -> None:
+    """§271, and **D62**: the buyer's word outranks our sign-out. An account the buyer handed
+    back keeps its sale row, stamped `rejected_at`, and earned nothing — `recount` has said so
+    since §257. Counted as booked, the console read *1 sold · $1.20 pending* over one $0.60
+    sale, and the bell said *1 booked · 1 failed* about one account."""
+    run_id = await _run_one(selling_world, monkeypatch)
+    with session_scope() as session:
+        sale = session.scalar(
+            select(Sale).join(Offer, Offer.id == Sale.offer_id).where(Offer.run_id == run_id)
+        )
+        assert sale is not None, "the run booked no sale, so this proves nothing"
+        # What `refusals.apply` writes for a refusal after the hand-over.
+        sale.rejected_at = utcnow()
+        session.get(Offer, sale.offer_id).verdict = Verdict.REJECTED
+    _unlock(client)
+
+    live = client.get(f"/api/v1/sell/runs/{run_id}/live").json()
+    listed = next(r for r in client.get("/api/v1/sell/runs").json() if r["id"] == run_id)
+
+    assert (live["booked"], live["booked_cents"]) == (0, 0)
+    assert (listed["booked"], listed["booked_cents"]) == (0, 0)
+    with session_scope() as session:
+        assert selling.booked_by_run(session, [run_id]) == {}
 
 
 def test_a_run_that_sold_nothing_books_nothing(client) -> None:

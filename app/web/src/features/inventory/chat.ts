@@ -19,6 +19,10 @@
  * against the sentences the buyers and the run really write.
  */
 
+// The `.ts` is for Node: `tests/test_a_run_reads_like_a_chat.py` runs this file as it is, and
+// Node resolves no import without its extension. One `clip` for both readers (§271).
+import { clip } from "../../components/notes.ts";
+
 export type ChatSide = "out" | "in" | "note";
 export type ChatKind =
   | "command" // /sell, /start
@@ -49,27 +53,35 @@ export type ChatLine = {
   confirmsIn?: string | null;
   /** The whole line as it was written, numbers masked — for the hover. */
   original: string;
+  /** A buyer's line about **another** number than this account's, masked — the run hears every
+   *  reply while it waits, and one about the number before lands in this one's wait. */
+  about?: string;
 };
 
-/** A phone number the way the console's list prints one: the first five digits, the last three. */
+/** A phone number the way the console's list prints one — the server's own mask
+ *  (`domain/phones.mask`): the first five digits, the last three, no `+`. The number bubble
+ *  kept the `+` and read `+66951…567` beside a list reading `66951…567` (§271). */
 export function maskNumber(raw: string): string {
   const digits = raw.replace(/\D/g, "");
   if (digits.length < 9) return raw;
-  return `${raw.trim().startsWith("+") ? "+" : ""}${digits.slice(0, 5)}…${digits.slice(-3)}`;
+  return `${digits.slice(0, 5)}…${digits.slice(-3)}`;
 }
+
+/** A phone number inside a sentence: a `+` and nine or more digits, with spaces or dashes
+ *  between them, or nine to fifteen digits in a row. **Not a date:** `2026-08-26 02:08:29` is ten
+ *  digits with dashes between them, and TG GET's ban notice lost its end time to the mask when
+ *  any run of them passed for a number (§271). */
+const PHONE = /\+\d[\d\s-]{7,}\d|(?<![\d-])\d{9,15}(?![\d-])/g;
 
 /** Every phone number in a text, masked. */
 export function maskNumbers(text: string): string {
-  return text.replace(/\+?\d[\d\s-]{7,}\d/g, (found) => maskNumber(found));
+  return text.replace(PHONE, (found) => maskNumber(found));
 }
 
-/** At most `max` characters, on a word boundary, with an ellipsis only when something went. */
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  const cut = flat.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:—-]+$/, "")}…`;
+/** The first phone number a text names, masked — or `null`. */
+function numberIn(text: string): string | null {
+  const found = text.match(PHONE)?.[0];
+  return found ? maskNumber(found) : null;
 }
 
 /** An amount in a buyer's words — `Sell price: 0.20 USD`, `Price ( 1.20 )`, `Add 0.60$`,
@@ -132,20 +144,48 @@ function theirs(text: string, original: string): ChatLine {
   const t = text;
   if (/rejected\s+due\s+to\s+spam|refused\s+as\s+spam|\bspam\b/i.test(t))
     return line("in", "refusal", "🚫", "Refused — spam", "bad", original);
-  if (/\bfroze(n)?\b|\bfreeze\b/i.test(t)) return line("in", "refusal", "❄️", "Frozen — no pay", "bad", original);
-  if (/\bdeleted\b|withdrawn/i.test(t)) return line("in", "refusal", "🗑️", "Deleted — no pay", "bad", original);
+  // BOT - STAR's refusal uses the one word its credit does — *confirmed* — so it is read before
+  // anything that could take it for a credit. It was drawn as a green Paid (§271).
+  if (/cannot\s+be\s+confirmed/i.test(t))
+    return line("in", "refusal", "🚫", "Refused — bot session gone", "bad", original);
+  // TG GET's short form, with no reason, is a refusal (`buyer_messages._TGGET_CANNOT_VERIFY`);
+  // with the active-session reason it is our live session, read further down.
+  if (/cannot\s+verify\s+the\s+number/i.test(t) && !/active\s+session/i.test(t))
+    return line("in", "refusal", "🚫", "Refused — could not verify", "bad", original);
+  // An expiry gives its reason on a line of its own — *Reason: Number deleted or withdrawn* — so
+  // it is read before the words that reason quotes, or it read as *Deleted* (§271).
   if (/verification\s+expired|nothing\s+was\s+added/i.test(t))
     return line("in", "refusal", "⌛", "Expired — nothing added", "bad", original);
+  if (/\bfroze(n)?\b|\bfreeze\b/i.test(t)) return line("in", "refusal", "❄️", "Frozen — no pay", "bad", original);
+  if (/\bdeleted\b|withdrawn/i.test(t)) return line("in", "refusal", "🗑️", "Deleted — no pay", "bad", original);
   if (/already\s+(exists|registered)/i.test(t))
     return line("in", "duplicate", "🙅", "Already has this number", "neutral", original);
   if (/capacity.*full|country\s+is\s+full|country.*closed/i.test(t)) {
     const country = countryIn(t);
     return line("in", "full", "🚧", country ? `${country} is full` : "This country is full", "warn", original);
   }
+  // TG-LioN *asks for* the cloud password and goes on if it is given one; the others refuse
+  // until two-step is switched off. Two different answers, and the difference is the decision
+  // (`buyer_messages._TGLION_TWO_STEP` against `_TWO_STEP_REFUSED`) — it read as the second.
+  if (/send\s+password/i.test(t))
+    return line("in", "text", "🔐", "Asks for the 2FA password", "warn", original);
   if (/two[\s-]*step|cloud\s+password/i.test(t))
     return line("in", "text", "🔐", "Wants two-step removed", "warn", original);
   if (/active\s+session|wait\s+24\s+hours/i.test(t))
     return line("in", "text", "👥", "Another device is on it — 24h", "warn", original);
+  // TG GET shuts the *seller* out, not the number, and says until when on its second line —
+  // the one fact worth keeping from it, and the bubble showed only the first (§271).
+  if (/\bbanned\b/i.test(t)) {
+    const until = /ban\s+will\s+end\s+in\s*:?\s*([^\n]+)/i.exec(t)?.[1]?.trim();
+    return line(
+      "in",
+      "text",
+      "📵",
+      until ? `Banned until ${until}` : "Banned for a while — too many code requests",
+      "bad",
+      original,
+    );
+  }
   if (/maintenance/i.test(t)) return line("in", "text", "🛠️", "Under maintenance", "warn", original);
   if (/congrat|has\s+been\s+verified|confirmed|\badd\s+\d/i.test(t)) {
     const price = priceIn(t);
@@ -186,7 +226,12 @@ function note(text: string, original: string): ChatLine {
   const quiet = /no reply within (\d+)s/i.exec(t);
   if (quiet) return line("note", "text", "⌛", `No reply in ${quiet[1]}s`, "warn", original);
   if (/not sending login codes|sms delivery/i.test(t)) return line("note", "text", "📵", "The code goes by SMS — not here", "warn", original);
-  if (/service chat .*(empty|unreadable)|no login code has ever been delivered|could not be read/i.test(t))
+  // A read that failed knows nothing about what arrived, and the server says so instead of
+  // concluding *no code* from it (§241); drawn as the empty chat, the bubble drew that very
+  // conclusion, and the fix it names — the account's exit — was left in the hover (§271).
+  if (/could not be read/i.test(t))
+    return line("note", "text", "📡", "Couldn't read the account's chat", "warn", original);
+  if (/service chat .*(empty|unreadable)|no login code has ever been delivered/i.test(t))
     return line("note", "text", "📭", "No code in the account's chat", "warn", original);
   const silent = /nothing reached this account's Telegram in the (\d+)s/i.exec(t);
   if (silent) return line("note", "text", "📭", `No code after ${silent[1]}s`, "warn", original);
@@ -198,18 +243,33 @@ function note(text: string, original: string): ChatLine {
   if (/stored secret/i.test(t)) return line("note", "text", "🔐", "Buyer wants a password", "warn", original);
   const pressed = /pressed '([^']+)'/i.exec(t);
   if (pressed) return line("note", "text", "👆", `Pressed “${clip(pressed[1], 24)}”`, "neutral", original);
-  if (/^dry run/i.test(t)) return line("note", "text", "🧪", clip(t.replace(/^dry run —\s*/i, "Rehearsal: "), 48), "neutral", original);
+  // Both carry the whole number — the rehearsal names the one it would have sent, a hand note
+  // is often the buyer's own confirmation pasted in — and both were drawn unmasked (§271).
+  if (/^dry run/i.test(t))
+    return line("note", "text", "🧪", clip(maskNumbers(t.replace(/^dry run —\s*/i, "Rehearsal: ")), 48), "neutral", original);
   if (/^run failed/i.test(t)) return line("note", "text", "💥", "The run failed", "bad", original);
-  if (/^note:\s*/i.test(t)) return line("note", "text", "📝", clip(t.replace(/^note:\s*/i, ""), 48), "neutral", original);
+  if (/^note:\s*/i.test(t))
+    return line("note", "text", "📝", clip(maskNumbers(t.replace(/^note:\s*/i, "")), 48), "neutral", original);
   if (/signed out|session deleted/i.test(t)) return line("note", "text", "🔐", "Signed out — session deleted", "info", original);
   return line("note", "text", "ℹ️", clip(maskNumbers(t), 56), "neutral", original);
 }
 
-/** One transcript line, read as a chat line. */
-export function readMessage(entry: { direction: string; text: string }): ChatLine {
+/** One transcript line, read as a chat line. `own` is this account's number as the list masks
+ *  it (`LiveOffer.phone_masked`); given, a buyer's line that names a different number says so. */
+export function readMessage(entry: { direction: string; text: string }, own?: string | null): ChatLine {
   const text = entry.text ?? "";
   const original = maskNumbers(text).trim();
   if (entry.direction === "out") return ours(text, original);
-  if (entry.direction === "in") return theirs(text, original);
+  if (entry.direction === "in") {
+    const read = theirs(text, original);
+    // The run logs every reply it hears into the transcript of the account it is on, and only
+    // then asks whose number the reply names (`selling.py`, `_note_event`) — so TG-LioN's
+    // *Congrats +<the number before> Add 1$* routinely lands in this one's wait. Drawn as this
+    // account's own green Paid, it contradicted the sticker beside it (§271).
+    const named = own ? numberIn(text) : null;
+    if (named && own && named !== maskNumber(own))
+      return { ...read, kind: "text", emoji: "↪️", tone: "neutral", text: `About ${named} — ${read.text}`, about: named };
+    return read;
+  }
   return note(text, original);
 }

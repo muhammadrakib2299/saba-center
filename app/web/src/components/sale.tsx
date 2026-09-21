@@ -393,7 +393,11 @@ function Ended({ at, word, tone, title }: { at: string; word: string; tone: stri
 
 /** How far through the buyer's window this sale is. Three pixels; the number above it is the
  *  fact, this is the proportion. A `live` bar glides between the clock's seconds instead of
- *  stepping, so the proportion creeps the way the clock above it counts. */
+ *  stepping, so the proportion creeps the way the clock above it counts.
+ *
+ *  **Scaled, not sized.** A transform is the compositor's to draw; a `width` changing every
+ *  second — a new one-second transition each tick on every waiting row — laid out the whole
+ *  table under it every frame, on pages of up to two thousand rows (§271). */
 function Bar({
   fraction,
   tone,
@@ -407,11 +411,11 @@ function Bar({
     <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
       <span
         className={cx(
-          "block h-full rounded-full",
+          "block h-full w-full origin-left rounded-full",
           tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
-          live && "transition-[width] duration-1000 ease-linear",
+          live && "transition-transform duration-1000 ease-linear",
         )}
-        style={{ width: `${(fraction * 100).toFixed(2)}%` }}
+        style={{ transform: `scaleX(${Math.min(1, Math.max(0, fraction)).toFixed(4)})` }}
       />
     </span>
   );

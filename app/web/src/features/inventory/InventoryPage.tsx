@@ -33,6 +33,7 @@ import {
 } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
+  AVAILABILITY_TONE,
   Banner,
   Button,
   ConfirmDialog,
@@ -117,16 +118,11 @@ const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplicate"] as
  *  quarantine with no fate at all — drop it there and every waiting account would be counted
  *  a second time under *Set aside*. */
 const FATE_TABS = FATES.filter((fate) => fate !== "waiting");
-/** What each fate's count is drawn in on its tab (§269): the verdicts in the bad ink, a freeze
- *  that may lift in amber, a duplicate — the number is fine, a buyer already has it — plain. */
-const FATE_TONE: Record<string, SegmentTone> = {
-  banned: "bad",
-  frozen: "warn",
-  dead: "bad",
-  deleted: "bad",
-  waiting: "warn",
-  duplicate: "neutral",
-};
+/** What a tab's count is drawn in (§269): the colour of the Status stamp on the rows it counts,
+ *  from the one map the stamps are drawn from. The counts had a map of their own, and on five
+ *  tabs a count and its stamps disagreed — *Deleted* red over grey stamps, *Set aside* grey
+ *  over red, *Held* and *Offered* violet over amber and blue, *2FA Waiting* amber over grey (§271). */
+const stampTone = (state: string): SegmentTone => AVAILABILITY_TONE[state] ?? "neutral";
 /** The one tab that is neither an availability nor a disposition but an `or` over both. */
 const TWOFA_WAITING = "twofa_waiting";
 const FATE_LABEL: Record<string, string> = {
@@ -1708,7 +1704,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0, tone: "good" as const },
+              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0, tone: stampTone("sellable") },
               // Not a standing category. Imports are meant to produce accounts that sign
               // in, so in the ordinary case this is empty and the tab is not there.
               //
@@ -1720,7 +1716,7 @@ export function InventoryPage() {
               // holding them. So it appears only when something is actually waiting, under
               // the name D41 and the import report both use.
               ...((mix.unverified ?? 0) > 0
-                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0, tone: "neutral" as const }]
+                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0, tone: stampTone("unverified") }]
                 : []),
               // **2FA Waiting** — one tab over two halves of one mechanism (**D59**), at the
               // operator's request on 2026-09-15.
@@ -1742,7 +1738,7 @@ export function InventoryPage() {
                       value: TWOFA_WAITING,
                       label: "2FA Waiting",
                       count: (mix.locked_2fa ?? 0) + (dispo.waiting ?? 0),
-                      tone: "warn" as const,
+                      tone: stampTone("locked_2fa"),
                     },
                   ]
                 : []),
@@ -1750,12 +1746,12 @@ export function InventoryPage() {
               // filter is gone (§71 removed the standing Held tab and leaned on that filter;
               // this brings it back conditionally — present only when an account is held).
               ...((mix.held ?? 0) > 0
-                ? [{ value: "held", label: "Held", count: mix.held ?? 0, tone: "info" as const }]
+                ? [{ value: "held", label: "Held", count: mix.held ?? 0, tone: stampTone("held") }]
                 : []),
               ...((mix.offered ?? 0) > 0
-                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0, tone: "info" as const }]
+                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0, tone: stampTone("offered") }]
                 : []),
-              { value: "sold", label: "Sold", count: mix.sold ?? 0, tone: "info" as const },
+              { value: "sold", label: "Sold", count: mix.sold ?? 0, tone: stampTone("sold") },
               // The fate of stock that did not sell — the operator's own verdict, set from
               // the sell-by-hand drawer or a row action when a number could not be sold.
               // Each is a `quarantined` account carrying a `disposition`, so the tab filters
@@ -1763,14 +1759,14 @@ export function InventoryPage() {
               // it is not a tab (§71). Ordered after Sold, as asked.
               ...FATE_TABS.flatMap((fate) =>
                 (dispo[fate] ?? 0) > 0
-                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate], tone: FATE_TONE[fate] }]
+                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate], tone: stampTone(fate) }]
                   : [],
               ),
               // What an operator set aside by hand *without* a stated fate. The fated ones —
               // including every number Telegram refused, which is filed as **Dead** since
               // **D69** — are counted under their own tabs above, so this is the remainder.
               ...(setAsideGeneric > 0
-                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric, tone: "neutral" as const }]
+                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric, tone: stampTone("quarantined") }]
                 : []),
               ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               // Last, and on purpose. It is the way back rather than a state — every other
@@ -3103,7 +3099,8 @@ const NOTE_DOT: Record<NoteTone, string> = {
   good: "bg-good",
   warn: "bg-warn",
   bad: "bg-bad",
-  info: "bg-accent",
+  // The theme's info ink, as on the Sold stamp two columns along — it was the accent blue (§271).
+  info: "bg-info",
   neutral: "bg-line-strong",
 };
 

@@ -437,7 +437,10 @@ cell's own ink and only the dot carries the tone, so a Dead tab of two thousand 
 **The note itself is untouched**: a click still opens every word of it for editing, the drawer
 shows it whole, and the CSV carries it whole. `test_a_note_is_read_short` runs the server's own
 note writers through the browser's reader under Node, so a writer that changes its words cannot
-quietly turn its lines back into paragraphs.
+quietly turn its lines back into paragraphs. Since §271: the day on a tag is the operator's own,
+not UTC's (a line from 20:30Z read a day early here); Telegram's verdict, which carries no date,
+is dated by its place, so the reason a row is *Dead* is not the line that falls under *+N more*;
+and an import's *refused it as frozen* reads *Frozen before*, not *Sold before*.
 
 Sorting is a click on the heading; the chevron beside it opens the filter and *Hide column*.
 The toolbar's **Filters** button is off here — every column carries its own. Country and *Worth*
@@ -987,22 +990,30 @@ animations"*). The three parts above are drawn again, and nothing they carried i
   *💥 Failed*, *🚧 Full*, *⏳ Buyer's turn*, *💬 Talking*… The buyer's word outranks our sign-out
   (D62) and a duplicate is not a sale. The account in flight breathes; a sticker that changes
   lands with a bounce. The four facts — *Account · Buyer · Verification · Money* — sit under the
-  list, with *Mark as read* when a reply is waiting on a person.
+  list, with *Mark as read* when a reply is waiting on a person. Since §271: each account is in
+  exactly one chip (a blocked sale is *sold*, not also *failed*; a rehearsal is *🧪 rehearsed*),
+  the money beside *sold* is the server's `booked_cents`, which leaves a refused sale out as the
+  count does, and a run that has ended says *⏹️ Stopped here* or *⏹️ Not reached* for an account
+  it left part-way — never a live *Buyer's turn*, and nothing pulses.
 - **The phone.** A frame with its island, a clock and a battery; the buyer's name, *bot*, and
   the stage with its ticking clock — or *typing…* while it is the buyer's turn, with three dots
   bouncing in a grey bubble. Ours on the right in the accent colour with ✓✓, the buyer's on the
   left, the app's own notes as small centred pills. Every line is read short by
-  `features/inventory/chat.ts` — *📲 Send a number*, *📱 +66951…725*, *🔑 Send the code*, *🔑 ● ● ●
+  `features/inventory/chat.ts` — *📲 Send a number*, *📱 66951…725*, *🔑 Send the code*, *🔑 ● ● ●
   ● ●*, *⏳ Please wait…*, a green **✅ Account received** card with *💵 $0.20* and *⏳ confirms in
   18h*, *🙅 Already has this number*, *🚧 Thailand is full*, *🚫 Refused — spam*, *📨 Code found in
-  the account's chat* — and the buyer's exact words are on the hover. Numbers are masked, as the
-  list masks them; **the login code is a masked bubble with a glint across it and never the code**
+  the account's chat* — and the buyer's exact words are on the hover. Numbers are masked exactly
+  as the list masks them (no `+`, since §271), everywhere including a rehearsal's note, and a date
+  is not a number; **the login code is a masked bubble with a glint across it and never the code**
   (D44 — the transcript never held it, and a line that looks like one is drawn masked anyway).
+  A buyer's line that names **another** number — a verdict on the account before, which lands in
+  this one's wait — says whose it is: *↪️ About 58414…567 — Paid $0.60* (§271).
 - **It moves when something happens.** A conversation opening arrives as a quick cascade; a line
   landing in an open one pops in from its own side; the chat keeps the newest line in view until
-  the operator scrolls up. A sale that lands while the console is open throws confetti and a
-  *🎉 Sold!* — only one that lands: a run opened after the fact shows its stickers, not a party.
-  Reduced motion stops all of it.
+  the operator scrolls up — a conversation that gets shorter (the next account, the typing dots
+  going) is not the operator scrolling (§271). A sale that lands while the console is open throws
+  confetti and a *🎉 Sold!* — each one that lands, and only one that lands: a run opened after the
+  fact shows its stickers, not a party. Reduced motion stops all of it.
 
 **The console can be put away** (2026-09-05, §155). A minimise control sits beside the close
 one, and a minimised run waits as a pill at the bottom right — buyer, `done/total`, money — one
@@ -1104,7 +1115,9 @@ the next step. Ticked accounts that will not go are named with their reasons, no
 TG-LioN | API · each is signed out on the buyer's receipt* — and is taken back whenever the
 buyer, the account speaking or the set of numbers changes (**D90**, 2026-09-18, §268: the
 operator found typing the buyer's name *"so disturbing"*). Space ticks it and Enter then
-starts; the button reads *Start selling 9*. Until then the phrase was typed here. Safe mode is not mentioned, because it is not a
+starts — Enter never ticks, a held key's repeat does nothing, and the tick is also taken back
+whenever the run stops being ready, so a blocker that flickers cannot bring it back ticked
+(§271); the button reads *Start selling 9*. Until then the phrase was typed here. Safe mode is not mentioned, because it is not a
 precondition — a confirmed run opens the door for its own accounts only (**D48**).
 
 The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's
@@ -1271,17 +1284,22 @@ it into a live-price screen made a current-price surface read as half a stock re
 - **Each tile answers the question its figure raises, and opens its own rows** (2026-09-18,
   §266, asked: *"make it more informative and more useful and user friendly"*). Four tiles
   across the width of the page. **Sales** — the count, *$17.25 agreed* (verified + waiting +
-  blocked), and a bar split *verified · waiting · refused* (and *blocked*, when there is any)
-  with the counts under it. **Verified** — the money in, *20 of 22 confirmed · 91%* as a bar,
-  and the average over the one population that makes it honest: confirmed sales whose buyer
-  named an amount. **Waiting** — the money still coming and **when**: the next two sales due,
-  each with its buyer, its flag and its own live clock (`components/clock.tsx`), overdue ones
-  said apart (*worth a reconcile*). **Refused** — *None*, in green, when nothing was, which is
-  the news; otherwise the money, the count, the share of the window, and the buyers' own words
-  counted (*spam 2 · frozen 1*). Sales and Verified carry the change against the same length of
-  time just before, as a **difference** (*▲ 19*, *▲ $16.15*) — a percentage over a quiet period
-  read *+633%* on the first try. Pressing a tile opens its slice of the table below (the
-  segments do the same and both show it); pressing the open one again goes back to *All*.
+  blocked — four buckets that never overlap: a blocked sale marked verified by hand is verified
+  and only verified, §271), and a bar split *verified · waiting · refused* (and *blocked*, when
+  there is any) with the counts under it. **Verified** — the money in, *20 of 22 confirmed ·
+  91%* as a bar, and the average over the one population that makes it honest: confirmed sales
+  whose buyer named an amount. **Waiting** — the money still coming and **when**: the next two
+  sales due, each with its buyer, its flag and its own live clock (`components/clock.tsx`),
+  *+N more* counted by the server over the whole window, overdue ones said apart (*worth a
+  reconcile*). **Refused** — *None*, in green, when nothing was, which is the news; *—* when the
+  figures could not be read, which is not; otherwise the money, the count, the share of the
+  window, and the buyers' own words counted (*spam 2 · frozen 1*), saying how many older ones
+  one page did not reach. Sales and Verified carry the change against the same length of time
+  just before, as a **difference** (*▲ 19*, *▲ $16.15*) — a percentage over a quiet period read
+  *+633%* on the first try; the window's start moves on with the minute, so on a page left open
+  the two stay the same length (§271). The ▲/▼ and what pressing the tile does are one tip, on
+  the tile. Pressing a tile opens its slice of the table below (the segments do the same and both
+  show it); pressing the open one again goes back to *All*.
 - **"Not stated" is a state, not a zero.** BOT - STAR confirms a sale on an inline button,
   which is not message text, so 144 real confirmed sales here carry no amount. They count as
   sales and move no money total. *Average sale* stood where *Not stated* now does and was
@@ -2265,9 +2283,13 @@ Acceptance criteria, not polish. Every screen implements all eight.
   segment chosen in 260ms with a small overshoot, so the move itself says where you went; it is
   placed without a transition on first draw, so no page opens on a sliding pill, and reduced
   motion drops the slide. Counts carry a tone where the segment names a kind of thing — on
-  Inventory, *Active Stock* green, *2FA Waiting* and *Frozen* amber, *Sold* violet, *Dead* and the
-  other verdicts red, the rest plain — and the open segment's count inverts onto the pill. Every
-  segmented control shares it: the Sales slice and range, the Prices windows, the rest.
+  Inventory, the colour of the Status stamp on the rows each tab counts, from the one map both
+  read (`AVAILABILITY_TONE`, since §271, when five tabs disagreed with their own rows): *Active
+  Stock* green, *2FA Waiting*, *Held* and *Frozen* amber, *Offered* blue, *Sold* violet, *Dead*,
+  *Banned* and *Set aside* red, *Deleted*, *Duplicate* and *Unverified* plain — and the open
+  segment's count inverts onto the pill. When the filter is one the bar has no tab for, no pill
+  is drawn at all. Every segmented control shares it: the Sales slice and range, the Prices
+  windows, the rest.
   A menu opens on its first item — ↓ or ↑ on its trigger opens it too — and ↑ ↓ Home End and a
   typed letter move between items; Escape, Tab or a choice hand the focus back to the trigger. A
   disabled item is still reached, and does nothing. A dropdown that is not a menu is a labelled

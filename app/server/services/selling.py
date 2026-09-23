@@ -48,6 +48,7 @@ from ..infra.logging import get_logger
 from ..infra.models import (
     Account,
     Buyer,
+    BuyerCountryPrice,
     BuyerMarker,
     CountryCapacity,
     Offer,
@@ -331,6 +332,28 @@ def preflight(
                     f"you closed {account.country_iso.upper()} for this buyer",
                 )
             return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
+
+        # The buyer's own dialling rule for the country, when it publishes one. It is **not
+        # always the dial code** — NewOne lists Kazakhstan under `+7` and accepts only `+77`,
+        # and four countries differ (BM, DO, KZ, VG) — so a number matched to a price on the
+        # country alone can be one this buyer refuses. For a mini-app buyer that refusal is
+        # not a free *no*: their own sell screen says rejected accounts are deleted right
+        # away. Checking here costs a query and can only refuse what the buyer would refuse.
+        #
+        # Both sides are put in E.164 before they are compared. Every rule read so far
+        # arrives with its ``+`` (``+93``, ``+77``), but a buyer that sends bare digits would
+        # otherwise match nothing and refuse the whole country — a false stop is a country
+        # that quietly stops selling, which is worse than the fault this guards against.
+        price = session.get(BuyerCountryPrice, (buyer.id, account.country_iso))
+        raw_prefix = (price.required_prefix or "").strip() if price is not None else ""
+        prefix = _e164(raw_prefix) if raw_prefix else ""
+        if prefix and not _e164(account.phone).startswith(prefix):
+            return PreflightResult(
+                False,
+                Verdict.FAILED,
+                f"{buyer.display_name} takes only {prefix} numbers for "
+                f"{account.country_iso.upper()}, and this one is not one",
+            )
 
     stale_days = int(app_settings.value("verification_stale_days"))
     if account.last_verified_at is None:
@@ -3309,7 +3332,18 @@ async def _offer_one_miniapp(
             and handover.kind is EventKind.REJECTED
             and result.verdict is Verdict.REJECTED
         )
-        owed_sign_out = handover is not None and requires_sign_out and not refused_after_ack
+        # The exchange's own word counts here as well as the buyer's column. A chat offer
+        # infers the hand-over from a parsed reply, so the standing instruction on the row is
+        # all it has; a mini-app sign-in is the hand-over itself, and `run_exchange` says so
+        # (`sign_out_required`) from the one place that watched it happen. Reading only the
+        # column left a signed-in account back in sellable stock whenever the row's flag was
+        # off — and **B6** is per buyer, so nothing stopped the next run handing the same
+        # number to a different one.
+        owed_sign_out = (
+            handover is not None
+            and (requires_sign_out or exchange.sign_out_required)
+            and not refused_after_ack
+        )
         if owed_sign_out:
             offer.handover_ack_at = utcnow()
 

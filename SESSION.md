@@ -22367,3 +22367,106 @@ vocabulary and the `ImportPreviewItem.status` union, `tests/test_importing.py` (
 
 **Verified.** All import tests green (132 with the new three), `ruff` + format clean,
 `tsc -b --noEmit` clean. Not watched live; the full suite is still owed.
+
+## 274 · 2026-09-23 — §272 and §273 verified against the live buyer, and four faults fixed
+
+**Asked.** *"Review and verify works and check both are working properly"* — the NewOne sell
+pipeline (§272) and the dead-account re-import (§273) — with the operator's own browser and
+Telegram handed over, then *"if anythings we missed to built or we need to fix logic or code
+or workflows then also do it."*
+
+### What was verified, live
+
+The app was started (migration `b7e4d8c91f62` applied, 0 errors) and the buyer's own backend
+was read with the operator's session — **read-only, no sale, no stock touched**.
+
+- **The bundle is still `index-CWZq3MnK.js`** — the exact file §272 read, so the protocol in
+  `docs/capture/newone-miniapp.md` §7b is current rather than a fortnight old.
+- **`/auth/twa/authenticate`** → 200, `expires_in: 300`, the five keys the adapter reads.
+- **`/me`** → **`permissions.add_account: true`**. Worth proving: `run_exchange` hard-stops
+  every sale on that key and the buyer's *front end never reads it*, so the only evidence it
+  existed was one line of the capture. `level` is `null` at Level 0 and is read as `0`,
+  exactly as the adapter's comment claims. Every `limits` key matches.
+- **`/membership`** → `is_member: true`, **both channels joined — the door is open.** It was
+  shut when the capture was made, which is why the shut-door path got written first.
+- **`/dashboard`, `/orders`** → every field the parsers read is present; the money strings
+  (`"0.9"`, `0.4`, `"120.26999999999992"`) parse to the right cents.
+- **The error envelope** `{error_code, message, data}` confirmed on two live refusals:
+  `session_not_found` at HTTP 400 and `invalid_access_token` at 401.
+- **The operator's screenshots** are the human half: the quote comes back with `send-code`
+  (*"Selling for 0.90 USDT"*), the code is 5 digits and arrives in **the account's own
+  Telegram app**, and the buyer's sell session expires in ten minutes.
+
+**§273 was verified on the operator's real stock**, by previewing three delivery folders that
+have already been imported: `TG-Active-23-09-26-A` (12 dead) → **12 × `reimport`**,
+`new=12 duplicates=0`; `TG-mornig-22-09` (8 sold + 1 frozen) → 9 × `duplicate`;
+`TG-New-system--09-22-26` (5 sold) → 5 × `duplicate`. Then on screen: the **RE-IMPORT** pill
+on all twelve rows, *Already held 0*, and the button reading *Import 12 new*. **1,138 dead
+rows on this machine are now re-importable**; the 11 frozen and 2 waiting stay refused.
+
+### The four faults, and what each cost
+
+`[x]` **1 · A buyer that had signed in could get the number back into sellable stock.**
+NewOne was the only buyer seeded without `requires_sign_out` — harmless while it was
+read-and-assist (**D20**), because nothing handed anything over. §272 made the hand-over real
+and the flag was never revisited, so `owed_sign_out` was **always false**: the account was
+never parked *held — awaiting sign-out*. Reproduced: a sale the buyer accepts, settlement then
+refused (`settlement.account_in_use`), and the row comes back **`sellable`** with NewOne
+signed into it. **B6** is per buyer, so nothing stopped the next run handing the same number to
+TG GET. Fixed twice over: `_offer_one_miniapp` now reads the exchange's own
+`sign_out_required` as well as the column — a mini-app sign-in *is* the hand-over and the one
+place that watched it happen says so — and migration `c8f2a5d70b13` + the seed put the row
+right, which also makes the pre-flight, the possession park and the Buyers page tell the truth.
+
+`[x]` **2 · A failed re-import deleted the account's whole vault directory.**
+`store_pair` has already copied the fresh pair over the dead one when the rest of the step
+runs, and the rollback is `remove_account_dir`, a `rmtree`. Right for a *new* import; on a
+**re-import** the directory belongs to a row that survives the rollback, so the session, the
+sidecar and the credential of a number we still hold went with it and the row pointed at
+nothing. Reachable through `store_credential`, either `secret_box.encrypt`, or a flush. The
+hazard is named in a comment 130 lines above the line that walked into it. Now the rollback
+runs only when this import created the directory.
+
+`[x]` **3 · `require_phone_prefix` was read and then dropped.** The buyer publishes it beside
+every order and it is **not the dial code**: Kazakhstan is listed under `+7` and takes only
+`+77`, four countries differ (BM, DO, KZ, VG), and the capture says in these words that a
+number matched on the country alone *"would be submitted to a buyer that refuses it — and a
+refusal here deletes the account."* `Order` carried it, `_quote_from_order` dropped it, and
+routing matched on country. Now it rides the quote onto the price row
+(`buyer_country_prices.required_prefix`, migration `d1a94e6c7b28`) and the pre-flight refuses
+a number that misses it — for free, `FAILED` rather than `skipped_already_tried` so **B6**
+does not spend the number's one chance. `NULL` is *no rule published*, which is every chat
+buyer and every channel post, and a blank never overwrites a rule already stored.
+
+`[x]` **4 · The re-import audit line said `from_disposition: None`** — hardcoded, so the one
+fact the row no longer carries (whether it was `dead` or `banned` that was reversed) was lost.
+Read before the reset now, and on the account's own event too.
+
+### Gate
+
+8 new tests, each watched red first — 2 in `test_importing.py`, 2 in
+`test_a_mini_app_buyer_sells_through_its_own_api.py`, and
+`test_a_number_is_not_offered_where_the_prefix_is_wrong.py` (4, new file), plus one
+more there for a prefix rule sent without its `+`: a false stop would close a whole
+country quietly, which is the more expensive way to be wrong.
+
+**The neighbour run caught one of fix 3's own.** `required_prefix` was added to `PriceQuote`
+*above* `raw`, and every text parser in `price_parsers.py` builds a quote **positionally**,
+ending on the raw line — so BOT - STAR's three-line post arrived with its raw line in the
+prefix field and `raw` empty. One test said so
+(`test_botstars_post_is_one_country_across_three_lines`); the field moved to last and the
+docstring now says why anything added there goes after `raw`. 167 pricing tests green after.
+
+**The gate: 383 passed, 0 failed** across the 26 neighbouring files — selling, settlement,
+pricing, routing, the price parsers, every import file and the docs-match check.
+
+Both migrations were rehearsed on a copy of the live database first (head `d1a94e6c7b28`,
+NewOne `requires_sign_out = 1` with **both gates still 0**, the other three buyers untouched,
+the column added to 705 price rows as `NULL`), then run for real: the app was stopped with
+nothing in flight — no live run, no unfinished import — snapshotted to
+`data/snapshots/app.pre-c8f2a5d70b13.db`, and restarted. `schema.upgraded
+revision=d1a94e6c7b28`, 0 errors since. `ruff`, the format check and the secret scan clean.
+
+**Still the operator's.** `supports_automated_settlement` and `live_runs_enabled` stay off.
+The rehearsal and the one watched live sale are unchanged as the next step — and they are now
+the only way to learn the success and refusal envelopes on the wire (OPERATIONS §8).

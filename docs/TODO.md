@@ -549,6 +549,38 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ---
 
+## ✅ §272 and §273 verified live, four faults fixed · §274 · 2026-09-23
+
+*Asked:* review and verify the NewOne sell pipeline and the dead-account re-import actually
+work, with the browser and Telegram handed over; then fix whatever the review found.
+
+**Verified, without spending an account.** The buyer's backend was read live with the
+operator's own session — bundle still `index-CWZq3MnK.js`, `/auth` · `/me` · `/membership` ·
+`/dashboard` · `/orders` matching the adapter field for field, the error envelope confirmed on
+two refusals, **`permissions.add_account: true`** and **both channels joined**. §273 was proved
+against real stock: three already-imported folders re-previewed as 12 × `reimport` and 14 ×
+`duplicate`, and the **RE-IMPORT** pill seen on screen.
+
+**Four faults, all fixed** (SESSION.md §274 is the record):
+
+1. **A signed-in buyer could lose its hold on the number.** NewOne was the only buyer without
+   `requires_sign_out`, so a sale whose settlement was refused put the account back in
+   **sellable** stock while the buyer was signed into it — and **B6** is per buyer, so the next
+   run could hand it to TG GET. Migration `c8f2a5d70b13`, the seed, and `_offer_one_miniapp`
+   now reading the exchange's own `sign_out_required`.
+2. **A failed re-import `rmtree`d the vault directory of the row it was refreshing** — the DB
+   rolls back, the filesystem does not. The rollback now runs only for a new import.
+3. **`require_phone_prefix` was read and dropped.** Now on the price row
+   (`buyer_country_prices.required_prefix`, migration `d1a94e6c7b28`) and refused at
+   pre-flight. For this buyer a refusal deletes the account, so this is not a cosmetic guard.
+4. **The re-import audit line lost which verdict it reversed.**
+
+**Two migrations run on the next restart.** Rehearsed on a copy of the live database; neither
+enables the buyer. **A NewOne price pass is needed after the restart** to fill
+`required_prefix` — until then it is `NULL` on all 705 rows, which the guard reads as *no rule*.
+
+---
+
 ## 🔴 The whole-project read — 8 findings, **none fixed yet** · read 2026-09-23
 
 *Asked:* "explore this full project, end to end analyze try to deeply the under stand workflows,

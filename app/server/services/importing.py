@@ -1695,7 +1695,15 @@ class Importer:
             if rebuilt_from is not None:
                 self._note_rebuilt_sidecar(session, account, rebuilt_from)
         except Exception:
-            self.vault.remove_account_dir(cand.phone)
+            # Undo the copy — but only when this run created the directory. On a
+            # **re-import** it belongs to a row that survives this rollback: the
+            # transaction puts the account back exactly as it was (dead, in the Dead tab)
+            # and `remove_account_dir` is a `rmtree`, so the session, the sidecar and the
+            # credential of a number we still hold would go with it and the row would point
+            # at nothing. The fresh pair stays where `store_pair` put it; re-running the
+            # delivery is then an ordinary re-import, which is the recoverable outcome.
+            if not reimport:
+                self.vault.remove_account_dir(cand.phone)
             raise
         finally:
             # The temp file has been copied into the vault by `store_pair`, or the whole
@@ -1836,6 +1844,10 @@ class Importer:
                 register_time = None
 
         previous_availability = account.availability
+        # Read before the reset below clears it. `_reimportable` admits exactly two
+        # dispositions, so *which* session verdict this import reversed is the one fact the
+        # audit line carries that the row itself no longer will.
+        previous_disposition = account.disposition
         account.import_id = import_id
         account.vault_path = str(directory)
         account.telegram_user_id = sidecar.telegram_user_id
@@ -1890,6 +1902,9 @@ class Importer:
             detail={
                 "import_id": import_id,
                 "reimport": True,
+                "reversed_verdict": (
+                    previous_disposition.value if previous_disposition is not None else None
+                ),
                 "country_iso": country.iso,
                 "country_source": country.source.value,
                 "sidecar_country": sidecar.reg_country,
@@ -1906,7 +1921,9 @@ class Importer:
             after={
                 "import_id": import_id,
                 "from_availability": previous_availability.value,
-                "from_disposition": None,
+                "from_disposition": (
+                    previous_disposition.value if previous_disposition is not None else None
+                ),
             },
         )
         self._note_prior_handover(session, account)

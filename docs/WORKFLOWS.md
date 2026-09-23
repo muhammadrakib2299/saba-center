@@ -445,6 +445,19 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
 A dry run opens the app and checks the door, then stops **before** `send-code` — the number
 is the hand-over here, so it is the thing a rehearsal never sends.
 
+**Two stops this transport needs and the chat path does not** (§274):
+
+* **The prefix rule.** The buyer publishes `require_phone_prefix` per country and it is *not
+  always the dial code* — Kazakhstan sits under `+7` and takes only `+77`, and four countries
+  differ (BM, DO, KZ, VG). It is stored on the price row and the pre-flight refuses a number
+  that misses it, for free, before anything is sent. A refusal here is not a free *no*: the
+  buyer deletes the account (**D92**).
+* **The sign-out is owed from the sign-in.** A completed `sign-in` means the buyer holds a
+  Telegram session for the account, so the row is parked **held — awaiting sign-out** until
+  settlement signs out, whether or not the buyer's `requires_sign_out` column says so
+  (**D91**). Without that, a settlement that fails after the hand-over would put the number
+  back into sellable stock with the buyer signed into it.
+
 ## 4b. Workflow B2 — sell one account by hand
 
 **Every completed sale in this system's history went through this path**, not through Workflow B.

@@ -903,6 +903,12 @@ class BuyerCountryPrice(Base):
     country_iso: Mapped[str] = mapped_column(String(2), primary_key=True)
     price_cents: Mapped[int] = mapped_column(Integer)
     dial_code: Mapped[str | None] = mapped_column(String(8))
+    required_prefix: Mapped[str | None] = mapped_column(String(8))
+    """What this buyer will actually accept for the country, when it says — and it is **not
+    always the dial code**. A mini-app buyer publishes ``require_phone_prefix`` on every
+    order: Kazakhstan sits under ``+7`` and takes only ``+77``. NULL means the buyer
+    publishes no rule (every chat buyer, every channel post), and the pre-flight then has
+    nothing to check. Migration ``d1a94e6c7b28``."""
     capacity: Mapped[str] = mapped_column(String(10), default="unknown")
     """TG-Lion publishes `→ Full` inline, so a closed country is known before an offer
     is spent (**B27**)."""

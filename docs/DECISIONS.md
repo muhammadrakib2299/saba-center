@@ -2800,3 +2800,52 @@ dialogs.
 **Reconsider if:** a run is ever started by a mis-tick — then a press-and-hold on *Start
 selling* is the next step up, not the typed name back.
 
+
+### D91 — A hand-over is owed a sign-out when the *transport* saw it happen, not only when the row says so
+
+*2026-09-23, §274. Found while verifying §272 against the live buyer.*
+
+**The rule.** `requires_sign_out` on the buyer row remains the standing instruction, and it is
+still what a **chat** offer reads: a chat hand-over is *inferred* from a parsed reply, so the
+row is the only authority there is. A **mini-app** offer is different — the hand-over is a
+verb this app called, and `run_exchange` watched it succeed. Where the transport reports
+`sign_out_required`, that counts too, and the account is parked *held — awaiting sign-out*
+until settlement signs out.
+
+**Why.** Reading the column alone made the invariant depend on a flag nobody had revisited.
+NewOne had been seeded without it — correctly, while it was read-and-assist (**D20**) and
+nothing handed anything over — and §272 made the hand-over real without touching it. The
+result: a sale the buyer accepted, a settlement that then refused, and the number back in
+**sellable** stock with NewOne signed into it. **B6** is scoped per buyer, so the pre-flight
+would have stopped a second NewOne offer and nothing at all would have stopped TG GET.
+
+The column is now right for NewOne too (migration `c8f2a5d70b13`), so both halves agree —
+but they are two independent reasons, and the code no longer needs the row to be correct to
+keep the account safe.
+
+**Reconsider if:** a transport is ever added whose hand-over is not a sign-out — a buyer that
+takes a number without a session. Then `sign_out_required` on the exchange stops being the
+same fact as *the buyer holds the account*, and the two need separate names.
+
+### D92 — A buyer's own prefix rule is stored with the price and refused at pre-flight
+
+*2026-09-23, §274.*
+
+**The rule.** Where a buyer publishes a dialling rule per country — a mini-app buyer's
+`require_phone_prefix` — it is written onto the price row and the pre-flight refuses a number
+that does not match it, as `FAILED` and for free. `NULL` means *no rule published* and checks
+nothing; that is every price read off a chat message or a channel post.
+
+**Why.** The rule is **not the dial code**: Kazakhstan is listed under `+7` and accepts only
+`+77`, and four countries differ today (BM, DO, KZ, VG). Routing matched an account to a price
+on the country alone, so a number our country read and the buyer's disagree about would have
+been submitted to a buyer that refuses it — and NewOne's own sell screen says *"Rejected
+accounts are deleted right away and can't be returned."* The check costs one query and can
+only ever refuse what the buyer would refuse.
+
+**Not `country_full`, and not `skipped_already_tried`.** The country is open and the price is
+real; it is this one number that does not qualify. Spending the number's single chance at the
+buyer (**B6**) on an offer that never left the building would be the worse answer.
+
+**Reconsider if:** a buyer publishes more than one acceptable prefix per country. The column
+holds one; a list would want its own table, and the parser already sees whatever they send.

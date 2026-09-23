@@ -230,3 +230,38 @@ over an `error_code` the buyer already names.
 enforced by the counterparty rather than only by us.
 
 *Read 2026-09-09 from the operator's browser, read-only. No account was submitted.*
+
+## 7c. Re-read live on 2026-09-23 — every read endpoint, field for field
+
+The whole reading half was called again with the operator's own session, **read-only**, to
+check this document against the buyer rather than against the day it was written. The bundle
+is **still `index-CWZq3MnK.js`**, so §7b's protocol is current.
+
+| | read | |
+|---|---|---|
+| `POST /auth/twa/authenticate` | 200 | `access_token · refresh_token · token_type · expires_in (300) · refresh_expires_in` |
+| `GET /me` | 200 | `joined_at · referrer · level · permissions · limits` |
+| `GET /membership` | 200 | `is_member: true` — **both channels joined; the door is open** |
+| `GET /dashboard` | 200 | `accounts · payments · orders`, every field the reader parses |
+| `GET /orders` | 200 | 50 a page, `next_page` a string cursor, 15 fields a row |
+
+Three things this settled that reading the bundle could not:
+
+- **`permissions.add_account` is real and is `true`.** The sell runner refuses every sale
+  when it is false, and the buyer's *own front end never reads that key* — it looks only at
+  `register_account` and `invite_user` — so a bundle grep is not evidence either way.
+- **`level` is `null` at Level 0** (`points: 73.75, level: null, next_level: "1"`), which is
+  a level and not an absence; the adapter reads it as `0`.
+- **The error envelope, on two live refusals.** `GET /telegram/<a uuid that cannot exist>` →
+  **400** `{"error_code": "session_not_found", "message": …, "data": {"session_uuid": …}}`;
+  a bad bearer → **401** `{"error_code": "invalid_access_token", …}`. Both are what
+  `_unwrap` routes on, and the 401 is what tells a run to mint fresh `init_data` rather than
+  retry.
+
+**`require_phone_prefix` is now enforced** (§274). It rides the quote onto
+`buyer_country_prices.required_prefix` and the pre-flight refuses a number that misses it —
+the warning in §2 about a number matched on the country alone is no longer only a warning.
+
+**Still uncaptured, and still only a real sale will give it:** the success body of
+`sign-in`/`check-password`, and one refusal envelope from the sell flow itself. Nothing here
+submitted a number.

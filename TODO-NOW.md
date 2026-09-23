@@ -9,6 +9,54 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-09-23 — §272 and §273 verified live, and four faults fixed (§274)
+
+*Asked:* review and verify both work, with the browser and Telegram handed over — then
+*"if anythings we missed to built or we need to fix logic or code or workflows then also do it."*
+**The app is running** on :8765, restarted 04:41 UTC on the fixed tree with both new
+migrations applied, 0 errors. **Sign in again** — a restart clears the session.
+`dist` is current — the note below saying it is §270's is stale; it was rebuilt at 08:37.
+
+`[x]` **The buyer's backend read live, read-only** — bundle still `index-CWZq3MnK.js`;
+`/auth`, `/me`, `/membership`, `/dashboard`, `/orders` all match the adapter field for field;
+**`permissions.add_account: true`** (the hard gate every sale stops on) and **the door is open**
+— both channels joined, where the capture found it shut. The error envelope confirmed on two
+live refusals. **No sale, no stock touched.**
+`[x]` **§273 proved on real stock** — three already-imported folders re-previewed: 12 dead →
+**12 × `reimport`**, 8 sold + 1 frozen → duplicate, 5 sold → duplicate. On screen: the
+**RE-IMPORT** pill on all twelve, *Already held 0*, *Import 12 new*. **1,138 dead rows** here
+are now re-importable.
+`[x]` **Four faults fixed** (SESSION.md §274 has the detail):
+   1. a NewOne sale whose settlement is refused no longer returns the number to **sellable**
+      while the buyer is signed into it — migration `c8f2a5d70b13`, the seed, and
+      `_offer_one_miniapp` reading the exchange's own word
+   2. a failed **re-import** no longer `rmtree`s the vault directory of the row it is refreshing
+   3. **`require_phone_prefix` is enforced** — onto the price row (migration `d1a94e6c7b28`)
+      and refused at pre-flight, because for this buyer a refusal deletes the account
+   4. the re-import audit line records *which* verdict it reversed
+`[x]` **8 new tests**, each watched red first. **The gate: 383 passed, 0 failed** over the 26
+neighbouring files (selling, settlement, pricing, routing, the parsers, every import file,
+docs-match). `ruff` + format + secret scan clean.
+`[x]` **Both migrations are on the live database** — rehearsed on a copy first, then the app
+was stopped (nothing in flight), snapshotted to `data/snapshots/app.pre-c8f2a5d70b13.db` and
+restarted: `schema.upgraded revision=d1a94e6c7b28`, 0 errors. Read back on the live row:
+NewOne `requires_sign_out=1`, **both gates still 0**, the other three buyers untouched,
+`required_prefix` added to 705 price rows as `NULL`.
+
+**Next, in this order:**
+
+1. `[!]` **Sign in again** — the restart cleared the session, so the browser is back at the
+   sign-in screen. Then unlock the vault.
+2. `[ ]` **A NewOne price pass** fills `required_prefix` on its ~195 rows; until then the new
+   guard has nothing to check (`NULL` = no rule published).
+3. `[ ]` **Rehearse NewOne live, watched**, then one watched live sale, then flip
+   `supports_automated_settlement` and `live_runs_enabled` on the Buyers page.
+4. `[ ]` **Re-import one dead number** through the running app (the folder is pre-scanned and
+   waiting on the Imports page) and watch the Health scan prove it.
+5. `[ ]` **The full suite** — owed since §256.
+
+---
+
 ## 2026-09-23 — NewOne Receiver: the automatic sell pipeline is built
 
 *Asked:* explore the NewOne buyer deeply and find the workflow, then build the backend sell

@@ -228,6 +228,13 @@ SEEDS: tuple[BuyerSeed, ...] = (
         commands={"start": "/start"},
         active=True,
         supports_automated_settlement=False,
+        # A completed `sign-in` is the hand-over: the buyer now holds a Telegram session for
+        # the account and verifies it over the next 24 hours, which is exactly the window a
+        # second live device spoils. Left at the default `False` while this buyer was
+        # read-and-assist (**D20**) and nothing handed anything over automatically; §272 made
+        # the hand-over real, so the standing instruction has to say so too — it is what parks
+        # the number as *held, awaiting sign-out* instead of returning it to sellable stock.
+        requires_sign_out=True,
         # A duplicate here is the buyer's `idempotency_key_reused` — *we already submitted
         # this number*. It does not prove the buyer holds the account, so a duplicate must
         # never reach the one-way door (**B8**). Same reasoning as the two chat buyers.

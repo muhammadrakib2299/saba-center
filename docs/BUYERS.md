@@ -32,7 +32,7 @@ and whether an account is destroyed.
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | `/coin` → `💰 Your balance: 0$` (read since **D63**) |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
-| Status | **active**, live runs on | **active**, live runs on | **active**, live runs on — read-and-assist only (**D20**) | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
+| Status | **active**, live runs on | **active**, live runs on | **active**, live runs **off**. Its sell flow is automated over its own API since §272; `supports_automated_settlement` and `live_runs_enabled` both stay off until a rehearsal and one watched sale have been read. It **requires the sign-out** (§274): a completed `sign-in` is the hand-over | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
 
 **Three corrections, and the last one was self-inflicted.** TG GET really does receive an
 account with no command at all. TG-Lion, however, *does* have `/sell` — it is the second entry

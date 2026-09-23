@@ -639,6 +639,10 @@ def _quote_from_order(order: Order) -> PriceQuote:
         price_cents=order.price_cents,
         capacity=Capacity.OPEN if order.capacity > 0 else Capacity.FULL,
         qty_wanted=order.capacity,
+        # Carried, not dropped. It is the only field in the order book that decides whether a
+        # number may be *sent*, and for this buyer a refusal deletes the account — so it goes
+        # onto the price row and the pre-flight reads it there, the same way capacity does.
+        required_prefix=order.required_prefix,
         raw=order.raw,
     )
 

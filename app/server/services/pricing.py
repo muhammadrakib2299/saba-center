@@ -489,6 +489,7 @@ def _upsert(
                 country_iso=quote.country_iso,
                 price_cents=quote.price_cents,
                 dial_code=quote.dial_code,
+                required_prefix=quote.required_prefix or None,
                 capacity=quote.capacity.value,
                 qty_wanted=quote.qty_wanted,
                 source=source,
@@ -508,6 +509,10 @@ def _upsert(
             report.unchanged += 1
         existing.price_cents = quote.price_cents
         existing.dial_code = quote.dial_code
+        # A price read off prose carries no rule, and a blank must not erase one the order
+        # book published — the two sources write the same row and only one of them knows.
+        if quote.required_prefix:
+            existing.required_prefix = quote.required_prefix
         existing.capacity = quote.capacity.value
         existing.qty_wanted = quote.qty_wanted
         existing.source = source

@@ -598,3 +598,86 @@ def test_a_frozen_account_is_not_reimported(data_dir: Path, tmp_path: Path) -> N
 
     assert (report.imported, report.duplicates_skipped) == (0, 1)
     assert "already in inventory" in (report.items[0].detail or "")
+
+
+def test_a_failed_reimport_leaves_the_accounts_vault_pair_alone(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A re-import that breaks halfway must not delete the row's whole vault directory.
+
+    `store_pair` has already copied the fresh pair over the dead one when the rest of the
+    step runs. On a *new* import the rollback is right: the directory was created moments
+    ago and nothing else owns it. On a **re-import** the directory belongs to a row that
+    survives the rollback — the transaction puts it back to dead — so removing it destroys
+    a held account's session, sidecar and credential, and the row then points at nothing.
+    """
+    from app.server.domain.states import AccountDisposition
+    from app.server.services import importing as importing_service
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    Importer().run(source)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None
+        account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.DEAD
+        account.liveness = Liveness.DEAD
+
+    # The step breaks after the pair is in the vault, the way a locked vault or a bad
+    # flush would break it.
+    def _explode(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the vault went away mid-copy")
+
+    monkeypatch.setattr(Importer, "_update_account", _explode)
+
+    fresh = tmp_path / "delivery2"
+    make_session_file(fresh / f"{PHONE_A}.session", dc_id=4)
+    make_sidecar(fresh / f"{PHONE_A}.json", PHONE_A)
+    report = Importer().run(fresh)
+
+    assert report.failed == 1, "the item is reported, not swallowed"
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None, "the row survives the rollback"
+        assert account.availability is Availability.QUARANTINED
+    vault = Vault()
+    assert vault.account_dir(PHONE_A).is_dir(), "the account's vault directory survives"
+    assert vault.session_path(PHONE_A).is_file(), "and so does its session"
+    assert vault.sidecar_path(PHONE_A).is_file(), "and its sidecar"
+    assert vault.credential_path(PHONE_A).is_file(), "and its credential"
+    assert importing_service is not None
+
+
+def test_a_reimport_records_the_verdict_it_reversed(data_dir: Path, tmp_path: Path) -> None:
+    """The audit line says *which* session verdict the importer undid, not a blank.
+
+    `_reimportable` admits exactly two dispositions, so "which one was it" is the only
+    fact the line carries that is not already on the row — and the row no longer has it,
+    because the re-import cleared it.
+    """
+    from app.server.domain.states import AccountDisposition
+    from app.server.infra.models import AuditEvent
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    Importer().run(source)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None
+        account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.BANNED
+        account.liveness = Liveness.DEAD
+
+    fresh = tmp_path / "delivery2"
+    make_session_file(fresh / f"{PHONE_A}.session", dc_id=4)
+    make_sidecar(fresh / f"{PHONE_A}.json", PHONE_A)
+    Importer().run(fresh)
+
+    with session_scope() as session:
+        row = session.scalar(select(AuditEvent).where(AuditEvent.action == "account.reimported"))
+        assert row is not None
+        assert (row.after or {}).get("from_disposition") == "banned"
+        assert (row.after or {}).get("from_availability") == "quarantined"

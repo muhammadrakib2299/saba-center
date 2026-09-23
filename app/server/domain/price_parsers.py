@@ -158,6 +158,17 @@ class PriceQuote:
     """How many the buyer still wants, when the list says. ``None`` means not published —
     which is different from zero, and is never treated as "none wanted"."""
     raw: str = ""
+    required_prefix: str = ""
+    """The dialling prefix this buyer will actually accept for the country, when it
+    publishes one — and it is **not always the dial code**. A mini-app buyer sends
+    ``require_phone_prefix`` beside every price: Kazakhstan is listed under ``+7`` and takes
+    only ``+77``, and four countries differ (BM, DO, KZ, VG). Empty means *no rule
+    published*, which is every price read off a chat message or a channel post, and never
+    means "nothing is accepted".
+
+    **Last on purpose.** Every text parser in this module builds a quote positionally and
+    ends on ``raw``; a field inserted above it silently takes the raw line's place and
+    leaves ``raw`` empty. Anything added here goes after it."""
 
 
 @dataclass(frozen=True, slots=True)

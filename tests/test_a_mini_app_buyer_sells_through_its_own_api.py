@@ -189,3 +189,54 @@ async def test_a_live_run_files_the_buyers_rejection_as_deleted(selling_world, m
         assert account.availability is Availability.QUARANTINED
         assert account.disposition is AccountDisposition.DELETED
         assert "deleted" in (account.notes or "")
+
+
+async def test_a_buyer_that_signed_in_holds_the_account_until_the_sign_out(
+    selling_world, monkeypatch
+) -> None:
+    """A successful sign-in *is* the hand-over: NewOne holds the account from that moment.
+
+    Settlement can still refuse after it — the account is leased by something else, or the
+    log-out itself fails — and the run records that and moves on. What must not happen is
+    the number going back into sellable stock while the buyer is signed into it: the next
+    run would hand the same account to a *different* buyer (**B6** is per buyer, so it
+    would not stop it), and both sales would be refused.
+    """
+    from app.server.services.settlement import SettlementRefused
+
+    safe_mode_off(monkeypatch)
+    set_miniapp(FakeMiniAppGateway(FakeMiniApp()))
+
+    async def _refuse(offer_id, *, actor, lease_owner=None):
+        raise SettlementRefused("in use right now", code="settlement.account_in_use")
+
+    monkeypatch.setattr(settlement, "settle", _refuse)
+
+    with session_scope() as session:
+        buyers_service.seed_buyers(session)
+        buyer = buyers_service.get_buyer(session, "newone")
+        buyer.live_runs_enabled = True
+        buyer.supports_automated_settlement = True
+        selling.seed_markers(session, buyer)
+        token, _ = settlement.issue_confirm_token(session, buyer_key="newone", phones=[SELL_PHONE])
+
+    outcome = await selling.run_offers(
+        buyer_key="newone", phones=[SELL_PHONE], dry_run=False, confirm_token=token
+    )
+
+    assert outcome.offers[0].verdict is Verdict.SOLD
+    assert outcome.offers[0].handover_ack, "the sign-in is the acknowledgement"
+    with session_scope() as session:
+        account = inventory.get_account(session, SELL_PHONE)
+        assert account.availability is Availability.HELD, (
+            "the buyer is signed in; the number is not sellable stock"
+        )
+        assert "NewOne" in (account.held_reason or "")
+
+
+async def test_newone_is_marked_as_wanting_the_sign_out(data_dir) -> None:
+    """The row says what the transport does, so every screen and gate reads the same fact."""
+    buyer = _buyer()
+    assert buyer.requires_sign_out, (
+        "a completed mini-app sign-in hands the account over; the sign-out is owed"
+    )

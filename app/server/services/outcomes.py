@@ -42,7 +42,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..domain.buyer_messages import BuyerEvent, EventKind
-from ..domain.states import AccountDisposition, AccountEventKind, Availability
+from ..domain.states import AccountDisposition, AccountEventKind, Availability, Transport
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Offer
@@ -196,7 +196,9 @@ def runnable_buyers_for(session: Session, account: Account) -> list[tuple[int, s
             BuyerCountryPrice.capacity != "full",
         )
     ).all():
-        if buyer.id in shut or not (buyer.dialogue or []):
+        if buyer.id in shut:
+            continue
+        if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP:
             continue
         if price.observed_at < fresh_since:
             continue

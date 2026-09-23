@@ -228,6 +228,10 @@ SEEDS: tuple[BuyerSeed, ...] = (
         commands={"start": "/start"},
         active=True,
         supports_automated_settlement=False,
+        # A duplicate here is the buyer's `idempotency_key_reused` — *we already submitted
+        # this number*. It does not prove the buyer holds the account, so a duplicate must
+        # never reach the one-way door (**B8**). Same reasoning as the two chat buyers.
+        signout_on_duplicate=False,
         # 24 hours, flat, counted from the moment of sale — stated by the operator on
         # 2026-08-28: "NewOne always takes 24 hours for number verification, it is fixed from
         # selling time". Unlike TG GET this does not vary by country, and unlike TG-Lion it is

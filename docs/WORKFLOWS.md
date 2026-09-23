@@ -417,6 +417,30 @@ breakdown, and every state change.
 
 ---
 
+### 4.4 The mini-app offer (NewOne Receiver)
+
+A mini-app buyer has no chat to script, so the run dispatches on `buyer.transport` and drives
+the buyer's own HTTP backend instead of the dialogue interpreter — the same pre-flight, offer
+row, possession and settlement, a different middle (`services/miniapp_selling.py`):
+
+```
+membership → permissions.add_account → POST /telegram/send-code {phone, submit_type: "login"}
+    the buyer's backend asks Telegram for a login code
+    → read it from the account's own service chat (the same two calls the dialogue uses)
+    → POST /telegram/{session_uuid}/sign-in {phone_code}
+         empty `awaiting`  →  the buyer's app says "Your account has been added"
+                              → SOLD, quoted price from the send-code reply, settlement's
+                                door opens (archive + sign out) exactly as for a chat buyer
+         session_password_needed → NEEDS_2FA (the password is never improvised, R2)
+         product_rejected → REJECTED, filed deleted — the buyer deletes rejected accounts
+         idempotency_key_reused → DUPLICATE (never signed out — B8)
+         phone_code_invalid/expired → resend-code, read again, bounded attempts
+         submit_throttled → the run stops; the buyer asked us to slow down
+```
+
+A dry run opens the app and checks the door, then stops **before** `send-code` — the number
+is the hand-over here, so it is the thing a rehearsal never sends.
+
 ## 4b. Workflow B2 — sell one account by hand
 
 **Every completed sale in this system's history went through this path**, not through Workflow B.

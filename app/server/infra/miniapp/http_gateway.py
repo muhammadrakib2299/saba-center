@@ -27,6 +27,7 @@ from .gateway import (
     MiniAppError,
     Order,
     Permissions,
+    SellSession,
 )
 
 log = get_logger(__name__)
@@ -76,6 +77,71 @@ class HttpMiniAppSession:
         except httpx.HTTPError as exc:
             raise MiniAppError(f"The buyer's app did not answer: {exc}") from exc
         return _unwrap(response)
+
+    async def _post(self, path: str, body: dict, *, idempotency_key: str) -> dict:
+        """A mutating call. The buyer enforces **B6** on the `Idempotency-Key` header.
+
+        Read out of the buyer's own bundle: every POST/PUT/PATCH/DELETE carries a
+        client-generated UUID under `Idempotency-Key` (the `auth`, `quotes` and `events`
+        routes excepted). A number submitted twice under two keys is answered
+        `idempotency_key_reused`, and `idempotency_in_progress` carries a `Retry-After`.
+        """
+        headers = {"Authorization": self._auth}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        try:
+            response = await self._client.post(path, json=body, headers=headers)
+        except httpx.HTTPError as exc:
+            raise MiniAppError(f"The buyer's app did not answer: {exc}") from exc
+        return _unwrap(response)
+
+    async def send_code(
+        self, *, phone_number: str, submit_type: str, idempotency_key: str
+    ) -> SellSession:
+        body = await self._post(
+            "/telegram/send-code",
+            {"phone_number": phone_number, "submit_type": submit_type},
+            idempotency_key=idempotency_key,
+        )
+        return _sell_session(body)
+
+    async def sell_session(self, session_uuid: str) -> SellSession:
+        return _sell_session(await self._get(f"/telegram/{session_uuid}"))
+
+    async def sign_in(
+        self,
+        session_uuid: str,
+        *,
+        phone_code: str,
+        password: str | None,
+        idempotency_key: str,
+    ) -> SellSession:
+        body: dict = {"phone_code": phone_code}
+        if password:
+            body["password"] = password
+        return _sell_session(
+            await self._post(
+                f"/telegram/{session_uuid}/sign-in", body, idempotency_key=idempotency_key
+            )
+        )
+
+    async def check_password(
+        self, session_uuid: str, *, password: str, idempotency_key: str
+    ) -> SellSession:
+        return _sell_session(
+            await self._post(
+                f"/telegram/{session_uuid}/check-password",
+                {"password": password},
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    async def resend_code(self, session_uuid: str, *, idempotency_key: str) -> SellSession:
+        return _sell_session(
+            await self._post(
+                f"/telegram/{session_uuid}/resend-code", {}, idempotency_key=idempotency_key
+            )
+        )
 
     async def membership(self) -> Membership:
         body = await self._get("/membership")
@@ -213,6 +279,45 @@ class HttpMiniAppGateway:
         # `expires_in` is logged; the token never is.
         log.info("miniapp.authenticated", expires_in=body.get("expires_in"))
         return HttpMiniAppSession(client, token, str(body.get("token_type") or "Bearer"))
+
+
+def _sell_session(body: dict) -> SellSession:
+    """One sell-flow response, whatever the verb was. All of them share this shape."""
+
+    def _int(value: object) -> int | None:
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):  # pragma: no cover - a wrong type is a bad read
+            return None
+
+    def _cents(value: object) -> int | None:
+        if value is None:
+            return None
+        return _money_cents(value)
+
+    return SellSession(
+        session_uuid=str(body.get("session_uuid") or ""),
+        awaiting=str(body.get("awaiting") or ""),
+        code_type=str(body.get("code_type") or ""),
+        next_code_type=str(body.get("next_code_type") or "") or None,
+        code_length=_int(body.get("code_length")),
+        code_timeout=_int(body.get("code_timeout")),
+        session_expires_in=_int(body.get("session_expires_in")),
+        phone_number=str(body.get("phone_number") or ""),
+        country_code=str(body.get("country_code") or ""),
+        submit_type=str(body.get("submit_type") or ""),
+        price_cents=_cents(body.get("price")),
+        verification_seconds=_int(body.get("verification_delay_seconds")),
+        high_freeze_risk=bool(body.get("high_freeze_risk")),
+        email=str(body.get("email") or ""),
+        email_pattern=str(body.get("email_pattern") or ""),
+        email_code_length=_int(body.get("email_code_length")),
+        auto_email_available=bool(body.get("auto_email_available")),
+        auto_email_price_cents=_cents(body.get("auto_email_price")),
+        auto_email_timeout_seconds=_int(body.get("auto_email_timeout_seconds")),
+    )
 
 
 def _order(row: dict) -> Order | None:

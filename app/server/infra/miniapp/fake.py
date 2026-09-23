@@ -11,17 +11,20 @@ awkward ones — a country whose required prefix is narrower than its dial code,
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .gateway import (
+    AWAITING_PHONE_CODE,
     Account,
     Books,
     Channel,
     Limits,
     Membership,
     MiniAppAuthError,
+    MiniAppError,
     Order,
     Permissions,
+    SellSession,
 )
 
 
@@ -113,6 +116,34 @@ class FakeMiniApp:
     reject_init_data: bool = False
     """Set to prove the caller mints a fresh blob rather than retrying a stale one."""
 
+    # ---- the sell half -----------------------------------------------------
+    #: What `send-code` answers, when a test has not set its own. Built per call from
+    #: the fields below, so the default flow works without any scripting.
+    sell_price_cents: int = 120
+    sell_verification_seconds: int = 86400
+    sell_high_freeze_risk: bool = False
+    sell_code_length: int = 5
+    sell_session_expires_in: int = 300
+
+    #: Overrides. ``None`` means *synthesise the default*, which keeps the happy path
+    #: one line of set-up in a test.
+    send_code_reply: SellSession | None = None
+    sign_in_reply: SellSession | None = None
+    check_password_reply: SellSession | None = None
+    resend_code_reply: SellSession | None = None
+    session_reply: SellSession | None = None
+
+    #: The buyer's own `error_code` to refuse with, when set.
+    send_code_error: str | None = None
+    sign_in_error: str | None = None
+    check_password_error: str | None = None
+
+    #: The last sell session the fake produced — sign-in and check-password complete it.
+    last_sell_session: SellSession | None = None
+    sell_calls: list[tuple[str, str]] = field(default_factory=list)
+    """One tuple per sell verb: ``(verb, "phone|submit|idem…")``, so a test can assert
+    the number went over E.164 and the idempotency key changed between calls."""
+
     calls: list[tuple[str, str]] = field(default_factory=list)
     opened: int = 0
 
@@ -137,6 +168,88 @@ class FakeMiniAppSession:
     async def books(self) -> Books:
         self._app.calls.append(("books", ""))
         return self._app.books
+
+    # ---- the sell half -----------------------------------------------------
+
+    def _record(self, verb: str, *parts: str) -> str:
+        key = "|".join(parts)
+        self._app.sell_calls.append((verb, key))
+        return key
+
+    def _raise_if(self, error_code: str | None) -> None:
+        if error_code:
+            raise MiniAppError(f"The buyer's app answered {error_code}.", error_code=error_code)
+
+    def _default_send_code(self, phone_number: str, submit_type: str) -> SellSession:
+        session = SellSession(
+            session_uuid=f"fake-sell-{len(self._app.sell_calls)}",
+            awaiting=AWAITING_PHONE_CODE,
+            code_type="SentCodeTypeSms",
+            code_length=self._app.sell_code_length,
+            session_expires_in=self._app.sell_session_expires_in,
+            phone_number=phone_number,
+            submit_type=submit_type,
+            price_cents=self._app.sell_price_cents,
+            verification_seconds=self._app.sell_verification_seconds,
+            high_freeze_risk=self._app.sell_high_freeze_risk,
+        )
+        self._app.last_sell_session = session
+        return session
+
+    def _completed(self, session: SellSession) -> SellSession:
+        """The terminal state: empty `awaiting`, the account has been added."""
+        return replace(session, awaiting="")
+
+    async def send_code(
+        self, *, phone_number: str, submit_type: str, idempotency_key: str
+    ) -> SellSession:
+        self._record("send_code", phone_number, submit_type, idempotency_key[:8])
+        self._raise_if(self._app.send_code_error)
+        reply = self._app.send_code_reply or self._default_send_code(phone_number, submit_type)
+        self._app.last_sell_session = reply
+        return reply
+
+    async def sell_session(self, session_uuid: str) -> SellSession:
+        self._record("session", session_uuid)
+        if self._app.session_reply is not None:
+            return self._app.session_reply
+        if self._app.last_sell_session is not None:
+            return self._app.last_sell_session
+        return SellSession(session_uuid=session_uuid, awaiting="")
+
+    async def sign_in(
+        self,
+        session_uuid: str,
+        *,
+        phone_code: str,
+        password: str | None,
+        idempotency_key: str,
+    ) -> SellSession:
+        self._record("sign_in", session_uuid, idempotency_key[:8])
+        self._raise_if(self._app.sign_in_error)
+        base = self._app.last_sell_session or SellSession(session_uuid=session_uuid)
+        reply = self._app.sign_in_reply or self._completed(base)
+        self._app.last_sell_session = reply
+        return reply
+
+    async def check_password(
+        self, session_uuid: str, *, password: str, idempotency_key: str
+    ) -> SellSession:
+        self._record("check_password", session_uuid, idempotency_key[:8])
+        self._raise_if(self._app.check_password_error)
+        base = self._app.last_sell_session or SellSession(session_uuid=session_uuid)
+        reply = self._app.check_password_reply or self._completed(base)
+        self._app.last_sell_session = reply
+        return reply
+
+    async def resend_code(self, session_uuid: str, *, idempotency_key: str) -> SellSession:
+        self._record("resend_code", session_uuid, idempotency_key[:8])
+        base = self._app.last_sell_session or SellSession(
+            session_uuid=session_uuid, awaiting=AWAITING_PHONE_CODE
+        )
+        reply = self._app.resend_code_reply or replace(base, awaiting=AWAITING_PHONE_CODE)
+        self._app.last_sell_session = reply
+        return reply
 
     async def close(self) -> None:
         self.closed += 1

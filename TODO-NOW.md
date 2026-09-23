@@ -9,6 +9,47 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-09-23 — NewOne Receiver: the automatic sell pipeline is built
+
+*Asked:* explore the NewOne buyer deeply and find the workflow, then build the backend sell
+pipeline. **The protocol was read off the buyer's own bundle** (`index-CWZq3MnK.js`) and the
+selling half is now built behind the same two switches every buyer answers to. **The app is
+not running**; nothing here has sold anything.
+
+`[x]` **The workflow, found and written down** — `docs/capture/newone-miniapp.md` §7b: the
+`send-code` body (`submit_type: "login"`), the `Idempotency-Key` header, the `awaiting`
+state machine, the `error_code` refusal vocabulary, and the success signal — the sign-in
+response, which is the app's *"Your account has been added"* toast.
+`[x]` **The sell verbs on the mini-app port** — `infra/miniapp/gateway.py` (`SellSession`,
+`send_code`/`sell_session`/`sign_in`/`check_password`/`resend_code`), the HTTP adapter, and
+the fake (scriptable refusals, sell call log).
+`[x]` **The mini-app offer runner** — `services/miniapp_selling.py`: membership →
+permissions → send-code (login) → read the code from the account's own Telegram → sign-in →
+verdict from the buyer's `error_code`. `product_rejected` → rejected-and-deleted,
+`session_password_needed` → needs_2fa, `idempotency_key_reused` → duplicate (never signed
+out — **B8**), `submit_throttled` → stop the run.
+`[x]` **Wired into the run** — `selling._offer_one` dispatches on `transport`;
+`_offer_one_miniapp` shares pre-flight, possession, the offer row and settlement with the
+chat path; a dry run opens the buyer's door and stops **before** `send-code`.
+`[x]` **Migration `b7e4d8c91f62`** — `newone.signout_on_duplicate = 0` on the live row; the
+seed ships the same. `supports_automated_settlement` and `live_runs_enabled` are untouched
+and stay off (**D53**) until a rehearsal has been read.
+`[x]` **Tests** — 14 new/updated (`test_a_mini_app_buyer_sells_through_its_own_api.py`,
+`test_a_buyer_with_no_script_is_refused_for_free.py`); the happy path, every refusal, 2FA,
+the retry loop, the shut door, the dry-run stop, and a live run filing a rejection as
+deleted. Neighbouring selling tests green; `ruff` and format clean.
+
+**Next, in this order:**
+
+1. `[ ]` **Rehearse NewOne live, watched** — a dry run on the running app (the run console
+   now shows a real mini-app rehearsal), then one watched live sale, then flip
+   `supports_automated_settlement` and `live_runs_enabled` on the Buyers page.
+2. `[ ]` **Capture one real sale** (OPERATIONS §8) — the exact wire shape of the success
+   response and one refusal envelope; update `docs/capture/newone-miniapp.md` §7.
+3. `[ ]` **The full suite** — owed since §256 and now covering this.
+
+---
+
 ## 2026-09-21 — the §265–§270 review: all 32 findings fixed (§271), committed and pushed, **not yet built**
 
 *Asked:* "fix all buggs, errors, gaps, we found recently, after fix all must be update todo and

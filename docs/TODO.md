@@ -7,7 +7,20 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-09-21 — the §265–§270 review leads, and is closed.** A max-effort review of the six web
+**2026-09-23 — the whole-project read leads, and nothing in it is fixed.** A read of the tree end
+to end, with every candidate fault checked against the live database rather than against the code.
+**Eight findings, one of them red:** a re-offer to a buyer that already holds a sale row meets the
+unique index on `sales`, kills the run **after** the number and the code have gone over, and leaves
+the account `held` for ever with no retry that can pass — **reproduced**, and armed on this machine
+today (27 numbers re-offered, 7 of those pairs already carrying a sale). Two more are a column and
+a field the app writes down and never asks: `Buyer.sold_rate`, which three documents call the
+routing tie-break and which is NULL for all four buyers, and `qty_wanted`, which is parsed, stored
+and drawn on screen while `plan()` still multiplies price by the whole count. Its section below
+has the evidence, and the line-by-line. **Nine feature proposals** from the same read follow
+it, filed the same day and none of them decided — the first being that one delivery folder has
+been imported **six times for one sale** and nothing in the app has ever said so.
+
+**2026-09-21 — the §265–§270 review is closed.** A max-effort review of the six web
 commits §265–§270 found 32 things — three of them able to start a sale or mis-say one — and
 **§271 fixed all 32** (server: a refused sale is no longer *booked*, and the ledger's *blocked*
 leaves out a sale verified by hand). Owed: `npm run build` with Chrome closed, the app started
@@ -21,8 +34,11 @@ the six smaller items — five of them could send a number somewhere wrong; one 
 (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where the fault was
 reachable from a test. The one thing that session left open, the report's *Refused 0*, is §262.
 
-Last updated: **2026-09-21** (§271: the §265–§270 review, all 32 findings fixed — see *The
-§265–§270 review* below; no migration). `ruff`, the format check and `tsc -b --force` are clean
+Last updated: **2026-09-23** (the whole-project read: 8 findings filed, **none fixed** — see *The
+whole-project read* below; no code changed and no migration). `ruff` and `tsc -b --noEmit` are
+clean on the tree as read, at `753edde`; the **full suite was started and had not finished**, so it
+is still owed. Before it, **2026-09-21** (§271: the §265–§270 review, all 32 findings fixed — see
+*The §265–§270 review* below; no migration). `ruff`, the format check and `tsc -b --force` are clean
 on it, and its 41 neighbouring test files pass (526); **`npm run build` is owed** — this laptop
 had 1.4 GB free with Chrome open. Before it, 2026-09-18, night (§264–§270: six items off the
 running app, all web-only — see *Five things off the running app* below): `ruff`, the format
@@ -530,6 +546,258 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## 🔴 The whole-project read — 8 findings, **none fixed yet** · read 2026-09-23
+
+*Asked:* "explore this full project, end to end analyze try to deeply the under stand workflows,
+backend logics, find the bugs, gaps, errores, then explain me whats you found and whats you
+understood also suggest me more new and advance features for this project".
+
+A read of the tree as it stands at `753edde` — the server (56,127 lines), the web source (42,743),
+the 17 docs — with every candidate fault then checked against **the live `data/app.db`** rather
+than against a reading of the code. `ruff` is clean, `tsc -b --noEmit` is clean, and there are
+three TODO markers in the whole of `app/`. The full suite was started and had not finished when
+this was written; it is still owed (`TODO-NOW.md`, item 5).
+
+Two of these are a shape this file has recorded before — **a column nothing writes is not a
+column, it is a silent zero on two screens** (`Offer.seller_account_id`, all 856 rows NULL). These
+are `Buyer.sold_rate`, read by the router and written by nobody, and `qty_wanted`, parsed, stored,
+drawn on screen and asked by nothing.
+
+- [ ] **1. A re-offer to a buyer that already holds a sale row crashes the run and strands the
+  account after the hand-over.** **Reproduced**, against the real fixtures:
+  `(sqlite3.IntegrityError) UNIQUE constraint failed: sales.buyer_id, sales.account_phone`.
+  `settlement.settle()` looks an existing sale up **by `offer_id` alone**
+  (`services/settlement.py:453`) and then inserts (`:455`), but migration `b8d4f6a20c37` put a
+  unique index on **`(buyer_id, account_phone)`**. A *second* offer to the same buyer for the same
+  number therefore writes a second `Sale` and meets the index. `IntegrityError` is not
+  `SettlementRefused`, so the run's inner handler (`services/selling.py:1528`) misses it, the outer
+  `except Exception` marks the run **failed** with a SQL string as its reason, and the rest of the
+  batch is never offered. There is **no `IntegrityError` handler anywhere in `app/server`**.
+  *What it costs:* it fires **after** the number and the login code have gone over. The buyer holds
+  the account, our session is still signed in — so nothing will be credited — the row sits
+  `held · "awaiting sign-out"` for ever, and no retry can ever pass, because the index refuses it
+  every time.
+  *How it is reached,* both of them documented operator workflows: a refusal after the hand-over
+  (sale written → `rejected_at` → set aside frozen) → the fate released → re-offered under the
+  *already offered* tick (**B6**, **D90**) → it sells this time; or a `settlement.logout_failed`
+  (sale written, offer `needs_attention`, *"can be settled again"*) → released → re-offered → sells.
+  `preflight` has no check for an existing sale at all, and `retry_tried=True` skips **B6**'s offer
+  check entirely (`services/selling.py:287`).
+  *It is armed on this machine today:* **27** numbers have already been re-offered to the same
+  buyer, and **7 of those pairs already carry a sale row**. It has not fired only because in all
+  seven the earlier offers aborted and the *last* offer produced the sale — the safe order. Reverse
+  it once and the account is gone.
+  *The fix is a decision, not a patch:* look the sale up by `(buyer_id, account_phone)`, then
+  either re-open the voided row (clear `rejected_at`, book the difference as a `SaleAdjustment`,
+  **B19**) or refuse it as a `SettlementRefused` in words. Either way catch `IntegrityError` at the
+  door and convert it — a constraint must never strand a handed-over account — and say it in
+  `preflight`, **before** the number goes out.
+
+- [ ] **2. `Buyer.sold_rate` is documented in three places and computed nowhere.**
+  `routing.best_buyer` ranks on `(price_cents, sold_rate)` (`domain/routing.py:116,119`) and its
+  own docstring says *"Ties break toward the better historical sold-rate: the highest advertised
+  price is worthless if that buyer refuses half of what it is sent"* (`:85`). `DATABASE.md:241`
+  calls it *the routing tie-break*, `:759` ranks by it, and `ARCHITECTURE.md:354` and
+  `BUYERS.md:625` repeat it. It is read into the quote at `services/pricing.py:669`. **Nothing in
+  the repository ever writes it**, and the live database agrees: `sold_rate` is **NULL for all four
+  buyers**. So `sold_rate or 0.0` is `0.0` for every one of them, and a price tie is settled by
+  list order — whichever buyer `max()` happened to reach first. The unit test
+  (`test_p2_pricing_routing.py:207`) passes because it builds `BuyerQuote` by hand with hand-fed
+  rates: the pure function is tested and the wiring is not.
+  *The data has been in `offers` all along.* From this installation's own ledger, over offers that
+  reached a buyer: tglion **0.909** (500/550), tg_get2 **0.789** (374/474), botstar **0.829**
+  (145/175) — a twelve-point spread between the two main buyers, invisible to routing.
+
+- [ ] **3. `qty_wanted` is parsed, stored, shown — and never routed on.** Buyers publish how many
+  they want per country. It is parsed (`domain/price_parsers.py:157`), stored on
+  `BuyerCountryPrice` and `BuyerPriceHistory`, and drawn on the Prices page as `×5`
+  (`features/prices/BuyerPriceList.tsx:235`). `BuyerQuote` has **no quantity field at all**, so
+  `routing.plan()` is `expected = price × count` (`domain/routing.py:155`).
+  *Two costs:* the Sell dialog's `expected_total_cents` **over-states the money** whenever the
+  buyer wants fewer than are ticked, and the plan routes **the whole of a country to one buyer**
+  even where the runner-up could take the overflow at a good price. Forty Indonesian numbers
+  against a buyer wanting five is thirty-five *country full* replies, learned one at a time.
+
+- [ ] **4. `proxies.breaker_open` returns a warning nobody reads.** It computes two
+  `(False, "<warning>")` cases — *"no exit has been tested with its credentials"* and *"proxy
+  health has not been checked in over a day"* — under a comment that says *"never let silence read
+  as consent"*. Its only caller reads the boolean and drops the string
+  (`services/selling.py:1341`). The unproven-exits half **is** surfaced, by the bell
+  (`services/notifications.py:533`), so this is dead code rather than a silent gap — but the
+  stale-check half reaches nobody, and least of all at the moment *Sell* is pressed.
+
+- [ ] **5. `BuyerQuote.live_runs_enabled` is populated and never read.** Set from the buyer row at
+  `services/pricing.py:668`; `_blocked_reason` never asks. Defensible — routing is about price and
+  the switch is an arming control, and `readiness.py` does not ask either, so the two agree — but
+  it is an unused field on a frozen dataclass, and the next reader has to prove that on purpose.
+  Read it or delete it.
+
+- [ ] **6. `reporting.decay()` loads a month of events and then queries per row.** Every `VERIFIED`
+  `account_event` in the window comes back as an object, and `session.get(Account, …)` runs inside
+  the loop (`services/reporting.py:37`). With the verify sweep twice a day over four figures of
+  stock that is tens of thousands of rows in memory and a query per distinct account. Latent, not
+  live: it is reachable only from `/ops/decay`, which the web app never calls. One `join` and one
+  `group_by` closes it — worth doing **before** the shelf-life work below reads the same table in
+  anger.
+
+- [ ] **7. The README's test count is stale.** `README.md:18` says **"2,105 tests across 198
+  files"**; there are **207**. The same line is what `TODO-NOW.md` item 1 already owes an update to
+  once the full suite has run.
+
+- [ ] **8. Housekeeping.** `run.logs` is **18.7 MB** and `SESSION.md` is **1.4 MB**, both tracked.
+  `.env` is correctly ignored and untracked — checked.
+
+**What was put to the test and found correct**, written down so nobody re-derives it: the
+`recount` / `booked_by_run` arithmetic for a refused sale (consistent through all four branches of
+`refusals.apply`); the sale-before-logout ordering; the account-lease chain across `settle` and
+`run_offers`, including the `finally` belt-and-braces; the two *best buyer* implementations in
+`domain/routing.py` and `services/readiness.py` (they agree on active, delisted, capacity, age and
+already-offered — only `live_runs_enabled` is absent from both, item 5); `app_settings`' cache
+write-through (`_coerce` is idempotent and the TTL is 2 s, so neither the double-coercion nor the
+moved stamp matters); `schedule_due`'s PENDING-suppression; the SSE stream's session handling
+(short sessions off the loop, no held transaction); `importing.validate_source`; the order of the
+host, CSRF and API-key checks in `api/deps.py`; and `buyer_history`'s read-then-insert dedupe.
+
+**The features this read suggested** are the section immediately below — *Features the
+whole-project read suggested*, filed at the operator's request on the same day. Two of them are
+items 2 and 3 of this list done properly rather than merely repaired; the rest are upstream of the
+selling engine, which is where the read found the money actually leaks. Nothing about any of them
+is decided, and `ROADMAP.md` is where one belongs once it is.
+
+---
+
+## 🔵 Features the whole-project read suggested — **nothing decided** · filed 2026-09-23
+
+*Asked:* "also tell me explain me any new features suggestion for this projects" and "also add in
+todo.md files all features you suggested for this project".
+
+Nine proposals, in the order they are worth building, each with the evidence from **this
+installation's own database** that argues for it. **Nothing here is decided and none of it is
+designed** — this is the case for each, not a specification. `ROADMAP.md` is where any of them
+belongs once it is chosen; they are here because they were asked for here.
+
+The ranking is not by cleverness. It is by where the money leaks, and the read found that the
+largest leak is **not** in the selling engine — which is good — but **upstream of it**, in what
+gets imported at all.
+
+### Tier 1 — where the money actually is
+
+- [ ] **F1. Source yield: score the folder, not just the import.** The app records
+  `imports.source_path` and every account it produced, and never once compares them. Per delivery
+  folder, from this database:
+
+  | source folder | imports | accounts | sold | yield |
+  |---|---|---|---|---|
+  | `…\sessions\2Fa Accounts` | **6** | **98** | **1** | **1.0%** |
+  | `…\Downloads\sf` | 1 | 18 | 0 | 0% |
+  | `…\TG-Active-23-09-26-A` | 1 | 12 | 0 | 0% |
+  | `…\TG-AC_2FA-15-09-2026` | 1 | 14 | 10 | **71%** |
+  | `…\TG-New-system--09-22-26` | 1 | 6 | 5 | **83%** |
+  | `…\TG-mornig-22-09` | 1 | 9 | 9 | **100%** |
+
+  One folder has been imported **six times** for **one sale**, and nothing in the app has ever
+  said so — so it was imported a sixth time. Two others returned 83–100%. The whole feature is one
+  aggregate over `imports` × `import_items` × `accounts`, shown on the Imports screen and in the
+  preview gate: *"this folder has produced 98 accounts and 1 sale across 6 imports — 1.0%. The
+  last three yielded nothing."* Cheapest thing on this list and the largest single lever.
+
+- [ ] **F2. Pre-import triage: refuse the delivery, not the account.** 1,018 accounts died
+  **within a day of import** against 737 that died later, and `verify_result` across the whole
+  database is **dead 1,106 · unreachable 74 · alive 73**. So the dominant cost is not stock rotting
+  on the shelf — it is stock that was **already dead when it arrived**, each one still paid for
+  with a vault copy, a proxy dial and a queue slot. Verify a random sample of a delivery **before**
+  committing the rest: *"12 of 20 sampled are dead — this looks like the 1% folder. Import anyway?"*
+  Depends on F1 for the prior, and **D41** is not weakened: Telegram still decides, this only
+  decides how much to ask it.
+
+- [ ] **F3. Sourcing: what to register next.** Buyers publish prices for **245 countries**; stock
+  has ever existed in **41**. **204 priced countries have never been held.** Against a realised
+  average sale of **72c**:
+
+  | country | best | buyers pricing it | vs your average |
+  |---|---|---|---|
+  | 🇰🇷 KR | **280c** | 3 | **3.9×** |
+  | 🇧🇭 BH | **200c** | **4** | 2.8× |
+  | 🇸🇬 SG | **180c** | 3 | 2.5× |
+  | 🇫🇰 FK | 1000c | 3 | 13.9× |
+
+  FK, CK, SH, NU, AC are micro-territories where numbers are near-unobtainable, so the ranking must
+  be **price × obtainability**, not price — which is why this is a screen that *proposes* and not
+  a number that instructs. KR, BH and SG are ordinary countries paying multiples of what the
+  current mix returns, with several buyers competing. Registration is out of scope (**ROADMAP**,
+  *what should not be built*) — **telling the registrator where to point** is not.
+
+- [ ] **F4. Expected-value routing: `price × P(accept)`, not `price`.** This is finding 2 of the
+  review done properly, and it is worth more than the tie-break alone. The router maximises the
+  advertised price; the money is the price **times the chance that buyer keeps it**. On this
+  ledger, for the two countries with enough offers to judge:
+
+  | country | tg_get2 | tglion | router picks | better |
+  |---|---|---|---|---|
+  | **gb** | 0.41 × 36c = **14.8c** | 0.33 × 40c = 13.2c | tglion (40c) | tg_get2, **+12%** |
+  | **ve** | 0.76 × 83c = **63c** | 0.67 × 85c = 57c | tglion (85c) | tg_get2, **+10%** |
+
+  It picks the **lower**-expected-value buyer in both, and `ve` is the largest country here — 222
+  sales. Per-country counts are thin, so the estimate must shrink toward the buyer's global rate by
+  sample size (`(sold + k·global)/(n + k)`, k≈10) rather than trusting a 3-offer country. Global
+  rates are already computable: tglion **0.909**, tg_get2 **0.789**, botstar **0.829**.
+
+### Tier 2 — closing loops the app has already half-built
+
+- [ ] **F5. Capacity-aware allocation.** Finding 3 of the review, as a feature: fill each buyer up
+  to its published `qty_wanted`, then spill the rest to the next-best. Turns `plan()` from an
+  argmax into a small greedy fill over sorted expected values, and makes `expected_total_cents`
+  honest for the first time.
+
+- [ ] **F6. Margin, not revenue.** `Account.cost_cents` exists, is documented *"[Q1] — null until
+  the production cost is known"*, and is NULL on every row. Nothing in this app knows what an
+  account **cost** — so a country selling at 30c could be loss-making and no screen could say so.
+  With kookeey's proxy cost and a per-batch acquisition cost, the Sales page can show net margin
+  per country, which is the number F3 should actually rank on.
+
+- [ ] **F7. Buyer health: watch the rate, alert on the change.** TG GET has refused **96** offers
+  against TG-LioN's **27**; that gap is a standing fact and not news. A *move* in it is. Track each
+  buyer's rolling accept rate, refusal rate and credit latency — the latency data is already there
+  (tglion averages **0.4h** to confirm, tg_get2 **0.6h** but with a **180h** tail) — and raise it
+  in the bell **before** twenty offers are spent learning it. Feeds directly off F4's numbers.
+
+### Tier 3 — engineering leverage
+
+- [ ] **F8. Marker regression replay.** **4,306 buyer messages and 1,479 channel posts** are on
+  record and every offer carries a `rules_version`. Re-classify the whole corpus on any marker or
+  parser change and diff the verdicts: *"3 messages change: 2 unknown→rejected (good), 1
+  sold→unknown (regression)"* — before it ships. `classify` is pure and the corpus is already in
+  the database, so this is a test harness rather than a feature, and it is the highest-leverage
+  test this repository does not have. **D62**, **§100** and **§207** were each a marker or an event
+  kind being wrong about real stored text; each of them is a row this would have caught.
+
+- [ ] **F9. Autopilot, propose-only first.** Every piece exists — lanes, the scheduler, readiness,
+  routing, confirm tokens, per-account safe-mode windows. What is missing is a policy layer that
+  reads stock, prices, capacity, F1's yields and F7's health and **proposes today's batch**. It
+  must ship as a Dashboard card with a one-click confirm that mints the token, and only later
+  behind a schedule. **D48** is not touched by it: the token, the buyer's live-runs switch and the
+  per-account window stay exactly where they are, so the destructive path is as guarded as it is
+  today. The schedule page already filed below is the natural home for the second half.
+
+### Considered, and argued against
+
+Two ideas that looked obvious and that **this database contradicts**. Written down so they are not
+proposed again without new evidence.
+
+- **A shelf-life / sell-before-it-rots model.** The premise is that stock decays and should be sold
+  in age order. It does not, here: median time from import to quarantine is **0 days**, 58% die
+  within one day and 91% within seven. That is not decay with a curve to model, it is **stock that
+  arrived dead** — a supplier problem (F1, F2), not a timing problem. `reporting.decay()` already
+  measures the real thing and nothing on screen reads it.
+- **Price forecasting / hold-for-a-better-price.** 16,677 observations across 770 buyer × country
+  series look like a forecasting problem and are not one. The spread that matters is **between
+  buyers at the same moment** (Iraq: 100c, 100c, 140c, 160c across four buyers on the same day),
+  which is F4's business, not **across time for one buyer**. And holding costs real money when
+  most stock dies inside a week. Revisit only if F1/F2 raise the survival rate enough that holding
+  is safe.
 
 ---
 
@@ -2517,10 +2785,17 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       the channel gave 44**, with capacity, per-country delays and their `high_freeze_risk`
       flag (which closes **[Q15]**).
 
-      **What is left for selling:** the event stream's frames, what a completed sale returns,
-      and the refusal envelopes on the wire. One real sale supplies all three. Automated
-      settlement stays off until then (**D20**) — and their sell screen is why:
-      *"Rejected accounts are deleted right away and can't be returned."*
+      **The selling half is built (2026-09-23).** `services/miniapp_selling.py` drives the
+      buyer's own HTTP backend — membership → permissions → `send-code (login)` → the code
+      from the account's own Telegram → `sign-in` → *"Your account has been added"*. The
+      verdict comes from the buyer's `error_code`, and the offer shares pre-flight, possession
+      and settlement with the chat path. `supports_automated_settlement` and
+      `live_runs_enabled` stay off until a rehearsal has been read (**D53**) — their sell
+      screen is why: *"Rejected accounts are deleted right away and can't be returned."*
+
+      **What is left:** one watched live sale to observe the exact wire shape of the success
+      response and the refusal envelopes (`capture/newone-miniapp.md` §7); the event stream's
+      frame contents, for push-based pending→accepted/rejected transitions only.
 
       *Superseded below: the paragraphs about a Chrome HAR were the plan until the bundle
       turned out to answer the same question for free. `scripts/read_miniapp_capture.py`

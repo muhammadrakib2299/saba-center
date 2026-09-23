@@ -11,6 +11,11 @@ class, so a second mini-app buyer costs a row.
 from __future__ import annotations
 
 from .gateway import (
+    AWAITING_EMAIL,
+    AWAITING_EMAIL_CODE,
+    AWAITING_PASSWORD,
+    AWAITING_PHONE_CODE,
+    SUBMIT_TYPE_LOGIN,
     Account,
     Books,
     Channel,
@@ -22,6 +27,7 @@ from .gateway import (
     MiniAppSession,
     Order,
     Permissions,
+    SellSession,
 )
 
 _override: MiniAppGateway | None = None
@@ -61,6 +67,11 @@ def set_miniapp(gateway: MiniAppGateway | None) -> None:
 
 
 __all__ = [
+    "AWAITING_EMAIL",
+    "AWAITING_EMAIL_CODE",
+    "AWAITING_PASSWORD",
+    "AWAITING_PHONE_CODE",
+    "SUBMIT_TYPE_LOGIN",
     "Account",
     "Books",
     "Channel",
@@ -72,6 +83,7 @@ __all__ = [
     "MiniAppSession",
     "Order",
     "Permissions",
+    "SellSession",
     "get_miniapp",
     "set_miniapp",
 ]

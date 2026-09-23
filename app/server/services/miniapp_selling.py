@@ -1,0 +1,457 @@
+"""Selling one account through a mini-app buyer's own HTTP backend.
+
+This is the writing half of the mini-app transport (**D20**). The reading half — auth,
+membership, the order book, the books — has lived in `infra/miniapp/` since 2026-09-09
+(`docs/capture/newone-miniapp.md`); this module is the sale, driven the way the buyer's own
+bundle drives it:
+
+    membership → permissions → send-code (login) → the buyer asks Telegram for a code
+    → read it from the account's own Telegram → sign-in → the buyer answers
+    *"Your account has been added"* (empty ``awaiting``) or an ``error_code``.
+
+Only NewOne Receiver uses this today. The rules it keeps are the ones every transport keeps:
+
+- **Nothing here signs an account out.** The exchange reports *the buyer has the account*;
+  settlement stays outside, behind the confirmation token, exactly as it does for the chat
+  buyers.
+- **A credential is never returned in a value that gets logged** — ``init_data``, the code,
+  and the tokens are arguments and fields, never part of a log line (**T10**).
+- **A refusal that destroys the account is not improvised past.** `product_rejected` means
+  the buyer deleted it; the account is filed accordingly and never quietly returned to the
+  pool.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import dataclass, field
+
+from ..config import get_settings
+from ..domain.buyer_messages import BuyerEvent, EventKind
+from ..domain.classifier import Classification
+from ..domain.states import OfferStage, Verdict
+from ..infra.db import utcnow
+from ..infra.logging import get_logger
+from ..infra.miniapp import (
+    SUBMIT_TYPE_LOGIN,
+    MiniAppAuthError,
+    MiniAppError,
+    get_miniapp,
+)
+
+log = get_logger("miniapp_selling")
+
+#: The buyer's own `error_code` → our verdict. Read out of the buyer's bundle, where every
+#: refusal already has a stable name; this is the mini-app counterpart of the chat buyers'
+#: markers. The prose beside the code is kept as the row's detail.
+_VERDICTS: dict[str, Verdict] = {
+    "product_rejected": Verdict.REJECTED,
+    "phone_number_unoccupied": Verdict.FAILED,
+    "phone_number_occupied": Verdict.FAILED,
+    "phone_number_invalid": Verdict.FAILED,
+    "phone_number_banned": Verdict.REJECTED,
+    "phone_number_flood": Verdict.FAILED,
+    "session_password_needed": Verdict.NEEDS_2FA,
+    "password_hash_invalid": Verdict.NEEDS_2FA,
+    "password_incorrect": Verdict.NEEDS_2FA,
+    "idempotency_key_reused": Verdict.DUPLICATE,
+    "idempotency_in_progress": Verdict.UNKNOWN,
+    "code_payment_required": Verdict.FAILED,
+    "send_code_unavailable": Verdict.FAILED,
+    "submit_throttled": Verdict.FAILED,
+    "account_action_not_allowed": Verdict.FAILED,
+    "email_invalid": Verdict.FAILED,
+    "email_domain_not_acceptable": Verdict.FAILED,
+    "email_flood": Verdict.FAILED,
+    "email_hash_expired": Verdict.FAILED,
+    "email_verify_expired": Verdict.FAILED,
+    "auto_email_failed": Verdict.FAILED,
+    "auto_email_not_available": Verdict.FAILED,
+    "session_expired": Verdict.UNKNOWN,
+    "session_not_found": Verdict.UNKNOWN,
+}
+
+#: Answers the seller (not the account) cannot act on — the run stops, as **D70** does for a
+#: chat buyer under maintenance.
+_SELLER_STOPS = frozenset({"submit_throttled", "account_action_not_allowed"})
+
+#: Answers that mean *the code we sent was not the one they wanted* — a fresh one may work.
+_CODE_RETRIES = frozenset({"phone_code_invalid", "phone_code_expired", "code_invalid"})
+
+#: Their words for *the account is in* — the toast the app shows, verbatim from its bundle.
+_ACCOUNT_ADDED = "Your account has been added"
+
+
+def _e164(phone: str) -> str:
+    """The number as the buyer must be given it: ``+`` and the digits."""
+    return f"+{phone.lstrip('+')}"
+
+
+@dataclass
+class MiniAppExchange:
+    """What one mini-app sale produced, shaped for `selling._offer_one_miniapp`.
+
+    ``result`` is a :class:`Classification` built directly from the buyer's `error_code`,
+    because a mini-app buyer has no chat text for a marker to match. ``handover_event`` is
+    the synthetic :class:`BuyerEvent` that lets the shared offer machinery record the
+    hand-over and the settlement exactly as it does for the chat buyers.
+    """
+
+    result: Classification = field(
+        default_factory=lambda: Classification(Verdict.UNKNOWN, reason="nothing happened")
+    )
+    transcript: list[dict] = field(default_factory=list)
+    raw_reply: str = ""
+    buyer_unavailable: bool = False
+    code_never_came: bool = False
+    sign_out_required: bool = False
+    handover_event: BuyerEvent | None = None
+    otp_attempts: int = 0
+    otp_received: bool = False
+    submitted: bool = False
+    """Did the number reach the buyer's backend? Decides whether a failed offer is aborted
+    or held for a person — the same question `_was_submitted` answers for a chat dialogue."""
+    error: str = ""
+    """An infrastructure failure — initData refused, the app did not answer. The offer is
+    recorded as a failure, never as a verdict."""
+
+    def log_line(self, direction: str, text: str) -> None:
+        self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+
+
+def _classify_error(code: str, message: str) -> tuple[Verdict, str]:
+    """One `error_code` into one verdict, with the buyer's prose as the row's detail."""
+    key = (code or "").lower()
+    verdict = _VERDICTS.get(key, Verdict.UNKNOWN)
+    detail = message or code
+    if verdict is Verdict.NEEDS_2FA:
+        detail = f"the buyer wants the cloud password for this account ({detail})"
+    elif verdict is Verdict.DUPLICATE:
+        detail = f"the buyer has already seen this number ({detail})"
+    return verdict, detail
+
+
+async def _telegram_wrote_since(account_client, seconds: int) -> bool:
+    """Has Telegram written anything to the account's service chat in ``seconds``?
+
+    The mini-app mirror of the dialogue's §241 question: when the chat's newest message
+    predates the buyer's code request, the code went somewhere else, and more listens
+    change nothing. A read that fails answers *yes* — a failed read is not silence.
+    """
+    try:
+        state = await account_client.service_chat_state()
+    except Exception:  # pragma: no cover - a gateway that raises rather than reports
+        return True
+    if getattr(state, "unreadable", False):
+        return True
+    if getattr(state, "code_age_s", None) is not None:
+        return True
+    if getattr(state, "newest_age_s", None) is None:
+        return False
+    return state.newest_age_s <= seconds + 15
+
+
+async def _read_login_code(
+    account_client, ex: MiniAppExchange, attempts: int, wait_s: int, acknowledged_at: float
+) -> str | None:
+    """The code from the account's own Telegram: chat first, then a listen, then the chat again.
+
+    The same order the chat dialogue and the hand-sale use — a push that lands while the exit
+    is resetting is never delivered, but the code is still in the chat.
+    """
+    recent_s = get_settings().login_code_recent_seconds
+    code = await account_client.recent_login_code(recent_s)
+    if code:
+        ex.log_line("system", "the login code was already in the account's chat")
+        return code
+    for _ in range(1, max(1, attempts) + 1):
+        ex.otp_attempts += 1
+        code = await account_client.wait_for_login_code(wait_s)
+        if code:
+            break
+        code = await account_client.recent_login_code(recent_s)
+        if code:
+            ex.log_line("system", "no update arrived, but the code was in the account's chat")
+            break
+        listened = ex.otp_attempts * wait_s
+        since = int(asyncio.get_running_loop().time() - acknowledged_at)
+        listened = max(listened, since)
+        if not await _telegram_wrote_since(account_client, listened):
+            ex.code_never_came = True
+            ex.log_line(
+                "system",
+                f"nothing reached this account's Telegram in the {listened}s listened — "
+                "not waiting for the other attempts",
+            )
+            break
+    ex.otp_received = bool(code)
+    return code
+
+
+async def run_exchange(
+    *,
+    seller_client,
+    account_client,
+    peer,
+    buyer,
+    phone: str,
+    dry_run: bool,
+    on_stage=None,
+    should_cancel=None,
+) -> MiniAppExchange:
+    """Drive one mini-app sale end to end and come back with a verdict-shaped result.
+
+    The caller has already opened the account's own client and signed the other devices out
+    (or observed them) — the same pre-hand-over work a chat offer does. Everything here is
+    the buyer's own sequence, over its own HTTP backend.
+    """
+    ex = MiniAppExchange()
+
+    def stage(s: OfferStage) -> None:
+        if on_stage is not None:
+            try:
+                on_stage(s, list(ex.transcript))
+            except Exception:  # pragma: no cover - watching must never break a run
+                log.warning("miniapp.stage_not_published", stage=str(s))
+
+    def idem() -> str:
+        return str(uuid.uuid4())
+
+    stage(OfferStage.OPENING)
+    try:
+        init_data = await seller_client.mini_app_init_data(peer)
+    except Exception as exc:  # pragma: no cover - depends on Telethon's mood
+        ex.error = f"could not open the buyer's app: {str(exc)[:300]}"
+        return ex
+
+    app = None
+    try:
+        app = await get_miniapp().open(init_data=init_data)
+    except MiniAppAuthError as exc:
+        # A fresh blob was refused. The whole run cannot sell right now.
+        ex.buyer_unavailable = True
+        ex.error = f"{buyer.display_name} refused the fresh sign-in blob ({exc.message})"
+        return ex
+    except MiniAppError as exc:
+        ex.error = exc.message
+        return ex
+
+    try:
+        membership = await app.membership()
+        if not membership.is_member:
+            missing = (
+                ", ".join(c.url or str(c.channel_id) for c in membership.missing) or "a channel"
+            )
+            ex.buyer_unavailable = True
+            ex.log_line(
+                "system",
+                f"{buyer.display_name} wants you to join {missing} before it will sell — "
+                "the number was not sent",
+            )
+            return ex
+        me = await app.account()
+        if not me.permissions.add_account:
+            ex.buyer_unavailable = True
+            ex.log_line(
+                "system",
+                f"{buyer.display_name} has not granted this account permission to add accounts — "
+                "the number was not sent",
+            )
+            return ex
+
+        # A dry run stops before the number goes over — the same rule the chat dialogue
+        # keeps, where `/sell` goes out but the number does not. The free half of a
+        # rehearsal is the membership and permission check above; sending the number is
+        # the hand-over itself and never happens in a rehearsal.
+        if dry_run:
+            ex.log_line(
+                "system", f"dry run — the buyer's door is open; would submit +{phone} and did not"
+            )
+            ex.result = Classification(
+                Verdict.REHEARSED,
+                reason="dry run — the number was never submitted to the buyer's app",
+            )
+            return ex
+
+        stage(OfferStage.SUBMITTING_NUMBER)
+        ex.submitted = True
+        ex.log_line("out", f"submit +{phone} to the buyer's app (login)")
+        try:
+            session = await app.send_code(
+                phone_number=_e164(phone), submit_type=SUBMIT_TYPE_LOGIN, idempotency_key=idem()
+            )
+        except MiniAppError as exc:
+            verdict, detail = _classify_error(exc.error_code, exc.message)
+            if exc.error_code.lower() in _SELLER_STOPS:
+                ex.buyer_unavailable = True
+            ex.result = Classification(verdict, reason=detail)
+            ex.raw_reply = detail
+            ex.log_line("in", detail)
+            return ex
+
+        # The buyer's backend has accepted the number and is asking Telegram for a code.
+        # Everything from here is timed from this moment, exactly as the chat dialogue
+        # times it from the buyer's acknowledgement.
+        acknowledged_at = asyncio.get_running_loop().time()
+        ex.log_line(
+            "system",
+            f"the buyer accepted the number; it wants {session.awaiting or 'nothing more'} "
+            f"(price ${(session.price_cents or 0) / 100:.2f}, "
+            f"verifies in {session.verification_seconds or 0}s)",
+        )
+
+        if session.done:
+            # send-code itself completed. Unusual, and no code ever left us — record it
+            # honestly rather than guessing a hand-over.
+            ex.result = Classification(
+                Verdict.UNKNOWN, reason="the buyer answered send-code with no further step"
+            )
+            ex.raw_reply = _ACCOUNT_ADDED
+            ex.log_line("in", ex.raw_reply)
+            return ex
+
+        if session.wants_email:
+            ex.result = Classification(
+                Verdict.FAILED,
+                reason="the buyer wants an email login for this number — not supported yet; "
+                "the account stays ours",
+            )
+            ex.raw_reply = "the buyer wants an email login"
+            ex.log_line("in", ex.raw_reply)
+            return ex
+
+        if not session.wants_code and not session.wants_password:
+            ex.result = Classification(
+                Verdict.UNKNOWN, reason=f"the buyer answered awaiting={session.awaiting!r}"
+            )
+            ex.raw_reply = f"awaiting={session.awaiting!r}"
+            ex.log_line("in", ex.raw_reply)
+            return ex
+
+        if session.wants_password:
+            # A cloud password asked for before any code. We never improvise one (**R2**).
+            verdict, detail = _classify_error("session_password_needed", session.awaiting)
+            ex.result = Classification(verdict, reason=detail)
+            ex.raw_reply = detail
+            ex.log_line("in", detail)
+            return ex
+
+        # The normal path: the buyer asked Telegram for a login code.
+        stage(OfferStage.OTP_REQUESTED)
+        stage(OfferStage.READING_CODE)
+        attempts = int(buyer.code_attempts or 3)
+        wait_s = int(buyer.code_wait_seconds or 40)
+        for _attempt in range(1, max(1, attempts) + 1):
+            if should_cancel is not None and should_cancel():
+                ex.log_line("system", "cancelled while holding the login code; not sent")
+                ex.result = Classification(
+                    Verdict.FAILED, reason="the run was stopped while the code was being read"
+                )
+                return ex
+
+            code = await _read_login_code(account_client, ex, attempts, wait_s, acknowledged_at)
+            if not code:
+                ex.log_line("system", "no login code arrived")
+                ex.result = Classification(
+                    Verdict.UNKNOWN,
+                    reason=(
+                        "the login code never reached this account's Telegram"
+                        if ex.code_never_came
+                        else "no login code could be read"
+                    ),
+                )
+                return ex
+
+            ex.log_line("system", "login code received; sending it to the buyer's app")
+            try:
+                after = await app.sign_in(
+                    session_uuid=session.session_uuid,
+                    phone_code=code,
+                    password=None,
+                    idempotency_key=idem(),
+                )
+            except MiniAppError as exc:
+                code_error = (exc.error_code or "").lower()
+                if code_error in _CODE_RETRIES:
+                    ex.log_line(
+                        "system",
+                        f"the buyer refused the code ({exc.error_code}); asking for a fresh one",
+                    )
+                    if _attempt < max(1, attempts):
+                        await app.resend_code(
+                            session_uuid=session.session_uuid, idempotency_key=idem()
+                        )
+                    continue
+                verdict, detail = _classify_error(exc.error_code, exc.message)
+                if code_error == "product_rejected":
+                    ex.handover_event = BuyerEvent(
+                        kind=EventKind.REJECTED,
+                        phone=phone,
+                        detail=detail,
+                        raw=detail,
+                    )
+                if code_error in _SELLER_STOPS:
+                    ex.buyer_unavailable = True
+                ex.result = Classification(verdict, reason=detail)
+                ex.raw_reply = detail
+                ex.log_line("in", detail)
+                return ex
+
+            # The code itself is never written down; the transcript records only the fact.
+            ex.log_line("out", "«login code»")
+            stage(OfferStage.CODE_SENT)
+            ex.raw_reply = _ACCOUNT_ADDED if after.done else f"awaiting={after.awaiting!r}"
+            ex.log_line("in", ex.raw_reply)
+
+            if after.done:
+                ex.sign_out_required = True
+                ex.handover_event = BuyerEvent(
+                    kind=EventKind.RECEIVED,
+                    phone=phone,
+                    price_cents=session.price_cents,
+                    verification_seconds=session.verification_seconds,
+                    raw=ex.raw_reply,
+                )
+                ex.result = Classification(
+                    Verdict.SOLD,
+                    price_cents=after.price_cents or session.price_cents,
+                    quoted_price_cents=session.price_cents,
+                    verification_seconds=after.verification_seconds or session.verification_seconds,
+                    phone=phone,
+                    reason=f"the buyer's app answered: {_ACCOUNT_ADDED}",
+                )
+                return ex
+
+            if after.wants_password:
+                verdict, detail = _classify_error("session_password_needed", after.awaiting)
+                ex.result = Classification(verdict, reason=detail)
+                ex.raw_reply = detail
+                ex.log_line("in", detail)
+                return ex
+
+            if after.wants_email:
+                ex.result = Classification(
+                    Verdict.FAILED,
+                    reason="the buyer wants an email login for this number — not supported yet; "
+                    "the account stays ours",
+                )
+                return ex
+
+            ex.result = Classification(
+                Verdict.UNKNOWN, reason=f"the buyer answered awaiting={after.awaiting!r}"
+            )
+            return ex
+
+        # Every code attempt was refused as invalid/expired.
+        ex.result = Classification(
+            Verdict.FAILED,
+            reason=f"the buyer refused {attempts} login code(s); the account stays ours",
+        )
+        return ex
+    finally:
+        if app is not None:
+            try:
+                await app.close()
+            except Exception:  # pragma: no cover - closing must never mask the verdict
+                log.warning("miniapp.close_failed", phone=phone)

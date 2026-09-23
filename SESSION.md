@@ -22292,3 +22292,48 @@ clean on every changed Python file.
 - **Nothing was seen live**, because the app was stopped. Worth watching when it runs: a tick and a
   single Enter (nothing starts), a stopped run's stickers, a Sales tile's tip on focus.
 - **The full suite** — owed since §256, now with this on top. Stop the app, close Chrome.
+
+## 272 · 2026-09-23 — NewOne Receiver: the automatic sell pipeline is built
+
+**Asked.** *"Explore the buyer page … we need to convert it automatic selling workflows like
+tg_gete and TG_Lion, but New one have their own … explore deeply, and find out the workflows."*
+Then: build the backend sell pipeline.
+
+**The workflow, found.** The buyer's bundle was fetched again (`index-CWZq3MnK.js`, read from
+`newonereceiver.netlify.app`) and its sell flow read end to end, with the operator's two
+screenshots as the human half. The protocol:
+
+```
+membership → permissions.add_account → POST /telegram/send-code {phone, submit_type: "login"}
+    → the buyer asks Telegram for a code → read it from the account's own Telegram
+    → POST /telegram/{session_uuid}/sign-in {phone_code}
+         empty awaiting → "Your account has been added"   (the sign-in response IS the sale)
+         session_password_needed → check-password (never improvised, R2)
+         error_code → the verdict
+```
+
+`docs/capture/newone-miniapp.md` §7b is the new record: the `Idempotency-Key` header on every
+mutating call, the `awaiting` state machine, the full `error_code` vocabulary, and the quote
+(`price`, `verification_delay_seconds`, `high_freeze_risk`) coming back with `send-code`.
+
+**What was built.**
+
+- `infra/miniapp/gateway.py` — `SellSession` and the five sell verbs on the port.
+- `infra/miniapp/http_gateway.py` — the verbs over HTTP, with the `Idempotency-Key` header.
+- `infra/miniapp/fake.py` — a scriptable in-memory buyer (refusals, sell call log).
+- `services/miniapp_selling.py` — the exchange runner, with `error_code` → verdict mapping.
+- `services/selling.py` — `_offer_one` dispatches on `transport`; `_offer_one_miniapp` shares
+  pre-flight, possession, the offer row and settlement with the chat path; the no-script
+  pre-flight refusal now exempts `mini_app` buyers; possession was extracted into
+  `_prepare_account_for_handover` so both paths stay one.
+- `services/buyers.py` — NewOne seed: `signout_on_duplicate=False`.
+- Migration `b7e4d8c91f62` — the same flag on the live row.
+- Tests — 14 new/updated: the happy path (SOLD + quote + hand-over), `product_rejected` →
+  rejected-and-deleted, `session_password_needed` → needs_2fa, the code-refused retry loop,
+  `idempotency_key_reused` → duplicate, the shut door, the dry-run stop before `send-code`,
+  and a live run filing the buyer's rejection as deleted.
+
+**Still the operator's.** `supports_automated_settlement` and `live_runs_enabled` stay off
+until a NewOne rehearsal has been read on the running app, then one watched live sale — which
+is also the capture that supplies the exact wire shape of the success response and the refusal
+envelopes. The event stream's frame contents remain unread, and are not needed for the run.

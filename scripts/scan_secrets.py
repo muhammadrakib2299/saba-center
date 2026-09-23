@@ -50,12 +50,14 @@ FORBIDDEN_CONTENT: list[tuple[str, re.Pattern[str]]] = [
     ("an AWS access key id", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     (
         "a populated secret assignment",
-        # `(?<![A-Z0-9_])(?!TEST_|FAKE_|DUMMY_|EXAMPLE_|SAMPLE_)` — a fixture announces
-        # itself in its name, and `tests/conftest.py`'s TEST_PASSPHRASE is exactly that.
+        # `(?<![A-Z0-9_])(?!TEST_|FAKE_|DUMMY_|EXAMPLE_|SAMPLE_|AWAITING_)` — a fixture
+        # announces itself in its name, and `tests/conftest.py`'s TEST_PASSPHRASE is exactly
+        # that. `AWAITING_` is the mini-app port's vocabulary for the buyer's state machine
+        # (`AWAITING_PASSWORD = "password"` is the buyer's *step name*, not a credential).
         # Exempting the *name* is narrow; exempting all of `tests/` would not be, because a
         # real credential pasted into a test is a real credential.
         re.compile(
-            r"(?<![A-Z0-9_])(?!TEST_|FAKE_|DUMMY_|EXAMPLE_|SAMPLE_)"
+            r"(?<![A-Z0-9_])(?!TEST_|FAKE_|DUMMY_|EXAMPLE_|SAMPLE_|AWAITING_)"
             r"[A-Z][A-Z0-9_]*(PASSWORD|PASSPHRASE|SECRET|TOKEN|APIKEY|API_KEY)\s*=\s*(\S+)"
         ),
     ),

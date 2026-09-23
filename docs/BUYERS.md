@@ -426,10 +426,18 @@ And two the channel had wrong: the **verification delay is per country** (`86400
 `120000` all occur, against the flat 24 h this buyer was seeded with), and **one country is not
 one price** — Barbados carries two orders, so the pass keeps the better-paying one.
 
-**Selling is still two stages (D20).** `supports_automated_settlement = 0`: the event stream's
-frames, what a completed sale returns and the refusal envelopes are unread, and one of those
-needs a real sale. Their sell screen is the reason not to hurry — *"Rejected accounts are
-deleted right away and can't be returned."*
+**Selling is built, behind the same two switches (2026-09-23).** The sell flow was read off
+the app's own bundle and is now driven over its HTTP backend — `membership` → `permissions` →
+`send-code (login)` → read the code from the account's own Telegram → `sign-in` →
+*"Your account has been added"* (empty `awaiting`). The buyer's `error_code` is the verdict:
+`product_rejected` → rejected-and-deleted, `phone_number_unoccupied` → failed,
+`session_password_needed` → needs_2fa, `idempotency_key_reused` → duplicate,
+`submit_throttled` → stop the run. `supports_automated_settlement` stays `0` and
+`live_runs_enabled` stays off until a rehearsal has been read — the same gate every buyer
+answers to (**D53**). The sell screen is still why pre-flight matters: *"Rejected accounts
+are deleted right away and can't be returned."* One watched live sale remains, to observe
+the exact wire shape of the success response and the refusal envelopes
+(`docs/capture/newone-miniapp.md` §7).
 
 ---
 

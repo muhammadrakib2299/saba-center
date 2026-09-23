@@ -29,6 +29,19 @@ from typing import Protocol
 
 from ...domain.errors import AppError
 
+#: The buyer's own names for what a sell session is waiting on next. Read out of its bundle;
+#: the app routes on these values, so a run can too.
+AWAITING_PHONE_CODE = "phone_code"
+AWAITING_PASSWORD = "password"
+AWAITING_EMAIL = "email"
+AWAITING_EMAIL_CODE = "email_code"
+
+#: ``submit_type`` for **selling an existing account**. The app's other value is ``register``,
+#: which is the "create a new account" checkbox — the opposite of what a sale is. Sending
+#: ``register`` for a number that already has an account is answered with
+#: ``phone_number_occupied`` and the instruction to uncheck the box.
+SUBMIT_TYPE_LOGIN = "login"
+
 
 class MiniAppError(AppError):
     """The buyer's app answered, and the answer was not usable."""
@@ -197,13 +210,67 @@ class Books:
     withdrawn_cents: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class SellSession:
+    """One submission the buyer is working through, from `send-code` to the verdict.
+
+    Every verb in the sell flow — `send-code`, `GET /telegram/{id}`, `sign-in`,
+    `check-password`, `resend-code` — answers with this same shape, with ``awaiting``
+    saying what the buyer wants next: ``phone_code`` · ``password`` · ``email`` ·
+    ``email_code``. An **empty** ``awaiting`` is the terminal state: the sign-in
+    succeeded and the app shows its *"Your account has been added"* toast.
+    """
+
+    session_uuid: str
+    awaiting: str = ""
+    code_type: str = ""
+    """Telegram's own name for the delivery — ``SentCodeTypeSms``, ``SentCodeTypeCall``,
+    ``SentCodeTypeFlashCall``, ``SentCodeTypeFragmentSms``, ``SentCodeTypeApp`` …"""
+    next_code_type: str | None = None
+    code_length: int | None = None
+    code_timeout: int | None = None
+    session_expires_in: int | None = None
+    phone_number: str = ""
+    country_code: str = ""
+    submit_type: str = ""
+    price_cents: int | None = None
+    """The quote, sent back with `send-code` — the same fact the chat buyers put in their
+    receipts. This is a quote, never the recorded sale price (**B26**)."""
+    verification_seconds: int | None = None
+    """Per country, and not the flat 24 h this buyer was seeded with."""
+    high_freeze_risk: bool = False
+    email: str = ""
+    email_pattern: str = ""
+    email_code_length: int | None = None
+    auto_email_available: bool = False
+    auto_email_price_cents: int | None = None
+    auto_email_timeout_seconds: int | None = None
+
+    @property
+    def done(self) -> bool:
+        """Empty ``awaiting`` means the buyer has taken the account: the sale is in."""
+        return not self.awaiting
+
+    @property
+    def wants_code(self) -> bool:
+        return self.awaiting == AWAITING_PHONE_CODE
+
+    @property
+    def wants_password(self) -> bool:
+        return self.awaiting == AWAITING_PASSWORD
+
+    @property
+    def wants_email(self) -> bool:
+        return self.awaiting in (AWAITING_EMAIL, AWAITING_EMAIL_CODE)
+
+
 class MiniAppSession(Protocol):
     """One authenticated conversation with a mini-app buyer.
 
-    Opened from a seller account's freshly minted `init_data` and closed after. Every verb
-    here is a **read**: selling is deliberately not in this protocol yet, because what a
-    completed sale returns is the one thing the observation could not reach without spending
-    an account (`docs/capture/newone-miniapp.md` §7).
+    Opened from a seller account's freshly minted `init_data` and closed after. The first
+    four verbs are the reading half, live since 2026-09-09; the sell verbs below are the
+    writing half **D20** kept off until the buyer's API was observed. It now is
+    (`docs/capture/newone-miniapp.md`), so both halves live behind the same seam.
     """
 
     async def membership(self) -> Membership:
@@ -225,6 +292,42 @@ class MiniAppSession(Protocol):
 
     async def books(self) -> Books:
         """Their count of our accounts and our money."""
+        ...
+
+    async def send_code(
+        self, *, phone_number: str, submit_type: str, idempotency_key: str
+    ) -> SellSession:
+        """Submit a number. The buyer's backend asks Telegram for a login code.
+
+        ``submit_type`` is ``login`` for selling an existing account — the only value this
+        project sends. The buyer enforces **B6** here: the same number sent twice with
+        different keys is answered ``idempotency_key_reused``.
+        """
+        ...
+
+    async def sell_session(self, session_uuid: str) -> SellSession:
+        """Poll one submission: ``awaiting``, the code shape, the quote, the deadline."""
+        ...
+
+    async def sign_in(
+        self,
+        session_uuid: str,
+        *,
+        phone_code: str,
+        password: str | None,
+        idempotency_key: str,
+    ) -> SellSession:
+        """Hand over the login code. Empty ``awaiting`` in the reply means the account is in."""
+        ...
+
+    async def check_password(
+        self, session_uuid: str, *, password: str, idempotency_key: str
+    ) -> SellSession:
+        """Answer the buyer's `session_password_needed` with the cloud password."""
+        ...
+
+    async def resend_code(self, session_uuid: str, *, idempotency_key: str) -> SellSession:
+        """Ask the buyer to have Telegram send a fresh code."""
         ...
 
     async def close(self) -> None: ...

@@ -40,6 +40,7 @@ from ..domain.states import (
     OfferStage,
     OfferState,
     RunState,
+    Transport,
     Verdict,
 )
 from ..infra.db import session_scope, utcnow
@@ -264,13 +265,12 @@ def preflight(
     # of the same number to the same buyer for ever after, so each account would spend its one
     # chance at this buyer on a conversation that never happened.
     #
-    # NewOne Receiver is exactly this shape and is `live_runs_enabled`: it sells through a
-    # Telegram **mini app**, not a chat, so it was seeded with no dialogue on purpose (**D20**)
-    # and the whole of its recorded conversation is `/start` and *"Choose an app below"*.
-    # Nothing in pre-flight noticed. A pre-flight stop is an `ABORTED` row, which B6 does not
-    # count, so refusing here costs the account nothing and it can be offered the day a script
-    # exists.
-    if not (buyer.dialogue or []):
+    # A **mini-app** buyer is exempt: it has no chat script by design, and its sell flow is
+    # driven over its own HTTP backend (`miniapp_selling.run_exchange`). Requiring a dialogue
+    # here is how NewOne Receiver — `live_runs_enabled`, transport `mini_app`, dialogue null —
+    # could never even rehearse. Its real gates are `live_runs_enabled` and
+    # `supports_automated_settlement`, the same two every buyer answers to (**D53**).
+    if not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP:
         return PreflightResult(
             False,
             Verdict.FAILED,
@@ -2419,6 +2419,229 @@ def _why_the_dial_failed(exc: Exception) -> str:
     return f"could not connect through its exit: {text}"
 
 
+@dataclass
+class _AccountPrep:
+    """The account's own connection, open and alone, ready for the hand-over."""
+
+    client: object | None
+    sessions_ended: int | None
+    notes: list[dict]
+    stop: OfferOutcome | None
+    """Set when the offer must end here — another device that will not go, a revoked
+    session, a frozen account. The caller returns it unchanged."""
+
+
+async def _prepare_account_for_handover(
+    gateway,
+    credential,
+    offer_id: int,
+    phone: str,
+    buyer_display: str,
+    requires_sign_out: bool,
+    *,
+    dry_run: bool,
+    run_id: int,
+    actor: str,
+) -> _AccountPrep:
+    """Open the account's own connection and make it ours alone (**D57**).
+
+    Shared by the chat and mini-app offer paths: the code is read on this client whichever
+    transport hands it over, and the other devices are dealt with before either buyer is
+    spoken to.
+    """
+    account_client = None
+    if not dry_run:
+        try:
+            account_client = await gateway.account_session(credential)
+        except Exception as exc:
+            return _AccountPrep(
+                None,
+                None,
+                [],
+                _offer_failed_before_contact(
+                    offer_id,
+                    phone,
+                    _why_the_dial_failed(exc),
+                    actor=actor,
+                    run_id=run_id,
+                    account_fault=True,
+                ),
+            )
+
+    sessions_ended: int | None = None
+    possession_notes: list[dict] = []
+    if account_client is not None:
+        from . import possession
+
+        # **A run does not sign other people's devices out** unless it is told to (§227).
+        #
+        # `policy_on()` still governs the hand-sale drawer and the hourly sweep, where a person
+        # is watching one number. Here it is unattended, in a loop, over as many as 500 — and
+        # what it avoids (a buyer refusing a shared number) costs nothing but the offer, while
+        # what it does cannot be undone.
+        if possession.policy_on() and possession.clear_others_during_runs():
+            with session_scope() as session:
+                row = session.get(Offer, offer_id)
+                if row is not None:
+                    row.stage = OfferStage.TAKING_POSSESSION
+                    row.stage_at = utcnow()
+            try:
+                taken = await possession.take_sole_possession(
+                    account_client,
+                    phone,
+                    actor=actor,
+                    reason=f"hand-over to {buyer_display}",
+                    run_id=run_id,
+                    offer_id=offer_id,
+                )
+            except SessionTooYoung as exc:
+                if requires_sign_out and not possession.shared_allowed():
+                    with contextlib.suppress(Exception):
+                        await account_client.close()
+                    return _AccountPrep(
+                        None,
+                        None,
+                        [],
+                        _offer_parked_not_alone(
+                            offer_id, phone, exc.until, actor=actor, run_id=run_id
+                        ),
+                    )
+                possession_notes.append(
+                    _system_line(
+                        "another device is still signed in — Telegram will not let this "
+                        "session sign it out yet; handed over shared (setting)"
+                    )
+                )
+            except Exception as exc:
+                with contextlib.suppress(Exception):
+                    await account_client.close()
+                if possession.session_revoked(exc):
+                    # The very first thing the run asked the account was refused: its key is
+                    # no longer registered at Telegram, which is what a session terminated
+                    # from another device answers on its next connection. Seen 2026-09-06 on
+                    # a number handed to TG GET nine days earlier and refused as spam — the
+                    # buyer's device was still on it and ended our session four minutes after
+                    # verification. Not ours to sell, and not a row to leave in *Sellable* for
+                    # the next run to trip over: verification is queued, and Telegram's own
+                    # answer takes the number out of inventory (D41).
+                    _verify_after_revoked(phone)
+                    return _AccountPrep(
+                        None,
+                        None,
+                        [],
+                        _offer_failed_before_contact(
+                            offer_id,
+                            phone,
+                            "the account's session is no longer registered at Telegram — another "
+                            "device that holds this number terminated ours "
+                            f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
+                            "queued; if Telegram confirms, the number leaves inventory",
+                            actor=actor,
+                            run_id=run_id,
+                            account_fault=True,
+                        ),
+                    )
+                return _AccountPrep(
+                    None,
+                    None,
+                    [],
+                    _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "could not sign the other devices out: "
+                        f"{str(exc)[:300] or exc.__class__.__name__}",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
+                    ),
+                )
+            else:
+                sessions_ended = taken.ended
+                if not taken.alone and requires_sign_out and not possession.shared_allowed():
+                    with contextlib.suppress(Exception):
+                        await account_client.close()
+                    return _AccountPrep(
+                        None,
+                        None,
+                        [],
+                        _offer_failed_before_contact(
+                            offer_id,
+                            phone,
+                            f"{taken.others_after} other device(s) still signed in after the "
+                            "reset — not handed over",
+                            actor=actor,
+                            run_id=run_id,
+                            account_fault=True,
+                        ),
+                    )
+                if taken.ended:
+                    possession_notes.append(
+                        _system_line(
+                            f"signed {taken.ended} other device(s) out before the hand-over"
+                        )
+                    )
+        elif account_client is not None:
+            # **Read, end nothing** (§227). The run no longer signs other devices out, but it
+            # still has to ask who is on the account — and asking is what catches a session
+            # Telegram no longer registers, which is the number being gone (**D41**).
+            try:
+                others = await possession.observe(account_client, phone, actor=actor)
+            except Exception as exc:
+                with contextlib.suppress(Exception):
+                    await account_client.close()
+                if possession.session_revoked(exc):
+                    _verify_after_revoked(phone)
+                    return _AccountPrep(
+                        None,
+                        None,
+                        [],
+                        _offer_failed_before_contact(
+                            offer_id,
+                            phone,
+                            "the account's session is no longer registered at Telegram — another "
+                            "device that holds this number terminated ours "
+                            f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
+                            "queued; if Telegram confirms, the number leaves inventory",
+                            actor=actor,
+                            run_id=run_id,
+                            account_fault=True,
+                        ),
+                    )
+                if account_frozen(exc):
+                    from . import outcomes as outcomes_service
+
+                    with session_scope() as session:
+                        outcomes_service.file_telegram_freeze(
+                            session, get_account(session, phone), str(exc), actor=actor
+                        )
+                    return _AccountPrep(
+                        None,
+                        None,
+                        [],
+                        _offer_failed_before_contact(
+                            offer_id,
+                            phone,
+                            f"Telegram says the account is frozen ({str(exc)[:160]}); filed",
+                            actor=actor,
+                            run_id=run_id,
+                            account_fault=True,
+                        ),
+                    )
+                # A device list that could not be read is **not** a verdict — the module's own
+                # first rule — so the hand-over goes on with the fact unrefreshed.
+                log.warning("run.sessions_unreadable", phone=phone, error=str(exc)[:160])
+            else:
+                if others:
+                    possession_notes.append(
+                        _system_line(
+                            f"{others} other device(s) signed in — left alone, and the number "
+                            "handed over as it is (D83)"
+                        )
+                    )
+
+    return _AccountPrep(account_client, sessions_ended, possession_notes, None)
+
+
 async def _offer_one(
     gateway,
     seller_client,
@@ -2438,6 +2661,25 @@ async def _offer_one(
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
         assert buyer is not None
+        # A mini-app buyer has its own sell flow over HTTP, not a chat script. The offer
+        # machinery — pre-flight, the row, possession, settlement — is the same; only the
+        # exchange differs, so it lives beside this function rather than as a branch inside
+        # the dialogue interpreter.
+        if buyer.transport is Transport.MINI_APP:
+            return await _offer_one_miniapp(
+                gateway,
+                seller_client,
+                peer,
+                buyer_id,
+                run_id,
+                phone,
+                dry_run,
+                version,
+                actor,
+                seller_account_id=seller_account_id,
+                retry_tried=retry_tried,
+                lease_owner=lease_owner,
+            )
         # Read off the row while the session is open: `buyer` is detached below, and the
         # sign-out decision must not depend on a lazy load that may or may not still work.
         buyer_key = buyer.key
@@ -2517,169 +2759,22 @@ async def _offer_one(
         dialogue = list(buyer.dialogue or [])
         account.availability = Availability.OFFERED
 
-    # The account's own connection, through its own exit: the login code is read there, and
-    # nowhere else. A dry run never reads one, so it never opens one — it used to, and an exit
-    # that was down turned a rehearsal into a crash that took the rest of the batch with it.
-    # Live, the connect happens *before* the first message, so an exit that will not carry a
-    # sign-in is found while being wrong is still free — and is recorded as this account's
-    # failure rather than raised as the run's.
-    account_client = None
-    if not dry_run:
-        try:
-            account_client = await gateway.account_session(credential)
-        except Exception as exc:
-            return _offer_failed_before_contact(
-                offer_id,
-                phone,
-                _why_the_dial_failed(exc),
-                actor=actor,
-                run_id=run_id,
-                account_fault=True,
-            )
-
-    # D57 — ours alone, before the first message. The account's own client is open and has
-    # not spoken to anyone; this is the one moment ending the other devices' sessions cannot
-    # touch a buyer's login, because no buyer has one yet.
-    sessions_ended: int | None = None
-    possession_notes: list[dict] = []
-    if account_client is not None:
-        from . import possession
-
-        # **A run does not sign other people's devices out** unless it is told to (§227).
-        #
-        # `policy_on()` still governs the hand-sale drawer and the hourly sweep, where a person
-        # is watching one number. Here it is unattended, in a loop, over as many as 500 — and
-        # what it avoids (a buyer refusing a shared number) costs nothing but the offer, while
-        # what it does cannot be undone.
-        if possession.policy_on() and possession.clear_others_during_runs():
-            with session_scope() as session:
-                row = session.get(Offer, offer_id)
-                if row is not None:
-                    row.stage = OfferStage.TAKING_POSSESSION
-                    row.stage_at = utcnow()
-            try:
-                taken = await possession.take_sole_possession(
-                    account_client,
-                    phone,
-                    actor=actor,
-                    reason=f"hand-over to {buyer_display}",
-                    run_id=run_id,
-                    offer_id=offer_id,
-                )
-            except SessionTooYoung as exc:
-                if requires_sign_out and not possession.shared_allowed():
-                    with contextlib.suppress(Exception):
-                        await account_client.close()
-                    return _offer_parked_not_alone(
-                        offer_id, phone, exc.until, actor=actor, run_id=run_id
-                    )
-                possession_notes.append(
-                    _system_line(
-                        "another device is still signed in — Telegram will not let this "
-                        "session sign it out yet; handed over shared (setting)"
-                    )
-                )
-            except Exception as exc:
-                with contextlib.suppress(Exception):
-                    await account_client.close()
-                if possession.session_revoked(exc):
-                    # The very first thing the run asked the account was refused: its key is
-                    # no longer registered at Telegram, which is what a session terminated
-                    # from another device answers on its next connection. Seen 2026-09-06 on
-                    # a number handed to TG GET nine days earlier and refused as spam — the
-                    # buyer's device was still on it and ended our session four minutes after
-                    # verification. Not ours to sell, and not a row to leave in *Sellable* for
-                    # the next run to trip over: verification is queued, and Telegram's own
-                    # answer takes the number out of inventory (D41).
-                    _verify_after_revoked(phone)
-                    return _offer_failed_before_contact(
-                        offer_id,
-                        phone,
-                        "the account's session is no longer registered at Telegram — another "
-                        "device that holds this number terminated ours "
-                        f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
-                        "queued; if Telegram confirms, the number leaves inventory",
-                        actor=actor,
-                        run_id=run_id,
-                        account_fault=True,
-                    )
-                return _offer_failed_before_contact(
-                    offer_id,
-                    phone,
-                    "could not sign the other devices out: "
-                    f"{str(exc)[:300] or exc.__class__.__name__}",
-                    actor=actor,
-                    run_id=run_id,
-                    account_fault=True,
-                )
-            else:
-                sessions_ended = taken.ended
-                if not taken.alone and requires_sign_out and not possession.shared_allowed():
-                    with contextlib.suppress(Exception):
-                        await account_client.close()
-                    return _offer_failed_before_contact(
-                        offer_id,
-                        phone,
-                        f"{taken.others_after} other device(s) still signed in after the "
-                        "reset — not handed over",
-                        actor=actor,
-                        run_id=run_id,
-                        account_fault=True,
-                    )
-                if taken.ended:
-                    possession_notes.append(
-                        _system_line(
-                            f"signed {taken.ended} other device(s) out before the hand-over"
-                        )
-                    )
-        elif account_client is not None:
-            # **Read, end nothing** (§227). The run no longer signs other devices out, but it
-            # still has to ask who is on the account — and asking is what catches a session
-            # Telegram no longer registers, which is the number being gone (**D41**).
-            try:
-                others = await possession.observe(account_client, phone, actor=actor)
-            except Exception as exc:
-                with contextlib.suppress(Exception):
-                    await account_client.close()
-                if possession.session_revoked(exc):
-                    _verify_after_revoked(phone)
-                    return _offer_failed_before_contact(
-                        offer_id,
-                        phone,
-                        "the account's session is no longer registered at Telegram — another "
-                        "device that holds this number terminated ours "
-                        f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
-                        "queued; if Telegram confirms, the number leaves inventory",
-                        actor=actor,
-                        run_id=run_id,
-                        account_fault=True,
-                    )
-                if account_frozen(exc):
-                    from . import outcomes as outcomes_service
-
-                    with session_scope() as session:
-                        outcomes_service.file_telegram_freeze(
-                            session, get_account(session, phone), str(exc), actor=actor
-                        )
-                    return _offer_failed_before_contact(
-                        offer_id,
-                        phone,
-                        f"Telegram says the account is frozen ({str(exc)[:160]}); filed",
-                        actor=actor,
-                        run_id=run_id,
-                        account_fault=True,
-                    )
-                # A device list that could not be read is **not** a verdict — the module's own
-                # first rule — so the hand-over goes on with the fact unrefreshed.
-                log.warning("run.sessions_unreadable", phone=phone, error=str(exc)[:160])
-            else:
-                if others:
-                    possession_notes.append(
-                        _system_line(
-                            f"{others} other device(s) signed in — left alone, and the number "
-                            "handed over as it is (D83)"
-                        )
-                    )
+    prep = await _prepare_account_for_handover(
+        gateway,
+        credential,
+        offer_id,
+        phone,
+        buyer_display,
+        requires_sign_out,
+        dry_run=dry_run,
+        run_id=run_id,
+        actor=actor,
+    )
+    if prep.stop is not None:
+        return prep.stop
+    account_client = prep.client
+    sessions_ended = prep.sessions_ended
+    possession_notes = prep.notes
 
     interpreter = DialogueInterpreter(
         seller_client,
@@ -2979,3 +3074,399 @@ async def _offer_one(
         handover_ack=owed_sign_out and not dry_run,
         spent_with_this_buyer=spent_with_this_buyer,
     )
+
+
+async def _offer_one_miniapp(
+    gateway,
+    seller_client,
+    peer: PinnedPeer,
+    buyer_id: int,
+    run_id: int,
+    phone: str,
+    dry_run: bool,
+    version: str,
+    actor: str,
+    seller_account_id: int | None = None,
+    retry_tried: bool = False,
+    lease_owner: str | None = None,
+) -> OfferOutcome:
+    """One offer to a mini-app buyer — the same machinery as `_offer_one`, HTTP exchange.
+
+    The pre-flight, the offer row, the account's own connection, possession and settlement
+    are identical to the chat path; what differs is only the middle — `run_exchange` drives
+    the buyer's own HTTP backend instead of a chat dialogue. The verdict comes from the
+    buyer's `error_code` rather than a marker, and the outcome is filed from the same fact.
+    """
+    from .miniapp_selling import MiniAppExchange, run_exchange
+
+    with session_scope() as session:
+        buyer = session.get(Buyer, buyer_id)
+        assert buyer is not None
+        buyer_key = buyer.key
+        buyer_display = buyer.display_name
+        requires_sign_out = bool(buyer.requires_sign_out)
+        signs_out_on_duplicate = bool(buyer.signout_on_duplicate)
+        account = get_account(session, phone)
+        check = preflight(session, account, buyer, dry_run=dry_run, retry_tried=retry_tried)
+        if check.ok and lease_owner is not None:
+            check = hold_for_the_offer(session, account, lease_owner)
+
+        prior = (
+            session.scalar(
+                select(func.count(Offer.id)).where(
+                    Offer.account_phone == account.phone,
+                    Offer.buyer_id == buyer_id,
+                )
+            )
+            or 0
+        )
+        offer = Offer(
+            run_id=run_id,
+            account_id=account.id,
+            account_phone=account.phone,
+            buyer_id=buyer_id,
+            attempt_no=prior + 1,
+            state=OfferState.PRECHECK,
+            stage=OfferStage.PREFLIGHT,
+            stage_at=utcnow(),
+            dry_run=dry_run,
+            rules_version=version,
+            seller_account_id=seller_account_id,
+        )
+        session.add(offer)
+        session.flush()
+        offer_id = offer.id
+
+        if not check.ok:
+            offer.verdict = check.verdict
+            offer.state = OfferState.ABORTED
+            offer.stage = OfferStage.DONE
+            offer.stage_at = utcnow()
+            offer.error_detail = check.detail
+            offer.settled_at = utcnow()
+            log.info("offer.preflight_stop", phone=phone, verdict=str(check.verdict))
+            if check.park_until is not None:
+                from . import possession
+
+                possession.park_until_alone(
+                    session, account, check.park_until, actor=actor, offer_id=offer_id
+                )
+            return OfferOutcome(
+                phone=phone,
+                verdict=check.verdict or Verdict.FAILED,
+                detail=check.detail,
+                offer_id=offer_id,
+            )
+
+        credential = verification.build_credential(session, account)
+        account.availability = Availability.OFFERED
+
+    prep = await _prepare_account_for_handover(
+        gateway,
+        credential,
+        offer_id,
+        phone,
+        buyer_display,
+        requires_sign_out,
+        dry_run=dry_run,
+        run_id=run_id,
+        actor=actor,
+    )
+    if prep.stop is not None:
+        return prep.stop
+    account_client = prep.client
+    sessions_ended = prep.sessions_ended
+
+    exchange: MiniAppExchange | None = None
+    try:
+        exchange = await run_exchange(
+            seller_client=seller_client,
+            account_client=account_client,
+            peer=peer,
+            buyer=buyer,
+            phone=phone,
+            dry_run=dry_run,
+            on_stage=_stage_writer(offer_id),
+            should_cancel=lambda: _stop_requested(run_id),
+        )
+    except Exception as exc:
+        from .possession import session_revoked
+
+        if session_revoked(exc):
+            _verify_after_revoked(phone)
+        exchange = MiniAppExchange()
+        exchange.error = f"{exc.__class__.__name__}: {str(exc)[:300]}"
+    finally:
+        if account_client is not None:
+            with contextlib.suppress(Exception):
+                await account_client.close()
+
+    transcript = [*prep.notes, *(exchange.transcript if exchange is not None else [])]
+
+    if exchange.error:
+        # The exchange broke before a verdict: infrastructure, not the buyer's answer.
+        # The one question is whether the number had reached the buyer — submitted means
+        # it may be holding the account, and the offer waits for a person rather than
+        # quietly returning to the pool.
+        detail = exchange.error
+        if exchange.buyer_unavailable:
+            outcome = _offer_failed_before_contact(
+                offer_id, phone, detail, actor=actor, run_id=run_id
+            )
+            with session_scope() as session:
+                _upsert_transcript(
+                    session,
+                    offer_id,
+                    [*transcript, _system_line(detail)],
+                    raw_reply=exchange.raw_reply or "",
+                )
+            return replace(outcome, error=False, buyer_unavailable=True)
+        with session_scope() as session:
+            offer = session.get(Offer, offer_id)
+            account = get_account(session, phone)
+            assert offer is not None
+            offer.verdict = Verdict.FAILED
+            offer.stage = OfferStage.DONE
+            offer.stage_at = utcnow()
+            offer.error_code = "run.offer_error"
+            offer.error_detail = detail[:500]
+            offer.sent_at = utcnow()
+            _upsert_transcript(
+                session, offer_id, [*transcript, _system_line(f"run failed: {detail}")]
+            )
+            if exchange.submitted:
+                offer.state = OfferState.NEEDS_ATTENTION
+                account.availability = Availability.HELD
+                account.held_reason = (
+                    f"the run failed after the number was sent to {buyer_display}; check the "
+                    "buyer's app before offering it again"
+                )
+            else:
+                offer.state = OfferState.ABORTED
+                offer.settled_at = utcnow()
+                if account.availability is Availability.OFFERED:
+                    account.availability = Availability.SELLABLE
+            audit.record(
+                session,
+                action="offer.failed",
+                actor=actor,
+                entity_type="offer",
+                entity_id=offer_id,
+                run_id=run_id,
+                after={"phone": phone, "error": detail[:200], "handed_over": exchange.submitted},
+            )
+        log.error("offer.failed", phone=phone, error=detail[:200], handed_over=exchange.submitted)
+        return OfferOutcome(
+            phone=phone,
+            verdict=Verdict.FAILED,
+            detail=detail,
+            offer_id=offer_id,
+            transcript=transcript,
+            error=True,
+        )
+
+    result = exchange.result
+    handover = exchange.handover_event
+    code_never_came = exchange.code_never_came and result.verdict is Verdict.UNKNOWN
+    reason = (
+        "the login code never reached this account's Telegram" if code_never_came else result.reason
+    )
+    reply = exchange.raw_reply
+
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        account = get_account(session, phone)
+        assert offer is not None
+
+        offer.state = OfferState.CLASSIFIED
+        offer.verdict = result.verdict
+        offer.price_cents = result.price_cents
+        offer.quoted_price_cents = result.quoted_price_cents or (
+            handover.price_cents if handover else None
+        )
+        offer.sign_out_required = exchange.sign_out_required or requires_sign_out
+        offer.sessions_ended = sessions_ended
+        offer.otp_attempts = exchange.otp_attempts
+        offer.otp_received = exchange.otp_received
+        offer.sent_at = utcnow()
+        offer.replied_at = utcnow() if reply else None
+        offer.error_detail = reason
+        window = result.verification_seconds or (
+            handover.verification_seconds if handover else None
+        )
+        if window:
+            offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
+        _upsert_transcript(session, offer.id, transcript, reply[:4000])
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
+
+        # A buyer that has the account and will not credit while our session is live is
+        # owed the sign-out from the moment it acknowledges — for NewOne the
+        # acknowledgement is the successful sign-in, which `run_exchange` reports as a
+        # RECEIVED hand-over event with the quote in it.
+        refused_after_ack = (
+            handover is not None
+            and handover.kind is EventKind.REJECTED
+            and result.verdict is Verdict.REJECTED
+        )
+        owed_sign_out = handover is not None and requires_sign_out and not refused_after_ack
+        if owed_sign_out:
+            offer.handover_ack_at = utcnow()
+
+        spent_with_this_buyer = (
+            result.verdict is Verdict.DUPLICATE and not signs_out_on_duplicate and not owed_sign_out
+        )
+
+        if (result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out) and not spent_with_this_buyer:
+            offer.state = OfferState.NEEDS_ATTENTION
+            offer.error_code = "settlement.pending" if not dry_run else None
+            if owed_sign_out and not dry_run:
+                account.availability = Availability.HELD
+                account.held_reason = (
+                    f"{buyer_display} acknowledged this number and is holding it; awaiting sign-out"
+                )
+            else:
+                account.availability = Availability.SELLABLE
+        else:
+            offer.state = OfferState.SETTLED
+            offer.settled_at = utcnow()
+            account.availability = (
+                Availability.LOCKED_2FA
+                if result.verdict is Verdict.NEEDS_2FA
+                else Availability.SELLABLE
+            )
+
+        # Where the number goes, from the buyer's own error code rather than from parsed
+        # chat text. Only the number's own faults leave the pool; everything else stays
+        # sellable with a dated note, the same rule the chat path keeps (**D73**).
+        if not dry_run:
+            _file_miniapp_outcome(
+                session,
+                account,
+                buyer_name=buyer_display,
+                exchange=exchange,
+                buyer_id=buyer_id,
+                offer_id=offer_id,
+                actor=actor,
+            )
+
+        audit.record(
+            session,
+            action=f"offer.{result.verdict.value}",
+            actor=actor,
+            entity_type="offer",
+            entity_id=offer_id,
+            run_id=run_id,
+            after={
+                "phone": phone,
+                "verdict": result.verdict.value,
+                "rules_version": version,
+                "price_cents": result.price_cents,
+                "handover_ack": owed_sign_out,
+                "dry_run": dry_run,
+                "transport": "mini_app",
+            },
+        )
+
+    if owed_sign_out:
+        log.info(
+            "offer.handover_acknowledged",
+            phone=phone,
+            buyer=buyer_key,
+            quoted_price_cents=handover.price_cents if handover else None,
+            verdict=result.verdict.value,
+        )
+
+    return OfferOutcome(
+        phone=phone,
+        verdict=result.verdict,
+        price_cents=result.price_cents,
+        quoted_price_cents=result.quoted_price_cents
+        or (handover.price_cents if handover else None),
+        detail=reason,
+        offer_id=offer_id,
+        transcript=transcript,
+        sign_out_required=exchange.sign_out_required or bool(requires_sign_out),
+        handover_ack=owed_sign_out and not dry_run,
+        spent_with_this_buyer=spent_with_this_buyer,
+    )
+
+
+def _file_miniapp_outcome(
+    session: Session,
+    account: Account,
+    *,
+    buyer_name: str,
+    exchange,
+    buyer_id: int,
+    offer_id: int,
+    actor: str,
+) -> None:
+    """File a mini-app buyer's answer on the account, from its `error_code`.
+
+    The chat path reads the buyer's sentence with `parse_event`; a mini-app buyer has no
+    sentence, only a stable `error_code`. The buckets are the same ones, reached directly.
+    """
+    from ..domain.states import AccountDisposition
+    from . import outcomes
+
+    verdict = exchange.result.verdict
+    raw = " ".join((exchange.raw_reply or "").split())
+    event = BuyerEvent(
+        kind=(
+            exchange.handover_event.kind
+            if exchange.handover_event is not None
+            else EventKind.REJECTED
+        ),
+        phone=account.phone,
+        detail=exchange.result.reason,
+        raw=raw[:200],
+    )
+
+    if verdict is Verdict.DUPLICATE:
+        outcome = outcomes.duplicate_outcome(session, account, buyer_id=buyer_id)
+        outcomes.file_outcome(
+            session,
+            account,
+            buyer_name=buyer_name,
+            outcome=outcome,
+            event=event,
+            actor=actor,
+            offer_id=offer_id,
+        )
+        return
+    if verdict is Verdict.NEEDS_2FA:
+        outcome = outcomes.Outcome("a cloud password is in the way", Availability.LOCKED_2FA)
+        outcomes.file_outcome(
+            session,
+            account,
+            buyer_name=buyer_name,
+            outcome=outcome,
+            event=event,
+            actor=actor,
+            offer_id=offer_id,
+        )
+        return
+    if verdict is Verdict.REJECTED:
+        # The buyer's sell screen says it plainly: rejected accounts are deleted right away
+        # and can't be returned. Filed as deleted, with the buyer's words on the row.
+        outcome = outcomes.Outcome(
+            "rejected and deleted by the buyer",
+            Availability.QUARANTINED,
+            AccountDisposition.DELETED,
+        )
+        outcomes.file_outcome(
+            session,
+            account,
+            buyer_name=buyer_name,
+            outcome=outcome,
+            event=event,
+            actor=actor,
+            offer_id=offer_id,
+        )
+        return
+    # FAILED / UNKNOWN: the number stays where it was, with a dated note saying what the
+    # buyer answered. The same rule as the chat path — only the number's own faults leave.
+    if raw:
+        line = f"{utcnow():%Y-%m-%d %H:%M}Z — {buyer_name}: {raw}"
+        account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line

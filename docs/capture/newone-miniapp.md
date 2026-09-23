@@ -161,14 +161,48 @@ buyer can close this door without warning.
 
 ## 7. What is still unknown
 
-1. **The event stream frames** — `/events/ticket` -> `/events/changes`: transport and shape.
-2. **What a completed sale returns**, end to end. Still one real sale, as OPERATIONS §8 says.
-3. **The refusal replies as the server sends them.** The words are known from the bundle
-   (`phone_number_occupied`, `product_rejected` + `product_rejected_reason`, `phone_code_invalid`,
-   `password_incorrect`, `code_payment_required`, `email_domain_not_acceptable`, `email_flood`,
-   the `idempotency_*` family); their exact envelope on the wire is not.
+1. **The event stream frames** — `/events/ticket` -> `/events/changes`: the transport is now
+   known (**Server-Sent Events**, `Accept: text/event-stream`, a standard `data:`/`event:`
+   stream); the frame *contents* are not. Not needed for the run — the `sign-in` response is
+   the "added" signal — only for push-based pending→accepted/rejected transitions.
+2. **What a completed sale returns, end to end.** The `sign-in` (or `check-password`) success
+   response is the terminal signal — the app's own toast *"Your account has been added"* —
+   but its exact field names on the wire are still unobserved. One watched real sale settles
+   it (OPERATIONS §8).
+3. **The refusal replies as the server sends them.** The `error_code` names are known from the
+   bundle (below); their exact envelope on the wire is the one thing a real refusal would add.
 4. ~~**Whether `requestWebView`'s `initData` is accepted.**~~ **Closed 2026-09-09**: the app's
    own price pass authenticated with a blob Telethon minted, and read the book.
+
+## 7b. What the 2026-09-23 bundle re-read added
+
+The bundle was fetched again (`index-CWZq3MnK.js`) and its sell flow read end to end. These
+facts were previously unknown and are now the protocol the sell runner drives:
+
+- **`POST /telegram/send-code`** takes `{"phone_number": "+…", "submit_type": "login"}` —
+  `login` is the *sell an existing account* path; `register` is the app's "create a new
+  account" checkbox.
+- **Every mutating call** carries a client-generated **`Idempotency-Key`** header (the `auth`,
+  `quotes` and `events` routes excepted). The `idempotency_*` family is the buyer enforcing
+  **B6**: `idempotency_in_progress` has a `Retry-After`, `idempotency_key_reused` means the
+  number was already submitted.
+- **`awaiting`** routes the flow: `phone_code` → OTP screen · `password` → 2FA screen ·
+  `email` → email screen · `email_code` → email-code screen. **Empty/falsy = done** — the
+  account has been added.
+- **`sign-in`** takes `{"phone_code": "<code>"}` and may carry `"password"` too; the 2FA
+  branch is answered with `session_password_needed` → `POST /telegram/{id}/check-password`.
+- **The success popup** *"Your account has been added"* is the bundle string
+  `your_account_added`, shown after `sign-in`/`check-password` succeeds.
+- **`send-code` returns the quote** — `price`, `verification_delay_seconds`,
+  `high_freeze_risk` — the same facts the chat buyers put in their receipts.
+- **The refusal vocabulary** (their `error_code`s, stable): `product_rejected` (+
+  `product_rejected_reason`), `phone_number_unoccupied`, `phone_number_occupied`,
+  `phone_number_invalid`, `phone_number_banned`, `phone_number_flood`,
+  `session_password_needed`, `password_hash_invalid`, `password_incorrect`,
+  `phone_code_invalid`, `phone_code_expired`, `code_invalid`, `code_payment_required`,
+  `send_code_unavailable`, `submit_throttled`, `account_action_not_allowed`, the
+  `email_*`/`auto_email_*` family, `session_expired`, `session_not_found`, and the
+  `idempotency_*` family.
 
 ## 7a. What the first live pass did
 

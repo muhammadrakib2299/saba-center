@@ -61,6 +61,10 @@ POST /api/v1/imports {source_path}  → 202, import row created
              sidecar without session  → quarantine(orphan_sidecar)      [F1]
              unparsable JSON          → quarantine(bad_sidecar)
  3. dedupe   phone already held?      → SKIP, count as duplicate         [B1]
+             **unless it is filed dead or banned** (Telegram's own session
+             verdict, D69) — then the fresh pair is **re-imported**: copied
+             over the dead pair, the row reset to `unverified`, and the
+             ordinary verify → proxy → conversation workflow decides it again
              (checked BEFORE any file is copied)
  4. copy     into vault/accounts/<phone>/  (temp + fsync + rename)       [I1]
  5. derive   country from E.164 · proxy tuple → registry · api_hash and

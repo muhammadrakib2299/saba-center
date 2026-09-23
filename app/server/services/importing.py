@@ -323,7 +323,7 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
                 sidecars[item.stem] = sidecar
             report.items.append(item)
             report.found += 1
-            if item.status in ("new", "resolves_orphan"):
+            if item.status in ("new", "resolves_orphan", "reimport"):
                 if item.twofa_state == "held":
                     report.twofa_held += 1
                 elif item.twofa_state == "protected":
@@ -339,6 +339,10 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
             elif item.status == "resolves_orphan":
                 report.new += 1
                 report.resolves_orphans += 1
+                if item.country_iso:
+                    counts[item.country_iso] += 1
+            elif item.status == "reimport":
+                report.new += 1
                 if item.country_iso:
                     counts[item.country_iso] += 1
             elif item.status == "orphan":
@@ -521,6 +525,39 @@ def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
 WALL_NOTE = "saved at the cloud-password wall — the registrator never signed in"
 
 
+def _note_reimport(notes: str | None) -> str:
+    """The note line a re-imported row carries, replacing the previous re-import line.
+
+    The same shape as the other machine notes: prepended, never appended, and the older
+    machine line is replaced rather than stacked when the number is re-imported again.
+    Anything the operator typed stays.
+    """
+    note = (
+        f"Re-imported on {utcnow():%Y-%m-%d}: the previous session was dead; "
+        "Telegram decides again."
+    )
+    kept = (notes or "").strip()
+    if kept.startswith("Re-imported on"):
+        rest = kept.split("\n", 1)
+        kept = rest[1].strip() if len(rest) > 1 else ""
+    return f"{note}\n{kept}".strip() if kept else note
+
+
+def _reimportable(account: Account) -> bool:
+    """A row the importer may take custody of again: Telegram's own session verdict.
+
+    *Dead* and *banned* are what Telegram answered the last time this number was asked
+    (**D69**), and a fresh pair for the same phone is the registrator's answer back — the
+    session has been re-made, so the number goes through the ordinary workflow again:
+    copied over the dead pair, verified, its exit dialled, its conversations scanned.
+    Every other state outranks a re-import: a sold or offered number is the ledger's, a
+    *frozen* one is a buyer's refusal (**D62**), a *held* one is the operator's hand.
+    """
+    from .inventory import SESSION_FATES
+
+    return account.availability is Availability.QUARANTINED and account.disposition in SESSION_FATES
+
+
 def _sidecar_twofa(sidecar: Sidecar) -> str | None:
     """The sidecar's word on a cloud password, in the preview's four-valued vocabulary.
 
@@ -580,7 +617,8 @@ def _preview_one(
     existing = session.scalar(
         select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
     )
-    if existing is not None:
+    reimport = existing is not None and _reimportable(existing)
+    if existing is not None and not reimport:
         return (
             PreviewItem(
                 cand.stem,
@@ -605,11 +643,17 @@ def _preview_one(
                 cand.stem,
                 cand.phone,
                 masked,
-                "new",
-                "no sidecar — one will be rebuilt from the number and this delivery's own "
-                f"API credentials (api_id {borrowed[0]}), then Telegram decides",
+                "reimport" if reimport else "new",
+                (
+                    "re-import — the previous session is dead; a sidecar will be rebuilt and "
+                    "Telegram decides again"
+                    if reimport
+                    else "no sidecar — one will be rebuilt from the number and this delivery's own "
+                    f"API credentials (api_id {borrowed[0]}), then Telegram decides"
+                ),
                 country_iso=country.iso,
                 country_name=phones.country_name(country.iso),
+                existing_availability=existing.availability.value if existing is not None else None,
             ),
             None,
         )
@@ -647,6 +691,14 @@ def _preview_one(
         status, detail = "incomplete", f"sidecar has no {', '.join(missing)} — cannot be dialled"
     elif completes:
         status, detail = "resolves_orphan", "completes an orphan already in quarantine"
+    elif reimport:
+        status, detail = (
+            "reimport",
+            (
+                "re-import — the previous session is dead; the new pair is taken in and "
+                "Telegram decides again"
+            ),
+        )
     elif sidecar.twofa_wall:
         # Imported all the same — the delivery is taken into custody whole (**B1**) and
         # Telegram still decides (**D41**) — but said here, before the copy, so 23 rows filed
@@ -663,6 +715,7 @@ def _preview_one(
             detail,
             country_iso=country.iso,
             country_name=phones.country_name(country.iso),
+            existing_availability=existing.availability.value if reimport and existing else None,
             missing_required=missing,
             missing_recommended=sidecar.missing_recommended,
             twofa_state=_sidecar_twofa(sidecar),
@@ -1507,8 +1560,14 @@ class Importer:
         # that directory) and then to an INSERT that trips the unique constraint — whose
         # cleanup, ``remove_account_dir(phone)``, would delete the directory it just overwrote.
         # A number we already hold in any form is a duplicate, reported as one, not a crash.
+        #
+        # The one exception: a row filed **dead or banned** — Telegram's own session verdict
+        # (**D69**). A fresh pair for that phone is the registrator's answer back, so it is
+        # re-imported: the pair is copied over the dead one, the row is reset to `unverified`,
+        # and the ordinary workflow (verify, exit check, conversation scan) decides it again.
         existing = session.scalar(select(Account).where(Account.phone == cand.phone))
-        if existing is not None:
+        reimport = existing is not None and existing.deleted_at is None and _reimportable(existing)
+        if existing is not None and not reimport:
             detail = (
                 "already in inventory"
                 if existing.deleted_at is None
@@ -1625,9 +1684,14 @@ class Importer:
                     row=cand.phone,
                 ),
             )
-            account = self._create_account(
-                session, import_id, cand.phone, sidecar, stored.directory
-            )
+            if reimport:
+                account = self._update_account(
+                    session, import_id, existing, sidecar, stored.directory
+                )
+            else:
+                account = self._create_account(
+                    session, import_id, cand.phone, sidecar, stored.directory
+                )
             if rebuilt_from is not None:
                 self._note_rebuilt_sidecar(session, account, rebuilt_from)
         except Exception:
@@ -1657,13 +1721,20 @@ class Importer:
             open_item.resolved_at = utcnow()
             open_item.resolved_by_import_id = import_id
 
+        detail = (
+            WALL_NOTE
+            if sidecar.twofa_wall
+            else "re-imported — Telegram decides again"
+            if reimport
+            else "imported"
+        )
         return self._record_item(
             session,
             import_id,
             ImportItemResult(
                 cand.phone,
                 outcome,
-                WALL_NOTE if sidecar.twofa_wall else "imported",
+                detail,
                 country_iso=account.country_iso,
             ),
         )
@@ -1736,6 +1807,114 @@ class Importer:
             },
         )
         self._note_prior_handover(session, account)
+        return account
+
+    def _update_account(
+        self,
+        session: Session,
+        import_id: int,
+        account: Account,
+        sidecar: Sidecar,
+        directory: Path,
+    ) -> Account:
+        """Take an existing dead/banned row back through the ordinary workflow.
+
+        The pair has already been copied over the dead one by `store_pair`. What is left is
+        the row: everything the sidecar says about the fresh session is written again, and
+        everything the *old* session's verification decided is cleared — the number is back
+        to `unverified`, with no fate, no streak and no device list, exactly where a first
+        import leaves it. Verification then decides it again (**D41**, **D69**).
+        """
+        country = phones.resolve_country(account.phone, sidecar.reg_country)
+        proxy_id = self._upsert_proxy(session, sidecar.proxy)
+
+        register_time = None
+        if sidecar.register_time:
+            try:
+                register_time = datetime.fromtimestamp(sidecar.register_time, tz=UTC)
+            except (OverflowError, OSError, ValueError):
+                register_time = None
+
+        previous_availability = account.availability
+        account.import_id = import_id
+        account.vault_path = str(directory)
+        account.telegram_user_id = sidecar.telegram_user_id
+        account.first_name = sidecar.first_name
+        account.last_name = sidecar.last_name
+        account.username = sidecar.username
+        account.country_iso = country.iso
+        account.country_source = country.source
+        account.dial_code = country.dial_code
+        account.sidecar_country = sidecar.reg_country or None
+        account.proxy_id = proxy_id
+        account.api_id = sidecar.api_id
+        account.api_hash_enc = secret_box.encrypt(
+            sidecar.api_hash, table="accounts", column="api_hash", row=account.phone
+        )
+        account.device_fingerprint = sidecar.device_fingerprint
+        account.twofa_present = sidecar.twofa_present
+        account.twofa_wall = sidecar.twofa_wall
+        account.twofa_password_enc = secret_box.encrypt(
+            sidecar.twofa, table="accounts", column="twofa", row=account.phone
+        )
+        account.reg_outcome = sidecar.reg_outcome or None
+        account.reg_provider = sidecar.reg_provider or None
+        account.register_time = register_time
+
+        # A fresh session: nothing the old one proved is known any more.
+        account.liveness = Liveness.UNKNOWN
+        account.availability = Availability.UNVERIFIED
+        account.last_verified_at = None
+        account.verify_result = None
+        account.unreachable_since = None
+        account.unreachable_attempts = 0
+        account.unreachable_last_at = None
+        account.other_sessions = None
+        account.other_sessions_at = None
+        account.other_sessions_detail = None
+        account.disposition = None
+        account.held_reason = None
+        account.waiting_until = None
+        account.waiting_kind = None
+        account.scrubbed_at = None
+        account.notes = _note_reimport(account.notes)
+        session.flush()
+
+        audit.account_event(
+            session,
+            account_id=account.id,
+            kind=AccountEventKind.IMPORTED,
+            from_state=previous_availability.value,
+            to_state=Availability.UNVERIFIED.value,
+            actor="importer",
+            detail={
+                "import_id": import_id,
+                "reimport": True,
+                "country_iso": country.iso,
+                "country_source": country.source.value,
+                "sidecar_country": sidecar.reg_country,
+                "twofa_present": sidecar.twofa_present,
+                "twofa_wall": sidecar.twofa_wall,
+            },
+        )
+        audit.record(
+            session,
+            action="account.reimported",
+            actor="importer",
+            entity_type="account",
+            entity_id=account.phone,
+            after={
+                "import_id": import_id,
+                "from_availability": previous_availability.value,
+                "from_disposition": None,
+            },
+        )
+        self._note_prior_handover(session, account)
+        log.info(
+            "import.reimported",
+            phone=f"{account.phone[:5]}…{account.phone[-3:]}",
+            import_id=import_id,
+        )
         return account
 
     def _staging_dir(self, import_id: int) -> Path:

@@ -37,6 +37,7 @@ export function problemDetail(error: unknown): string {
 export const PREVIEW_LABEL: Record<string, string> = {
   new: "new",
   duplicate: "already held",
+  reimport: "re-import",
   resolves_orphan: "completes a pair",
   orphan: "half a pair",
   unreadable: "unreadable",
@@ -47,6 +48,7 @@ export const PREVIEW_LABEL: Record<string, string> = {
 export const PREVIEW_TONE: Record<string, Tone> = {
   new: "good",
   resolves_orphan: "good",
+  reimport: "good",
   duplicate: "neutral",
   orphan: "warn",
   legacy: "warn",
@@ -60,9 +62,10 @@ export const PREVIEW_TONE: Record<string, Tone> = {
  * `resolves_orphan` is folded into **new** on purpose: it is a pair that will enter stock,
  * which is the only distinction that changes what the operator does next. The preview
  * reports it separately as `resolves_orphans` and the review says so in words.
+ * `reimport` is a dead/banned row being taken in again — also stock, so it sits in New too.
  */
 export const PREVIEW_GROUPS = [
-  { key: "new", label: "New", tone: "good" as Tone, statuses: ["new", "resolves_orphan"] },
+  { key: "new", label: "New", tone: "good" as Tone, statuses: ["new", "resolves_orphan", "reimport"] },
   { key: "duplicate", label: "Already held", tone: "neutral" as Tone, statuses: ["duplicate"] },
   { key: "orphan", label: "Half a pair", tone: "warn" as Tone, statuses: ["orphan"] },
   { key: "incomplete", label: "Cannot dial", tone: "bad" as Tone, statuses: ["incomplete"] },

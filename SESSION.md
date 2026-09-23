@@ -22337,3 +22337,33 @@ mutating call, the `awaiting` state machine, the full `error_code` vocabulary, a
 until a NewOne rehearsal has been read on the running app, then one watched live sale — which
 is also the capture that supplies the exact wire shape of the success response and the refusal
 envelopes. The event stream's frame contents remain unread, and are not needed for the run.
+
+## 273 · 2026-09-23 — the importer re-imports a dead account instead of skipping it
+
+**Asked.** *"Suppos already a number import our system and our system found dead session
+about these accounts and keep in dead table, then if user again imports same accounts then
+right now our system show already held or taken, don't sync the number — but I need if user
+imports accounts again and again everytime our system import the accounts with properly and
+syncs workflows like for others accounts importing workflows."*
+
+**The rule, as built.** A duplicate stays a duplicate — with one exception: a row filed
+**dead or banned** (`inventory.SESSION_FATES`, Telegram's own session verdict, **D69**).
+A fresh pair for that phone is the registrator's answer back, so the importer takes it
+again: `store_pair` copies the new session over the dead one, `_update_account` resets the
+row to `unverified` — no fate, no streak, no device list, no `verify_result` — and the
+worker's ordinary `schedule_scan` runs verify + exit check + conversation scan. Telegram
+decides again, exactly as it did for the first import. Sold, offered, frozen, held and
+soft-deleted rows are still refused as duplicates: only a session verdict is the
+importer's to reverse.
+
+**Said before it happens.** The pre-scan gained a `re-import` status (folded into the New
+group, with its own pill and a detail naming the dead session), and the import report item
+reads *"re-imported — Telegram decides again"* under the ordinary `taken in` outcome.
+
+**Files.** `services/importing.py` (the predicate, the preview status, the re-import store
+path, `_update_account`, `_note_reimport`), `api/schemas.py` (status doc), the web
+vocabulary and the `ImportPreviewItem.status` union, `tests/test_importing.py` (3 new),
+`docs/WORKFLOWS.md` step 3.
+
+**Verified.** All import tests green (132 with the new three), `ruff` + format clean,
+`tsc -b --noEmit` clean. Not watched live; the full suite is still owed.

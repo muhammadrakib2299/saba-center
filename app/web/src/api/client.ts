@@ -1624,7 +1624,7 @@ export type ProxyCode =
 export type ImportPreviewItem = {
   stem: string;
   phone_masked: string;
-  status: "new" | "duplicate" | "resolves_orphan" | "orphan" | "unreadable" | "incomplete" | "legacy";
+  status: "new" | "duplicate" | "reimport" | "resolves_orphan" | "orphan" | "unreadable" | "incomplete" | "legacy";
   detail: string;
   country_iso: string | null;
   country_name: string | null;

@@ -50,6 +50,34 @@ deleted. Neighbouring selling tests green; `ruff` and format clean.
 
 ---
 
+## 2026-09-23 — the importer re-imports a dead account instead of skipping it
+
+*Asked:* when a number is already imported and the system filed its session **dead** (the
+Dead tab), importing the same number again says *already held* and does nothing. Wanted:
+every re-import takes the account through the ordinary workflow like any other import.
+
+`[x]` **The rule** — a duplicate stays a duplicate, with one exception: a row filed
+**dead or banned** (Telegram's own session verdict, **D69**). A fresh pair for that phone
+is the registrator's answer back, so it is **re-imported**: copied over the dead pair, the
+row reset to `unverified` (no fate, no streak, no device list), and the ordinary
+verify → exit check → conversation scan runs again. Sold, offered, frozen, held and
+deleted rows are still refused as duplicates — only a session verdict is the importer's to
+reverse.
+`[x]` **Preview says so** — the pre-scan shows a new `re-import` pill ("the previous
+session is dead; the new pair is taken in and Telegram decides again") instead of
+*already held*; the import report item reads "re-imported — Telegram decides again".
+`[x]` **Tests** — 3 new in `test_importing.py` (dead re-import refreshes the row and the
+vault pair, preview status, frozen stays duplicate); all import tests green. `ruff` clean,
+`tsc -b --noEmit` clean.
+
+**Next, in this order:**
+
+1. `[ ]` **Watch it live** — re-import one dead number through the running app and watch
+   the Health scan prove it again.
+2. `[ ]` **The full suite** — still owed.
+
+---
+
 ## 2026-09-21 — the §265–§270 review: all 32 findings fixed (§271), committed and pushed, **not yet built**
 
 *Asked:* "fix all buggs, errors, gaps, we found recently, after fix all must be update todo and

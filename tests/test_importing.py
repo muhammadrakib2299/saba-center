@@ -494,3 +494,107 @@ def test_a_rename_that_keeps_failing_still_raises(
 
     with pytest.raises(PermissionError):
         vault_module.atomic_write_bytes(tmp_path / "out" / "thing.bin", b"payload")
+
+
+def test_a_dead_account_is_reimported_not_skipped(data_dir: Path, tmp_path: Path) -> None:
+    """A number filed dead is the registrator's to re-make, and the import takes it again.
+
+    The operator's workflow: a number arrives, verification files it dead (it stays in the
+    Dead tab), and the registrator later hands over a fresh session for the same phone.
+    Re-importing that pair must go through the ordinary workflow — copy, verify, exit
+    check, conversation scan — instead of answering *already held*.
+    """
+    from app.server.domain.states import AccountDisposition
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    Importer().run(source)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None
+        account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.DEAD
+        account.liveness = Liveness.DEAD
+        account.verify_result = "dead"
+
+    fresh = tmp_path / "delivery2"
+    make_session_file(fresh / f"{PHONE_A}.session", dc_id=4)
+    make_sidecar(fresh / f"{PHONE_A}.json", PHONE_A)
+    report = Importer().run(fresh)
+
+    assert (report.imported, report.duplicates_skipped, report.quarantined) == (1, 0, 0)
+    assert "re-imported" in (report.items[0].detail or "")
+    assert report.reconciles
+
+    with session_scope() as session:
+        rows = session.scalars(select(Account)).all()
+        assert len(rows) == 1, "re-import refreshes the row, never creates a second"
+        account = rows[0]
+        # The fresh pair overwrote the dead one, and the row is back to *unverified*.
+        assert account.availability is Availability.UNVERIFIED
+        assert account.liveness is Liveness.UNKNOWN
+        assert account.disposition is None
+        assert account.verify_result is None
+        assert account.last_verified_at is None
+        assert account.import_id == report.import_id
+        assert (account.notes or "").startswith("Re-imported on")
+        assert Path(account.vault_path).is_dir()
+        # The vault holds the *new* session, not the dead one.
+        assert (
+            Vault().session_path(PHONE_A).read_bytes()
+            == (fresh / f"{PHONE_A}.session").read_bytes()
+        )
+
+
+def test_preview_says_reimport_for_a_dead_account(data_dir: Path, tmp_path: Path) -> None:
+    """The pre-scan says what will happen before the import, in the operator's words."""
+    from app.server.domain.states import AccountDisposition
+    from app.server.services.importing import preview
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    Importer().run(source)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None
+        account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.DEAD
+
+    fresh = tmp_path / "delivery2"
+    make_session_file(fresh / f"{PHONE_A}.session", dc_id=4)
+    make_sidecar(fresh / f"{PHONE_A}.json", PHONE_A)
+    report = preview(fresh, check_proxies=False)
+
+    assert report.items[0].status == "reimport"
+    assert report.new == 1
+    assert report.duplicates == 0
+    assert "previous session is dead" in report.items[0].detail
+
+
+def test_a_frozen_account_is_not_reimported(data_dir: Path, tmp_path: Path) -> None:
+    """Only Telegram's own session verdicts (dead, banned) are the importer's to reverse.
+
+    A *frozen* account is a buyer's refusal (**D62**); a fresh session file does not change
+    that, so re-importing it stays a duplicate.
+    """
+    from app.server.domain.states import AccountDisposition
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    Importer().run(source)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None
+        account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.FROZEN
+
+    fresh = tmp_path / "delivery2"
+    make_session_file(fresh / f"{PHONE_A}.session", dc_id=4)
+    make_sidecar(fresh / f"{PHONE_A}.json", PHONE_A)
+    report = Importer().run(fresh)
+
+    assert (report.imported, report.duplicates_skipped) == (0, 1)
+    assert "already in inventory" in (report.items[0].detail or "")

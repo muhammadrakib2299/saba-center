@@ -544,7 +544,7 @@ class ImportPreviewItemOut(BaseModel):
     stem: str
     phone_masked: str
     status: str
-    """new · duplicate · resolves_orphan · orphan · unreadable · incomplete · legacy"""
+    """new · duplicate · reimport · resolves_orphan · orphan · unreadable · incomplete · legacy"""
     detail: str
     country_iso: str | None = None
     country_name: str | None = None

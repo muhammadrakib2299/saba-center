@@ -13,9 +13,10 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 *Asked:* review and verify both work, with the browser and Telegram handed over — then
 *"if anythings we missed to built or we need to fix logic or code or workflows then also do it."*
-**The app is running** on :8765, restarted 04:41 UTC on the fixed tree with both new
-migrations applied, 0 errors. **Sign in again** — a restart clears the session.
-`dist` is current — the note below saying it is §270's is stale; it was rebuilt at 08:37.
+**The app is STOPPED**, at the operator's request (05:08 UTC). It last ran on this tree with
+both new migrations applied and 0 errors; the live database is at head `d1a94e6c7b28`.
+**The vault will be locked when it next starts**, and a restart clears the session — sign in
+again. `dist` is current — the note below saying it is §270's is stale; it was rebuilt at 08:37.
 
 `[x]` **The buyer's backend read live, read-only** — bundle still `index-CWZq3MnK.js`;
 `/auth`, `/me`, `/membership`, `/dashboard`, `/orders` all match the adapter field for field;

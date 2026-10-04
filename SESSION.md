@@ -22575,11 +22575,19 @@ wiring disabled and both went red, so neither passes vacuously.
 
 `ruff`, the format check and `tsc -b --noEmit` clean; `npm run build` green.
 
-### Still the operator's, and still true
+### Deployed, thrown, and verified live
 
-The switch is now theirs to throw and nothing throws it for them — flipping it in SQL would
-have bypassed the audit line that records whose decision it was. **Buyers → New one →
-`settles by hand`**, confirm, and the sell screen arms.
+Merged to `main`, rebuilt (`index-Dd_4KBwe.js`), snapshotted to
+`data/snapshots/app.pre-275-deploy.db`, stopped with nothing in flight and restarted. The
+operator then asked for the switch to be thrown, and it was thrown **through the page**, not
+in SQL, so the audit line records whose decision it was: `buyer.automated_settlement`, event
+7503, `2026-10-04T10:45:38Z`, actor `rakib06`.
+
+**NewOne now has both of D53's gates open**, and the proof is the thing the operator
+originally reported: a live preview for NewOne comes back with **`live_blockers: []`**. The
+line they pasted — *"NewOne Receiver settles manually in v1"* — is gone from the running app.
+The remaining blocker on that preview is *"none of the ticked accounts can be offered right
+now"*, which is an empty shelf, not a gate.
 
 Two things stand in the way of a sale regardless, and neither is code:
 

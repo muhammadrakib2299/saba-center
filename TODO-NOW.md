@@ -50,12 +50,15 @@ rows, 201 listed prices, 1 authorised seller account.
 
 **Next, in this order:**
 
-1. `[!]` **Rebuild the UI in your checkout** — `dist` is untracked, so it is still §270's
-   bundle there. `cd app/web && npm run build` (close Chrome first; the memory note).
-2. `[!]` **Throw the switch**: start the app, sign in, unlock the vault, then **Buyers → New
-   one → `settles by hand`** → confirm. It is left to you on purpose — doing it in SQL would
-   lose the audit line that records whose decision it was.
-3. `[!]` **There is no sellable stock.** 1,314 accounts: 1,211 quarantined, 103 sold, **0
+1. `[x]` **Deployed and verified live, 2026-10-04.** Merged to `main` (fast-forward),
+   `npm run build` (bundle `index-Dd_4KBwe.js`), database snapshotted to
+   `data/snapshots/app.pre-275-deploy.db`, app stopped with nothing in flight and restarted.
+2. `[x]` **The switch is ON.** Thrown from the Buyers page at the operator's instruction —
+   audit `buyer.automated_settlement`, event 7503, `2026-10-04T10:45:38Z`, actor `rakib06`.
+   **NewOne now has both of D53's gates open** (`live_runs_enabled=1`,
+   `supports_automated_settlement=1`), and a live preview returns **`live_blockers: []`** —
+   the *"settles manually in v1"* line the operator reported is gone from the running app.
+3. `[!]` **The only thing left between NewOne and a sale is stock.** 1,314 accounts: 1,211 quarantined, 103 sold, **0
    sellable**. Nothing can be offered to any buyer until stock passes verification. The newest
    batch (60, 2026-10-02) came in **entirely behind the 2FA wall**; 50 are parked waiting for
    the cloud-password reset until **2026-10-09**.

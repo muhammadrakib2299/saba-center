@@ -100,3 +100,6 @@ app/web/ds-bundle/
 app/web/.design-sync/.cache/
 app/web/.design-sync/learnings/
 app/web/.design-sync/node_modules
+
+# Claude Code worktrees and session scratch — never part of the product.
+.claude/

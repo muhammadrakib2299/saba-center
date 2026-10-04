@@ -5,6 +5,15 @@ these tests pin the parts that are ours: the exchange walks membership → send-
 sign-in, the buyer's `error_code` maps to a verdict, a rehearsal stops before the number goes
 over, and a live rejection files the account as deleted — because NewOne says so itself:
 *"Rejected accounts are deleted right away and can't be returned."*
+
+**Every test here takes `data_dir`.** The seven exchange tests took no fixture at all, and
+`data_dir` is the fixture — not autouse — that points `TGSELL_DATA_DIR` at a temp directory
+and builds the schema. Without it they resolved the *default* data directory, which on the
+operator's machine is the live `data/app.db`: `_buyer()` calls `seed_buyers`, so the suite
+opened production and wrote to it. It passed for the worst possible reason — the live
+database already had the rows these tests needed — and failed the moment it ran anywhere
+clean (a fresh clone, CI, a worktree) with `no such table: buyers`. A test that only passes
+on the one machine it must not touch is worse than a failing one.
 """
 
 from __future__ import annotations
@@ -81,7 +90,7 @@ async def _run(app: FakeMiniApp, *, dry_run: bool = False, code: str = "12345"):
         set_miniapp(None)
 
 
-async def test_the_happy_path_is_a_sale_with_the_quote() -> None:
+async def test_the_happy_path_is_a_sale_with_the_quote(data_dir) -> None:
     app = FakeMiniApp()
     exchange = await _run(app)
 
@@ -101,7 +110,7 @@ async def test_the_happy_path_is_a_sale_with_the_quote() -> None:
     assert "12345" not in joined
 
 
-async def test_product_rejected_means_rejected_and_deleted() -> None:
+async def test_product_rejected_means_rejected_and_deleted(data_dir) -> None:
     app = FakeMiniApp()
     app.sign_in_error = "product_rejected"
     exchange = await _run(app)
@@ -112,7 +121,7 @@ async def test_product_rejected_means_rejected_and_deleted() -> None:
     assert "rejected" in exchange.result.reason
 
 
-async def test_a_cloud_password_lands_in_the_2fa_bucket() -> None:
+async def test_a_cloud_password_lands_in_the_2fa_bucket(data_dir) -> None:
     app = FakeMiniApp()
     app.sign_in_error = "session_password_needed"
     exchange = await _run(app)
@@ -121,7 +130,7 @@ async def test_a_cloud_password_lands_in_the_2fa_bucket() -> None:
     assert exchange.handover_event is None, "the buyer never finished the sign-in"
 
 
-async def test_a_refused_code_is_resent_and_retried() -> None:
+async def test_a_refused_code_is_resent_and_retried(data_dir) -> None:
     app = FakeMiniApp()
     app.sign_in_error = "phone_code_invalid"
     exchange = await _run(app)
@@ -132,7 +141,7 @@ async def test_a_refused_code_is_resent_and_retried() -> None:
     assert "refused 3 login code" in exchange.result.reason
 
 
-async def test_a_number_the_buyer_has_seen_is_a_duplicate() -> None:
+async def test_a_number_the_buyer_has_seen_is_a_duplicate(data_dir) -> None:
     app = FakeMiniApp()
     app.send_code_error = "idempotency_key_reused"
     exchange = await _run(app)
@@ -141,7 +150,7 @@ async def test_a_number_the_buyer_has_seen_is_a_duplicate() -> None:
     assert exchange.submitted
 
 
-async def test_a_shut_door_stops_the_run_not_the_account() -> None:
+async def test_a_shut_door_stops_the_run_not_the_account(data_dir) -> None:
     app = FakeMiniApp()
     from app.server.infra.miniapp import Channel
 
@@ -155,7 +164,7 @@ async def test_a_shut_door_stops_the_run_not_the_account() -> None:
     assert app.sell_calls == [], "the number never went over a shut door"
 
 
-async def test_a_rehearsal_opens_the_door_and_stops_before_the_number() -> None:
+async def test_a_rehearsal_opens_the_door_and_stops_before_the_number(data_dir) -> None:
     app = FakeMiniApp()
     exchange = await _run(app, dry_run=True)
 

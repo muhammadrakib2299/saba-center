@@ -757,7 +757,8 @@ GET    /buyers                       + offerable counts, price freshness, live_r
                                        connected account shows that account's trading rather
                                        than the installation's all-time figure (§159)
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
-PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out,
+PATCH  /buyers/{key}                 {active, live_runs_enabled,
+                                     supports_automated_settlement, requires_sign_out,
                                      short_name, notes}. `short_name` is the buyer where
                                      there is no room for `display_name` — Inventory's
                                      *Worth* cell. Blank clears it, and cleared means
@@ -787,6 +788,15 @@ POST   /buyers/{key}/countries/{iso}/open   lifts **your** close and leaves what
 `live_runs_enabled` is on `PATCH /buyers/{key}` and nowhere else. It had no setter at all
 until 2026-08-26 — the service function existed, no route called it, and every other write
 set it to false — so an automated live run was unreachable through the product.
+
+`supports_automated_settlement` is the other half of the same pair (**D53**) and had the same
+fault for longer: not on this body, written by no route, and rendered on the Buyers page as a
+read-only tag. It cost NewOne its whole automated path — seeded manual-settlement under
+**D20**, given a real hand-over by §272, and then unreachable, because the only two ways to
+move the flag were SQLite by hand and a migration. Both switches are now on this body and
+both go through their own audited setter. A marker edit resets `live_runs_enabled` (**C1**)
+and deliberately leaves this one alone: it governs settling unattended, not the rules a dry
+run read.
 
 `markers/test` is the endpoint that prevents the accident this whole system guards against: it
 reports how many past transcripts would newly classify as `sold`/`duplicate` — i.e. how many

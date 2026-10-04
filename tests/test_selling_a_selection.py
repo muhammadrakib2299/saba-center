@@ -288,13 +288,22 @@ def test_the_selection_path_sells_under_safe_mode_through_its_own_window(
     assert safety.active(TICKED[1]), "and was never open for an account not in the run"
 
 
-def test_a_buyer_that_settles_manually_cannot_be_started_from_here(world, client):
-    """**D20**. NewOne is a mini app; no script may drive it."""
+def test_a_buyer_that_settles_by_hand_cannot_be_started_from_here(world, client):
+    """The switch is off, so the live run does not arm — and the reason says where it lives.
+
+    This was **D20** ("NewOne is a mini app; no script may drive it") and for a while that was
+    the whole truth. §272 built the mini-app sell flow, so the refusal is no longer a fact
+    about the transport: it is a switch the operator holds. The words matter because this
+    string is the whole explanation an operator gets — "settles manually in v1" named a
+    release and gave them nowhere to go, which is how a buyer with a working automated path
+    sat unsellable.
+    """
     with session_scope() as session:
         newone = session.scalar(select(Buyer).where(Buyer.key == "newone"))
         assert newone is not None
         newone.active = True
         newone.peer_id = 6507648134
+        assert newone.supports_automated_settlement is False, "the seeded state"
 
     preview = client.post(
         "/api/v1/sell/runs/preview",
@@ -302,5 +311,37 @@ def test_a_buyer_that_settles_manually_cannot_be_started_from_here(world, client
         headers=HEADERS,
     ).json()
     assert preview["blockers"] == [], "a dry run is still possible"
-    assert any("manually" in reason for reason in preview["live_blockers"]), preview
+    assert any("settle by hand" in reason for reason in preview["live_blockers"]), preview
+    assert any("Buyers page" in reason for reason in preview["live_blockers"]), (
+        "the blocker has to name the handle, or it is a riddle"
+    )
     assert preview["confirm_token"] is None
+
+
+def test_with_both_switches_on_a_mini_app_run_arms(world, client):
+    """The other side of the same gate: a live NewOne run is reachable from the product.
+
+    Both of **D53**'s switches are the operator's, both are set here through the API they are
+    actually set through, and the preview then issues the confirm token the Start button needs.
+    Without this the previous test passes just as well when the gate is welded shut — which is
+    exactly the state the product shipped in: live runs on, settlement unreachable, and no way
+    to sell to this buyer at all.
+    """
+    client.patch(
+        "/api/v1/buyers/newone",
+        json={"supports_automated_settlement": True, "live_runs_enabled": True},
+        headers=HEADERS,
+    )
+    with session_scope() as session:
+        newone = session.scalar(select(Buyer).where(Buyer.key == "newone"))
+        newone.peer_id = 6507648134
+
+    preview = client.post(
+        "/api/v1/sell/runs/preview",
+        json={"buyer": "newone", "phones": TICKED, "dry_run": False, "limit": 2},
+        headers=HEADERS,
+    ).json()
+
+    assert preview["blockers"] == [], preview
+    assert preview["live_blockers"] == [], preview
+    assert preview["confirm_token"], "no token means the Start button can never arm"

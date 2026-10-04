@@ -745,6 +745,9 @@ export const api = {
     body: Partial<{
       active: boolean;
       live_runs_enabled: boolean;
+      /** The second gate a live run answers to (**D53**). It had no handle anywhere in the
+       *  product, so a mini-app buyer seeded manual-settlement could never be switched over. */
+      supports_automated_settlement: boolean;
       /** Blank clears it, and a cleared short name falls back to the display name. */
       short_name: string;
       requires_sign_out: boolean;

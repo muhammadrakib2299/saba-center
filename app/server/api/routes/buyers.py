@@ -383,6 +383,14 @@ def patch_buyer(
     the Getting-Started step "Turn live runs on" sent the operator to a page that could not
     do it. Turning it on stays deliberate: it goes through the audited service, and any
     later marker or dialogue change resets it (**C1**).
+
+    ``supports_automated_settlement`` is the same story, found later and from the other end:
+    a run answers to **both** of D53's switches, and this one had no field here either. The
+    operator flipped live runs on for NewOne, went looking for the rest, and the Buyers page
+    offered a tag reading *"settles manually"* and nothing to press — while three gates and
+    the routing candidate query all still read the flag. It goes through its own audited
+    setter, and unlike live runs it is **not** reset by a marker edit: it is about settling
+    unattended, not about the rules a dry run read.
     """
     buyer = buyers_service.get_buyer(session, key)
     if payload.active is not None:
@@ -395,6 +403,11 @@ def patch_buyer(
         buyer.short_name = payload.short_name.strip() or None
     if payload.notes is not None:
         buyer.notes = payload.notes
+    if payload.supports_automated_settlement is not None:
+        # Before `set_live_runs`, so a request that opens both gates at once is refused by
+        # the stricter of the two rather than half-applied: this setter is the one that can
+        # refuse on the buyer's own shape (no script, not a mini-app).
+        buyers_service.set_automated_settlement(session, key, payload.supports_automated_settlement)
     if payload.live_runs_enabled is not None:
         buyers_service.set_live_runs(session, key, payload.live_runs_enabled)
     session.flush()

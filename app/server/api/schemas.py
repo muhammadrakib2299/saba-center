@@ -1952,6 +1952,11 @@ class BuyerPatch(BaseModel):
     live_runs_enabled: bool | None = None
     """Earned by a reviewed dry run (**C1**). There was no way to set it at all, so the
     whole automated path was gated behind a switch with no handle."""
+    supports_automated_settlement: bool | None = None
+    """The other half of the same pair (**D53**), and it had the same fault for longer: no
+    field here, no route, and a read-only tag on the Buyers page. A mini-app buyer seeded
+    manual-settlement under **D20** could therefore never be switched over after §272 made
+    its hand-over real — the operator turned live runs on and found nothing else to turn."""
     requires_sign_out: bool | None = None
     short_name: str | None = Field(default=None, max_length=40)
     """The name for a column too narrow for `display_name`. Empty clears it, and a cleared

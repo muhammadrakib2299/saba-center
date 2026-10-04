@@ -443,7 +443,14 @@ def preview_run(
             f"live runs are off for {buyer.display_name} — turn them on from the Buyers page"
         )
     if not buyer.supports_automated_settlement:
-        live_blockers.append(f"{buyer.display_name} settles manually in v1")
+        # The other half of D53's pair, and this line is what the operator actually reads
+        # when a live run will not arm. "settles manually in v1" named a release, not a
+        # thing to do — and for a buyer whose automated path exists it was simply untrue.
+        # The switch is on the Buyers page, beside the live-runs one.
+        live_blockers.append(
+            f"{buyer.display_name} is set to settle by hand — let runs settle it from the "
+            "Buyers page"
+        )
     # Safe mode is not a blocker here any more: a confirmed live run opens the door for
     # its own accounts, one at a time, the way a hand-sale does (**D48**). What gates it
     # is the buyer's live-runs switch above, this token, and the buyer's name typed in.

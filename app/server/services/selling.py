@@ -1354,8 +1354,14 @@ async def run_offers(
                 f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page."
             )
         if not dry_run and not buyer.supports_automated_settlement:
+            # Name the switch and where it lives, for the same reason the live-runs refusal
+            # does. This used to read "is a mini-app buyer: settlement is manual in v1
+            # (D20)", which stated a property of the buyer and a release — neither of them
+            # something an operator can act on, and both of them wrong once the flag became
+            # theirs to set. It is a switch, it is on the Buyers page, and it is per buyer.
             raise ConflictError(
-                f"{buyer.display_name} is a mini-app buyer: settlement is manual in v1 (D20)."
+                f"{buyer.display_name} is set to settle by hand. Let runs settle it from the "
+                "Buyers page, or sell to it from Inventory."
             )
 
         # R5: refuse rather than convert stock into `unknown` during an outage.

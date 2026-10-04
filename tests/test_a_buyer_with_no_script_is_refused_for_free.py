@@ -96,8 +96,14 @@ async def test_a_live_run_was_already_refused_at_the_gate(selling_world) -> None
     """The live gate is the buyer's settlement switch, not its script.
 
     `run_offers` refuses any buyer that does not support automated settlement before it writes
-    a single row (**D20**). NewOne is that buyer until the operator flips the switch after a
-    reviewed rehearsal. If this gate ever moves, the assertion below fails and says so.
+    a single row. NewOne is that buyer until the operator flips the switch after a reviewed
+    rehearsal. If this gate ever moves, the assertion below fails and says so.
+
+    The refusal is matched on *the switch*, not on the word "mini-app". It read
+    ``is a mini-app buyer: settlement is manual in v1 (D20)`` — a property of the transport
+    and a release, neither of which an operator can act on, and both of which went stale the
+    moment the flag became theirs to set. The switch now has a handle on the Buyers page, so
+    the sentence names it.
     """
     with session_scope() as session:
         buyers_service.seed_buyers(session)
@@ -108,7 +114,7 @@ async def test_a_live_run_was_already_refused_at_the_gate(selling_world) -> None
         buyer.live_runs_enabled = True
         session.flush()
 
-    with pytest.raises(ConflictError, match="mini-app buyer"):
+    with pytest.raises(ConflictError, match="settle by hand"):
         await selling.run_offers(buyer_key="newone", phones=[SELL_PHONE], dry_run=False)
 
     with session_scope() as session:

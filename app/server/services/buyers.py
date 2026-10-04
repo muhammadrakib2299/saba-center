@@ -469,6 +469,58 @@ def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "op
     return buyer
 
 
+def set_automated_settlement(
+    session: Session, key: str, enabled: bool, *, actor: str = "operator"
+) -> Buyer:
+    """The second of the two switches a live run answers to (**D53**).
+
+    ``live_runs_enabled`` says *this buyer's runs may be real*; this one says *this app may
+    complete the sale here without a person* — write the sale, then sign our device out,
+    which is the one-way door that destroys a credential. Both have to be true, and until
+    now only the first had a handle: ``BuyerPatch`` did not carry this field, no route wrote
+    it, and the Buyers page printed it as a tag. SQLite by hand and a migration were the only
+    ways to move it, which is the same fault ``set_live_runs`` was written to fix.
+
+    It cost NewOne Receiver its entire automated path. The buyer is seeded ``False`` —
+    correct while it was read-and-assist (**D20**) and nothing handed anything over — and
+    §272 built the real hand-over over its own HTTP backend. §274 left the flag off on
+    purpose and named flipping it as the next step, *on the Buyers page*, where it was not.
+
+    Two refusals, and both are about not describing a path that cannot run:
+
+    * an **inactive** buyer, the same guard as live runs;
+    * a buyer with **no way to sell automatically** — no chat script and not a mini-app. The
+      pre-flight already refuses such a buyer for free ("has no selling script, so a run has
+      nothing to send"), so marking it automated would be a claim the first offer disproves.
+
+    A mini-app buyer is the exemption rather than an afterthought: ``dialogue`` is ``null``
+    for NewOne by design and always will be, because its sell flow is HTTP.
+
+    **C1 does not reach this flag.** A marker or dialogue edit closes the live-runs gate —
+    the rules a dry run validated moved — but it says nothing about whether settlement may
+    run unattended, and resetting this here would quietly stop three chat buyers settling
+    the next time anyone edited one pattern.
+    """
+    buyer = get_buyer(session, key)
+    if enabled and not buyer.active:
+        raise ConflictError("An inactive buyer cannot settle automatically.")
+    if enabled and not (buyer.dialogue or []) and buyer.transport is not Transport.MINI_APP:
+        raise ConflictError(
+            f"{buyer.display_name} has no selling script, so a run has nothing to send. "
+            "Give it a dialogue first, or sell to it by hand from Inventory."
+        )
+    buyer.supports_automated_settlement = enabled
+    audit.record(
+        session,
+        action="buyer.automated_settlement",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=key,
+        after={"supports_automated_settlement": enabled},
+    )
+    return buyer
+
+
 def close_country(
     session: Session, key: str, iso: str, *, note: str | None = None, actor: str = "operator"
 ) -> CountryCapacity:

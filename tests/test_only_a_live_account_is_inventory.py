@@ -212,10 +212,20 @@ async def test_rejecting_an_in_flight_account_is_refused_outright(imported) -> N
 async def test_a_re_registered_number_gets_another_hearing(imported, tmp_path: Path) -> None:
     """Nothing is destroyed, so a refusal is never the last word on a number.
 
-    Before **D69** the way back was a re-delivery: the row was gone, so the folder imported again
-    and Telegram was asked again. The row stays now, so a re-delivery is a **duplicate** (**B1**),
-    and the way back is the one every other set-aside account already has — *Verify now*, on a row
-    sitting in the Dead tab with Telegram's own sentence on it.
+    Two ways back, and the history matters because this assertion has now been both. Before
+    **D69** the row was deleted on refusal, so a re-delivery imported from scratch. D69 kept
+    the row, which made a re-delivery a **duplicate** (**B1**) and left *Verify now* on the
+    Dead tab as the only way back.
+
+    **§273 added the second way back.** A supplier who re-registers a dead number delivers a
+    *genuinely new* session pair for it, and skipping that as "already held" threw away the
+    only thing that could revive the row — so a delivery for a row whose fate is `dead` is
+    now **re-imported**, not skipped. The fresh pair replaces the dead one and the verdict
+    is reset. On this installation that is what makes 1,145 dead rows re-importable.
+
+    So the count flipped back: ``imported=1, duplicates_skipped=0``. The assertion below was
+    left on D69's numbers by §273 and was the one failing test in the suite — the product was
+    right and the test was a fortnight out of date.
     """
     imported.set_account(PHONE, outcome=VerifyOutcome.DEAD)
     await verify_account(PHONE)
@@ -223,7 +233,9 @@ async def test_a_re_registered_number_gets_another_hearing(imported, tmp_path: P
     again = tmp_path / "redelivery"
     make_pair(again, PHONE)
     report = Importer().run(again, verify_after=False, check_proxies=False)
-    assert (report.imported, report.duplicates_skipped) == (0, 1), "the number is still held"
+    assert (report.imported, report.duplicates_skipped) == (1, 0), (
+        "a dead row takes the fresh pair (§273), rather than refusing it as already held"
+    )
 
     # Re-registered, and asked again from its own row.
     imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)

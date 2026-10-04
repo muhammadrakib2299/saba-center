@@ -294,6 +294,7 @@ function BuyerCard({
             tone={buyer.active ? "good" : "neutral"}
           />
           <LiveRunsSwitch buyer={buyer} />
+          <SettlementSwitch buyer={buyer} />
         </>
       }
       footer={<PinnedPeer buyer={buyer} />}
@@ -490,7 +491,6 @@ function BuyerCard({
           <Tag tone="warn">will not credit until the account is signed out</Tag>
         )}
         {buyer.requires_2fa_password && <Tag tone="warn">asks for the 2FA password</Tag>}
-        {!buyer.supports_automated_settlement && <Tag tone="neutral">settles manually</Tag>}
       </div>
 
       {buyer.notes && <BuyerNotes text={buyer.notes} />}
@@ -1122,6 +1122,106 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
                 Do this only after a dry run whose transcripts you have read. Every live run
                 still asks you to type the buyer's name, and any marker or dialogue change turns
                 this back off (**C1**).
+              </p>
+            </div>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+
+/**
+ * The other switch a live run answers to — and the one that had no handle at all.
+ *
+ * `live_runs_enabled` says *this buyer's runs may be real*. `supports_automated_settlement`
+ * says *this app may finish the sale here without a person*: write the sale, then sign our
+ * device out. A run needs **both** (**D53**), and this one was rendered here as a read-only
+ * tag reading "settles manually" — no field on the patch schema, no route, nothing to press.
+ *
+ * Which made NewOne Receiver unsellable through the product. It is seeded manual-settlement
+ * (**D20**), §272 built its real hand-over over its own HTTP backend, and §274 named flipping
+ * this as the next step *on this page*. The operator turned live runs on, found no second
+ * switch, and the sell screen kept answering "settles manually in v1" with no confirm token —
+ * no option to sell to this buyer at all.
+ *
+ * Same shape as its neighbour: turning it **on** asks, turning it off is immediate. Unlike
+ * live runs, a marker edit does **not** turn this back off — it is about settling unattended,
+ * not about the rules a dry run read.
+ */
+function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+
+  const set = useMutation({
+    mutationFn: (enabled: boolean) =>
+      api.patchBuyer(buyer.key, { supports_automated_settlement: enabled }),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+      toast.success(
+        updated.supports_automated_settlement ? "Settles automatically" : "Settles by hand",
+        updated.supports_automated_settlement
+          ? `A run to ${buyer.display_name} can now write the sale and sign the account out on its own.`
+          : `${buyer.display_name} sales are completed by hand from Inventory.`,
+      );
+    },
+    onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
+  });
+
+  return (
+    <>
+      <Tooltip tip={
+          buyer.active
+            ? buyer.supports_automated_settlement
+              ? "A run settles this buyer's sales on its own. Click to hand settlement back."
+              : "Sales here are completed by hand. Click to let runs settle them."
+            : "An inactive buyer cannot settle automatically."
+        }>
+        <button
+          type="button"
+          disabled={set.isPending || !buyer.active}
+          onClick={() =>
+            buyer.supports_automated_settlement ? set.mutate(false) : setConfirming(true)
+          }
+          className={cx(
+            "rounded-full px-2 py-0.5 text-xs font-medium ring-1 transition-colors",
+            buyer.supports_automated_settlement
+              ? "bg-warn-soft text-warn ring-warn-line"
+              : "bg-sunken text-muted ring-line",
+            !buyer.active && "cursor-not-allowed opacity-60",
+          )}
+        >
+          {buyer.supports_automated_settlement ? "auto-settle" : "settles by hand"}
+        </button>
+      </Tooltip>
+
+      {confirming && (
+        <ConfirmDialog
+          tone="danger"
+          title={`Let runs settle ${buyer.display_name} sales?`}
+          confirmLabel="Allow automatic settlement"
+          phrase={buyer.display_name}
+          loading={set.isPending}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            set.mutate(true);
+          }}
+          body={
+            <div className="space-y-2 text-base leading-relaxed">
+              <p>
+                Until now a sale to {buyer.display_name} was finished by a person. With this on,
+                a run writes the sale and then{" "}
+                <span className="text-bad">signs our device out by itself, deleting the
+                session file permanently.</span>
+              </p>
+              <p className="text-muted">
+                Turn this on once you have watched one sale to this buyer go through and seen
+                what it answers. Live runs must be on too, and every live run still asks you to
+                type the buyer's name.
               </p>
             </div>
           }

@@ -9,6 +9,65 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-04 — NewOne had no *option* to sell, because the switch had no handle (§275)
+
+*Asked:* *"I tried to selling automatically to Newone but there have no option for selling
+why? Find out the gaps, bugs and fix this."* **Found, fixed, and the cause was one boolean.**
+
+**The app is STOPPED** — it died mid-sweep on 2026-10-03 at 17:35 UTC (23:35 local) with a
+4.6 MB un-checkpointed WAL, so it was killed rather than shut down. The stale `serve.lock`
+(pid 4796) is **taken over automatically** on the next start; nothing to clean up. Live
+database is at head `d1a94e6c7b28`. The vault will be locked and the session cleared — sign
+in again.
+
+`[x]` **The cause.** A live run answers to two switches (**D53**). `supports_automated_settlement`
+   had **no handle anywhere in the product**: not on `BuyerPatch` (so a request naming it got
+   HTTP 200 and changed nothing), no route, and a read-only *"settles manually"* tag on the
+   Buyers page. Only SQL or a migration could move it. §274 told you to flip it *"on the
+   Buyers page"*, where it was not. Four readers then refused: the review issued **no confirm
+   token** (that is the missing option), `run_offers` refused, `settlement` refused, and
+   `outcomes` hid the buyer from routing.
+`[x]` **Fixed** — audited `set_automated_settlement`, the field on the patch body, and a real
+   **`auto-settle` / `settles by hand`** switch on the Buyers page next to the live-runs one.
+   Turning it on asks and says what it allows. A marker edit does **not** turn it back off
+   (**C1** is about parsing rules, not unattended settlement) — pinned by a test.
+`[x]` **Two refusal messages rewritten** to name the switch and the page instead of a
+   transport and a release.
+`[x]` **A second bug, found by the fix** — 7 tests in the NewOne mini-app file took no
+   `data_dir` fixture, so they ran against **the live `data/app.db`** and wrote to it via
+   `seed_buyers`. They passed only because production had the rows they needed. All seven are
+   hermetic now.
+`[x]` **The full suite, owed since §256, was run** — 2,249 tests, **one red**, and it was
+   §273's own: a test still asserting that a re-delivered dead number is skipped as a
+   duplicate, which is the behaviour §273 deliberately replaced. Product right, test a
+   fortnight stale. Corrected.
+`[x]` **11 new tests**, each watched red first, and the two that matter re-run with the fix
+   disabled to prove they are not vacuous. `ruff` + format + `tsc` clean, `npm run build` green.
+
+**Everything else NewOne needs was already true** (checked against the live row): peer id
+pinned, transport `mini_app`, active, **live runs on**, `required_prefix` on 208/212 price
+rows, 201 listed prices, 1 authorised seller account.
+
+**Next, in this order:**
+
+1. `[!]` **Rebuild the UI in your checkout** — `dist` is untracked, so it is still §270's
+   bundle there. `cd app/web && npm run build` (close Chrome first; the memory note).
+2. `[!]` **Throw the switch**: start the app, sign in, unlock the vault, then **Buyers → New
+   one → `settles by hand`** → confirm. It is left to you on purpose — doing it in SQL would
+   lose the audit line that records whose decision it was.
+3. `[!]` **There is no sellable stock.** 1,314 accounts: 1,211 quarantined, 103 sold, **0
+   sellable**. Nothing can be offered to any buyer until stock passes verification. The newest
+   batch (60, 2026-10-02) came in **entirely behind the 2FA wall**; 50 are parked waiting for
+   the cloud-password reset until **2026-10-09**.
+4. `[ ]` **Sale 1049 is unresolved** — tglion, MX, $0.45, window expired 2026-10-03 17:24 UTC
+   while the app was down. Starting the app lets reconciliation read tglion's verdict.
+5. `[ ]` **Then rehearse NewOne** (dry run, read the transcript), then one watched live sale.
+   The wire shapes of its success and refusal envelopes are still unlearned (OPERATIONS §8).
+6. `[ ]` **Stock quality is the real blocker on revenue.** The last six live offers sold
+   nothing: four UK numbers accepted then refused 18 h later as `🔴 Spam … No Add`, one
+   Spanish number *"deleted or withdrawn"*. The app read every verdict correctly and voided
+   every sale — this is the accounts, not the code.
+
 ## 2026-09-23 — §272 and §273 verified live, and four faults fixed (§274)
 
 *Asked:* review and verify both work, with the browser and Telegram handed over — then

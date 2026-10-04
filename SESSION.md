@@ -22470,3 +22470,124 @@ revision=d1a94e6c7b28`, 0 errors since. `ruff`, the format check and the secret 
 **Still the operator's.** `supports_automated_settlement` and `live_runs_enabled` stay off.
 The rehearsal and the one watched live sale are unchanged as the next step — and they are now
 the only way to learn the success and refusal envelopes on the wire (OPERATIONS §8).
+
+## 275 · 2026-10-04 — The switch that had no handle: NewOne could not be sold to at all
+
+**Asked.** *"Maybe we worked on NewOne seller to sell accounts automatically … I saw that part
+not working, I tried to selling automatically to Newone but there have no option for selling
+why? Find out the gaps, bugs and fix this, I want to sell automatically to NewOne."*
+
+The operator was right, and the reason was not in the sell pipeline §272 built. It was one
+boolean with no way to set it.
+
+### What was actually wrong
+
+A live run answers to exactly two switches on the buyer row (**D53**): `live_runs_enabled`
+and `supports_automated_settlement`. The first was given a handle on 2026-08-26, after it was
+found to have none — `set_live_runs` existed and no route called it, so *"turn live runs on"*
+pointed at a page that could only display it. **The second one still had no handle at all:**
+
+* `BuyerPatch` carried `active`, `live_runs_enabled`, `requires_sign_out`, `short_name` and
+  `notes` — and not this field, so a request naming it was accepted and silently dropped
+  (Pydantic ignores unknown keys: **HTTP 200, and nothing changed**);
+* no route wrote it;
+* the Buyers page rendered it as a read-only `<Tag>` reading *"settles manually"*.
+
+SQLite by hand and a migration were the only two ways to move it.
+
+It cost NewOne its entire automated path. The buyer is seeded `False` — correct while it was
+read-and-assist (**D20**) and nothing handed anything over — §272 made the hand-over real over
+the buyer's own HTTP backend, and §274 deliberately left the flag off, naming the next step as
+*"flip `supports_automated_settlement` and `live_runs_enabled` on the Buyers page"*. Only one
+of those two was on the Buyers page. The operator flipped live runs on (audit:
+`buyer.live_runs`, 2026-09-23 13:21), went looking for the rest, and found nothing — while
+four readers still said no:
+
+1. `routes/selling.py` added the live blocker *"settles manually in v1"*, so the review issued
+   **no confirm token** and the Start button could never arm — *"no option for selling"*;
+2. `run_offers` refused outright;
+3. `settlement` refused any offer whose `source` was not `manual`;
+4. `outcomes` dropped the buyer from automated routing candidates entirely.
+
+Everything else NewOne needs was already in place and was checked against the live row: peer
+id pinned, transport `mini_app`, active, live runs on, `required_prefix` filled on 208 of 212
+price rows, 201 listed prices, one authorised seller account. **One boolean.**
+
+### The fix
+
+`set_automated_settlement` in `services/buyers.py`, the same shape as `set_live_runs`: audited
+(`buyer.automated_settlement`), and refusing two things — an **inactive** buyer, and a buyer
+with **no way to sell automatically** (no chat script and not a mini-app), which is the
+condition the pre-flight already refuses for free. A mini-app buyer is the exemption, written
+as one, because NewOne's `dialogue` is `null` by design and always will be.
+
+Then the field on `BuyerPatch`, the wiring in `patch_buyer` — ordered **before** `set_live_runs`
+so a request opening both gates is refused by the stricter of the two rather than half-applied
+— and a `SettlementSwitch` on the Buyers page beside the live-runs one, replacing the tag:
+`auto-settle` / `settles by hand`, turning **on** asks and names what it allows, turning off is
+immediate.
+
+**C1 deliberately does not reach this flag.** A marker edit resets `live_runs_enabled` because
+the rules a dry run validated moved; it says nothing about whether settlement may run
+unattended, and resetting it here would quietly stop three chat buyers settling the next time
+anyone edited one pattern. Pinned by a test.
+
+**Two refusal messages were rewritten.** *"is a mini-app buyer: settlement is manual in v1
+(D20)"* and *"settles manually in v1"* named a transport and a release — neither something an
+operator can act on, and both untrue once the flag became theirs. They now say the buyer is set
+to settle by hand and where the switch is. This is the same lesson the live-runs blocker already
+carries in a comment: *name the switch, not the ritual.*
+
+### A second bug, found by the fix
+
+Seven tests in `test_a_mini_app_buyer_sells_through_its_own_api.py` took **no fixture at all**.
+`data_dir` — the fixture that points `TGSELL_DATA_DIR` at a temp directory and builds the
+schema — is **not autouse**, so those tests resolved the *default* data directory: on this
+machine, the live `data/app.db`. `_buyer()` calls `seed_buyers`, so **the suite opened the
+operator's production database and wrote to it.** It passed for the worst possible reason — the
+live database already held the rows the tests needed — and failed the moment it ran anywhere
+clean (`no such table: buyers`), which is how it surfaced: in a worktree. All seven now take
+`data_dir`, and the file's docstring says why.
+
+### A third: the full suite's one failing test was §273's own
+
+The suite owed since §256 was finally run — **2,249 tests, and exactly one red**:
+`test_only_a_live_account_is_inventory.py::test_a_re_registered_number_gets_another_hearing`,
+asserting that a re-delivered `dead` number is skipped as a duplicate
+(`imported=0, duplicates_skipped=1`).
+
+That was **D69**'s contract, and §273 deliberately replaced it: a delivery for a row whose
+fate is `dead` is now *re-imported*, because a supplier who re-registers a number sends a
+genuinely new pair and skipping it throws away the only thing that could revive the row. The
+product was right, the test was a fortnight out of date, and §273 simply missed it. Corrected
+to `(1, 0)` with both halves of the history written down, since this assertion has now been
+both numbers.
+
+### Gate
+
+11 new tests, each watched red first — `test_the_settlement_switch_has_a_handle.py` (10: the
+flip, the flip back, the audit line, patching alongside other fields, both refusals, the
+mini-app exemption, the service-level rule, C1's boundary, and re-seeding not undoing the
+operator) plus `test_with_both_switches_on_a_mini_app_run_arms` in `test_selling_a_selection.py`
+— which is the one that matters: with both switches on, the preview returns **no live blockers
+and a confirm token**, so the Start button arms. Both key tests were re-run with the route
+wiring disabled and both went red, so neither passes vacuously.
+
+`ruff`, the format check and `tsc -b --noEmit` clean; `npm run build` green.
+
+### Still the operator's, and still true
+
+The switch is now theirs to throw and nothing throws it for them — flipping it in SQL would
+have bypassed the audit line that records whose decision it was. **Buyers → New one →
+`settles by hand`**, confirm, and the sell screen arms.
+
+Two things stand in the way of a sale regardless, and neither is code:
+
+* **there is no sellable stock** — 1,314 accounts, 1,211 quarantined and 103 sold, **0
+  sellable**. The newest batch (60 accounts, 2026-10-02) arrived entirely behind the 2FA wall;
+  50 are parked waiting for the cloud-password reset until 2026-10-09;
+* **the last six live offers all failed** — four UK numbers accepted by TG-Lion and refused 18
+  hours later as `🔴 Spam … No Add`, one Spanish number *"deleted or withdrawn"* at TG GET, and
+  sale **1049** (tglion, MX, $0.45) still unresolved: its window expired 2026-10-03 17:24 UTC
+  and the app died eleven minutes later. The app read every one of those verdicts correctly
+  and voided the sales. The losses are stock quality, not software.

@@ -364,6 +364,12 @@ three things happened when there genuinely is no code (**D50**).
 and NewOne rehearse nothing; and the two security items blocked on the operator — the
 git-history purge and the passphrase rotation — are unchanged. See [`TODO.md`](TODO.md).
 
+*NewOne stopped being read-and-assist on 2026-10-04 (§272 built the selling half, §274 verified
+it, §275 gave the switch a handle and the operator turned it on). **[Q13]** is closed. It has
+still never completed an automated sale — the rehearsal and the first watched sale are the next
+step, and three of the buyer's four order requirements are read and not yet enforced
+(**[Q19]**).*
+
 *The worker's serial queue used to be on that list, against §4 of ARCHITECTURE's promise of
 4–8 wide. §148 made verification four wide and **D74** (§204) replaced the batch with lanes,
 because the batch fixed the throughput and left the thing that was actually costing the

@@ -2825,9 +2825,35 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       `live_runs_enabled` stay off until a rehearsal has been read (**D53**) — their sell
       screen is why: *"Rejected accounts are deleted right away and can't be returned."*
 
+      **Both switches are on (2026-10-04, §275).** They could not be turned on before: the
+      second of them, `supports_automated_settlement`, had **no handle anywhere in the
+      product** — no field on `BuyerPatch`, no route, a read-only tag on the Buyers page — so
+      **D20** had quietly become self-enforcing. That is fixed and generalised as **D93**, and
+      the operator threw the switch from the page (audit `buyer.automated_settlement`). A live
+      preview for NewOne now returns `live_blockers: []`.
+
       **What is left:** one watched live sale to observe the exact wire shape of the success
       response and the refusal envelopes (`capture/newone-miniapp.md` §7); the event stream's
-      frame contents, for push-based pending→accepted/rejected transitions only.
+      frame contents, for push-based pending→accepted/rejected transitions only. Nothing has
+      been sold to this buyer by a run yet.
+
+- [ ] **[Q19] What counts as *not old* and *not limited* for NewOne?** The buyer publishes four
+      order requirements and we enforce one. `require_phone_prefix` is enforced at pre-flight
+      (**D92**); `require_not_limited` (*"Account must not be restricted or flagged as spam"*),
+      `require_not_old` (*"Account must be newly created"*) and `require_not_used` (*"Account
+      must be fresh and unused"*) are parsed into `Order` by the gateway and then dropped by
+      `price_sync._quote_from_order` — they reach no column and no check. Read off the live
+      bundle on 2026-10-04, `capture/newone-miniapp.md` §7d.
+
+      `require_not_used` is implementable now: *previously sold* is recorded exactly. The other
+      two are not answerable from here. **Not old** needs an age threshold the buyer never
+      publishes. **Not limited** needs to know whether Telegram has spam-restricted an account,
+      which nothing here asks — and it is the expensive one: the four UK numbers TG-Lion
+      refused on 2026-09-24 came back `🔴 Spam … No Add`, and at *this* buyer a refusal
+      **deletes** the account instead of returning it.
+
+      Needs the operator, or an observation: too lax deletes accounts, too strict closes whole
+      countries quietly.
 
       *Superseded below: the paragraphs about a Chrome HAR were the plan until the bundle
       turned out to answer the same question for free. `scripts/read_miniapp_capture.py`

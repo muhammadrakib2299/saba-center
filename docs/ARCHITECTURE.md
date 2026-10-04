@@ -280,10 +280,16 @@ The credential is minted per pass by `SellerSession.mini_app_init_data` (Teletho
 `requestWebView`) and dropped at the end of it; nothing is cached, because the blob and the
 token it buys both expire in minutes.
 
-NewOne is still **read-and-assist for selling** — `supports_automated_settlement = false` on
-the row, and a live run is refused for it (**D20**), which is a value rather than a raised
-`NotAutomatedYet` — but its *prices* have come from its own `GET /orders` since 2026-09-09,
-and **[Q13]** is closed for reading.
+NewOne's *prices* have come from its own `GET /orders` since 2026-09-09, and **[Q13]** is
+closed for reading.
+
+It was **read-and-assist for selling** until 2026-10-04 — `supports_automated_settlement =
+false` on the row, and a live run refused for it (**D20**), which is a value rather than a
+raised `NotAutomatedYet`. That the gate is a *value* is what made it worth having: §272 built
+the selling half as a second transport and turned the refusal into a switch rather than a
+branch. The switch is on now (§275, **D93**), and selling dispatches on `transport` exactly as
+pricing already did — `selling._offer_one` hands a `MINI_APP` buyer to `_offer_one_miniapp`,
+and pre-flight, the offer row, possession and settlement are shared with the chat path.
 
 The **dialogue interpreter** understands `send`, `submit_account`, `press`, `await`,
 `await_final`, `capture`, `read_otp`, `send_secret`, `sign_out_required`, `classify` — and

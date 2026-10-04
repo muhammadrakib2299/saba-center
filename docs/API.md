@@ -1470,7 +1470,7 @@ describes the design as though it were the build is the failure this list exists
 | `GET`/`POST /buyers/{key}/channels` | A price feed is attached by migration; **D22**'s pin-by-id is enforced in the seed |
 | `PATCH /buyers/{key}/prices/{iso}` | The `manual` price source exists in the schema and cannot be entered |
 | `GET /prices/history` | `buyer_price_history` is written and never read back |
-| `POST /offers/{id}/record` | **D20**: the mini-app work-list result. Selling to NewOne goes through the hand-sale drawer instead, which does work |
+| `POST /offers/{id}/record` | **D20**'s mini-app work-list result. Never built, and now not wanted: §272 made the mini-app sale a *run*, so the result is an offer row like any other. The hand-sale drawer remains for a sale completed by hand |
 | `POST /sell/runs/{id}/pause`/`resume`/`retarget` | Workflow C's country-full switch to the next buyer. `stop` exists; these do not |
 | `GET /sell/runs/{id}`, `GET /offers/{id}` | A *static* run/offer detail. `GET /sell/runs/{id}/live` covers the case that mattered — watching one happen — and the list endpoints carry the rest |
 

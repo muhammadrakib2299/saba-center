@@ -235,7 +235,8 @@ enforced by the counterparty rather than only by us.
 
 The whole reading half was called again with the operator's own session, **read-only**, to
 check this document against the buyer rather than against the day it was written. The bundle
-is **still `index-CWZq3MnK.js`**, so §7b's protocol is current.
+is **still `index-CWZq3MnK.js`**, so §7b's protocol is current. *(It changed on or before
+2026-10-04 — see §7d, which re-checked the whole contract against the new build.)*
 
 | | read | |
 |---|---|---|
@@ -265,3 +266,69 @@ the warning in §2 about a number matched on the country alone is no longer only
 **Still uncaptured, and still only a real sale will give it:** the success body of
 `sign-in`/`check-password`, and one refusal envelope from the sell flow itself. Nothing here
 submitted a number.
+
+## 7d. Re-read live on 2026-10-04 — a new bundle, the same protocol, and three rules we drop
+
+**The bundle changed.** §7b and §7c were read off `index-CWZq3MnK.js`; the live front end is
+now **`index-UukAMSna.js`** (1,087,131 bytes, `<title>receiver-v2`, backend still
+`https://numbernewone.com/api/v2`). A new build is the one event that can silently invalidate
+this whole document, so the adapter's entire contract was checked against it, string by string,
+from the operator's browser. **Read-only. No account was submitted and nothing was sold.**
+
+**Everything we depend on is unchanged.** Present in the new bundle: `/auth/twa/authenticate`,
+`/telegram/send-code`, `sign-in`, `check-password`, `resend-code`, `/membership`, `/me`,
+`/dashboard`, `/orders`, the `Idempotency-Key` header, `submit_type` with `login`, the
+`error_code` envelope, the `awaiting` state machine, and every refusal name
+`miniapp_selling._VERDICTS` maps — `product_rejected`, `session_password_needed`,
+`idempotency_key_reused`, `submit_throttled`, `session_not_found`, `phone_number_invalid`,
+`phone_number_banned`, `phone_number_occupied`, `password_hash_invalid`, `code_invalid`,
+`phone_code_invalid`, `phone_code_expired`, `email_invalid`, `send_code_unavailable`,
+`code_payment_required`, `account_action_not_allowed`, `session_expired`. An unrecognised code
+still falls to `Verdict.UNKNOWN`, which parks the offer for a person rather than guessing.
+
+Three names our code reads are **absent from the bundle, and that is expected**:
+`invalid_access_token` and `invalid_init_data` are server-side refusals confirmed on live 401
+and 400 responses in §7c, and **`permissions.add_account`** is the gate every sale stops on
+which, as §7c recorded, *the buyer's own front end never reads*.
+
+### The order requirements — four published, one enforced
+
+`GET /orders` carries four eligibility rules per order. The buyer's own English, lifted from
+this bundle:
+
+| field | the buyer's words | ours |
+|---|---|---|
+| `require_phone_prefix` | *"Only accounts with phone numbers starting with {{prefix}} are accepted for this order."* | **enforced** at pre-flight (**D92**, §274) |
+| `require_not_limited` | *"Account must not be restricted or flagged as spam."* | parsed into `Order`, **then dropped** |
+| `require_not_old` | *"Account must be newly created."* | parsed into `Order`, **then dropped** |
+| `require_not_used` | *"Account must be fresh and unused."* | parsed into `Order`, **then dropped** |
+
+`http_gateway._order_from_row` reads all four. `price_sync._quote_from_order` carries **only**
+`required_prefix` onto the price row, so the other three reach no reader, no column and no
+check. This is the same fault §274 fixed for the prefix — *"`Order` carried it,
+`_quote_from_order` dropped it"* — with the other three left behind, and the cost is the one
+D92 was written about, still printed on their sell screen today:
+
+> *"Rejected accounts are deleted right away and can't be returned."*
+
+Their sell screen lists what they refuse in full: frozen accounts, **restricted or reported
+accounts**, accounts that aren't recently created, **used or previously sold accounts**,
+accounts with contact limits or synced contacts, and accounts being restored.
+
+**Why it is not simply fixed.** The prefix was mechanical — a string compared to a phone
+number. These three are claims about an account's *history*, and only one of them is a fact
+this installation holds:
+
+* `require_not_used` — *previously sold* is recorded exactly (`accounts.sold_offer_id`), so
+  this one is implementable today;
+* `require_not_old` — needs an age threshold the buyer never publishes. `session_created_at`
+  and `register_time` are here; "newly created" is not a number we have;
+* `require_not_limited` — needs to know whether Telegram has spam-restricted the account,
+  which nothing here currently asks. It is also the most expensive one to get wrong: the four
+  UK numbers TG-Lion refused on 2026-09-24 came back `🔴 Spam … No Add`, and at this buyer
+  that same account would have been **deleted** rather than returned.
+
+Left open deliberately rather than guessed: too lax deletes accounts, too strict closes whole
+countries. **[Q19]**
+
+*Read 2026-10-04 from the operator's browser, read-only. No account was submitted.*

@@ -432,12 +432,22 @@ the app's own bundle and is now driven over its HTTP backend — `membership` �
 *"Your account has been added"* (empty `awaiting`). The buyer's `error_code` is the verdict:
 `product_rejected` → rejected-and-deleted, `phone_number_unoccupied` → failed,
 `session_password_needed` → needs_2fa, `idempotency_key_reused` → duplicate,
-`submit_throttled` → stop the run. `supports_automated_settlement` stays `0` and
-`live_runs_enabled` stays off until a rehearsal has been read — the same gate every buyer
-answers to (**D53**). The sell screen is still why pre-flight matters: *"Rejected accounts
-are deleted right away and can't be returned."* One watched live sale remains, to observe
-the exact wire shape of the success response and the refusal envelopes
+`submit_throttled` → stop the run. The sell screen is still why pre-flight matters: *"Rejected
+accounts are deleted right away and can't be returned."*
+
+**Both of D53's switches are on as of 2026-10-04 (§275).** They could not be turned on before:
+`supports_automated_settlement` had no handle anywhere in the product, so this buyer was
+unsellable through the UI no matter what the pipeline could do (**D93**). The operator threw it
+from the Buyers page; a live preview for NewOne now returns `live_blockers: []`. **Nothing has
+been sold to this buyer by a run yet** — one watched live sale remains, to observe the exact
+wire shape of the success response and the refusal envelopes
 (`docs/capture/newone-miniapp.md` §7).
+
+**Three of its four order requirements are read and not enforced.** `require_phone_prefix` is
+refused at pre-flight (**D92**); `require_not_limited`, `require_not_old` and `require_not_used`
+are parsed into `Order` and dropped before they reach a column. At this buyer that gap is paid
+for in deleted accounts rather than refusals — **[Q19]**, and
+`docs/capture/newone-miniapp.md` §7d has the buyer's own wording for each.
 
 ---
 

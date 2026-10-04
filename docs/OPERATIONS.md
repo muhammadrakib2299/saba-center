@@ -307,11 +307,18 @@ in different places is the one arrangement that destroys both.
 
 ## 8. Capturing the NewOne mini app  (**[Q13]**, **D20**)
 
-NewOne Receiver is the best-paying buyer for several countries and the only one a run cannot
-sell to. It is not a chat bot: ninety days of conversation with `@Virtual_Nuumberr_bot` is two
-messages — `/start`, and *"Choose an app below"*. Selling happens inside a Telegram **mini app**
-over an HTTP backend nobody here has read, so **D20** keeps `supports_automated_settlement` off
-and the run refuses it by name.
+NewOne Receiver is the best-paying buyer for several countries, and until 2026-10-04 it was the
+only one a run could not sell to. It is not a chat bot: ninety days of conversation with
+`@Virtual_Nuumberr_bot` is two messages — `/start`, and *"Choose an app below"*. Selling happens
+inside a Telegram **mini app** over an HTTP backend nobody here had read, so **D20** kept
+`supports_automated_settlement` off and the run refused it by name.
+
+> **Both switches are on as of 2026-10-04 (§275).** The pipeline was built (§272), verified
+> against the live backend (§274), and the switch — which until then had no handle anywhere in
+> the product, **D93** — was thrown by the operator from the Buyers page. A run can now sell to
+> this buyer. What §8 still asks for is unchanged and is now the whole of it: **rehearse with a
+> dry run, read the transcript, then watch one real sale**, because the success envelope and
+> the refusal envelopes on the wire can only be learned from a sale that happens.
 
 > **Done on 2026-09-09, and not this way.** *"Only a real sale produces one"* turned out to be
 > false: the app is a Vite build that ships its whole API in one bundle, so the backend, the

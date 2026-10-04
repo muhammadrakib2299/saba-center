@@ -182,6 +182,20 @@ changed is that this is now a short list of knowable things rather than an undoc
 And the buyer's sell screen sharpened the reason to be careful: *"Rejected accounts are
 deleted right away and can't be returned."* A refusal here is not a free no.
 
+**Closed 2026-10-04 (§275). The selling half is built, and the switch is on.** §272 built the
+sell pipeline from the bundle's own protocol, §274 verified it against the live backend
+read-only, and §275 found the reason it had never been *usable*: the flag this decision turns
+on **had no handle anywhere in the product** — no field on `BuyerPatch`, no route that wrote
+it, and a read-only tag on the Buyers page. D20 had become self-enforcing: it said *automated
+only after a capture*, the capture happened in 2026-09-09, and then nothing could act on it.
+The general form of that fault is **D93**. The operator turned the switch on through the page
+on 2026-10-04 — audit `buyer.automated_settlement`, actor `rakib06` — and a live preview for
+NewOne now returns `live_blockers: []`.
+
+**What this decision asks for is unchanged and is now the only thing left:** rehearse, then
+watch one real sale. The three unread things are still unread, because only a sale reads them.
+What changed is that a run can now reach them.
+
 ### D21 — A live channel listener, not just polling
 
 TG-Lion publishes prices to a 210K-subscriber channel; posts arrive as Telegram updates in
@@ -2849,3 +2863,46 @@ buyer (**B6**) on an offer that never left the building would be the worse answe
 
 **Reconsider if:** a buyer publishes more than one acceptable prefix per country. The column
 holds one; a list would want its own table, and the parser already sees whatever they send.
+
+### D93 — A gate the product reads is a gate the product can set
+
+*2026-10-04, §275. Found the second time it happened.*
+
+**The rule.** If a column decides whether something is allowed to run, the operator must be
+able to change it from inside the application — through an audited service setter, a field on
+the patch schema, and a control on the page that claims to hold it. A flag that is read by
+code and writable only by SQL or a migration is not a setting; it is a constant with a
+misleading name.
+
+**Why.** This has now cost the same thing twice, in the same place.
+
+* `live_runs_enabled` (fixed 2026-08-26) — `set_live_runs` existed and no route called it,
+  every other write set it to `False`, so it could only go False → False. The automated
+  selling path was unreachable through the product, and the Getting-Started step *"Turn live
+  runs on"* pointed at a page that could only display it.
+* `supports_automated_settlement` (fixed 2026-10-04) — the other half of the pair a live run
+  answers to (**D53**). Not on `BuyerPatch`, so a request naming it was accepted and silently
+  dropped: **HTTP 200, and nothing changed.** Written by no route. Rendered on the Buyers page
+  as a `<Tag>` reading *"settles manually"*, with nothing to press.
+
+The second one closed **D20** against itself. D20 says the mini-app buyer becomes a normal
+adapter *once a capture makes the calls known*; the capture was made on 2026-09-09, the
+pipeline was built in §272 and verified in §274 — and the decision still could not be acted
+on, because four readers consulted a flag nobody could set. The operator turned live runs on,
+went looking for the rest, and reported that there was *"no option for selling"* to this
+buyer. They were right: the review issues no confirm token while the flag is off, and without
+a token the Start button cannot arm.
+
+**What the rule does not mean.** Not every column becomes a form field. This applies to flags
+that **gate an action** — the ones a refusal path names. A derived column (`expects_otp` is
+read off the dialogue, §76) must keep deriving; making that editable would let the description
+disagree with the thing it describes.
+
+**And a refusal names the switch.** *"settles manually in v1"* and *"is a mini-app buyer:
+settlement is manual in v1 (D20)"* described a transport and a release — neither of them
+something an operator can do anything about, and both wrong once the flag became theirs. A
+blocker that does not say what to change, and where, is a riddle.
+
+**Reconsider if:** a gate is ever genuinely not the operator's to open — something that must
+be earned by the system rather than chosen by a person. Then it needs a *different* name and a
+refusal that says what would earn it, not a switch with the handle filed off.

@@ -8,15 +8,27 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-09-15): the automated path sells, and it now runs itself.** Accounts are
-> offered, handed over, signed out and settled by **live automated runs** — not by hand — and
-> every one is on the books. This installation's ledger holds **991 sales / $610.42**, 983 of
-> them verified against the buyer's own chat. Real operator accounts sign in; prices and each
-> buyer's own books are read live — **near-real-time from buyer channels (every minute), hourly
-> from the bots** — and **ninety days of every buyer's bot conversation and channel posts are
-> kept per connected account**, topped up every five minutes, with every screen following the
-> record live. The engine is exercised by **2,105 tests across 198 files** against an in-memory
-> Telegram.
+> **Status (2026-10-04): the automated path sells, it runs itself, and all four buyers are now
+> reachable by a run.** Accounts are offered, handed over, signed out and settled by **live
+> automated runs** — not by hand — and every one is on the books. This installation's ledger
+> holds **1,049 sales / $648.67**, 1,028 of them verified against the buyer's own chat. Real
+> operator accounts sign in; prices and each buyer's own books are read live —
+> **near-real-time from buyer channels (every minute), hourly from the bots** — and **ninety
+> days of every buyer's bot conversation and channel posts are kept per connected account**,
+> topped up every five minutes, with every screen following the record live. The engine is
+> exercised by **2,260 tests across 209 files** against an in-memory Telegram.
+>
+> **NewOne Receiver, the mini-app buyer, became sellable on 2026-10-04 (§275).** Its pipeline
+> was built in §272 and verified against the live backend in §274, but it had never been usable:
+> the second of the two switches a run answers to (**D53**) had **no handle anywhere in the
+> product** — no field on the patch schema, no route, a read-only tag on the Buyers page — so
+> **D20** had become self-enforcing. Both switches are on now (**D93**). It has still never
+> completed an automated sale; the rehearsal and the first watched sale are the next step.
+>
+> **Two things are honestly open.** Three of NewOne's four published order requirements are
+> read and not yet enforced (**[Q19]**) — at that buyer a refusal *deletes* the account. And
+> this installation currently has **no sellable stock**: 1,314 accounts, 1,212 set aside. The
+> last six live offers all failed on account quality, not on software.
 >
 > **The workflows close their own loops** (§220–§228, 2026-09-15). Work that used to stop and
 > wait for a person now finishes on its own, and the things that cannot be automated safely are
@@ -452,7 +464,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 2,105 tests (run chunked; see below)
+.venv/Scripts/python.exe -m pytest                    # 2,260 tests (run chunked; see below)
 python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -509,7 +521,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 2,105 tests, incl. acceptance against the real folders
+├── tests/                    # 2,260 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

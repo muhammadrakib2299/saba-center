@@ -1120,14 +1120,17 @@ whenever the run stops being ready, so a blocker that flickers cannot bring it b
 (§271); the button reads *Start selling 9*. Until then the phrase was typed here. Safe mode is not mentioned, because it is not a
 precondition — a confirmed run opens the door for its own accounts only (**D48**).
 
-The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's
-`live_runs_enabled` switch and manual settlement, and a rehearsal lifts neither — so it was a
+The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's two
+switches — `live_runs_enabled` and `supports_automated_settlement` — and a rehearsal lifts
+neither — so it was a
 third choice on a screen whose whole job is one decision. Dry runs still exist in the API, and
 the console still reads a historical one back.
 
-**Mini-app buyers (NewOne, v1).** Unchanged at the backend: a run produces a **work list**
-rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.45"* — with a
-**Record result** per row (**D20**), no automated sign-out.
+**Mini-app buyers (NewOne).** The work-list idea — *"Sell these 6 accounts in the NewOne app
+at $0.45"* with a **Record result** per row (**D20**) — was never built, and §272 made it
+unnecessary: a mini-app sale is a **run** like any other, driven over the buyer's own HTTP
+backend, and the console shows it as a conversation on a phone (§270). Both of **D53**'s
+switches are on as of 2026-10-04 (§275), so the sign-out is automated here too.
 
 ### 4.4 Prices
 
@@ -1455,8 +1458,16 @@ route the account has actually observed (**D36**), never a cold message.
 
 Per buyer: identity (handle **and pinned peer id**, with a warning banner if the handle now
 resolves elsewhere — **N1**), the command set (they differ: `/sell` vs `/accounts`, `/list` vs
-`/cap`), policy flags, timeouts, active toggle, `live_runs_enabled` with the reason it is off,
-price channels, and the legacy ledger it was migrated from.
+`/cap`), policy flags, timeouts, active toggle, and **both** of the switches a live run
+answers to (**D53**) — `live_runs_enabled` (*live* / *dry only*) and
+`supports_automated_settlement` (*auto-settle* / *settles by hand*) — each with the reason it
+is off; price channels, and the legacy ledger it was migrated from.
+
+> The settlement switch was a read-only tag until 2026-10-04. It is the pair's other half and
+> four separate places refused a run without it, so a buyer could sit *live* and still be
+> unsellable with nothing on the page to press — **D93**. Both now behave the same way: turning
+> **on** asks and names what it allows, turning off is immediate. Unlike live runs, a marker
+> edit does not reset the settlement switch (**C1** is about the rules a dry run read).
 
 - **Dialogue** — the buying process as an ordered, readable list of steps, editable and
   replayable against a recorded transcript before saving (**B25**).

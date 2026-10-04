@@ -344,8 +344,13 @@ async def settle(
         # The automation ban protects against a script driving an unobserved API, not
         # against a person who has already been paid.
         if not buyer.supports_automated_settlement and offer.source != "manual":
+            # The third reader of this flag, and the last one still naming a release. The
+            # other two were rewritten in §275 when the flag became a switch the operator
+            # holds (**D93**); this one is the deepest — it refuses at the one-way door — so
+            # it is the one most worth being able to act on.
             raise SettlementRefused(
-                f"{buyer.display_name} settles manually in v1 (D20).",
+                f"{buyer.display_name} is set to settle by hand, so a run may not sign this "
+                "account out. Let runs settle it from the Buyers page.",
                 code="buyer.settlement_not_automated",
             )
 

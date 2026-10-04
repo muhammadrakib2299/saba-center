@@ -410,14 +410,22 @@ class TestRunSafety:
         with pytest.raises(ConflictError, match="Live runs are off"):
             await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=False)
 
-    async def test_the_mini_app_buyer_refuses_automated_settlement(self, selling_world) -> None:
-        """D20 — an undocumented API next to a log_out is the combination to avoid."""
+    async def test_a_buyer_set_to_settle_by_hand_refuses_a_live_run(self, selling_world) -> None:
+        """Live runs on is not enough: a run answers to *both* of D53's switches.
+
+        This began as D20 — an undocumented API next to a `log_out` is the combination to
+        avoid — and matched on the word "mini-app", because for a while the transport and the
+        refusal were the same fact. They are not any more: §272 built the mini-app sell flow,
+        and §275 made the flag an operator's switch with a handle on the Buyers page. So the
+        refusal names *the switch*, and this test matches on that; a buyer of any transport
+        set to settle by hand is refused here, which is the rule that actually holds.
+        """
         from app.server.domain.errors import ConflictError
 
         with session_scope() as session:
             buyers_service.set_live_runs(session, "newone", True)
 
-        with pytest.raises(ConflictError, match="mini-app"):
+        with pytest.raises(ConflictError, match="settle by hand"):
             await selling.run_offers(buyer_key="newone", phones=[PHONE], dry_run=False)
 
     async def test_a_buyer_without_a_pinned_peer_cannot_run(self, selling_world) -> None:

@@ -386,8 +386,12 @@ class TestTheDoor:
             newone = buyers_service.get_buyer(session, "newone")
             session.get(Offer, offer_id).buyer_id = newone.id
 
-        with pytest.raises(SettlementRefused, match="manually"):
+        # §275 renamed the refusal after the switch it names — *settle by hand*, on the Buyers
+        # page — and left this asserting the old word, so the suite was red from then on. The
+        # code is what stays put when the words move again.
+        with pytest.raises(SettlementRefused, match="settle by hand") as refused:
             await settlement.settle(offer_id)
+        assert refused.value.code == "buyer.settlement_not_automated"
 
 
 class TestFaultInjection:

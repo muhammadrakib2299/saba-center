@@ -10,46 +10,41 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-11
+## Where this stands · 2026-10-07
 
 *Read from `data/app.db` (read-only, app not running), from `git`, from the migration files and
 from `hostname` — not from memory. Replace this block each session rather than appending to it;
 the dated entries below are the history.*
 
-> **This is DESKTOP-1USL5GS**, at `D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation` — the
-> *other* machine from the one that wrote this block on the 10th. §194's rule still holds: **code
-> travels between the two machines, data and `.env` do not**, which is why every figure in the
-> second table below differs from the one it replaced.
+> **This is Combosoft**, at `D:\zprojects\SB PRO\Sell_auto` — a **third machine**, cloned fresh
+> and started for the first time on 2026-10-07 (§276). §194's rule still holds: **code travels
+> between machines, data and `.env` do not** — this one has no `.env` and no stock yet.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | **`main`, and only `main`.** `dev` was deleted on 2026-09-11, locally and on `origin`, after `git diff main dev` came back empty — every PR through #24 is merged. Work commits to `main` directly now |
-| **Tests** | **1,894 across 171 files**, by collection. The 1,859 this block claimed on the 10th was short by 14 before §214 added anything: it was reached by adding new tests to a chunked run's *passed* line, which excludes the 5 skipped. Counted with `--collect-only` from here on |
-| **Gates** | `ruff check` and `ruff format --check` clean; `tsc -b --force` and `npm run build` clean |
-| **Schema** | **55 revisions, one root `83dddbc1496f`, one head `b7c5e91a04d2`** — no `down_revision` appears twice. This database is at the head. §214 and §215 added none: both are reads of columns that already existed |
-| **Secrets** | `.env` and the logs untracked and gitignored; the purge of the two leaked strings from history is **still owed** and is the operator's to run |
+| **Branch** | **`dev`**, made by the operator on 2026-10-07 for that day's work, and everything is committed there. `origin/dev` is at `d286e53`; **the commits after it are local** — §276's import pass and its close-out — until the operator says push. `main` (`aa2e7b3`) is one commit ahead of `dev`: it deleted `app/web/.design-sync/`, which `dev` deleted too, file for file (`5a2395e`), so the two merge without a conflict |
+| **Tests** | **2,399 across 220 files**, by collection |
+| **Gates** | `ruff check` and `ruff format --check` clean; `tsc -b` and `npm run build` clean |
+| **Schema** | **67 revisions, one root `83dddbc1496f`, one head `e7a3c9f15b20`** — §276's saved exit |
+| **Secrets** | `.env` and the logs untracked and gitignored. The purge of the two leaked strings from history was owed on 2026-09-11, and nothing since records it done: the operator's to run |
 
-**This machine's data, 2026-09-11.**
+**This machine's data, 2026-10-07.**
 
 | | |
 |---|---|
-| **Stock** | **2,292 accounts** — **1 sellable**, 60 sold, 5 `locked_2fa`, 2,226 set aside (2,225 of them `dead`). From **12 imports**. The page is 97% graveyard: the live working set is five numbers |
-| **Provenance** | **225 accounts say how they were made** — 100 `adopted`, 57 `registered`, 67 `2fa`, 1 `2fa_workable` — and each of those is exactly a row with a `register_time`. 158 carry a holder's name; **13** carry a username |
-| **The books** | **957 sales / $581.32** — 946 verified, 5 refused, 0 blocked. TG-LioN **458 / $315.55**, TG GET **353 / $264.22**, BOT - STAR **145 / $0.35**, NewOne **1 / $1.20**. By source: `buyer_history` 922, `app` 32, `manual` 3 |
-| **Connected** | **1 account**, `+880 1611 345818`, default |
-| **Quarantine items** | **4,936 open** — 4,514 `dead_session`, 297 `orphan_session`, 68 `legacy_marker`, 53 `orphan_sidecar`, 4 `bad_sidecar` |
-| **Exits** | **2,625 proxy rows** |
-| **The record** | **3,100 buyer messages**, 750 incoming ones the parser still cannot read (price lists, mostly — §207's `reread_unparsed` looks at them every pass) |
-| **The worker** | 5,377 done, 6 dead, **0 pending, 0 leased, 0 account leases held**. Clean: §211's recovery did its job on the last start |
-| **Runs** | 28, of which **run 25 has stood in `stopping` since 12:47 on the 10th** — the fault §215 fixes. It closes itself at the next startup |
-| **The machine** | 8 GB. One suite at a time, not beside the app and not beside a `vite build` |
+| **Stock** | **none yet** — 0 accounts, 0 imports, 0 sales, 0 exits |
+| **People** | 1 user, the owner made at the first run |
+| **Buyers** | 4, seeded |
+| **The worker** | 47 tasks, every one from the first starts |
+| **Schema** | at `d1a94e6c7b28`; the next start applies `e7a3c9f15b20` by itself |
+| **The machine** | 7.9 GB, 6 logical processors, Windows 11, Python 3.12.10, Node 24.21 / npm 11.19. One suite at a time, in a worktree of its own, and not beside the app |
 
-**Next, in order:** **start the app** — §214's column work and §213's hand-sale drawer have never
-been seen on screen, and starting is also what closes run 25 (§215). Then *Sales → Reconcile* for
-§210's rebooking, and the two items still open in [`TODO-NOW.md`](TODO-NOW.md): no sellable stock,
-and the lanes under a real import.
+**Next, in order:** the operator reads §276 and says push; then the first real import on this
+machine — the first real run of §276's import changes (a password nobody holds goes straight to
+2FA Waiting; a live session is no longer filed dead) and of *Connects → Proxy*. `bugs.md` §9
+(`serve --host`) is waiting on a decision.
 
 ---
 
@@ -22599,3 +22594,127 @@ Two things stand in the way of a sale regardless, and neither is code:
   sale **1049** (tglion, MX, $0.45) still unresolved: its window expired 2026-10-03 17:24 UTC
   and the app died eleven minutes later. The app read every one of those verdicts correctly
   and voided the sales. The losses are stock quality, not software.
+
+
+---
+
+## 276 · 2026-10-07 — A new machine's first run, and the import pass
+
+**Asked**, on a fresh clone on a new machine (Combosoft, `D:\zprojects\SB PRO\Sell_auto`), in
+four messages through the day: switch to the `dev` branch the operator had just made — *"today
+all code will modify we will push into dev branch"* — explore, and fix what the first `start.bat`
+run showed without breaking existing workflows, writing every bug into `bugs.md`; push it; then
+the Imports page and its flow, item by item, with `lessons.md` and `todo.md` updated and a local
+commit after each: rename the rail's *Telegram accounts* to **Connects** with a **Telegram
+Accounts** and a **Proxy** tab; replace "continuously spawning/unclosed Chrome instances" with a
+headless Chromium per account (the stated priority); no 2FA health check at import, 2FA straight
+to 2FA Waiting; live accounts filed dead on import. Last: *"after complete all must be update
+session and todo file and … the start.bat files"*.
+
+### The first run — `bugs.md`
+
+Everything `start.bat` printed was traced to a cause and reproduced before it was written down.
+Eleven findings, ten fixed and one waiting on a decision:
+
+* Ctrl+C could not stop the app while a tab was open, and a second press printed a traceback
+  and skipped the app's own shutdown (§1, §2 — `5616c99`);
+* `task.skipped` with an empty reason, and passes that ran logged as skipped (§3 — `4fadf9c`);
+* the pre-paint theme script blocked by the app's own CSP, and `/favicon.ico` answered with the
+  HTML shell (§4, §5 — `4605745`); the live stream outliving the session that opened it (§6 —
+  `3ee38e1`);
+* `source-map-js` 1.2.1's advisory, and npm 11.19 silently skipping esbuild's install script
+  (§7, §8 — `3aae27f`);
+* a first run refused on one owner field could never be finished from its own form (§10 —
+  `35a44be`); and the suite — CI on `main` too — red since 2026-10-04 on one test that kept
+  §275's old wording (§11 — `f0a312e`);
+* `serve --host` is accepted and ignored (§9): harmless behind the loopback guard, and both
+  fixes are a decision rather than a correction. **Open.**
+
+The suite before any change: 2,245 passed, 5 skipped, 1 failed (§11). After: 2,285 passed, and
+§11's file 26 of 26. CI green on the pushed branch, the first green run since 2026-10-04.
+Pushed to `origin/dev` through `d286e53`.
+
+### The import pass — `todo.md`
+
+The order was agreed with the operator before any code: Chrome first, but **verify the premise
+before building**; then the dead-status fixes; then 2FA; then Connects/Proxy; then the full
+suite, which the operator later moved to the end.
+
+**1 · Chrome (`5a2395e`) — the premise did not hold.** Importing and verifying four accounts
+started **no process at all**, and the 24 `chrome.exe` on the machine were one ordinary Chrome
+window. The only code in the tree that ever launched a browser was `app/web/.design-sync/`, a
+headless-Chromium design check — removed, file for file the deletion `main` had already made.
+`serve --open` gained a switch, `TGSELL_OPEN_BROWSER=false`, for whoever keeps a tab open and does
+not want another on every start. No per-account browser was built: nothing in the import needs
+one, and the operator agreed.
+
+**2 · Live accounts filed dead (`2ecd465`).** The cause, read in Telethon 1.43.2 itself:
+`is_user_authorized()` catches every `RPCError` and `get_me()` swallows every 401, so every 401
+— a session at the cloud-password step included — was filed *dead* under one sentence. And a
+failed connect could leave its connection open, while a retry dialled again from a fresh exit:
+the same key from two addresses at once is `AUTH_KEY_DUPLICATED`, which revokes a live session.
+Now the check asks `users.getUsers(self)` and reads Telegram's own error — the password step is
+**2FA Waiting**, a ban is Banned, a revoked, unregistered, expired, deactivated or duplicated key
+is Dead with its name, anything else is *unreachable*, which is not a verdict. A failed connect
+is always closed before anything else happens; a flood wait is waited out rather than walked
+into from another IP; a slow profile read can no longer overturn *alive*; the connected
+accounts' health check reads Telegram the same way. 37 tests — 23 of them against a real
+Telethon client with only the network stubbed, 14 on the connection's lifecycle.
+
+**3 · 2FA at import (`a96c05e`).** A pair whose sidecar says a password stands and does not
+carry it — `twofa_protected`, or a session saved at the wall — is created in **2FA Waiting**
+with a note, and the import's scan does not dial it. A pair that **carries** its password is
+verified and sold as before: the operator's exception, held by a guard test. The Health scan
+reports these rows as decided rather than *pending* for ever, the re-scan's documented answer
+gains `twofa_waiting`, three UI texts stopped promising a refusal, and the two note lines §2 and
+§3 added are read short on Inventory. 6 tests, and 4 note-reading cases.
+
+**5 · Connects / Proxy (`3b47adc`).** The operator chose what *saved* means in one question: a
+**pool entry for imported accounts**. The rail's *Telegram accounts* is **Connects**, still at
+`/profile` so every old link lands, with **Telegram Accounts** and **Proxy** (`?tab=proxy`).
+*Add a proxy* takes type, host, port, username and password — a provider's whole line pasted into
+*Host* fills every box — tests it by dialling Telegram through it, and saves it only if that
+worked. A saved proxy (`proxies.saved_at`, migration `e7a3c9f15b20`) is never retired for
+carrying nothing, is swept hourly like every exit, and is offered by name, first, in *Change
+proxy*, single and bulk. A spare carrying no account neither trips the breaker nor raises an exit
+notice (`IN_USE`): a healthy one must not hide a total outage, and a dead one is a red row, not
+an alarm. The exits list moved from Activity to the Proxy tab, and `/activity?tab=exits`,
+`/settings?tab=exits` and the bell's exit notices follow it. 35 tests.
+
+**4 · The full suite**, once, at the end, in a worktree of its own at `3b47adc`: **2,377
+passed, 5 skipped, 0 failed**, eight groups, 70 minutes. That is every test the groups collect
+(2,382). A single-process collection counts 9 more: `test_the_api_emits_one_width_of_timestamp.py`
+enumerates every Pydantic model at collection, and 9 generic specializations exist only when
+every module has been imported at once — the file runs 169 alone and in its group, all green, so
+nothing was left unrun. The close-out's own 8 tests came after, with their neighbours: 32 passed.
+
+### The close-out
+
+* **`start.bat` and `run.cmd`.** Reading them against the day's changes found one real gap:
+  `run.cmd` installed `app/web/node_modules` only when it was absent, so §7's lockfile fix would
+  have reached no machine that had installed once already. `preflight modules` now compares
+  `node_modules` with `package-lock.json` package by package — by content, because npm need not
+  rewrite its record when nothing changed — and `run.cmd` installs when they differ, before it
+  decides whether to build. The scripts' own comments now say what serving does first (the
+  migrations) and where the browser switch is. 8 tests. Then the app was started through
+  `start.bat` itself — by full path, on a scratch data folder and port 8799, with
+  `TGSELL_OPEN_BROWSER=false`: Python and Node found, nothing reinstalled or rebuilt (both
+  already matched), the database migrated from nothing to `e7a3c9f15b20`, the worker up,
+  `/api/v1/health` ok, no browser opened. Stopped after; the operator's own `data/` was never
+  touched, and its next start applies `e7a3c9f15b20` by itself. (`cmd /c start.bat` by bare name
+  found nothing: `NoDefaultCurrentDirectoryInExePath` is set on this machine — the trap
+  `start.bat`'s own comments describe for `run.cmd`.)
+* `todo.md` and `lessons.md` final; `bugs.md` §7 points at the new check; the empty
+  `app/package-lock.json` stub is gone.
+
+### Left open
+
+* **Nothing after `d286e53` is pushed.** The operator's word.
+* `bugs.md` §9, `serve --host`.
+* **Not seen rendering**: Connects' two tabs, *Add a proxy*, the Proxy list and the *Change
+  proxy* picker. `tsc`, the build and the tests hold them. A look in the browser on the scratch
+  instance could not get past the sign-in form — the same throwaway credentials signed in through
+  the API, while the form refused the browser tool's typing three times — and was dropped rather
+  than retried into the login lockout. The first start on this machine is the first look.
+* The proxy tests stub the network: no saved proxy has yet been dialled through a real provider
+  from this app.

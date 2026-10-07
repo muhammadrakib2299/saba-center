@@ -80,7 +80,11 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
    - `[x]` Tests: `test_a_password_nobody_holds_waits_without_a_dial.py` (6 — 5 red before, 1
      guard). Neighbouring: 92 files, **984 passed, 5 skipped, 0 failed**. Ruff, `tsc` and
      `npm run build` clean.
-4. `[ ]` **The full suite**, once, at the end — after item 5, the operator's order.
+4. `[x]` **The full suite**, once, at the end — after item 5, the operator's order. In a worktree
+   of its own at `3b47adc`, eight groups: **2,377 passed, 5 skipped, 0 failed** (70 min). That is
+   every test the groups collect (2,382); a single-process collection counts 9 more — dynamic cases
+   `test_the_api_emits_one_width_of_timestamp.py` enumerates only when every module is imported at
+   once. The file runs 169 alone and in its group, all green: nothing was left unrun.
 5. `[x]` **Connects / Proxy** — decided by the operator, 2026-10-07:
    - Rename the sidebar's *Telegram accounts* to **Connects**, with two tabs: **Telegram
      Accounts** (connect the operator's own accounts, as today) and **Proxy**.
@@ -118,9 +122,25 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
      exits, bulk actions, vault gaps, docs, the client's routes — 139 passed. A wider 105-file
      sweep was stopped at 161 tests (13%), all green, because the full suite (item 4) is its
      superset and runs next.
-6. `[ ]` **Close-out** — asked by the operator, 2026-10-07, for when everything above is done:
+6. `[x]` **Close-out** — asked by the operator, 2026-10-07, for when everything above is done:
    - `SESSION.md`: today's entry (the first run on this machine, `bugs.md`, items 1–5, the
      suite) and a fresh *Where this stands*.
    - `todo.md` and `lessons.md` final.
    - `start.bat` and `run.cmd` brought in line with everything that changed, and the app
      started through them once to prove it.
+
+   Done:
+   - `[x]` **`start.bat` / `run.cmd`** — one real gap, found by reading them against the day:
+     `node_modules` was installed only when absent, so a moved package (today, §7's security
+     fix) never reached a machine that had installed once. `preflight modules` compares it with
+     the lockfile package by package and `run.cmd` installs before it builds (`4b3963a`, 8 tests,
+     red before). The comments now say what serving does first and where the browser switch is.
+   - `[x]` **Started through `start.bat`**, by full path, on a scratch data folder and port, the
+     browser switch off: clean — nothing reinstalled or rebuilt, schema to `e7a3c9f15b20`, health
+     ok — and stopped. The operator's `data/` was not touched; its next start migrates by itself.
+   - `[x]` `SESSION.md` §276 and a fresh *Where this stands*; `bugs.md` §7 points at the check;
+     the empty `app/package-lock.json` stub is gone.
+   - `[!]` **Not seen rendering**: Connects' tabs, *Add a proxy*, the Proxy list, the *Change
+     proxy* picker. The browser check could not sign in (the API took the same throwaway
+     credentials; the form refused the tool's typing three times) and stopped short of the login
+     lockout. Look at *Connects → Proxy* on the next start.

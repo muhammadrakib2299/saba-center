@@ -99,3 +99,34 @@ assumed, and what to do differently next time.
 - **Write the edit script to a file when the shell fights the heredoc.** A long JSX replacement
   inside `python - <<'EOF'` broke bash's quote parsing; the same script from a file ran first
   time.
+
+## 4. The full suite
+
+- **Run the suite where you are not working.** A worktree at the commit under test, with the
+  built interface copied in (`dist/` is gitignored), let the 70-minute run proceed while the
+  close-out was written in the main checkout — and no half-made edit could be what it tested.
+- **A total that does not add up is a finding until it is explained.** 2,391 collected, 2,382
+  run, nothing failed or skipped to account for it. Collecting group by group found the one file
+  whose case count depends on import order; running it alone proved the 9 were never cases that
+  went unrun.
+- **A neighbour sweep the size of half the suite is the suite's job.** Run the closest files
+  before the commit, then the whole suite straight after — not both at full size.
+
+## 6. Close-out
+
+- **"Update start.bat" was a question: would a pull reach a machine that already ran it?**
+  Migrations: yes, `serve` runs them. The interface: yes, rebuilt when the source is newer. The
+  interface's packages: **no** — installed only when the folder was absent, so today's lockfile
+  security fix would have reached nobody who had installed once. No test had looked; reading the
+  scripts against the day's diff did.
+- **Compare contents, not timestamps, when the other side may not write.** npm need not rewrite
+  its record when nothing changed; an mtime check would have asked for an install on every start
+  that the install could never satisfy.
+- **Prove a start script by starting through it** — by full path, on a scratch data folder and a
+  spare port, with the browser switch off, so the operator's data is never the test bed. By bare
+  name it found nothing: `NoDefaultCurrentDirectoryInExePath` is set on this machine, which is
+  exactly the trap `start.bat`'s own comments warn about.
+- **Stop retrying a login form before it becomes a lockout.** Every failed attempt is counted.
+  Three refusals while the API accepted the same credentials said the tool, not the app; the look
+  was recorded as not done rather than forced.
+

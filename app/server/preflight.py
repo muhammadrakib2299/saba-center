@@ -9,9 +9,13 @@ repository moved and the machine did not follow it.
   at all, because it is imported lazily and would only have raised at 2FA enrolment.
 * **The UI is rebuilt into `dist/`, and `run.cmd` only built it when `dist/index.html` was
   absent.** A build 14 commits behind the source it serves is not absent, so it was served.
+* **The interface's packages were installed only when `node_modules` was absent** — the same
+  fault a third time (2026-10-07). A pull that moved a package in `package-lock.json` left the
+  old one installed for good; that day it was a security fix that would have reached no machine
+  that had installed once already.
 
-Neither is subtle once looked for, and neither has anything to check it. This module is that
-check, and `run.cmd` calls it on every start.
+None is subtle once looked for, and none had anything to check it. This module is that check,
+and `run.cmd` calls it on every start.
 
 **Standard library only, and no imports from the rest of the app.** It runs *before*
 `pip install`, on a virtualenv that may be missing everything, so anything else would make the
@@ -20,6 +24,7 @@ diagnostic fail in exactly the situation it exists to diagnose.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -28,6 +33,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 REQUIREMENTS = REPO_ROOT / "requirements.txt"
 WEB = REPO_ROOT / "app" / "web"
 DIST_INDEX = WEB / "dist" / "index.html"
+LOCKFILE = WEB / "package-lock.json"
+#: npm's own record of what it installed, rewritten by every install that changes anything.
+INSTALLED_LOCK = WEB / "node_modules" / ".package-lock.json"
 
 #: Sources whose change should force a rebuild. `src/` plus the files that decide how it is
 #: built — a Tailwind or Vite change alters the output without touching a single component.
@@ -79,6 +87,30 @@ def dependency_drift() -> list[tuple[str, str, str | None]]:
     return drift
 
 
+def modules_drift() -> list[tuple[str, str, str | None]]:
+    """`(package, locked, installed_or_None)` for each package `node_modules` does not match.
+
+    By content, not by timestamp: npm need not rewrite its record when there is nothing to do,
+    and a check that asked for an install it could never satisfy would run one on every start.
+    A package the lockfile marks optional may be absent — npm lists every platform's build of
+    esbuild and installs this machine's — but a version that differs is drift either way.
+    """
+    locked = json.loads(LOCKFILE.read_text(encoding="utf-8")).get("packages", {})
+    installed = json.loads(INSTALLED_LOCK.read_text(encoding="utf-8")).get("packages", {})
+    drift: list[tuple[str, str, str | None]] = []
+    for path, entry in locked.items():
+        if not path.startswith("node_modules/"):
+            continue
+        want = str(entry.get("version", ""))
+        got = installed.get(path)
+        if got is None:
+            if not (entry.get("optional") or entry.get("devOptional")):
+                drift.append((path.removeprefix("node_modules/"), want, None))
+        elif str(got.get("version", "")) != want:
+            drift.append((path.removeprefix("node_modules/"), want, str(got.get("version", ""))))
+    return drift
+
+
 def _newest_source_mtime() -> float:
     newest = 0.0
     for entry in UI_SOURCES:
@@ -115,6 +147,25 @@ def _report_deps() -> int:
     return 1
 
 
+def _report_modules() -> int:
+    if not INSTALLED_LOCK.exists():
+        print("The interface's packages have never been installed.")
+        return 1
+    try:
+        drift = modules_drift()
+    except (OSError, ValueError):
+        print("npm's record of what it installed cannot be read, so the packages reinstall.")
+        return 1
+    if not drift:
+        return 0
+    print("The interface's packages do not match package-lock.json:")
+    for name, want, got in drift[:10]:
+        print(f"  {name}: need {want}, {'not installed' if got is None else 'have ' + got}")
+    if len(drift) > 10:
+        print(f"  ...and {len(drift) - 10} more")
+    return 1
+
+
 def _report_ui() -> int:
     state, built, newest = ui_state()
     if state == "fresh":
@@ -137,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         return _report_deps()
     if what == "ui":
         return _report_ui()
+    if what == "modules":
+        return _report_modules()
     return 1 if (_report_deps() or _report_ui()) else 0
 
 

@@ -248,6 +248,12 @@ so only `package-lock.json` changes.
 **After.** `npm audit`: *found 0 vulnerabilities*. The lockfile changed by exactly three lines —
 the version, the tarball and the integrity of `source-map-js` — and `npm ci` installs from it.
 
+**And reaching other machines** (found at the close-out, `todo.md` §6). `run.cmd` installed
+`node_modules` only when it was absent, so this fix would have reached no machine that had
+installed once already. `preflight modules` now compares `node_modules` with the lockfile package
+by package and `run.cmd` installs when they differ, before it decides whether to build
+([tests/test_a_pull_that_moves_a_web_package_installs_it.py](tests/test_a_pull_that_moves_a_web_package_installs_it.py)).
+
 ## 8. npm 11.19+ silently skips esbuild's install script — Low
 
 **What you see.**
@@ -364,7 +370,7 @@ Things the first run printed that look wrong and are not, so nobody spends time 
   `uvicorn.run` did, and `serving.run` still does — so it exits 0 and `run.cmd` does not show its
   *"another instance is already running"* message.
 - `[-]` **`app/package-lock.json`** (untracked, 82 bytes, empty) was made by an `npm` command run
-  in `app/`, which has no `package.json`. Safe to delete; not committed. `main`'s latest commit
+  in `app/`, which has no `package.json`. Not committed; deleted at the close-out. `main`'s latest commit
   (`aa2e7b3`, *update*) committed the same kind of empty stub at the root, `package-lock.json`;
   it does nothing, and `dev` does not have it.
 

@@ -34,6 +34,15 @@ REM enrolment. preflight compares every pin in requirements.txt against what is 
 .venv\Scripts\python.exe -m app.server.preflight deps
 if errorlevel 1 call :install_deps
 
+REM node_modules is gitignored too, and was installed only when it was absent -- so a pull that
+REM moved a package in app\web\package-lock.json left the old one installed for good. On
+REM 2026-10-07 that was a security fix (source-map-js 1.2.2, bugs.md section 7) that would have
+REM reached no machine that had installed once already. preflight compares node_modules with
+REM the lockfile package by package, as it compares the virtualenv with requirements.txt. Before
+REM the build, not after: a build against the old packages would be called fresh and served.
+.venv\Scripts\python.exe -m app.server.preflight modules
+if errorlevel 1 call :install_modules
+
 REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an existing build
 REM behind the source it serves. Both need building; only the first case used to get one,
 REM because the test was "does dist\index.html exist". A 14-commit-old UI is not absent.
@@ -46,6 +55,13 @@ REM cold start: uvicorn imports Telethon, migrates, recovers and seeds before it
 REM the browser reached the address seconds early and showed connection refused. Only the
 REM server knows when it is ready; a fixed wait here would be slower when it is fast and
 REM still wrong when it is slow.
+REM
+REM Every start opens a tab. Whoever keeps one open already can set TGSELL_OPEN_BROWSER=false
+REM in .env, and serve starts without opening another (docs/env.md).
+REM
+REM serve also brings the database up to date before it binds -- every migration a pull
+REM brought runs here, in order, with nothing to type -- so a new schema needs no step of its
+REM own in this file.
 .venv\Scripts\python.exe -m app.server.cli serve --open
 REM If serve exits with an error -- most often "another instance is already running", which
 REM would otherwise close this window before the message can be read -- keep it open.
@@ -78,6 +94,20 @@ exit /b 1
 :install_deps
 echo Updating dependencies to match requirements.txt...
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+goto :eof
+
+:install_modules
+REM Without Node there is nothing to install with. A built interface still starts, and the
+REM build step below says what is missing if it has to build.
+where npm >nul 2>nul
+if errorlevel 1 (
+  echo The interface's packages need installing, and npm was not found. https://nodejs.org
+  goto :eof
+)
+echo Installing the interface's packages to match package-lock.json...
+pushd app\web
+call npm install
+popd
 goto :eof
 
 :build_ui

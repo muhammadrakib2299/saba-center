@@ -848,6 +848,22 @@ export const api = {
     request<ProxyRow>("/proxies", { method: "POST", body: JSON.stringify(proxy) }),
   /** Off the list: retired, not deleted. Refused while an account still dials through it. */
   removeProxy: (id: number) => request<ProxyRow>(`/proxies/${id}`, { method: "DELETE" }),
+  /** The proxy account card: where kookeey's identity comes from (connected here, `.env`, or
+   *  nowhere), a masked hint of its name, and how the exits it opens are doing. */
+  proxyProvider: () => request<ProxyProvider>("/proxy-provider"),
+  /** Dial Telegram through the gateway with an identity nobody has connected yet. */
+  testProxyProvider: (identity: ProviderInput) =>
+    request<ProxyTest>("/proxy-provider/test", { method: "POST", body: JSON.stringify(identity) }),
+  /** Test it and keep it, sealed: the very next kookeey dial uses it, ahead of `.env`'s. */
+  connectProxyProvider: (identity: ProviderInput) =>
+    request<ProxyProvider>("/proxy-provider", { method: "POST", body: JSON.stringify(identity) }),
+  disconnectProxyProvider: () => request<ProxyProvider>("/proxy-provider", { method: "DELETE" }),
+  /** Verify every account a kookeey exit left unreachable — the step after connecting. */
+  reverifyProxyProvider: () =>
+    request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
+      "/proxy-provider/reverify",
+      { method: "POST" },
+    ),
   jobs: () => request<JobRow[]>("/jobs"),
   /** Every lane, what is in it and what is holding it back (**D74**). One request for
    *  the whole panel, the same rule the runs board keeps. */
@@ -2747,6 +2763,36 @@ export type ProxyInput = {
 
 /** What the far side of the exit answered when Telegram was dialled through it. */
 export type ProxyTest = { ok: boolean; code: ProxyCode; detail: string; ms: number };
+
+/** kookeey's security identity as typed into *Connect the proxy account*. Both halves are
+ *  secret; they are sent once and never come back. */
+export type ProviderInput = {
+  security_name: string;
+  security_pass: string;
+  /** Not a secret: the number every kookeey proxy username starts with. */
+  developer_id: string | null;
+};
+
+export type ProxyProvider = {
+  provider: string;
+  /** Both halves are available to the next dial. */
+  connected: boolean;
+  /** `app` — connected here; `env` — read from `.env` at startup; null — none at all. */
+  source: "app" | "env" | null;
+  /** Connected here, but the vault is locked: no dial can open it until it is unlocked. */
+  locked: boolean;
+  /** Prefix and suffix of the security name, never the middle. */
+  security_name_hint: string | null;
+  developer_id: string | null;
+  gateway: string;
+  connected_at: string | null;
+  connected_by: string | null;
+  /** `.env` carries an identity too — outranked while one is connected here. */
+  env_too: boolean;
+  exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
+  /** Accounts whose last verdict through a kookeey exit was *unreachable*. */
+  unreachable_accounts: number;
+};
 
 export type JobRow = {
   kind: string;

@@ -236,12 +236,18 @@ def cmd_stats(_: argparse.Namespace) -> int:
 
 def cmd_proxy_refresh(args: argparse.Namespace) -> int:
     """Compare stored proxy associations with the source sidecars and repair them."""
-    from .services import proxy_refresh
+    from .services import proxy_provider, proxy_refresh
 
     source = Path(args.source).resolve()
     if not source.is_dir():
         print(f"not a directory: {source}")
         return 2
+
+    # A proxy account connected in the app is sealed, so the plan can only resolve with it
+    # once the vault is open — and a plan resolved one way and applied another is no plan.
+    with session_scope() as session:
+        if proxy_provider.load(session):
+            _unlock_or_exit()
 
     with session_scope() as session:
         items = proxy_refresh.plan(session, source)

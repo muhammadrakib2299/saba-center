@@ -2234,6 +2234,53 @@ class ProxyTestOut(BaseModel):
     ms: int = 0
 
 
+class ProviderIn(BaseModel):
+    """kookeey's security identity, typed into *Connects → Proxy → Connect the proxy account*.
+
+    Both halves are secret (docs/kookeey/SECURITY.md): sealed the moment they are kept, never
+    sent back, never logged. The shapes are checked by the service, with what to fix."""
+
+    security_name: str = Field(min_length=1, max_length=64)
+    security_pass: str = Field(min_length=1, max_length=64)
+    developer_id: str | None = Field(default=None, max_length=32)
+    """Not a secret. Only needed while no kookeey exit is here to take it from."""
+
+
+class ProviderExitsOut(BaseModel):
+    total: int
+    ok: int
+    degraded: int
+    dead: int
+    unknown: int
+
+
+class ProviderOut(BaseModel):
+    """The proxy account card: where the identity comes from, a masked hint, and the state of
+    the exits it opens. Neither half of the identity, ever."""
+
+    provider: str
+    connected: bool
+    source: str | None = None
+    """`app` — connected on Connects → Proxy; `env` — read from `.env` at startup; null — none."""
+    locked: bool = False
+    """Connected here, but the vault is locked, so no dial can open it until it is unlocked."""
+    security_name_hint: str | None = None
+    developer_id: str | None = None
+    gateway: str
+    connected_at: Utc | None = None
+    connected_by: str | None = None
+    env_too: bool = False
+    """`.env` carries an identity as well — outranked while one is connected here."""
+    exits: ProviderExitsOut
+    unreachable_accounts: int = 0
+    """Accounts whose last verdict through a kookeey exit was *unreachable*."""
+
+
+class ProviderReverifyOut(BaseModel):
+    queued: int
+    skipped: list[dict]
+
+
 # --- connecting the operator's own Telegram accounts ------------------------
 
 

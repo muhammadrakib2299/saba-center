@@ -130,3 +130,22 @@ assumed, and what to do differently next time.
   Three refusals while the API accepted the same credentials said the tool, not the app; the look
   was recorded as not done rather than forced.
 
+## 7. The `.env`, and the proxy account in the app
+
+- **A settings file under the wrong name fails in silence — make the miss loud.** `env` without
+  its dot was read by nobody, and nothing said so; the symptom (`auth_failed` on every exit)
+  pointed at kookeey, not at a file name. Now `run.cmd`, the bell and `.gitignore` all know the
+  near-misses Windows editors produce.
+- **Read the database before explaining it.** Two accounts were *dead* — but both had no proxy
+  and Telegram had named the reason itself. The twelve *unreachable* were all one cause. Telling
+  the two apart is what made the advice short.
+- **Move a source of truth without breaking its contract.** Eighty-seven tests set the identity
+  by patching `proxies.get_settings`; keeping `.env` read there and putting the app's half in
+  front kept every one of them meaningful, instead of passing them against something else.
+- **A resolver must not read the operator's database lazily.** Pure tests call it without a data
+  folder, and a lazy read would open the live `data/app.db`. Load at startup, hold it sealed,
+  open per use.
+- **Don't swap a running app's build out from under it.** Prove the bundle in a scratch folder;
+  `run.cmd` already rebuilds a stale build at the next start.
+- **One sentence, two features: ask.** "Connect proxy account profile" could mean the provider's
+  identity or each proxy. One question — answered "both" — saved building the wrong one.

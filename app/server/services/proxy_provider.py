@@ -1,0 +1,396 @@
+"""The proxy provider account — kookeey's security identity, connected in the app.
+
+kookeey composes every exit's credential from one account-wide identity: the **security name**
+(the username's second segment, after the developer id) and the **security pass** (the
+password's first segment). Until 2026-10-07 the only place for it was `.env` — read once at
+startup, placed by hand on every machine, and ignored without a word when the file was saved
+as `env`, which is how a dozen freshly imported accounts sat unreachable that afternoon. The
+operator asked to connect it the way a Telegram account is connected: on *Connects → Proxy*,
+tested, and in use at once (todo.md §7).
+
+So it can now live in the app. Connecting tests the identity by dialling Telegram through the
+gateway with it, then seals both halves under the vault key in one `settings` row
+(:data:`KEY`) — the vault's AES-256-GCM, each half under its own AAD — and the very next dial
+resolves with it: `proxies.resolve_password` and `resolve_username` put :func:`connected_pass`
+and :func:`connected_name` ahead of `.env`'s values, which they still read themselves.
+Neither half is ever returned, logged or audited in the clear; the API carries a masked hint.
+
+**Read from memory, not from the database.** The resolvers run on every dial and probe, and in
+pure tests that never set up a data folder — where a lazy read would open the operator's own
+`data/app.db`. So the sealed row is loaded once at startup (:func:`load`, from the lifespan and
+from the CLI that resolves), and replaced in memory by :func:`connect` and :func:`disconnect`.
+It is held sealed: decryption happens per use, and only while the vault is unlocked.
+
+Dial-time resolution is what makes "at once" true for accounts imported *before* the identity
+existed: their exits hold the sidecar's template and are resolved on every dial
+(`verification.build_credential`). An exit stored with an *older* identity's pass is a rotation,
+which still needs `proxy-refresh` (docs/kookeey/SECURITY.md).
+"""
+
+from __future__ import annotations
+
+import base64
+import re
+import threading
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..infra.db import iso_millis, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Proxy, SettingRow
+from ..infra.secrets import secret_box
+
+log = get_logger("proxy_provider")
+
+#: The one row the identity lives in. Not under `config.` — that prefix is Site Settings'
+#: allow-list, which no credential may ever appear in.
+KEY = "proxy_provider.kookeey"
+
+PROVIDER = "kookeey"
+
+#: kookeey's default gateway (Proxy gateway → "Default gateway"), dialled when no imported exit
+#: is here yet to test the identity through.
+DEFAULT_GATEWAY = ("gate.kookeey.info", 1000)
+
+#: The shapes kookeey's Security page allows (docs/kookeey/ACCOUNT_CONFIGURATION.md). Both halves
+#: are joined into credentials with `-`, so a value carrying one would split wrongly at every
+#: dial: alphanumeric is a correctness rule here, not tidiness.
+NAME_RULE = re.compile(r"^[A-Za-z0-9]{6,16}$")
+PASS_RULE = re.compile(r"^[A-Za-z0-9]{8,24}$")
+DEVELOPER_ID_RULE = re.compile(r"^[0-9]{4,12}$")
+
+_HALVES = ("security_name", "security_pass")
+
+_lock = threading.Lock()
+_sealed: dict[str, Any] | None = None
+
+
+# --------------------------------------------------------------------------- memory
+
+
+def reset() -> None:
+    """Forget the loaded identity. Tests rebuild the database under us; so must this."""
+    global _sealed
+    with _lock:
+        _sealed = None
+
+
+def load(session: Session) -> bool:
+    """Read the sealed row into memory. Returns whether one was connected here."""
+    global _sealed
+    row = session.get(SettingRow, KEY)
+    value = dict(row.value) if row is not None and isinstance(row.value, dict) else None
+    with _lock:
+        _sealed = value
+    return value is not None
+
+
+def _open(half: str) -> str | None:
+    """One half of the identity connected here, in the clear — or None when nothing was
+    connected, or the vault is locked, or the row cannot be opened with this vault's key."""
+    with _lock:
+        sealed = _sealed
+    blob = (sealed or {}).get(half)
+    if not blob or not secret_box.unlocked:
+        return None
+    try:
+        raw = secret_box.decrypt(base64.b64decode(blob), table="settings", column=KEY, row=half)
+    except Exception:  # a row sealed by another vault, or tampered with
+        log.warning("proxy_provider.unreadable", half=half)
+        return None
+    return raw.decode() if raw else None
+
+
+def connected_pass() -> str | None:
+    """The security pass connected here, if any. `proxies.resolve_password` puts it ahead of
+    `.env`'s, which it still reads itself."""
+    return _open("security_pass")
+
+
+def connected_name() -> str | None:
+    """The security name connected here, if any. `proxies.resolve_username` puts it ahead of
+    `.env`'s."""
+    return _open("security_name")
+
+
+def security_pass() -> str | None:
+    """The security pass every kookeey dial uses: the one connected here, else `.env`'s."""
+    return connected_pass() or get_settings().kookeey_master_password or None
+
+
+def security_name() -> str | None:
+    """The security name every kookeey dial uses: the one connected here, else `.env`'s."""
+    return connected_name() or get_settings().kookeey_security_name or None
+
+
+def connected_here() -> bool:
+    with _lock:
+        return _sealed is not None
+
+
+# --------------------------------------------------------------------------- what is shown
+
+
+def _hint(value: str | None) -> str | None:
+    """Prefix and suffix only, never the middle (docs/kookeey/SECURITY.md, rule 5)."""
+    if not value:
+        return None
+    return f"{value[:2]}…{value[-2:]}" if len(value) > 4 else "…"
+
+
+def _kookeey_exits(session: Session) -> list[Proxy]:
+    rows = session.scalars(select(Proxy).where(Proxy.retired_at.is_(None)))
+    return [row for row in rows if "kookeey" in (row.host or "").lower()]
+
+
+def _developer_id(session: Session) -> str | None:
+    """Not a secret: the first segment of every kookeey proxy username."""
+    with _lock:
+        stored = (_sealed or {}).get("developer_id")
+    if stored:
+        return str(stored)
+    for row in _kookeey_exits(session):
+        head, sep, _tail = (row.username or "").partition("-")
+        if sep and head.isdigit():
+            return head
+    return None
+
+
+def unreachable_accounts(session: Session) -> list[Account]:
+    """Accounts we hold whose last verdict was *unreachable* through a kookeey exit — the ones a
+    missing or wrong identity strands."""
+    rows = session.execute(
+        select(Account, Proxy)
+        .join(Proxy, Account.proxy_id == Proxy.id)
+        .where(
+            Account.deleted_at.is_(None),
+            Account.verify_result == "unreachable",
+            func.lower(Proxy.host).like("%kookeey%"),
+        )
+    ).all()
+    return [account for account, _proxy in rows]
+
+
+def state(session: Session) -> dict:
+    """The provider card: where the identity comes from, a masked hint, and how its exits are."""
+    settings = get_settings()
+    env_has = bool(settings.kookeey_master_password and settings.kookeey_security_name)
+    here = connected_here()
+    name = security_name()
+    with _lock:
+        sealed = dict(_sealed or {})
+    exits = _kookeey_exits(session)
+    counts = {"total": len(exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
+    for row in exits:
+        counts[row.health if row.health in counts else "unknown"] += 1
+    return {
+        "provider": PROVIDER,
+        "source": "app" if here else ("env" if env_has else None),
+        "connected": bool(security_pass() and name),
+        "locked": here and not secret_box.unlocked,
+        "security_name_hint": _hint(name),
+        "developer_id": _developer_id(session),
+        "gateway": f"{DEFAULT_GATEWAY[0]}:{DEFAULT_GATEWAY[1]}",
+        "connected_at": sealed.get("connected_at"),
+        "connected_by": sealed.get("connected_by"),
+        "env_too": env_has,
+        "exits": counts,
+        "unreachable_accounts": len(unreachable_accounts(session)),
+    }
+
+
+# --------------------------------------------------------------------------- the test
+
+
+def _validated(
+    security_name: str, security_pass: str, developer_id: str | None
+) -> tuple[str, str, str | None]:
+    from ..domain.errors import ValidationError
+
+    name, password = security_name.strip(), security_pass.strip()
+    developer = (developer_id or "").strip() or None
+    if not NAME_RULE.match(name):
+        raise ValidationError(
+            "The security name is 6 to 16 letters and digits — kookeey.net → Residential → "
+            "Proxy Generator → Security, *Proxy username*."
+        )
+    if not PASS_RULE.match(password):
+        raise ValidationError(
+            "The security pass is 8 to 24 letters and digits — the same Security page, "
+            "*Proxy password*."
+        )
+    if developer is not None and not DEVELOPER_ID_RULE.match(developer):
+        raise ValidationError(
+            "The developer id is the number every kookeey proxy username starts with."
+        )
+    return name, password, developer
+
+
+def _test_value(session: Session, name: str, password: str, developer: str | None):
+    """An exit to dial with the identity under test: an imported kookeey exit if one is here —
+    its gateway, its developer id and its country — else the default gateway. Always a fresh
+    session token, so no account's sticky IP is borrowed for the test."""
+    from ..domain.errors import ValidationError
+    from ..domain.sidecar import Proxy as ProxyValue
+    from . import proxies
+
+    host, port, iso = DEFAULT_GATEWAY[0], DEFAULT_GATEWAY[1], "global"
+    for row in sorted(_kookeey_exits(session), key=lambda r: r.health != "ok"):
+        head, sep, _tail = (row.username or "").partition("-")
+        if sep and head.isdigit():
+            developer = developer or head
+            host, port = row.host, row.port
+            try:
+                stored = proxies.decrypt_password(row) or ""
+            except Exception:  # locked or unreadable: the default country will do
+                stored = ""
+            parts = stored.split("-")
+            if len(parts) >= 3 and parts[1]:
+                iso = parts[1]
+            break
+    if developer is None:
+        raise ValidationError(
+            "Give the developer id — no kookeey exit is here yet to take it from. It is the "
+            "number every kookeey proxy username starts with."
+        )
+    session_token = proxies._fresh_session(set())
+    return ProxyValue(
+        kind="socks5",
+        host=host,
+        port=port,
+        username=f"{developer}-{name}",
+        password=f"{password}-{iso}-{session_token}",
+    )
+
+
+def try_identity(
+    session: Session, *, security_name: str, security_pass: str, developer_id: str | None = None
+):
+    """Dial Telegram through the gateway with an identity nobody has connected yet. Writes
+    nothing; a failed dial is an answer, returned with the exit's own reason."""
+    from . import proxies
+
+    name, password, developer = _validated(security_name, security_pass, developer_id)
+    return proxies.probe(_test_value(session, name, password, developer))
+
+
+# --------------------------------------------------------------------------- connect
+
+
+def _seal(value: str, half: str) -> str:
+    blob = secret_box.encrypt(value, table="settings", column=KEY, row=half)
+    assert blob is not None
+    return base64.b64encode(blob).decode("ascii")
+
+
+def connect(
+    session: Session,
+    *,
+    security_name: str,
+    security_pass: str,
+    developer_id: str | None = None,
+    actor: str,
+) -> dict:
+    """Test the identity, and keep it: sealed, in memory, and used by the very next dial.
+
+    **Refused unless the gateway accepts it.** An identity that fails here fails every exit at
+    once; keeping it would turn one typo into a total outage.
+    """
+    global _sealed
+    from ..domain.errors import LockedError, ValidationError
+    from . import audit
+
+    name, password, developer = _validated(security_name, security_pass, developer_id)
+    # Said before the dial, not after it: sealing needs the vault, and a wait that ends in
+    # "unlock first" is a wait for nothing.
+    if not secret_box.unlocked:
+        raise LockedError("The vault is locked. Unlock it before connecting the proxy account.")
+
+    result = try_identity(
+        session, security_name=name, security_pass=password, developer_id=developer
+    )
+    if not result.ok:
+        raise ValidationError(f"Not connected: {result.detail}.")
+
+    replaced = session.get(SettingRow, KEY) is not None
+    value = {
+        "provider": PROVIDER,
+        "security_name": _seal(name, "security_name"),
+        "security_pass": _seal(password, "security_pass"),
+        "developer_id": developer or _developer_id(session),
+        "connected_at": iso_millis(utcnow()),
+        "connected_by": actor,
+    }
+    row = session.get(SettingRow, KEY)
+    if row is None:
+        session.add(SettingRow(key=KEY, value=value, updated_by=actor))
+    else:
+        row.value = value
+        row.updated_by = actor
+    session.flush()
+    with _lock:
+        _sealed = value
+
+    audit.record(
+        session,
+        action="proxy_provider.connected",
+        actor=actor,
+        entity_type="proxy",
+        entity_id=PROVIDER,
+        after={"provider": PROVIDER, "developer_id": value["developer_id"], "replaced": replaced},
+    )
+    log.info("proxy_provider.connected", provider=PROVIDER, replaced=replaced)
+    return state(session)
+
+
+def disconnect(session: Session, *, actor: str) -> dict:
+    """Forget the identity connected here. `.env`'s, if any, is what dials use from now on."""
+    global _sealed
+    from ..domain.errors import NotFoundError
+    from . import audit
+
+    row = session.get(SettingRow, KEY)
+    if row is None:
+        raise NotFoundError("No proxy account is connected in the app.")
+    session.delete(row)
+    session.flush()
+    with _lock:
+        _sealed = None
+    audit.record(
+        session,
+        action="proxy_provider.disconnected",
+        actor=actor,
+        entity_type="proxy",
+        entity_id=PROVIDER,
+        after={
+            "provider": PROVIDER,
+            "falls_back_to_env": get_settings().kookeey_master_password is not None,
+        },
+    )
+    log.info("proxy_provider.disconnected", provider=PROVIDER)
+    return state(session)
+
+
+def reverify(session: Session, *, actor: str) -> dict:
+    """Queue a verification for every account a kookeey exit left unreachable — the step after
+    connecting, so the operator watches them come back instead of waiting for the sweep.
+
+    The same door as *Verify* on Inventory: a row that cannot be dialled — sold, mid-offer, no
+    API credentials — is skipped with its reason rather than queued to fail three times."""
+    from ..worker import enqueue
+    from . import inventory
+
+    queued, skipped = [], []
+    for account in unreachable_accounts(session):
+        try:
+            inventory.refuse_dial(account)
+        except Exception as exc:
+            skipped.append({"phone": account.phone, "reason": str(exc)})
+            continue
+        enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
+        queued.append(account.phone)
+    log.info("proxy_provider.reverify", queued=len(queued), skipped=len(skipped), actor=actor)
+    return {"queued": len(queued), "skipped": skipped}

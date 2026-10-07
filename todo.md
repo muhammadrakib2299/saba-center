@@ -144,3 +144,36 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
      proxy* picker. The browser check could not sign in (the API took the same throwaway
      credentials; the form refused the tool's typing three times) and stopped short of the login
      lockout. Look at *Connects → Proxy* on the next start.
+7. `[x]` **The `.env`, and the proxy account connected in the app** — asked the same evening,
+   after the operator placed this machine's settings and imported 14 accounts: *"read carefully
+   .env … update what you need to do … proxy tab add modal and set workflows like telegram
+   accounts connection"*, then *"connect proxy account profile dynamically like telegram account
+   connection"*. Asked which: **both** — the provider account and single proxies — and **safe
+   mode on** here.
+   - `[x]` **The file was not being read**: saved as `env`, without the dot, so the app ran on its
+     defaults. Renamed to `.env` (gitignored); its two comment lines that named the other machine
+     updated, no value touched. What it had cost, read from the database: all 12 kookeey exits
+     `dead` / `auth_failed` and 12 accounts *unreachable*. The other 2 had no proxy, were dialled
+     direct, and Telegram itself answered `AUTH_KEY_UNREGISTERED` and `SESSION_REVOKED` —
+     genuinely dead, not collateral.
+   - `[x]` **Safe mode on** on this machine (`TGSELL_SAFE_MODE=true`, with why); no Site Settings
+     row overrides it.
+   - `[x]` **Never silent again**: `preflight settings` names an `env` / `env.txt` / `.env.txt`
+     at every start in `run.cmd`, the bell says it while it lasts, and `.gitignore` keeps them out
+     (git would have committed `env`). 12 tests, 9 red before.
+   - `[x]` **Connect the proxy account** — account → test → exits → done, like *Connect a Telegram
+     account*: tested through the gateway (an imported exit's, else the default with the
+     developer id), sealed in `settings` (`proxy_provider.kookeey`), loaded at startup and by
+     `proxy-refresh`, used from the very next dial ahead of `.env`'s; *Disconnect* falls back. The
+     last steps re-dial every exit and offer to verify what kookeey left unreachable. A card on
+     the Proxy tab says where it comes from, a masked hint, and how its exits answer. 19 tests,
+     18 red before; precedence and the startup load each watched red by breaking them.
+   - `[x]` **Add a proxy** is a step modal now (details → test → saved), with the paste box;
+     saved proxies are cards with *Remove*; every exit in service stays below as the table.
+   - `[x]` Docs: `API.md` (five endpoints), `kookeey/SECURITY.md` (the new storage row),
+     `env.md`, `.env.example`, `UI-UX.md` §4.8b. `tsc` clean; built into a scratch folder so the
+     running app's build was not pulled from under it — `start.bat` rebuilds on the next start.
+     Neighbouring: 26 files — the provider and settings-name tests, the proxy, kookeey, import, verification, notice, docs and console-action files — 339 passed, 0 failed.
+   - `[!]` **Restart the app** (Ctrl+C in its window, then `start.bat`) to load the `.env`, the
+     safe mode, the new routes and the rebuilt interface. The startup proxy check then re-tests
+     the 12 exits with the identity, and the unreachable sweep retries the accounts.

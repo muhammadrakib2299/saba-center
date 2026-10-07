@@ -58,7 +58,8 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
-import { ProxyTab, useDeadExits } from "./Proxies";
+import { ProxySummary, ProxyTab, useDeadExits } from "./Proxies";
+import { AddProxyModal, ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
 
 const STATE_TONE: Record<SellerState, Tone> = {
@@ -100,6 +101,24 @@ export function ProfilePage() {
     setParams(search, { replace: true });
   };
   const deadExits = useDeadExits();
+  // The Proxy tab's two connect flows (todo.md §7), each a modal like *Connect an account*.
+  // `?add=1` and `?provider=1` open them, for the palette.
+  const [addingProxy, setAddingProxy] = useState(false);
+  const [connectingProvider, setConnectingProvider] = useState(false);
+  const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  useEffect(() => {
+    const add = params.get("add") === "1";
+    const account = params.get("provider") === "1";
+    if (!add && !account) return;
+    if (add) setAddingProxy(true);
+    if (account) setConnectingProvider(true);
+    const search = new URLSearchParams(params);
+    search.delete("add");
+    search.delete("provider");
+    search.set("tab", "proxy");
+    setParams(search, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.get("add"), params.get("provider")]);
   // `?connect=1` opens the connect flow straight away, for the palette, the tour and the
   // dashboard checklist.
   const [connecting, setConnecting] = useState<{ phone?: string } | null>(null);
@@ -178,7 +197,19 @@ export function ProfilePage() {
       <PageHeader
         title="Connects"
         actions={
-          tab === "accounts" && (
+          tab === "proxy" ? (
+            <>
+              <ProxySummary />
+              <Button onClick={() => setConnectingProvider(true)}>
+                <Icon.Globe size={12} {...ICON} />
+                Proxy account
+              </Button>
+              <Button variant="primary" onClick={() => setAddingProxy(true)}>
+                <Icon.Plus size={12} {...ICON} />
+                Add a proxy
+              </Button>
+            </>
+          ) : (
             <>
               {/* The four figures that were a 75px tile row above the cards. Every one of them
                   either restated something the cards already show — "Connected 2" over two
@@ -240,7 +271,10 @@ export function ProfilePage() {
           />
           <div className="scroll-area min-h-0 flex-1 p-3">
             {tab === "proxy" ? (
-              <ProxyTab />
+              <ProxyTab
+                onConnectProvider={() => setConnectingProvider(true)}
+                onAddProxy={() => setAddingProxy(true)}
+              />
             ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
                  table pages; Profile capped at 1200px and the account page it opens at 1100px,
@@ -320,6 +354,12 @@ export function ProfilePage() {
       {connecting && (
         <ConnectAccountModal initialPhone={connecting.phone} onClose={() => setConnecting(null)} />
       )}
+
+      {connectingProvider && (
+        <ConnectProviderModal provider={provider.data} onClose={() => setConnectingProvider(false)} />
+      )}
+
+      {addingProxy && <AddProxyModal onClose={() => setAddingProxy(false)} />}
 
       {editing && <EditSellerModal seller={editing} onClose={() => setEditing(null)} />}
 

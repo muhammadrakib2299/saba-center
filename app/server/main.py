@@ -349,6 +349,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):
             log.warning("startup.autounlocked", reason="TGSELL_PASSPHRASE is set")
+        # The proxy account connected on Connects → Proxy (todo.md §7). Every kookeey dial
+        # resolves with it from memory, so it is read once here, still sealed.
+        from .services import proxy_provider
+
+        if proxy_provider.load(session):
+            log.info("startup.proxy_provider_loaded", provider=proxy_provider.PROVIDER)
         seeded = seed_buyers(session)
         if seeded:
             log.info("startup.buyers_seeded", keys=",".join(seeded))

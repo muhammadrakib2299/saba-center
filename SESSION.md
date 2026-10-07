@@ -22718,3 +22718,46 @@ nothing was left unrun. The close-out's own 8 tests came after, with their neigh
   than retried into the login lockout. The first start on this machine is the first look.
 * The proxy tests stub the network: no saved proxy has yet been dialled through a real provider
   from this app.
+
+---
+
+## 277 · 2026-10-07, evening — the `.env` that was not read, and the proxy account in the app
+
+**Asked**, after §276 was pushed: the operator had placed this machine's settings and imported
+14 accounts — *"read carefully .env files, you will update what you need to do, then update …
+the proxy tab page: add modal and set workflows like telegram accounts connection"*, and then
+*"connect proxy account profile dynamically like telegram account connection"*. One question
+settled what that meant: **both** the provider account and single proxies, and **safe mode on**
+on this machine.
+
+**The file was never read.** It was saved as `env` — Explorer will not start a file name with a
+dot — and the app reads only `.env`, so it ran on its defaults without a word, and git would
+have committed it. The database said what that cost: all 12 kookeey exits `dead` on
+`auth_failed`, 12 accounts *unreachable*. The two accounts filed dead were not part of it: no
+proxy, dialled direct, and Telegram answered `AUTH_KEY_UNREGISTERED` and `SESSION_REVOKED`
+itself. Renamed, its machine-specific comments updated (no value touched), safe mode turned on
+here with the reason beside it. Because the dial path resolves the identity at every dial
+(`build_credential`), the 12 recover with no re-import once the app restarts with it.
+
+**Never silent again.** `preflight settings` names an `env`, `env.txt` or `.env.txt` at every
+start, the bell says it for as long as it lasts, and `.gitignore` keeps the near-misses out.
+
+**The proxy account, connected like a Telegram account** (`services/proxy_provider.py`,
+`ProxyModals.tsx`). *Connect the proxy account* runs account → test → exits → done: the security
+name and pass (and the developer id, read from imported exits when there are any) are tested by
+dialling Telegram through the gateway, sealed under the vault key in one `settings` row, loaded
+into memory still sealed at startup, and put ahead of `.env`'s by the two resolvers from the very
+next dial — no file, no restart. The last steps re-dial every exit and offer to verify the
+accounts kookeey had left unreachable. The Proxy tab now reads like the Telegram Accounts tab: a
+card for the proxy account (where it comes from, a masked hint, four figures for its exits),
+saved proxies as cards, and every exit in service as the table beneath. *Add a proxy* became
+the same kind of step modal: details → test → saved.
+
+**Gate.** 19 tests for the provider (18 red before; precedence and the startup load each
+watched red by breaking them), 12 for the settings-file names (9 red before), the existing 87
+proxy and kookeey tests unchanged and green. Neighbouring: 26 files — the provider and settings-name tests, the proxy, kookeey, import, verification, notice, docs and console-action files — 339 passed, 0 failed. `tsc` clean, and the
+bundle built into a scratch folder rather than over the running app's — `run.cmd` rebuilds the
+stale build at the next start.
+
+**Left open.** The app must be restarted for any of it to take effect. No identity has yet been
+connected through the new flow against the real gateway from here; the tests stub the network.

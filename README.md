@@ -319,8 +319,9 @@ sale), **Inventory** (the working table: country with flag, name and dial code; 
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
 **Imports**, **Activity log**, **Connects** (two tabs: **Telegram Accounts**, the accounts you
-sell *from* — connect one before anything else — and **Proxy**, the exits imported accounts
-dial through, where a new one is typed in, tested and saved for them) and **Settings** — plus **My account** (you: profile, password,
+sell *from* — connect one before anything else — and **Proxy**: the proxy account every
+imported account's exit is built from, connected and tested there like a Telegram account, the
+proxies saved for imported accounts, and every exit in service) and **Settings** — plus **My account** (you: profile, password,
 two-factor, login activity), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 

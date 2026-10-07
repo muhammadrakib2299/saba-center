@@ -1923,34 +1923,45 @@ scan refreshes the card's Chats · Bots · Groups · Channels · Unread, which h
 account was connected. Sync history polls every twenty seconds instead of five and hears
 `sync.finished`.
 
-### 4.8b Connects → Proxy — the exits, and new ones saved for imported accounts
+### 4.8b Connects → Proxy — the proxy account, saved proxies, every exit
 
-*`features/profile/Proxies.tsx`, 2026-10-07 (`todo.md` §5). Asked: "Proxy — connect proxies
-using user-provided proxy details".*
+*`features/profile/Proxies.tsx` and `ProxyModals.tsx`, 2026-10-07 (`todo.md` §5, §7). Asked:
+"Proxy — connect proxies using user-provided proxy details", and then "connect proxy account
+profile dynamically like telegram account connection".*
 
-Two panels.
+Laid out like the Telegram Accounts tab beside it: **cards for what the operator connects, each
+with a connect flow of its own**, built the way *Connect a Telegram account* is — one screen at a
+time, a step strip that never changes length, the error said above the form, and a last step
+that reports what really happened. The header carries the tab's one line (*in service · saved ·
+not answering*), **Proxy account** and **Add a proxy**; `?add=1` and `?provider=1` open the two
+flows, for the palette.
 
-**Add a proxy** — type, host, port, username, password, box by box, because a password may
-hold a colon and a line cannot say where it ends. Pasting a provider's whole line into *Host*
-(`host:port`, `host:port:user:pass`, `user:pass@host:port`, `socks5://user:pass@host:port`)
-fills every box; anything else lands as typed. **Test** dials Telegram through it and writes
-nothing — a failed dial is an answer, shown under the buttons with the exit's reason. **Save**
-tests again and keeps it, and refuses with that reason when Telegram cannot be reached through
-it: a saved proxy is one the operator will hand to accounts later without looking again. The
-password is sealed in the vault and never shown again.
+**The proxy account card** — kookeey's security identity, which every imported account's exit is
+built from. It says where the identity comes from (*connected here*, *from .env*, *not
+connected*, or *locked* while the vault is), a prefix…suffix hint of the security name, the
+developer id and the gateway, and four figures for the kookeey exits: in service, answering,
+failing, untested. When accounts sit *unreachable* behind a kookeey exit it says how many, with
+**Verify them now**. *Connect the proxy account* runs **account → test → exits → done**: the two
+halves and the developer id (read from the imported exits when there are any); a real dial
+through the gateway; then, once connected, every exit in service dialled again with it, and the
+unreachable accounts offered for verification. Connected here it is sealed in the vault and used
+from the very next dial — no file, no restart — and it outranks `.env`'s. *Disconnect* falls
+back to `.env`.
 
-**Proxies** — every exit in service, the list that was *Activity → Exits*: health with its
-reason, accounts, last check, **Check now**, and the tab's badge counts the dead ones. A saved
-row carries a `saved` pill and a **Remove** button; removing retires it (its sealed credential
-stays) and is refused while an account still dials through it.
+**Saved proxies** — each a card: endpoint, type, *auth*, health with its reason, accounts,
+fails, last check, **Remove** (retired, not deleted; refused while an account still dials
+through it). *Add a proxy* runs **details → test → saved**: an optional box for the provider's
+whole line (`host:port`, `host:port:user:pass`, `user:pass@host:port`, `socks5://…`) that fills
+the others, the type, host, port, username and password box by box (a password may hold a
+colon, which a line cannot delimit), a real dial, and the save — refused with the exit's reason
+when Telegram cannot be reached through it. What saving means is the operator's decision,
+recorded in `todo.md`: **a pool entry for imported accounts**, offered by name first in *Change
+proxy*, checked hourly, never retired while it waits. A spare neither trips the breaker nor
+raises an exit notice (`IN_USE`).
 
-What saving means is the operator's decision, recorded in `todo.md`: **a pool entry for
-imported accounts.** It is offered by name in *Change proxy* — first, when there are any —
-checked by the hourly sweep like every exit, and never retired for carrying no account. While
-it carries none it is a spare, and a spare neither trips the breaker nor raises an exit notice:
-a healthy one must not hide a total outage of the exits in use, and a dead one is a red row
-here, not an alarm. The operator's own connected accounts never use these; they connect from
-this machine's own address, as before.
+**Every exit in service** — the table that was *Activity → Exits*, saved rows marked, with
+**Check now**; the tab's badge counts its dead rows. The operator's own connected accounts never
+use any of this; they connect from this machine's own address, as before.
 
 ### 4.9 Settings
 

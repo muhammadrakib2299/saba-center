@@ -68,6 +68,13 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | `TGSELL_KOOKEEY_MASTER_PASSWORD` | *(unset)* | The **security pass** — the first segment of a kookeey gateway password. **Secret.** |
 | `TGSELL_KOOKEEY_SECURITY_NAME` | *(unset)* | The **security name** — the segment after the developer id in a gateway username. **Treat as secret.** |
 
+**Or connect them in the app** (since 2026-10-07): *Connects → Proxy → Connect the proxy account*
+tests the pair against the gateway, seals it in the database under the vault key, and puts it to
+work on the very next dial — no file, no restart. While one is connected there it outranks these
+two variables; disconnecting falls back to them. And the file must be named exactly `.env`: one
+saved as `env` (Explorer will not start a name with a dot) or `.env.txt` (Notepad) is read by
+nobody — `run.cmd` and the bell say so.
+
 ### Selling and safety
 
 | Variable | Default | What it is |

@@ -537,7 +537,10 @@ def resolve_password(raw: str | None) -> str | None:
     """
     if not raw or not raw.startswith(_KOOKEEY_PASSWORD_TEMPLATE + "-"):
         return raw
-    master = get_settings().kookeey_master_password
+    # The identity connected on Connects → Proxy outranks `.env`'s (todo.md §7).
+    from .proxy_provider import connected_pass
+
+    master = connected_pass() or get_settings().kookeey_master_password
     if not master:
         return raw
     return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
@@ -589,8 +592,13 @@ def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
     Idempotent, scoped to kookeey hosts, and inert unless a security name is configured —
     the developer id in front is the account's own and is always kept.
     """
-    name = get_settings().kookeey_security_name
-    if not raw or not name or not is_kookeey(host):
+    if not raw or not is_kookeey(host):
+        return raw
+    # The identity connected on Connects → Proxy outranks `.env`'s (todo.md §7).
+    from .proxy_provider import connected_name
+
+    name = connected_name() or get_settings().kookeey_security_name
+    if not name:
         return raw
     developer_id, separator, _stale_name = raw.partition("-")
     if not separator or not developer_id:

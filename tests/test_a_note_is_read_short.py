@@ -122,8 +122,13 @@ def _lines() -> dict[str, str | None]:
         _cloud("found on the row; moved to 2FA Waiting"): "2FA found · moved to Waiting",
         _cloud("removed; back in stock, clearing data"): "2FA removed · back in stock",
         _cloud(f"reset asked; Telegram completes {WHEN:%d %b %H:%M}Z"): "2FA reset → 18 Sep",
+        # todo.md §2a: Telegram's own password step, no longer filed dead
+        _cloud(cloud_password.password_step_said(held=True)): "Stopped at 2FA · password held",
+        _cloud(cloud_password.password_step_said(held=False)): "Stopped at 2FA · no password",
         # writers inside database work, in the exact shape of their f-strings (anchored below)
         f"{STAMP} — Import: {importing.WALL_NOTE}": "Password wall · never signed in",
+        # todo.md §3: a password the registrator kept, parked in 2FA Waiting without a dial
+        f"{STAMP} — Import: {importing.PROTECTED_NOTE}": "2FA · password not handed over",
         f"{STAMP} — Telegram: You tried to use a method that is not available for frozen accounts": "Frozen by Telegram",
         f"{STAMP} — Marked dead by rakib06: no answer from Telegram in 8 days, 4 attempts through fresh exits": "Dead · no answer in 8d",
         f"{STAMP} — {verification.UNDIALABLE[0].upper()}{verification.UNDIALABLE[1:]}": "No API keys · can't dial",
@@ -239,6 +244,17 @@ ANCHORS = [
         "Import: saved at the cloud-password wall",
     ),
     ("importing.py", 'Z — Import: {WALL_NOTE}"', "Import: saved at the cloud-password wall"),
+    (
+        "importing.py",
+        '"a cloud password is set and the registrator did not hand it over',
+        "Import: a cloud password is set",
+    ),
+    ("importing.py", 'Z — Import: {PROTECTED_NOTE}"', "Import: a cloud password is set"),
+    (
+        "cloud_password.py",
+        "the session stopped at the password step",
+        "stopped at the password step",
+    ),
     ("importing.py", 'f"Sidecar rebuilt on import (', "Sidecar rebuilt on import"),
     ("importing.py", "api_id {api_id} borrowed", "api_id"),
     ("importing.py", 'note = "Handed over before: "', "Handed over before:"),

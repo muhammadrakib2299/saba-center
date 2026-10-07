@@ -290,15 +290,16 @@ export const api = {
     request<Task>(`/accounts/${phone}/cloud-password/reset`, { method: "POST" }),
   cancelCloudPasswordReset: (phone: string) =>
     request<Task>(`/accounts/${phone}/cloud-password/cancel`, { method: "POST" }),
-  /** Point one account at an exit the operator typed — `host:port` or
-   *  `host:port:user:pass` — and queue the verification that proves it. Every other path
-   *  picks the exit *for* them: the sidecar's on import, a fresh kookeey session on *Try a
-   *  fresh exit*, nothing at all when a pool is down. This is the line a provider handed over
-   *  five minutes ago. */
-  setAccountExit: (phone: string, line: string, kind: ExitKind = "socks5", verify = true) =>
+  /** Point one account at an exit — a line the operator typed (`host:port` or
+   *  `host:port:user:pass`), or one of the saved proxies by id — and queue the verification
+   *  that proves it. Every other path picks the exit *for* them: the sidecar's on import, a
+   *  fresh kookeey session on *Try a fresh exit*, nothing at all when a pool is down. This is
+   *  the line a provider handed over five minutes ago, or the one saved on *Connects → Proxy*
+   *  for exactly this. */
+  setAccountExit: (phone: string, exit: ExitTarget, verify = true) =>
     request<AccountExit>(`/accounts/${phone}/exit`, {
       method: "POST",
-      body: JSON.stringify({ line, kind, verify }),
+      body: JSON.stringify({ ...exit, verify }),
     }),
   /** Stop dialling this account through anything. A real thing to want — an exit that no
    *  longer exists is worse than none — and the account is then reached from this machine's
@@ -313,14 +314,15 @@ export const api = {
   scrubAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/scrub`, { method: "POST" }),
   /** One action over many accounts. `exit` is read by `set_exit` alone — the line every
-   *  selected account is pointed at, and the transport it speaks. The server refuses a
-   *  `set_exit` with no line rather than reading an empty box as *clear them all*. */
+   *  selected account is pointed at and the transport it speaks, or a saved proxy's id. The
+   *  server refuses a `set_exit` with neither rather than reading an empty box as *clear them
+   *  all*. */
   bulk: (
     action: BulkActionKind,
     phones: string[],
     reason?: string,
     until?: string | null,
-    exit?: { line: string; kind: ExitKind },
+    exit?: ExitTarget,
   ) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
@@ -329,7 +331,7 @@ export const api = {
         phones,
         reason,
         until: until ?? null,
-        ...(exit ? { line: exit.line, kind: exit.kind } : {}),
+        ...(exit ?? {}),
       }),
     }),
 
@@ -836,6 +838,16 @@ export const api = {
     request<SalesSummary>(`/sales/summary${qs(params)}`),
   proxies: () => request<ProxyRow[]>("/proxies"),
   checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
+  /** Dial Telegram through an exit typed on *Connects → Proxy*, before it is saved. Writes
+   *  nothing; a failed dial is an answer (`ok: false` and why), not an error. */
+  testProxy: (proxy: ProxyInput) =>
+    request<ProxyTest>("/proxies/test", { method: "POST", body: JSON.stringify(proxy) }),
+  /** Test it and keep it for imported accounts. Refused — with what the exit answered — when
+   *  Telegram cannot be reached through it. */
+  saveProxy: (proxy: ProxyInput) =>
+    request<ProxyRow>("/proxies", { method: "POST", body: JSON.stringify(proxy) }),
+  /** Off the list: retired, not deleted. Refused while an account still dials through it. */
+  removeProxy: (id: number) => request<ProxyRow>(`/proxies/${id}`, { method: "DELETE" }),
   jobs: () => request<JobRow[]>("/jobs"),
   /** Every lane, what is in it and what is holding it back (**D74**). One request for
    *  the whole panel, the same rule the runs board keeps. */
@@ -1475,6 +1487,9 @@ export type AccountDetail = AccountSummary & {
 /** The transports this app can dial an exit over. Telethon speaks all three. */
 export type ExitKind = "socks5" | "socks4" | "http";
 
+/** Where *Change proxy* points an account: a line typed in, or one of the saved proxies. */
+export type ExitTarget = { line: string; kind: ExitKind } | { proxy_id: number };
+
 /** What the account dials through after the operator typed a line, and what was queued to
  *  prove it. `proxy: null` is an account with no exit at all — reached from this machine. */
 export type AccountExit = {
@@ -1614,7 +1629,8 @@ export type ManualSaleResult = {
   replayed: boolean;
 };
 
-/** What an exit answered when the preview dialled Telegram through it. */
+/** What an exit answered when the preview dialled Telegram through it. `tcp_only` is the
+ *  sweep's alone: the vault was locked, so only reachability could be tested. */
 export type ProxyCode =
   | "reachable"
   | "auth_failed"
@@ -1622,7 +1638,8 @@ export type ProxyCode =
   | "unreachable"
   | "dns_failed"
   | "no_proxy"
-  | "unsupported";
+  | "unsupported"
+  | "tcp_only";
 
 export type ImportPreviewItem = {
   stem: string;
@@ -1640,11 +1657,11 @@ export type ImportPreviewItem = {
   proxy_label: string | null;
   proxy_code: ProxyCode | null;
   proxy_detail: string | null;
-  /** The sidecar's word on a cloud password: `held` (it carries the password — sellable as
-   *  it is), `protected` (a password stands and was not handed over — about a week in 2FA
-   *  Waiting after verification, D84), `wall` (the registrator saved the session at the
-   *  password wall and never signed in — Telegram will refuse it, §240), or null. Never the
-   *  password itself. */
+  /** The sidecar's word on a cloud password: `held` (it carries the password — verified and
+   *  sellable as it is), `protected` (a password stands and was not handed over) or `wall`
+   *  (the registrator saved the session at the password wall and never signed in, §240) —
+   *  both of which go straight to 2FA Waiting at import, without being dialled (todo.md §3)
+   *  — or null. Never the password itself. */
   twofa_state: "held" | "protected" | "wall" | null;
 };
 
@@ -2713,7 +2730,23 @@ export type ProxyRow = {
   fail_count: number;
   last_check_at: string | null;
   accounts: number;
+  /** Saved on *Connects → Proxy*: offered in *Change proxy*, never retired for carrying no
+   *  account. */
+  saved: boolean;
 };
+
+/** An exit typed into *Connects → Proxy*, box by box — a password may hold a colon, and a
+ *  line cannot say where it ends. */
+export type ProxyInput = {
+  kind: ExitKind;
+  host: string;
+  port: number;
+  username: string | null;
+  password: string | null;
+};
+
+/** What the far side of the exit answered when Telegram was dialled through it. */
+export type ProxyTest = { ok: boolean; code: ProxyCode; detail: string; ms: number };
 
 export type JobRow = {
   kind: string;

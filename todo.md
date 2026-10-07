@@ -1,0 +1,146 @@
+# todo — the import pass, 2026-10-07
+
+Asked: focus on the Imports page and the import flow. Each item, in order: **a failing test
+first → the fix → the neighbouring tests and ruff → this file and `lessons.md` → a local
+commit on `dev`.** Nothing is pushed until the operator says so.
+
+Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
+
+## Decisions already made
+
+- **No per-account browser.** Verified before anything was written: importing and verifying
+  four accounts started **no process at all**, and the 24 `chrome.exe` on the machine were one
+  ordinary Chrome window. Nothing is built unless the code proves it is needed — it does not.
+- **A sidecar that carries a valid 2FA password** keeps today's behaviour: verified, and sold
+  when otherwise eligible.
+- **Telegram's password step without the password** is **2FA Waiting**, never Dead. With the
+  password held it is 2FA Waiting too: a session stopped at that step cannot read a login code,
+  so it cannot be sold as it is — but holding the password means no 7-day reset is started.
+- **Connection lifecycle first** among the dead-status fixes: a failed or retried connection is
+  closed, and no dial is repeated that could make Telegram revoke a live key.
+
+## The items
+
+1. `[x]` **Chrome cleanup**
+   - `[x]` Removed `app/web/.design-sync/` on `dev` — the same 165 files `main`'s `aa2e7b3`
+     removed, so the two branches merge without a conflict. It was the only code in the tree
+     that ever launched a (headless) Chromium.
+   - `[x]` `serve --open` has a switch: `TGSELL_OPEN_BROWSER=false` (`config.py`, `cli.py`,
+     `.env.example`, `docs/env.md`). The default is unchanged.
+   - `[x]` `tests/test_the_app_starts_no_browser_of_its_own.py` — nothing in `app/` or `scripts/`
+     drives a browser (red before the removal), the switch works (red before it existed), and an
+     import plus its health scan start no process (a guard: it was already true).
+   - `[x]` Neighbouring tests: 63 passed (browser-opening, single instance, Ctrl+C, docs-match,
+     `.env.example` readers, secret scan). Ruff clean.
+2. `[x]` **Dead-status fixes** — the cause, verified in Telethon 1.43.2: `is_user_authorized()`
+   catches every `RPCError` and `get_me()` swallows every 401, so every 401 was filed *dead*
+   under one sentence; and a failed connect could leave its connection open.
+   - `[x]` (b) **A failed connect is always closed** — `account_session` and `_connect_seller`
+     close the client whatever failed it (flood wait, server error, `AUTH_KEY_DUPLICATED`, an
+     `api_id` refusal, a cancellation). Before, only a timeout or a network error was closed, and
+     the operator's own accounts were never closed at all.
+   - `[x]` **No dial that cannot help** — a flood wait met while connecting is the gateway's
+     `FloodWait` with Telegram's seconds: verification records it and does not re-dial, and the
+     import no longer hands it to a fresh exit (a new IP seconds later). `AUTH_KEY_DUPLICATED` at
+     connect is `SessionEnded`: dead once, not dialled again.
+   - `[x]` (a) `whoami` asks `users.getUsers(self)` itself and reads the error: password step →
+     `NEEDS_2FA` (2FA Waiting — marked a wall when no password is held, so no reset Telegram
+     cannot grant is queued; a note of its own); banned → Banned; `AUTH_KEY_UNREGISTERED`,
+     `SESSION_REVOKED`, `SESSION_EXPIRED`, `USER_DEACTIVATED`, `AUTH_KEY_DUPLICATED` → Dead, with the
+     name; anything else → unreachable.
+   - `[x]` (c) a slow snapshot no longer overturns *alive*, and nothing more is read from a session
+     that is not signed in.
+   - `[x]` (d) the connected accounts' health check reads Telegram the same way; one stopped at the
+     password step is signed out with *"reconnect it and enter the password"*.
+   - `[x]` Tests, 37 new: `test_telegram_is_read_for_what_it_said.py` (23 — a real Telethon client
+     with only the network stubbed, and what verification and the health check then do; 19 red
+     before, 4 guards) and `test_a_failed_dial_is_closed_and_not_repeated.py` (14 — 13 watched red
+     with their own fix taken out, 1 guard).
+   - `[x]` Neighbouring: 85 test files, 946 passed and 1 failed — `test_p6`'s import scan, which
+     scripted "signed in, password standing" as `NEEDS_2FA`, a shape the real adapter never
+     produced; it now means the password step. Rescripted as `ALIVE` + `has_cloud_password`
+     (D84's real shape), its intent unchanged: the reset is still queued without a click. The
+     files touching the health check, re-run on the final code: 111 passed. Ruff clean.
+3. `[x]` **2FA handling** — no 2FA health check at import.
+   - `[x]` A pair whose file says a password stands **and does not carry it** — the registrator's
+     `twofa_protected`, or a session saved at the password wall (`twofa_state`) — is created in
+     **2FA Waiting** (`locked_2fa`), with a note saying so, and the import's scan does not dial
+     it. The §273 re-import of a dead number follows the same rule.
+   - `[x]` A pair that **carries** its password is verified and sold as before (a guard test).
+   - `[x]` What 2FA Waiting is for still happens: the hourly sweep starts Telegram's reset for the
+     password that stands, and never for a wall (a reset needs a signed-in session).
+   - `[x]` Everything that counted the old step learned the new one: the Health scan reports these
+     rows as *cloud password*, decided — not *pending* for ever; the re-scan's documented answer
+     gains `twofa_waiting` (`docs/API.md` and its whole-answer test); the pre-import callouts, the
+     wall pill and the Inventory tooltip no longer promise a refusal and the Dead tab.
+   - `[x]` The two note lines §2a and §3 added are read short on Inventory — *"2FA · password
+     not handed over"*, *"Stopped at 2FA · password held / no password"* — where one read as a
+     buyer called *Import* and the other was clipped mid-word (`notes.ts`, with their lines and
+     anchors in `test_a_note_is_read_short.py`: 4 red before).
+   - `[x]` Tests: `test_a_password_nobody_holds_waits_without_a_dial.py` (6 — 5 red before, 1
+     guard). Neighbouring: 92 files, **984 passed, 5 skipped, 0 failed**. Ruff, `tsc` and
+     `npm run build` clean.
+4. `[x]` **The full suite**, once, at the end — after item 5, the operator's order. In a worktree
+   of its own at `3b47adc`, eight groups: **2,377 passed, 5 skipped, 0 failed** (70 min). That is
+   every test the groups collect (2,382); a single-process collection counts 9 more — dynamic cases
+   `test_the_api_emits_one_width_of_timestamp.py` enumerates only when every module is imported at
+   once. The file runs 169 alone and in its group, all green: nothing was left unrun.
+5. `[x]` **Connects / Proxy** — decided by the operator, 2026-10-07:
+   - Rename the sidebar's *Telegram accounts* to **Connects**, with two tabs: **Telegram
+     Accounts** (connect the operator's own accounts, as today) and **Proxy**.
+   - **A saved proxy is a pool entry for imported accounts**: typed in (type, host, port,
+     username, password), tested, saved, health-checked hourly, **never auto-retired while
+     saved**, and selectable in the existing *Change proxy* dialog. The operator's connected
+     accounts are unchanged (they still connect from this machine's own IP).
+   - **The proxy list moves** from Activity → Exits into the Proxy tab; the old link redirects.
+
+   Done:
+   - `[x]` **Connects** in the rail, still at `/profile` so every old link lands; tabs
+     **Telegram Accounts** and **Proxy** (`?tab=proxy`, badged with the dead exits). The page
+     names that sent the operator to *Profile* / *Telegram accounts* say *Connects* — three
+     server refusals, two tooltips, a banner button, the account page's breadcrumb.
+   - `[x]` **Add a proxy**: five boxes; a provider's whole line pasted into *Host* fills them
+     all (`proxyLine.ts`). *Test* dials Telegram through it and writes nothing; *Save* tests
+     again and refuses with the exit's own reason when it fails. The password is sealed.
+   - `[x]` **Saved = `proxies.saved_at`** (migration `e7a3c9f15b20`): never retired for
+     carrying nothing, still swept hourly, listed with a `saved` pill and *Remove* — which
+     retires it, and is refused (409) while an account still dials through it.
+   - `[x]` **A spare neither raises an outage nor hides one**: the breaker and the bell judge
+     `IN_USE` (in service, less a saved exit nothing dials through), so a healthy spare cannot
+     mask a total outage and a dead one is a red row, not an alarm.
+   - `[x]` **Change proxy** offers the saved ones first, by name, with health and load;
+     `POST /accounts/{phone}/exit` and the bulk `set_exit` take `proxy_id` — a saved one only,
+     exactly one of line or id.
+   - `[x]` **The list moved**: Activity is the log alone again; `/activity?tab=exits`,
+     `/settings?tab=exits` and the bell's two exit notices all land on *Connects → Proxy*.
+   - `[x]` Docs: `API.md` (three endpoints, the exit body), `DATABASE.md` (`saved_at`),
+     `UI-UX.md` (§4.8b), `README.md`, `env.md`.
+   - `[x]` Tests: `test_a_saved_proxy_waits_for_an_account.py` — 35: 33 red before, 1 guard
+     (an empty body was already refused), and the paste reader under Node, cross-checked
+     against the server's own rules and watched red by breaking it on purpose. Ruff, `tsc` and
+     `npm run build` clean. Neighbouring: the ten closest files — exits, outage notices, typed
+     exits, bulk actions, vault gaps, docs, the client's routes — 139 passed. A wider 105-file
+     sweep was stopped at 161 tests (13%), all green, because the full suite (item 4) is its
+     superset and runs next.
+6. `[x]` **Close-out** — asked by the operator, 2026-10-07, for when everything above is done:
+   - `SESSION.md`: today's entry (the first run on this machine, `bugs.md`, items 1–5, the
+     suite) and a fresh *Where this stands*.
+   - `todo.md` and `lessons.md` final.
+   - `start.bat` and `run.cmd` brought in line with everything that changed, and the app
+     started through them once to prove it.
+
+   Done:
+   - `[x]` **`start.bat` / `run.cmd`** — one real gap, found by reading them against the day:
+     `node_modules` was installed only when absent, so a moved package (today, §7's security
+     fix) never reached a machine that had installed once. `preflight modules` compares it with
+     the lockfile package by package and `run.cmd` installs before it builds (`4b3963a`, 8 tests,
+     red before). The comments now say what serving does first and where the browser switch is.
+   - `[x]` **Started through `start.bat`**, by full path, on a scratch data folder and port, the
+     browser switch off: clean — nothing reinstalled or rebuilt, schema to `e7a3c9f15b20`, health
+     ok — and stopped. The operator's `data/` was not touched; its next start migrates by itself.
+   - `[x]` `SESSION.md` §276 and a fresh *Where this stands*; `bugs.md` §7 points at the check;
+     the empty `app/package-lock.json` stub is gone.
+   - `[!]` **Not seen rendering**: Connects' tabs, *Add a proxy*, the Proxy list, the *Change
+     proxy* picker. The browser check could not sign in (the API took the same throwaway
+     credentials; the form refused the tool's typing three times) and stopped short of the login
+     lockout. Look at *Connects → Proxy* on the next start.

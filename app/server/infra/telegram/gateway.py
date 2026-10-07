@@ -55,6 +55,19 @@ class FloodWait(TelegramError):
         self.retry_after_s = int(retry_after_s)
 
 
+class SessionEnded(TelegramError):
+    """Telegram has ended this session for good, and said so while we were connecting.
+
+    Today that is ``AUTH_KEY_DUPLICATED``: the key was seen in use from two places at once, and
+    Telegram revoked it. Distinct from ``TelegramError`` because it is Telegram's answer, not the
+    network's — dialling again cannot change it, so nothing should (todo.md §2b).
+    """
+
+    code = "telegram.session_ended"
+    http_status = 409
+    title = "Telegram has ended this session"
+
+
 class SafeModeError(AppError):
     """Raised instead of signing an account out while safe mode is on."""
 

@@ -15,7 +15,7 @@
  */
 
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
   api,
@@ -23,6 +23,8 @@ import {
   type AccountExit,
   type BulkResult,
   type ExitKind,
+  type ExitTarget,
+  type ProxyRow,
   type Task,
 } from "../../api/client";
 import * as Icon from "../../components/icons";
@@ -34,6 +36,7 @@ import {
   ConfirmDialog,
   Field,
   RelativeTime,
+  Segmented,
   cx,
   dayLabel,
   inputClass,
@@ -346,7 +349,12 @@ export function DevicesRow({ account, Row }: { account: AccountDetail; Row: RowC
 }
 
 /**
- * *Change proxy* — the line an operator was handed, typed in.
+ * *Change proxy* — the line an operator was handed, typed in, or one of the saved proxies.
+ *
+ * **The saved ones come first when there are any** (*Connects → Proxy*, todo.md §5): an exit
+ * the operator already typed, tested and kept for exactly this, picked by name instead of
+ * pasted again. Only saved ones are offered — the list of every exit in service is not a menu
+ * of things to hand an account, most of them are other accounts' own.
  *
  * Every other exit in this app is chosen for them: the sidecar's on import, a fresh kookeey
  * session in the same country on *Try a fresh exit*, and nothing at all when a country's pool is
@@ -388,11 +396,31 @@ export function ChangeExitDialog({
   const [pressedEmpty, setPressedEmpty] = useState(false);
   const many = phones.length > 1;
 
+  const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
+  const saved = (proxies.data ?? []).filter((row) => row.saved);
+  // The operator's choice once they make one; until then the saved list leads when it exists.
+  const [chosen, setChosen] = useState<"saved" | "line" | null>(null);
+  const mode = chosen ?? (saved.length ? "saved" : "line");
+  const [picked, setPicked] = useState<number | null>(null);
+  const replaces = many
+    ? `Replaces whatever each of the ${phones.length} dials through now.`
+    : current
+      ? `Replaces ${current.kind} ${current.host}:${current.port}.`
+      : "Replaces whatever this account dials through now.";
+  const target: ExitTarget | null =
+    mode === "saved"
+      ? picked !== null
+        ? { proxy_id: picked }
+        : null
+      : line.trim()
+        ? { line: line.trim(), kind }
+        : null;
+
   const save = useMutation<AccountExit | BulkResult>({
     mutationFn: () =>
       many
-        ? api.bulk("set_exit", phones, undefined, null, { line: line.trim(), kind })
-        : api.setAccountExit(phones[0], line.trim(), kind),
+        ? api.bulk("set_exit", phones, undefined, null, target ?? undefined)
+        : api.setAccountExit(phones[0], target as ExitTarget),
     onSuccess: (result) => {
       onSaved();
       if ("detail" in result) toast.success("Exit set", result.detail);
@@ -414,7 +442,7 @@ export function ChangeExitDialog({
       confirmLabel="Save and verify"
       loading={save.isPending}
       onCancel={onClose}
-      onConfirm={() => (line.trim() ? save.mutate() : setPressedEmpty(true))}
+      onConfirm={() => (target ? save.mutate() : setPressedEmpty(true))}
       body={
         <div className="space-y-3">
           {many && (
@@ -425,58 +453,129 @@ export function ChangeExitDialog({
               gateway a provider has just handed over, wrong as a way round a pool that is down.
             </Callout>
           )}
-          <Field
-            label="The line"
-            hint={
-              many
-                ? `Replaces whatever each of the ${phones.length} dials through now.`
-                : current
-                  ? `Replaces ${current.kind} ${current.host}:${current.port}.`
-                  : "Replaces whatever this account dials through now."
-            }
-          >
-            <input
-              autoFocus
-              className={cx(inputClass, "font-mono")}
-              placeholder="gate.example.net:1080:user:pass"
-              value={line}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => {
+          {saved.length > 0 && (
+            <Segmented
+              ariaLabel="Where the exit comes from"
+              value={mode}
+              onChange={(next) => {
+                setChosen(next);
                 setPressedEmpty(false);
-                setLine(event.target.value);
               }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && line.trim() && !save.isPending) save.mutate();
-              }}
+              options={[
+                { value: "saved", label: "A saved proxy", count: saved.length },
+                { value: "line", label: "Type a line" },
+              ]}
             />
-          </Field>
-          {pressedEmpty && (
-            <p className="text-sm text-bad">
-              Type a line first. To stop dialling through anything, use <em>Clear it</em> in the
-              account&apos;s own Actions tab — an empty box is not a request to remove the exit.
-            </p>
           )}
-          <Field label="Transport">
-            <select
-              className={selectClass}
-              value={kind}
-              onChange={(event) => setKind(event.target.value as ExitKind)}
-            >
-              <option value="socks5">socks5</option>
-              <option value="http">http</option>
-              <option value="socks4">socks4</option>
-            </select>
-          </Field>
-          <p className="text-sm text-faint">
-            <span className="font-mono">host:port</span> or{" "}
-            <span className="font-mono">host:port:username:password</span>. Saving queues a
-            verification through it — a proved sign-in is the only thing that says an exit works
-            for this account, and the row&apos;s <em>Ready</em> column will say so either way.
-          </p>
+          {mode === "saved" ? (
+            <SavedExitPicker
+              saved={saved}
+              picked={picked}
+              onPick={(id) => {
+                setPressedEmpty(false);
+                setPicked(id);
+              }}
+              hint={replaces}
+              pressedEmpty={pressedEmpty}
+            />
+          ) : (
+            <>
+              <Field
+                label="The line"
+                hint={replaces}
+              >
+                <input
+                  autoFocus
+                  className={cx(inputClass, "font-mono")}
+                  placeholder="gate.example.net:1080:user:pass"
+                  value={line}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setPressedEmpty(false);
+                    setLine(event.target.value);
+                    // Typing is a choice: the saved list arriving a moment later must not
+                    // switch the box away from under the operator's fingers.
+                    setChosen((was) => was ?? "line");
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && line.trim() && !save.isPending) save.mutate();
+                  }}
+                />
+              </Field>
+              {pressedEmpty && (
+                <p className="text-sm text-bad">
+                  Type a line first. To stop dialling through anything, use <em>Clear it</em> in the
+                  account&apos;s own Actions tab — an empty box is not a request to remove the exit.
+                </p>
+              )}
+              <Field label="Transport">
+                <select
+                  className={selectClass}
+                  value={kind}
+                  onChange={(event) => setKind(event.target.value as ExitKind)}
+                >
+                  <option value="socks5">socks5</option>
+                  <option value="http">http</option>
+                  <option value="socks4">socks4</option>
+                </select>
+              </Field>
+              <p className="text-sm text-faint">
+                <span className="font-mono">host:port</span> or{" "}
+                <span className="font-mono">host:port:username:password</span>. Saving queues a
+                verification through it — a proved sign-in is the only thing that says an exit works
+                for this account, and the row&apos;s <em>Ready</em> column will say so either way.
+                {saved.length === 0 && (
+                  <> Proxies saved on <em>Connects → Proxy</em> are offered here by name.</>
+                )}
+              </p>
+            </>
+          )}
         </div>
       }
     />
+  );
+}
+
+/** The saved proxies, by name, with what each answered last and how many it already carries. */
+function SavedExitPicker({
+  saved,
+  picked,
+  onPick,
+  hint,
+  pressedEmpty,
+}: {
+  saved: ProxyRow[];
+  picked: number | null;
+  onPick: (id: number | null) => void;
+  hint: string;
+  pressedEmpty: boolean;
+}) {
+  return (
+    <>
+      <Field label="Saved proxy" hint={hint}>
+        <select
+          autoFocus
+          className={cx(selectClass, "font-mono")}
+          value={picked ?? ""}
+          onChange={(event) => onPick(event.target.value ? Number(event.target.value) : null)}
+        >
+          <option value="">Pick one…</option>
+          {saved.map((row) => (
+            <option key={row.id} value={row.id}>
+              {`${row.kind}://${row.host}:${row.port}${row.has_credentials ? " (auth)" : ""} · ${row.health}`}
+              {row.accounts ? ` · ${row.accounts} account${row.accounts === 1 ? "" : "s"}` : ""}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {pressedEmpty && <p className="text-sm text-bad">Pick one of the saved proxies first.</p>}
+      <p className="text-sm text-faint">
+        Saved on <em>Connects → Proxy</em>, and tested when they were. Saving queues a verification
+        through it all the same — a proved sign-in is the only thing that says an exit works for
+        this account.
+      </p>
+    </>
   );
 }
 

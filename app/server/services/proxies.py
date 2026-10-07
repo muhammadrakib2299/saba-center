@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -364,6 +364,18 @@ def record_dial_success(session: Session, proxy_id: int | None) -> None:
 #: An exit is in service when nothing has retired it. See :func:`retire_unused`.
 IN_SERVICE = Proxy.retired_at.is_(None)
 
+#: An account we still hold dials through the exit. A deleted account does not count, or a
+#: swapped-out Telegram account would keep ninety exits in service for it.
+HELD = select(Account.id).where(Account.proxy_id == Proxy.id, Account.deleted_at.is_(None)).exists()
+
+#: What the outage checks judge — the breaker and the bell: every exit in service except a
+#: saved one nothing dials through yet. A spare carries no connection, so it can neither raise
+#: an outage nor hide one: a healthy spare beside a dead exit in use is still every account
+#: down, and a dead spare is a red row on *Connects → Proxy*, not an alarm. An exit that was
+#: not saved counts while it is in service, as it always has — a fresh install's exits have
+#: not been swept yet, and they carry the stock all the same.
+IN_USE = and_(IN_SERVICE, or_(Proxy.saved_at.is_(None), HELD))
+
 
 def retire_unused(session: Session) -> tuple[int, int]:
     """Take out of service every exit no account we still hold dials through, and put back
@@ -382,21 +394,19 @@ def retire_unused(session: Session) -> tuple[int, int]:
 
     Retired is not deleted. The row holds a sealed credential and is named by offers and by
     history, so it stays — dated, and out of the way.
+
+    **A saved exit is never retired here** (*Connects → Proxy*): it was saved to wait for an
+    account, so carrying none is what it is for, not a sign that it is left over.
     """
     now = utcnow()
-    held = (
-        select(Account.id)
-        .where(Account.proxy_id == Proxy.id, Account.deleted_at.is_(None))
-        .exists()
-    )
 
     retired = 0
-    for proxy in session.scalars(select(Proxy).where(IN_SERVICE, ~held)):
+    for proxy in session.scalars(select(Proxy).where(IN_SERVICE, ~HELD, Proxy.saved_at.is_(None))):
         proxy.retired_at = now
         retired += 1
 
     revived = 0
-    for proxy in session.scalars(select(Proxy).where(Proxy.retired_at.is_not(None), held)):
+    for proxy in session.scalars(select(Proxy).where(Proxy.retired_at.is_not(None), HELD)):
         proxy.retired_at = None
         revived += 1
 
@@ -431,15 +441,14 @@ def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
 
 def breaker_open(session: Session) -> tuple[bool, str]:
     """Should a run refuse to start?"""
-    # In service only. Counting retired rows here means "every configured proxy is failing"
-    # can never be true while a single leftover sits at `unknown` for ever.
-    total = session.scalar(select(func.count(Proxy.id)).where(IN_SERVICE)) or 0
+    # In use only. Counting retired rows here means "every configured proxy is failing" can
+    # never be true while a single leftover sits at `unknown` for ever — and counting a saved
+    # spare would let one healthy exit nobody dials through hide a total outage (`IN_USE`).
+    total = session.scalar(select(func.count(Proxy.id)).where(IN_USE)) or 0
     if not total:
         return False, ""
 
-    dead = (
-        session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "dead", IN_SERVICE)) or 0
-    )
+    dead = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "dead", IN_USE)) or 0
     if dead == total:
         return True, f"every configured proxy ({total}) is failing"
 
@@ -449,8 +458,7 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     # are spent. Warn rather than block — the operator may have just imported and not yet
     # unlocked — but never let silence read as consent.
     unproven = (
-        session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "unknown", IN_SERVICE))
-        or 0
+        session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "unknown", IN_USE)) or 0
     )
     if unproven and unproven + dead == total:
         return False, (
@@ -461,7 +469,7 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     stale = (
         session.scalar(
             select(func.count(Proxy.id)).where(
-                IN_SERVICE,
+                IN_USE,
                 or_(
                     Proxy.last_check_at.is_(None),
                     Proxy.last_check_at < utcnow() - timedelta(days=1),
@@ -477,29 +485,33 @@ def breaker_open(session: Session) -> tuple[bool, str]:
 
 def summary(session: Session) -> list[dict]:
     """Host and port only. The credentials exist; they are never displayed (**I7**)."""
-    rows = []
     # Retired rows are kept, not shown: 157 leftovers at `unknown` for ever is not a list of
     # your exits, it is the thing that made this list unreadable.
-    for proxy in session.scalars(select(Proxy).where(IN_SERVICE).order_by(Proxy.host)):
-        accounts = (
-            session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0
-        )
-        rows.append(
-            {
-                "id": proxy.id,
-                "kind": proxy.kind,
-                "host": proxy.host,
-                "port": proxy.port,
-                "has_credentials": bool(proxy.username or proxy.password_enc),
-                "health": proxy.health,
-                "last_code": proxy.last_code,
-                "last_detail": proxy.last_detail,
-                "fail_count": proxy.fail_count,
-                "last_check_at": proxy.last_check_at,
-                "accounts": accounts,
-            }
-        )
-    return rows
+    return [
+        describe(session, proxy)
+        for proxy in session.scalars(select(Proxy).where(IN_SERVICE).order_by(Proxy.host))
+    ]
+
+
+def describe(session: Session, proxy: Proxy) -> dict:
+    """One row of :func:`summary` — what the list, and an answer about one exit, show."""
+    accounts = (
+        session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0
+    )
+    return {
+        "id": proxy.id,
+        "kind": proxy.kind,
+        "host": proxy.host,
+        "port": proxy.port,
+        "has_credentials": bool(proxy.username or proxy.password_enc),
+        "health": proxy.health,
+        "last_code": proxy.last_code,
+        "last_detail": proxy.last_detail,
+        "fail_count": proxy.fail_count,
+        "last_check_at": proxy.last_check_at,
+        "accounts": accounts,
+        "saved": proxy.saved_at is not None,
+    }
 
 
 def decrypt_password(proxy: Proxy) -> str | None:
@@ -742,36 +754,74 @@ def parse_line(line: str, *, kind: str = "socks5") -> ProxyValue:
         raise ValidationError(
             f"An exit is host:port, or host:port:username:password. {line.strip()!r} is neither."
         )
-    host, raw_port = parts[0], parts[1]
+    return typed_exit(
+        kind=kind,
+        host=parts[0],
+        port=parts[1],
+        username=parts[2] if len(parts) == 4 else None,
+        password=parts[3] if len(parts) == 4 else None,
+    )
+
+
+def typed_exit(
+    *,
+    kind: str,
+    host: str,
+    port: int | str,
+    username: str | None = None,
+    password: str | None = None,
+) -> ProxyValue:
+    """One exit from its parts — a pasted line's pieces, or the *Add a proxy* form's boxes.
+
+    One set of rules whichever way it arrived. The Proxy tab asks box by box rather than for a
+    line because a password may hold a colon, and a line cannot say where it ends.
+    """
+    from ..domain.errors import ValidationError
+
+    if kind not in LINE_KINDS:
+        raise ValidationError(
+            f"{kind!r} is not a transport this app can dial ({', '.join(LINE_KINDS)})."
+        )
+    host = str(host or "").strip()
+    if not host or any(ch.isspace() or ch in ":/@" for ch in host):
+        raise ValidationError(
+            f"{host!r} is not a host. Give the name or the address alone — no scheme, no port, "
+            "no credentials."
+        )
+    raw_port = str(port).strip()
     try:
-        port = int(raw_port)
+        number = int(raw_port)
     except ValueError:
         raise ValidationError(f"{raw_port!r} is not a port number.") from None
-    if not 1 <= port <= 65535:
-        raise ValidationError(f"{port} is not a port number.")
+    if not 1 <= number <= 65535:
+        raise ValidationError(f"{number} is not a port number.")
 
-    username = parts[2] if len(parts) == 4 and parts[2] else None
-    password = parts[3] if len(parts) == 4 and parts[3] else None
+    username = str(username or "").strip() or None
+    password = str(password or "").strip() or None
     if (username is None) != (password is None):
         raise ValidationError("Give a username *and* a password, or neither.")
-    return ProxyValue(kind=kind, host=host, port=port, username=username, password=password)
+    return ProxyValue(kind=kind, host=host, port=number, username=username, password=password)
 
 
 def assign_to_account(
-    session: Session, account: Account, proxy: ProxyValue | None, *, actor: str
+    session: Session, account: Account, proxy: ProxyValue | Proxy | None, *, actor: str
 ) -> Proxy | None:
     """Point one account at one exit — or at none — and say so in the audit trail.
 
-    ``None`` clears it, which is a real thing to want (an exit that no longer exists is worse
-    than no exit) and a dangerous one: the account is then dialled from this machine's own
-    address, which is not the address Telegram registered it from. The caller warns; this
-    records.
+    A value is a line the operator typed; a row is a saved exit they picked by name
+    (:func:`saved_exit`). ``None`` clears it, which is a real thing to want (an exit that no
+    longer exists is worse than no exit) and a dangerous one: the account is then dialled from
+    this machine's own address, which is not the address Telegram registered it from. The
+    caller warns; this records.
 
     Never writes over the exit *row* — `get_or_create` makes a new configuration when the
     credential differs, so other accounts still on the old one are untouched.
     """
     before = account.proxy_id
-    row = get_or_create(session, proxy) if proxy is not None else None
+    if isinstance(proxy, Proxy):
+        row = proxy
+    else:
+        row = get_or_create(session, proxy) if proxy is not None else None
     account.proxy_id = row.id if row is not None else None
     account.updated_at = utcnow()
 
@@ -795,4 +845,135 @@ def assign_to_account(
         phone=account.phone,
         proxy_id=row.id if row is not None else None,
     )
+    return row
+
+
+# --------------------------------------------------------------------------
+# Saved exits — *Connects → Proxy*
+#
+# Asked for by the operator on 2026-10-07: an exit a provider handed over, typed in box by box,
+# tested, and kept for imported accounts. A saved exit is a pool entry, not a connection: it is
+# offered by name in *Change proxy*, checked every hour like any other, and never retired for
+# carrying nothing. The operator's own connected accounts are untouched by any of it — they
+# connect from this machine's own address, as they always have.
+# --------------------------------------------------------------------------
+
+
+def try_exit(value: ProxyValue) -> ProxyProbe:
+    """Dial Telegram through an exit nobody has saved yet — the *Test* button.
+
+    Pure network, like the import preview's probe: nothing is written, so it can be pressed as
+    often as the operator likes. Dialled the way the app would dial it (`resolved_value`), or a
+    pass here would say nothing about the exit an account is then given.
+    """
+    return probe(resolved_value(value))
+
+
+def save(session: Session, value: ProxyValue, *, actor: str) -> Proxy:
+    """Test an exit the operator typed, and keep it for imported accounts.
+
+    **Tested before it is kept, and refused if Telegram cannot be reached through it.** A saved
+    exit is one the operator will later hand to accounts without looking again, and an account
+    given a dead exit stops signing in for a reason nobody sees. The verdict is written onto the
+    row, so it arrives on the list already checked rather than `unknown`.
+
+    The identity is the exit's own (`get_or_create`), so saving one that already exists — an
+    import's, or one retired long ago — marks that row rather than making a second, and saving
+    the same exit twice re-tests it and changes nothing else.
+    """
+    from ..domain.errors import LockedError, ValidationError
+    from . import audit
+
+    # Said before the dial rather than after it: sealing the password needs the vault, and six
+    # seconds of waiting should not end in "unlock first".
+    if value.password and not secret_box.unlocked:
+        raise LockedError("The vault is locked. Unlock it before saving a proxy with a password.")
+
+    result = try_exit(value)
+    if not result.ok:
+        raise ValidationError(f"Not saved: {result.detail}.")
+
+    row = get_or_create(session, value)
+    first_time = row.saved_at is None
+    if first_time:
+        row.saved_at = utcnow()
+    _apply(session, row, result)
+    if first_time:
+        audit.record(
+            session,
+            action="proxy.saved",
+            actor=actor,
+            entity_type="proxy",
+            entity_id=str(row.id),
+            after={
+                "kind": row.kind,
+                "host": row.host,
+                "port": row.port,
+                "has_credentials": bool(row.username or row.password_enc),
+            },
+        )
+    log.info("proxies.saved", proxy_id=row.id, host=row.host, port=row.port, again=not first_time)
+    return row
+
+
+def saved_exit(session: Session, proxy_id: int) -> Proxy:
+    """One of the saved exits, as *Change proxy* offers them — or a refusal that says why not.
+
+    Only a saved one: the dialog offers that list and nothing else, and an id is not a way to
+    reach past it to an exit nobody chose to keep.
+    """
+    from ..domain.errors import ValidationError
+
+    row = session.get(Proxy, proxy_id)
+    if row is None or row.saved_at is None or row.retired_at is not None:
+        raise ValidationError(
+            f"Proxy #{proxy_id} is not one of the saved proxies. Pick one from the list, or "
+            "type the line."
+        )
+    return row
+
+
+def remove(session: Session, proxy_id: int, *, actor: str) -> Proxy:
+    """Take an exit off the list — the *Remove* button beside a saved proxy.
+
+    Refused while an account we hold still dials through it: removing it would not stop those
+    dials, only hide them, so the operator moves them first (*Change proxy*). Otherwise it is
+    retired the way every unused exit is — **not deleted**: the row holds a sealed credential
+    and is named by offers and by history.
+    """
+    from ..domain.errors import ConflictError, NotFoundError
+    from . import audit
+
+    row = session.get(Proxy, proxy_id)
+    if row is None or row.retired_at is not None:
+        raise NotFoundError(f"There is no proxy #{proxy_id} on the list.")
+    holding = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.proxy_id == row.id, Account.deleted_at.is_(None)
+            )
+        )
+        or 0
+    )
+    if holding:
+        one = holding == 1
+        raise ConflictError(
+            f"{holding} account{'' if one else 's'} still dial{'s' if one else ''} through "
+            f"{row.host}:{row.port}. Move {'it' if one else 'them'} to another proxy first "
+            "(Change proxy), then remove it."
+        )
+
+    was_saved = row.saved_at is not None
+    row.saved_at = None
+    row.retired_at = utcnow()
+    audit.record(
+        session,
+        action="proxy.removed",
+        actor=actor,
+        entity_type="proxy",
+        entity_id=str(row.id),
+        before={"saved": was_saved},
+        after={"host": row.host, "port": row.port, "retired": True},
+    )
+    log.info("proxies.removed", proxy_id=row.id, host=row.host, port=row.port)
     return row

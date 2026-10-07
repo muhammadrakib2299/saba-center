@@ -2,8 +2,9 @@
 REM Start TG Sell Automations on any Windows machine, including one that has never run it.
 REM
 REM run.cmd is the engine and it is right about everything it owns: it matches the virtualenv
-REM to requirements.txt, rebuilds the interface when the source has moved past the build, and
-REM serves. What it cannot do is establish that Python and Node are on this machine at all.
+REM to requirements.txt and the interface's packages to their lockfile, rebuilds the interface
+REM when the source has moved past the build, and serves -- and serving brings the database up
+REM to date first. What it cannot do is establish that Python and Node are on this machine at all.
 REM This file is the front door that does.
 REM
 REM The first version of it asked PATH and nothing else -- `python`, `py`, `python3` -- and read
@@ -125,9 +126,10 @@ if errorlevel 1 goto :pip_failed
 echo.
 
 :ready
-REM Everything from here is run.cmd's: matching the virtualenv to requirements.txt, building the
-REM interface when the source has moved past it, opening the browser and serving. None of it is
-REM repeated here -- preflight is where those questions are answered, on every start.
+REM Everything from here is run.cmd's: matching the virtualenv to requirements.txt and
+REM node_modules to package-lock.json, building the interface when the source has moved past it,
+REM opening the browser and serving. None of it is repeated here -- preflight is where those
+REM questions are answered, on every start.
 REM
 REM Called by full path, not by bare name. cmd normally searches the current directory before
 REM PATH, which is why `call run.cmd` reads as though it would work -- but that search is off

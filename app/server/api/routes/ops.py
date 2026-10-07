@@ -18,7 +18,16 @@ from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission, still_signed_in
-from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
+from ..schemas import (
+    AuditOut,
+    NoticeOut,
+    OnboardingOut,
+    Page,
+    ProxyHealthOut,
+    ProxyIn,
+    ProxyTestOut,
+    TaskOut,
+)
 
 router = APIRouter(tags=["ops"])
 
@@ -61,6 +70,55 @@ def check_proxies(
     proxies.check_all(session)
     session.flush()
     return [ProxyHealthOut(**row) for row in proxies.summary(session)]
+
+
+@router.post(
+    "/proxies/test",
+    response_model=ProxyTestOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def test_proxy(payload: ProxyIn, _: str = Depends(require_operator)) -> ProxyTestOut:
+    """Dial Telegram through an exit the operator typed, before it is saved. Writes nothing.
+
+    A failed dial is still an answer — 200 with `ok: false` and the reason — because the
+    operator asked a question and this is what the exit said.
+    """
+    result = proxies.try_exit(proxies.typed_exit(**payload.model_dump()))
+    return ProxyTestOut(ok=result.ok, code=result.code, detail=result.detail, ms=result.ms)
+
+
+@router.post(
+    "/proxies",
+    response_model=ProxyHealthOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def save_proxy(
+    payload: ProxyIn,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ProxyHealthOut:
+    """Test an exit and keep it for imported accounts (*Connects → Proxy*). One Telegram can
+    not be reached through is refused with what the exit answered, and nothing is kept."""
+    row = proxies.save(session, proxies.typed_exit(**payload.model_dump()), actor=actor)
+    session.flush()
+    return ProxyHealthOut(**proxies.describe(session, row))
+
+
+@router.delete(
+    "/proxies/{proxy_id}",
+    response_model=ProxyHealthOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def remove_proxy(
+    proxy_id: int,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ProxyHealthOut:
+    """Take an exit off the list: retired, not deleted. 409 while an account still dials
+    through it — removing it would hide those dials, not stop them."""
+    row = proxies.remove(session, proxy_id, actor=actor)
+    session.flush()
+    return ProxyHealthOut(**proxies.describe(session, row))
 
 
 @router.get("/reports/dashboard", response_model=dict)

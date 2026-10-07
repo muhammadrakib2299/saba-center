@@ -116,7 +116,10 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // "Profile" described a person; this page is a list of connected Telegram accounts and
       // always was. `Icon.Phone` over `Icon.Profile` for the same reason — the avatar glyph
       // said "your account here", when the page is about several accounts elsewhere.
-      { to: "/profile", label: "Telegram accounts", icon: Icon.Phone, key: "u" },
+      // **Connects** since 2026-10-07 (todo.md §5), at the operator's request: two tabs, the
+      // Telegram accounts and the proxies imported accounts dial through. The address stays
+      // `/profile`, so every link, notice and bookmark to it still lands.
+      { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
       // Who can sign in, and how they are grouped. They had a group of their own for a day;
       // the operator put them here, between the accounts the app sells from and the
       // settings. Drawn only for someone who may read them — a member sees no such rows
@@ -379,8 +382,16 @@ function Shell() {
         label: "Connect a Telegram account",
         icon: <Icon.Phone size={14} {...ICON} />,
         group: "Actions",
-        keywords: "seller login profile settings",
+        keywords: "seller login profile settings connects",
         run: () => navigate("/profile?connect=1"),
+      },
+      {
+        id: "proxy",
+        label: "Add a proxy",
+        icon: <Icon.Globe size={14} {...ICON} />,
+        group: "Actions",
+        keywords: "proxy exit socks5 http connects",
+        run: () => navigate("/profile?tab=proxy"),
       },
       {
         id: "import",

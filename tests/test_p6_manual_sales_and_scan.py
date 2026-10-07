@@ -172,7 +172,12 @@ def test_an_import_queues_a_verification_per_account_and_one_exit_check(
     # A password *stands* on B, so the reset the parked number now queues on its own (D84)
     # answers "wait, seven days" the way Telegram does — and not the fake's "ok" for an
     # account with no password at all, which put B straight back into stock mid-test.
-    gateway.set_account(PHONE_B, outcome=VerifyOutcome.NEEDS_2FA, cloud_password=True)
+    #
+    # B signs in and Telegram says a password stands — `ALIVE` with `has_cloud_password`, the
+    # shape D84 says real accounts take. It was scripted as `NEEDS_2FA`, which the real adapter
+    # never produced until todo.md §2a; it now means the session stopped *at* the password
+    # step, where no reset can be asked for (`test_telegram_is_read_for_what_it_said`).
+    gateway.set_account(PHONE_B, outcome=VerifyOutcome.ALIVE, cloud_password=True)
     while run_once():
         pass
 
@@ -229,7 +234,15 @@ def test_rescan_endpoint(gateway: FakeGateway, client: TestClient, tmp_path: Pat
     # sessions a re-scan found saved at the cloud-password wall — and this assertion still
     # described the answer from before, so it failed on every full run from then on (§256).
     # `undialable` joined it with §258: the rows left out because nothing can dial them.
-    assert body == {"verify_queued": 1, "proxy_check": 1, "wall_named": 0, "undialable": 0}
+    # `twofa_waiting` with todo.md §3: the rows left in 2FA Waiting, undialled, for a password
+    # nobody here holds.
+    assert body == {
+        "verify_queued": 1,
+        "proxy_check": 1,
+        "wall_named": 0,
+        "undialable": 0,
+        "twofa_waiting": 0,
+    }
 
 
 # ------------------------------------------------------------ login codes

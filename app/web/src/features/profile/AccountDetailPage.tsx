@@ -205,7 +205,7 @@ export function AccountDetailPage() {
             icon={<Icon.Phone size={16} {...ICON} />}
             action={
               <Button size="sm" variant="primary" onClick={() => navigate("/profile")}>
-                Back to Telegram accounts
+                Back to Connects
               </Button>
             }
           />
@@ -224,7 +224,7 @@ export function AccountDetailPage() {
         subtitle={
           <button className="press inline-flex items-center gap-1 hover:text-ink" onClick={() => navigate("/profile")}>
             <Icon.ChevronLeft size={11} {...ICON} />
-            Telegram accounts
+            Connects
             <span className="mx-1 text-faint">›</span>
             <span className="text-muted">{name}</span>
           </button>

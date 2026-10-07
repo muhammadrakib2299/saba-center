@@ -38,6 +38,7 @@ from ..infra.telegram import (
     VerifyResult,
     get_gateway,
 )
+from ..infra.telegram.gateway import FloodWait, SessionEnded
 from ..infra.vault import Vault, atomic_write_bytes
 from . import app_settings, audit, inventory, possession
 
@@ -327,12 +328,19 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         try:
             client = await gateway.account_session(credential)  # bounded connect, above
             result = await asyncio.wait_for(client.whoami(), timeout=timeout)
-            # Only for an account that actually answered. Taking the picture is the cheap
-            # part of a connection that has already been paid for, and it is the only moment
-            # the account is open: an operator otherwise has to sign in by hand to see whose
-            # face is on the number they are about to sell.
-            if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
-                snapshot = await asyncio.wait_for(client.snapshot(), timeout=timeout)
+            # Only for an account that actually answered — signed in. A session stopped at the
+            # password step answers `NEEDS_2FA` and can be asked nothing else, so it is not.
+            # Taking the picture is the cheap part of a connection that has already been paid
+            # for, and it is the only moment the account is open: an operator otherwise has to
+            # sign in by hand to see whose face is on the number they are about to sell.
+            if result.outcome is VerifyOutcome.ALIVE:
+                # A picture, never a verdict (todo.md §2c). A slow one used to throw away the
+                # *alive* this dial had just proved, and the session was dialled a second time
+                # to prove it again — one more connection on a key Telegram is watching.
+                try:
+                    snapshot = await asyncio.wait_for(client.snapshot(), timeout=timeout)
+                except Exception as exc:
+                    log.info("verify.snapshot_unreadable", phone=phone, detail=str(exc)[:120])
                 # And the number that decides whether the sale can complete at all.
                 #
                 # A buyer refuses to credit an account it cannot take sole possession of —
@@ -363,10 +371,21 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                     )
                 except Exception as exc:  # a fact, never a verdict
                     log.info("verify.password_unreadable", phone=phone, detail=str(exc)[:120])
+        except FloodWait as exc:
+            # Telegram's own wait, met while connecting. Not the exit's fault, and not worth a
+            # second dial now — that would only spend another connection inside the wait.
+            # The figure goes on the report; the retry below is skipped for it.
+            result = VerifyResult(
+                VerifyOutcome.UNREACHABLE, detail=exc.message, retry_after_s=exc.retry_after_s
+            )
+        except SessionEnded as exc:
+            # Telegram revoked the key while we connected (AUTH_KEY_DUPLICATED). Its answer,
+            # final: dialling again cannot change it.
+            result = VerifyResult(VerifyOutcome.DEAD, detail=exc.message)
         except TimeoutError:
-            # Same correction as the connect path: this timeout covers `whoami` and
-            # `snapshot`, both of which happen *after* the exit has already carried a
-            # connection. Blaming the exit here was never justified by anything.
+            # Same correction as the connect path: this timeout covers `whoami`, which happens
+            # *after* the exit has already carried a connection. Blaming the exit here was
+            # never justified by anything.
             result = VerifyResult(
                 VerifyOutcome.UNREACHABLE,
                 detail=f"Telegram did not answer within {timeout}s after the exit connected",
@@ -377,7 +396,8 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             if client is not None:
                 await client.close()
 
-        if result.outcome is not VerifyOutcome.UNREACHABLE:
+        # A hang is retried once; a wait Telegram named is not (todo.md §2b).
+        if result.outcome is not VerifyOutcome.UNREACHABLE or result.retry_after_s:
             break
         if attempt < UNREACHABLE_RETRIES:
             log.info("verify.retrying", phone=phone, after=result.detail[:120])
@@ -448,14 +468,24 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         # here holds would land `sellable` — never `locked_2fa` — because `cloud_password_gap`
         # excludes `twofa_wall`: it would never reach 2FA Waiting, never start a reset, and a
         # buyer would refuse it mid-sale for the password. Telegram is the authority here,
-        # exactly as it is for `twofa_present` immediately above. A genuine wall session verifies
-        # `dead` and never reaches this branch, so real walls are untouched.
-        if account.twofa_wall and result.outcome in (
-            VerifyOutcome.ALIVE,
-            VerifyOutcome.NEEDS_2FA,
-        ):
+        # exactly as it is for `twofa_present` immediately above.
+        if account.twofa_wall and result.outcome is VerifyOutcome.ALIVE:
             account.twofa_wall = False
             log.info("verify.wall_cleared_alive", phone=phone)
+
+        # …and a session Telegram says stopped **at** the password step is the wall itself,
+        # unless the password is here (todo.md §2a). It used to verify `dead` — Telethon's 401
+        # collapse — so it never reached this point. Now it reaches 2FA Waiting (`NEEDS_2FA` maps
+        # to `locked_2fa`), and with nobody holding the password it is marked a wall: Telegram's
+        # seven-day reset needs a signed-in session, so `queue_reset` must not ask for one it
+        # cannot grant. With the password held it is no wall, and no reset is owed either.
+        if (
+            result.outcome is VerifyOutcome.NEEDS_2FA
+            and account.twofa_password_enc is None
+            and not account.twofa_wall
+        ):
+            account.twofa_wall = True
+            log.info("verify.stopped_at_password_step", phone=phone)
 
         # A held account that proves alive stays held: holding is a decision, not a state
         # the network gets to overrule.
@@ -579,7 +609,11 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if parked:
             from . import cloud_password as cloud_password_service
 
-            cloud_password_service.found_at_verification(session, account, actor=owner)
+            if result.outcome is VerifyOutcome.NEEDS_2FA:
+                # Stopped at the step itself: no reset to start (above), so a note of its own.
+                cloud_password_service.stopped_at_password_step(session, account, actor=owner)
+            else:
+                cloud_password_service.found_at_verification(session, account, actor=owner)
         log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail)
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail

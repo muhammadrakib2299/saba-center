@@ -141,8 +141,8 @@ carries a phone: it can be matched against the ledger before anything is called 
 `id` · `kind` (`socks5`/`socks4`/`http`, from the sidecar's numeric type — **C4**) · `host` ·
 `port` · `username` · `password_enc` · `rdns` · `health` (`unknown`/`ok`/`degraded`/`dead`) ·
 `last_check_at` · `fail_count` · `success_count` · `last_code` · `last_detail` ·
-`credential_fingerprint` · `retired_at`. Unique `uq_proxy_identity_v2 (kind, host, port,
-username, credential_fingerprint)`.
+`credential_fingerprint` · `retired_at` · `saved_at`. Unique `uq_proxy_identity_v2 (kind, host,
+port, username, credential_fingerprint)`.
 
 **`retired_at` is "out of service", never "deleted".** Custody and admission are separate
 (**D41**), so a number Telegram refuses leaves inventory and leaves its exit row behind.
@@ -159,6 +159,15 @@ itself stays, because it holds a sealed credential and is named by offers and by
 `services.proxies.retire_unused` maintains it, and runs in **its own transaction before** each
 sweep — a write inside the sweep would hold SQLite's write lock across every dial, which is
 §96 (*database is locked*) exactly.
+
+**`saved_at` is an exit the operator kept for later** (2026-10-07, *Connects → Proxy*): typed
+in, tested, saved, and offered by name in *Change proxy*. It may carry no account at all —
+waiting for one is the point — so `retire_unused` never retires it; the hourly sweep still
+checks it. While it carries nothing it is a spare, and a spare is left out of what the
+breaker and the exit notices judge (`services.proxies.IN_USE`): a healthy one must not hide
+a total outage of the exits in use, and a dead one is a red row, not an alarm. Removing it
+is refused while an account we hold dials through it; otherwise it is retired like any
+other.
 
 **The fingerprint is the identity, and it had to be.** Until 2026-08-27 a proxy row was
 `(kind, host, port, username)` — the password deliberately excluded, on the assumption that

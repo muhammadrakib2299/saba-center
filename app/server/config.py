@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     port: int = 8765
     """Refuse to bind anywhere but loopback unless explicitly overridden."""
 
+    open_browser: bool = True
+    """Let ``serve --open`` (what ``run.cmd`` passes) open the app in the operator's browser.
+
+    One tab per start, in the browser that is already the operator's — the app never starts a
+    browser of its own and never closes this one (todo.md §1: importing and verifying four
+    accounts started no process at all). Off is for whoever keeps a tab open and would rather
+    each ``start.bat`` did not add another."""
+
     worker_enabled: bool = True
     """Run the durable worker inside this process. Only the suite turns it off.
 

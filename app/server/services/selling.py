@@ -1416,7 +1416,10 @@ async def run_offers(
             seller = next((s for s in candidates if s.id not in busy), None)
         if seller is None:
             raise ConflictError(
-                "No connected Telegram account to sell through. Connect one in Profile first."
+                (
+                    "No connected Telegram account to sell through. Connect one on Connects → "
+                    "Telegram Accounts first."
+                )
                 if not seller_phone
                 else f"{seller_phone} is not a connected, active account able to sell.",
                 code="run.no_seller",

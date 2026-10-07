@@ -118,12 +118,23 @@ async def check_one(phone: str, *, snapshot: bool = False, actor: str = "schedul
                     row.username = result.identity.username
             if snapshot_result is not None:
                 _store_snapshot(row, snapshot_result)
-        elif result.outcome in (VerifyOutcome.DEAD, VerifyOutcome.BANNED):
+        elif result.outcome in (
+            VerifyOutcome.DEAD,
+            VerifyOutcome.BANNED,
+            VerifyOutcome.NEEDS_2FA,
+        ):
             # The auth key is gone — the account genuinely is no longer connected. This is the
             # state the page needs to surface honestly, rather than reading "connected" until
-            # a price pull fails hours later.
+            # a price pull fails hours later. A session Telegram stopped at the password step is
+            # not connected either; it used to arrive here as *dead* (todo.md §2a), and now says
+            # what the operator has to do.
             row.authorized = False
-            row.last_error = "Signed out at Telegram's end — reconnect this account to use it."
+            row.last_error = (
+                "Telegram is asking this account for its cloud password — reconnect it and "
+                "enter the password."
+                if result.outcome is VerifyOutcome.NEEDS_2FA
+                else "Signed out at Telegram's end — reconnect this account to use it."
+            )
             audit.record(
                 session,
                 action="seller.deauthorized",
@@ -158,7 +169,7 @@ async def sweep(*, actor: str = "scheduler") -> dict:
         outcome = await check_one(phone, actor=actor)
         if outcome == "alive":
             updated += 1
-        elif outcome in ("dead", "banned", "unreachable", "gone"):
+        elif outcome in ("dead", "banned", "needs_2fa", "unreachable", "gone"):
             failed += 1
 
     with session_scope() as session:

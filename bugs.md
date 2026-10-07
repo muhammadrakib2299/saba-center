@@ -248,6 +248,12 @@ so only `package-lock.json` changes.
 **After.** `npm audit`: *found 0 vulnerabilities*. The lockfile changed by exactly three lines —
 the version, the tarball and the integrity of `source-map-js` — and `npm ci` installs from it.
 
+**And reaching other machines** (found at the close-out, `todo.md` §6). `run.cmd` installed
+`node_modules` only when it was absent, so this fix would have reached no machine that had
+installed once already. `preflight modules` now compares `node_modules` with the lockfile package
+by package and `run.cmd` installs when they differ, before it decides whether to build
+([tests/test_a_pull_that_moves_a_web_package_installs_it.py](tests/test_a_pull_that_moves_a_web_package_installs_it.py)).
+
 ## 8. npm 11.19+ silently skips esbuild's install script — Low
 
 **What you see.**
@@ -364,7 +370,7 @@ Things the first run printed that look wrong and are not, so nobody spends time 
   `uvicorn.run` did, and `serving.run` still does — so it exits 0 and `run.cmd` does not show its
   *"another instance is already running"* message.
 - `[-]` **`app/package-lock.json`** (untracked, 82 bytes, empty) was made by an `npm` command run
-  in `app/`, which has no `package.json`. Safe to delete; not committed. `main`'s latest commit
+  in `app/`, which has no `package.json`. Not committed; deleted at the close-out. `main`'s latest commit
   (`aa2e7b3`, *update*) committed the same kind of empty stub at the root, `package-lock.json`;
   it does nothing, and `dev` does not have it.
 
@@ -376,7 +382,12 @@ Things the first run printed that look wrong and are not, so nobody spends time 
   **2,245 passed, 5 skipped, 1 failed** — the failure is §11. (The runner process was ended from
   outside during its last group — exit 1, no traceback, no summary — so those 29 files were run
   again on their own: 260 passed.)
-- **After** — the whole suite on the fixed tree: *running*.
+- **After** — the whole suite on `3aae27f` (every fix but §10 and §11): **2,285 passed, 5
+  skipped, 1 failed** — the baseline's 2,245 plus the 40 new tests, and the one failure is §11's
+  stale test, fixed in the commit after (its file then ran 26 of 26). §10's route change was
+  covered by every test file that exercises first-run setup (27 + 25 passed).
 - **New tests** — 45 across five files, each watched fail with its own fix taken back out and
   pass with it in; the existing test files nearest every change were run after each fix.
-- **CI** — runs on the push of this branch: *pending*.
+- **CI** — green on the pushed branch, every job (secret scan, server on Python 3.12 and 3.14,
+  web build), for both `a950c59` and `d286e53` — the first green run since `main` went red on
+  2026-10-04.

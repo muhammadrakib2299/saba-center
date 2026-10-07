@@ -524,6 +524,12 @@ def rebuilt_sidecar(phone: str, credentials: tuple[int, str]) -> dict:
 #: construction (§240).
 WALL_NOTE = "saved at the cloud-password wall — the registrator never signed in"
 
+#: What the row says about a pair whose registrator marked a password and did not hand it over:
+#: where it went, and that nothing dialled it to put it there (todo.md §3).
+PROTECTED_NOTE = (
+    "a cloud password is set and the registrator did not hand it over — in 2FA Waiting, not dialled"
+)
+
 
 def _note_reimport(notes: str | None) -> str:
     """The note line a re-imported row carries, replacing the previous re-import line.
@@ -575,6 +581,22 @@ def _sidecar_twofa(sidecar: Sidecar) -> str | None:
     if sidecar.twofa_protected:
         return "protected"
     return None
+
+
+def _waits_for_a_password(sidecar: Sidecar) -> bool:
+    """Does this pair go straight to 2FA Waiting — a password stands, and it is not here?
+
+    The registrator's own word, read at import: a password it did not hand over
+    (``twofa_protected``), or a session it saved at the password wall and never signed in
+    (``twofa_wall``). The operator's rule (2026-10-07, todo.md §3): such a number waits in 2FA
+    Waiting from the moment it lands, **with no health check** — the dial could only spend a
+    connection on it, and until §2a it filed every wall session *dead*. The hourly 2FA sweep
+    starts Telegram's reset for the password that stands, as it always has; a wall is never
+    asked for one, since a reset needs a signed-in session.
+
+    A pair that **carries** its password is not this: it is verified and sold as before.
+    """
+    return _sidecar_twofa(sidecar) in ("wall", "protected")
 
 
 def _preview_one(
@@ -700,10 +722,14 @@ def _preview_one(
             ),
         )
     elif sidecar.twofa_wall:
-        # Imported all the same — the delivery is taken into custody whole (**B1**) and
-        # Telegram still decides (**D41**) — but said here, before the copy, so 23 rows filed
-        # as *dead* an hour later are not the first the operator hears of it.
-        status, detail = "new", f"{WALL_NOTE}; Telegram will refuse it, and the row will say why"
+        # Imported all the same — the delivery is taken into custody whole (**B1**) — and said
+        # here, before the copy. It used to be dialled and filed *dead* an hour later (23 rows in
+        # one import); since todo.md §3 it lands in 2FA Waiting without a dial.
+        status, detail = (
+            "new",
+            f"{WALL_NOTE}; it goes straight to 2FA Waiting, not dialled — only its password "
+            "can open it",
+        )
     else:
         status, detail = "new", "ready to import"
     return (
@@ -847,9 +873,19 @@ def schedule_scan(
     # operator's other machine that was 27 rows and 81 failed attempts, three each, nothing filed.
     undialable = sum(1 for account in accounts if not account.dialable)
     queued = 0
+    #: In 2FA Waiting for a password nobody here holds — not dialled (todo.md §3). The health
+    #: check could only spend a connection on them; the 2FA sweep's reset dials when there is
+    #: something to ask, and a wall is never asked.
+    twofa_waiting = 0
     if verify:
         for account in accounts:
             if not account.dialable:
+                continue
+            if (
+                account.availability is Availability.LOCKED_2FA
+                and account.twofa_password_enc is None
+            ):
+                twofa_waiting += 1
                 continue
             # The first scan is idempotent per account, so a retried import task cannot
             # queue the same proof twice. A deliberate re-scan gets fresh tasks.
@@ -896,6 +932,7 @@ def schedule_scan(
             "scan_conversations": scan_conversations,
             "wall_named": wall_named,
             "undialable": undialable,
+            "twofa_waiting": twofa_waiting,
         },
     )
     return {
@@ -903,6 +940,7 @@ def schedule_scan(
         "proxy_check": exits,
         "wall_named": wall_named,
         "undialable": undialable,
+        "twofa_waiting": twofa_waiting,
     }
 
 
@@ -1004,6 +1042,12 @@ def scan_status(session: Session, import_id: int) -> dict:
         elif account.verify_result:
             checked += 1
             outcomes[_scan_bucket(account)] += 1
+        elif _scan_bucket(account) == "needs_2fa":
+            # In 2FA Waiting since the import, on the registrator's word, and never dialled
+            # (todo.md §3). Not waiting for a dial: its place is decided, so it is counted
+            # where it is — *cloud password* — and the scan can finish.
+            checked += 1
+            outcomes["needs_2fa"] += 1
         else:
             # Finished without a verdict (a task that went DEAD), or never asked.
             outcomes["pending"] += 1
@@ -1768,7 +1812,13 @@ class Importer:
             last_name=sidecar.last_name,
             username=sidecar.username,
             liveness=Liveness.UNKNOWN,
-            availability=Availability.UNVERIFIED,
+            # Straight to 2FA Waiting when the file says a password stands that is not here
+            # (todo.md §3); `schedule_scan` then leaves it undialled.
+            availability=(
+                Availability.LOCKED_2FA
+                if _waits_for_a_password(sidecar)
+                else Availability.UNVERIFIED
+            ),
             country_iso=country.iso,
             country_source=country.source,
             dial_code=country.dial_code,
@@ -1796,6 +1846,8 @@ class Importer:
             # The first line on the row, in the shape every later line uses, so that when
             # Telegram's refusal is appended under it the operator reads *why* before *what*.
             account.notes = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {WALL_NOTE}"
+        elif _waits_for_a_password(sidecar):
+            account.notes = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {PROTECTED_NOTE}"
         session.add(account)
         session.flush()
 
@@ -1803,7 +1855,7 @@ class Importer:
             session,
             account_id=account.id,
             kind=AccountEventKind.IMPORTED,
-            to_state=Availability.UNVERIFIED.value,
+            to_state=account.availability.value,
             actor="importer",
             detail={
                 "import_id": import_id,
@@ -1873,9 +1925,12 @@ class Importer:
         account.reg_provider = sidecar.reg_provider or None
         account.register_time = register_time
 
-        # A fresh session: nothing the old one proved is known any more.
+        # A fresh session: nothing the old one proved is known any more — and a password this
+        # pair's file says stands, without carrying it, puts it straight in 2FA Waiting (§3).
         account.liveness = Liveness.UNKNOWN
-        account.availability = Availability.UNVERIFIED
+        account.availability = (
+            Availability.LOCKED_2FA if _waits_for_a_password(sidecar) else Availability.UNVERIFIED
+        )
         account.last_verified_at = None
         account.verify_result = None
         account.unreachable_since = None
@@ -1897,7 +1952,7 @@ class Importer:
             account_id=account.id,
             kind=AccountEventKind.IMPORTED,
             from_state=previous_availability.value,
-            to_state=Availability.UNVERIFIED.value,
+            to_state=account.availability.value,
             actor="importer",
             detail={
                 "import_id": import_id,

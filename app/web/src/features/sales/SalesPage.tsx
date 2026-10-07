@@ -446,7 +446,7 @@ export function SalesPage() {
       key: "seller",
       header: "Account",
       title:
-        "Which of your own connected accounts sold this — the accounts on the Profile page. The picker above says it for the whole page; this says it per row, which is the only reading that works with All accounts chosen.",
+        "Which of your own connected accounts sold this — the accounts on Connects. The picker above says it for the whole page; this says it per row, which is the only reading that works with All accounts chosen.",
       width: "124px",
       sortable: true,
       filter: "select",

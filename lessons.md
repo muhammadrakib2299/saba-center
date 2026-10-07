@@ -1,0 +1,132 @@
+# lessons — what each fix taught
+
+One section per item in `todo.md`, written when the item is done: what was true, what was
+assumed, and what to do differently next time.
+
+## 1. Chrome cleanup
+
+- **Check the premise before building the fix.** The report asked to replace "continuously
+  spawning Chrome instances, one per account" with headless Chromium. Watching the process tree
+  through a real import and health scan showed the app starts **no process at all**; the 24
+  `chrome.exe` on the machine were **one** Chrome window the operator opened from the taskbar.
+  Building the asked-for per-account browser would have added a heavy dependency to fix nothing,
+  against a deliberate decision (TECHNOLOGY.md: *headless-browser automation — not used*).
+- **One Chrome window is twenty-odd processes.** Renderers per site, GPU, network, utilities,
+  crash handler. In Task Manager that reads as a leak; it is how Chrome is built.
+- **Find the parent before blaming a process.** The useful question about a running `chrome.exe`
+  is who started it — here `explorer.exe`, i.e. a person. A browser the app launched would have
+  had the app's Python as its parent.
+- **`wmic` is gone on this Windows 11 build.** A check written as `wmic … 2>/dev/null | grep …`
+  prints nothing and *looks* like "nothing found". Use PowerShell's `Get-CimInstance` or the
+  Toolhelp32 API, and never hide the error of the tool doing the checking.
+- **Mirror a deletion; do not edit what the other branch deleted.** `main` had already removed
+  `.design-sync/`. Removing the same files on `dev` merges cleanly; fixing them on `dev` instead
+  (the obvious "add a `finally`") would have been a modify/delete conflict for nothing.
+- **For the record, should UI checks come back:** a Playwright script must close its browser in a
+  `finally`. The deleted checks called `browser.close()` only on the success path.
+
+## 2. Dead-status fixes (a–d)
+
+- **Read the library, not its name.** `is_user_authorized()` sounds like a yes/no about the
+  session; in Telethon 1.43 it catches **every** `RPCError` and answers `False`, and `get_me()`
+  quietly returns `None` on any 401. The app's `except SessionPasswordNeededError →` branch could
+  never run — dead code that looked like coverage. Ten minutes in the installed source settled what
+  months of notes ("2,214 of 2,258 rows say *no authorisation*") could only hint at.
+- **Verify a claim in the source before acting on it — including my own.** My first diagnosis said
+  a flood wait could file a live account dead. Reading `connect()` showed it cannot: an authorised
+  session is proven inside `connect()`, and a flood wait comes out as *unreachable*. The real damage
+  was narrower (every 401 → dead) and different (connections left open). Saying "I was wrong"
+  before coding cost a message; coding the wrong fix would have cost the stock.
+- **Test against the real library with only the network stubbed.** Every earlier test ran on the
+  fake gateway, which returns verdicts directly — it cannot exhibit a third-party library's
+  swallowing. A real `TelegramClient` with `_call` replaced reproduced the collapse exactly
+  (16 red), and stays a guard if Telethon changes underneath.
+- **A verdict nothing re-checks must come only from explicit evidence.** *Dead* is never looked
+  at again automatically, so a wrong one is permanent. Only Telegram's own finality
+  (`AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED`, `SESSION_EXPIRED`, `USER_DEACTIVATED`,
+  `AUTH_KEY_DUPLICATED`) may write it; everything uncertain is *unreachable* — retried, cheap to be
+  wrong about.
+- **Close in every failure path, before any retry.** `except BaseException: close(); raise` — not
+  a list of the exceptions someone thought of. The open connection behind a flood wait is exactly
+  the "same key, two places" that makes Telegram revoke a live key.
+- **A retry must respect why it is retrying.** A hang is worth one more try; a flood wait is
+  Telegram saying *when*, and retrying sooner — or from a fresh exit, a new IP — only adds risk.
+- **Making a dormant path real wakes its consumers.** `NEEDS_2FA` had never been produced, so three
+  places had never met it: the wall flag was *cleared* by it, a reset Telegram cannot grant would
+  have been queued, and the connected-account health check fell through and left the account
+  "connected". When an enum value goes live, check every reader of it.
+
+## 3. 2FA handling
+
+- **Do not ask what you were already told.** The registrator's file says when a password stands
+  and was not handed over, or when the session was saved at the password wall. Dialling such a
+  number to find out spent a connection on an answer already in hand — and, before §2a, filed the
+  wall sessions dead (23 of 36 in one import).
+- **Removing a step changes everything that counted it.** The Health scan counted *no task and no
+  verdict* as **pending**: a row parked without a dial would have read "pending" for ever and the
+  scan would never have finished. The re-scan's answer is a documented whole answer (`API.md` plus
+  a test that asserts it entire) and had to change with it. Three UI texts promised the old
+  behaviour — a refusal, the Dead tab — and would have lied the day this shipped.
+- **One tab, two futures.** A password that stands and a wall both wait in 2FA Waiting, but only
+  the first can be freed by Telegram's reset — the wall's session was never signed in to ask. The
+  sweep already knew; the tooltip now says why a wall will not move on its own.
+- **Keep the operator's exception explicit.** "2FA goes straight to Waiting" would have swept up
+  pairs that *carry* their password; the operator said those sell as before, so a guard test
+  holds that line.
+- **A new sentence on a row needs a reader too.** The Inventory note cell shortens every line
+  the app writes (`components/notes.ts`), and `test_a_note_is_read_short.py` holds the list. The
+  two lines added in §2a and §3 were on no list: the import one read as a buyer called *Import*
+  (*"Import: 2FA in the way"*) and the password-step one was clipped mid-word. Both now have a
+  reading and an anchor — found by reading the neighbouring tests, not by any of them failing.
+
+## 5. Connects / Proxy
+
+- **Ask what "saved" means before building the button.** "Connect proxies using user-provided
+  details" could have meant a proxy for the operator's own accounts, a pool, or a list. Three
+  of those touch different code and carry different risk; the operator chose a pool for imported
+  accounts in one question, and nothing was built twice.
+- **A new member of a set changes every question asked of the set.** Saved exits are in service
+  but carry nothing — and *"every exit in service is dead"* is how the breaker and the bell
+  decide an outage. One healthy spare would have hidden a total outage (R5, again); one dead
+  spare would have cried wolf. The fix was a name for the set they mean (`IN_USE`), not a
+  special case in each reader.
+- **Move a screen with its links.** The list had already moved once (Settings → Activity) and
+  left a redirect behind; this move updated that redirect to point straight at the new home
+  instead of chaining two, and the bell's two notices with it.
+- **A pure helper earns a test across the boundary.** The paste reader lives in the browser and
+  the rules it must agree with live in Python; running it under Node and feeding its output to
+  `typed_exit` is the only check that holds the two halves together.
+- **Write the edit script to a file when the shell fights the heredoc.** A long JSX replacement
+  inside `python - <<'EOF'` broke bash's quote parsing; the same script from a file ran first
+  time.
+
+## 4. The full suite
+
+- **Run the suite where you are not working.** A worktree at the commit under test, with the
+  built interface copied in (`dist/` is gitignored), let the 70-minute run proceed while the
+  close-out was written in the main checkout — and no half-made edit could be what it tested.
+- **A total that does not add up is a finding until it is explained.** 2,391 collected, 2,382
+  run, nothing failed or skipped to account for it. Collecting group by group found the one file
+  whose case count depends on import order; running it alone proved the 9 were never cases that
+  went unrun.
+- **A neighbour sweep the size of half the suite is the suite's job.** Run the closest files
+  before the commit, then the whole suite straight after — not both at full size.
+
+## 6. Close-out
+
+- **"Update start.bat" was a question: would a pull reach a machine that already ran it?**
+  Migrations: yes, `serve` runs them. The interface: yes, rebuilt when the source is newer. The
+  interface's packages: **no** — installed only when the folder was absent, so today's lockfile
+  security fix would have reached nobody who had installed once. No test had looked; reading the
+  scripts against the day's diff did.
+- **Compare contents, not timestamps, when the other side may not write.** npm need not rewrite
+  its record when nothing changed; an mtime check would have asked for an install on every start
+  that the install could never satisfy.
+- **Prove a start script by starting through it** — by full path, on a scratch data folder and a
+  spare port, with the browser switch off, so the operator's data is never the test bed. By bare
+  name it found nothing: `NoDefaultCurrentDirectoryInExePath` is set on this machine, which is
+  exactly the trap `start.bat`'s own comments warn about.
+- **Stop retrying a login form before it becomes a lockout.** Every failed attempt is counted.
+  Three refusals while the API accepted the same credentials said the tool, not the app; the look
+  was recorded as not done rather than forced.
+

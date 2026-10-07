@@ -40,6 +40,7 @@ from .gateway import (
     ScrubReport,
     ScrubStep,
     ServiceChatState,
+    SessionEnded,
     SessionTooYoung,
     TelegramError,
     VerifyOutcome,
@@ -48,6 +49,104 @@ from .gateway import (
 )
 
 log = get_logger("telegram")
+
+
+async def _close_quietly(client) -> None:
+    """Disconnect a client whose work is over, and never let that hide why it is over."""
+    with contextlib.suppress(Exception):
+        await client.disconnect()
+
+
+#: What a session stopped at the cloud-password step says about itself. One sentence, because
+#: verification files on the outcome and the row shows the words.
+PASSWORD_STEP = "the session stopped at Telegram's cloud-password step (SESSION_PASSWORD_NEEDED)"
+
+
+def verdict_for_refusal(exc: BaseException) -> VerifyResult:
+    """What Telegram's refusal of *"who am I?"* says about the account — read, not collapsed.
+
+    Telethon answers ``is_user_authorized()`` by catching **every** ``RPCError`` and returning
+    ``False``, and that ``False`` was filed as dead: a session stopped at the password step (alive
+    behind a password), a banned account and a revoked one were one row with one sentence — 2,214
+    of 2,258 notes on the operator's machine (todo.md §2a). The error is read here instead.
+
+    **Only Telegram saying *this session is gone* is dead**: those rows are never re-checked by
+    anything automatic, so a wrong one is permanent. Anything else — a flood wait, a server error,
+    a refusal of the app's ``api_id``, a 401 this does not know — is unreachable: try again later,
+    with Telegram's own words on the row.
+    """
+    from telethon import errors
+
+    if isinstance(exc, errors.SessionPasswordNeededError):
+        return VerifyResult(VerifyOutcome.NEEDS_2FA, detail=PASSWORD_STEP)
+    # Telegram's own names, spelled out: Telethon's `.message` is only the category.
+    for banned, name in (
+        (errors.UserDeactivatedBanError, "USER_DEACTIVATED_BAN"),
+        (errors.PhoneNumberBannedError, "PHONE_NUMBER_BANNED"),
+    ):
+        if isinstance(exc, banned):
+            return VerifyResult(
+                VerifyOutcome.BANNED, detail=f"Telegram has banned this account ({name})"
+            )
+    for gone, name, said in (
+        (
+            errors.AuthKeyUnregisteredError,
+            "AUTH_KEY_UNREGISTERED",
+            "Telegram no longer knows this session's key",
+        ),
+        (
+            errors.SessionRevokedError,
+            "SESSION_REVOKED",
+            "the session was ended, from another device or by Telegram",
+        ),
+        (errors.SessionExpiredError, "SESSION_EXPIRED", "the session expired"),
+        (errors.UserDeactivatedError, "USER_DEACTIVATED", "the account has been deleted"),
+        (
+            errors.AuthKeyDuplicatedError,
+            "AUTH_KEY_DUPLICATED",
+            "Telegram revoked the key: it was in use from two places",
+        ),
+    ):
+        if isinstance(exc, gone):
+            return VerifyResult(VerifyOutcome.DEAD, detail=f"{said} ({name})")
+    if isinstance(exc, errors.FloodWaitError):
+        return VerifyResult(
+            VerifyOutcome.UNREACHABLE,
+            detail=f"flood wait {exc.seconds}s",
+            retry_after_s=int(exc.seconds),
+        )
+    if isinstance(exc, OSError | ConnectionError | TimeoutError):
+        return VerifyResult(VerifyOutcome.UNREACHABLE, detail=f"connection failed: {exc}")
+    return VerifyResult(
+        VerifyOutcome.UNREACHABLE,
+        detail=f"Telegram refused the check ({type(exc).__name__}: {exc}) — not a verdict",
+    )
+
+
+async def _ask_who_i_am(client):
+    """Telegram's own answer to *"who am I?"* — the user, or a verdict when it refused.
+
+    Asked directly rather than through ``is_user_authorized()`` or ``get_me()``: both swallow
+    Telegram's answer — every ``RPCError``, every 401 — and leave nothing to tell a session at
+    the password step from a revoked one (todo.md §2a). Only Telegram's and the network's errors
+    are read here; anything else is a fault in this code and is left to propagate.
+    """
+    from telethon import errors, functions, types
+
+    try:
+        users = await client(functions.users.GetUsersRequest([types.InputUserSelf()]))
+    except (errors.RPCError, OSError, ConnectionError, TimeoutError) as exc:
+        return verdict_for_refusal(exc)
+    me = users[0] if users else None
+    if me is None:
+        return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
+    if not isinstance(me, types.User):
+        return VerifyResult(
+            VerifyOutcome.UNREACHABLE,
+            detail=f"Telegram answered {type(me).__name__}, not a user — not a verdict",
+        )
+    return me
+
 
 #: How many chats to count. An account with more than this is "a lot" for every purpose the
 #: number serves, and walking a five-figure dialog list on every verification is a cost the
@@ -391,52 +490,31 @@ class TelethonAccountSession:
         return await _iter_dialog_meta(self._client, limit)
 
     async def whoami(self) -> VerifyResult:
-        from telethon import errors
-
-        try:
-            if not await self._client.is_user_authorized():
-                return VerifyResult(VerifyOutcome.DEAD, detail="Telegram holds no authorisation")
-            me = await self._client.get_me()
-            if me is None:
-                return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
-            identity = Identity(
-                user_id=int(me.id),
-                first_name=me.first_name or "",
-                last_name=me.last_name or "",
-                username=me.username or "",
-                phone=me.phone or "",
-                deleted=bool(getattr(me, "deleted", False)),
-                restricted=bool(getattr(me, "restricted", False)),
-                restriction_reason=_restriction_text(me),
-                scam=bool(getattr(me, "scam", False)),
-                fake=bool(getattr(me, "fake", False)),
-            )
-            # `is_user_authorized()` and a successful `get_me()` prove the *session* works.
-            # They do not prove the *number* does, and the number is what is sold: a buyer
-            # types it in, Telegram sends a login code, our session reads it. Telegram returns
-            # these flags on this very call, and an account carrying one of them answers the
-            # health check perfectly while never delivering that code -- which is how an
-            # inventory fills up with numbers that read `sellable` and no buyer can sign in to.
-            blocked = identity.unsellable_reason
-            if blocked:
-                return VerifyResult(VerifyOutcome.BANNED, identity=identity, detail=blocked)
-            return VerifyResult(VerifyOutcome.ALIVE, identity=identity)
-        except errors.AuthKeyUnregisteredError:
-            return VerifyResult(VerifyOutcome.DEAD, detail="auth key is not registered")
-        except errors.AuthKeyDuplicatedError:
-            return VerifyResult(VerifyOutcome.DEAD, detail="auth key used elsewhere; revoked")
-        except (errors.UserDeactivatedBanError, errors.PhoneNumberBannedError):
-            return VerifyResult(VerifyOutcome.BANNED, detail="account is banned")
-        except errors.SessionPasswordNeededError:
-            return VerifyResult(VerifyOutcome.NEEDS_2FA, detail="a cloud password is set")
-        except errors.FloodWaitError as exc:
-            return VerifyResult(
-                VerifyOutcome.UNREACHABLE,
-                detail=f"flood wait {exc.seconds}s",
-                retry_after_s=int(exc.seconds),
-            )
-        except (OSError, ConnectionError, TimeoutError) as exc:
-            return VerifyResult(VerifyOutcome.UNREACHABLE, detail=f"connection failed: {exc}")
+        me = await _ask_who_i_am(self._client)
+        if isinstance(me, VerifyResult):
+            return me
+        identity = Identity(
+            user_id=int(me.id),
+            first_name=me.first_name or "",
+            last_name=me.last_name or "",
+            username=me.username or "",
+            phone=me.phone or "",
+            deleted=bool(getattr(me, "deleted", False)),
+            restricted=bool(getattr(me, "restricted", False)),
+            restriction_reason=_restriction_text(me),
+            scam=bool(getattr(me, "scam", False)),
+            fake=bool(getattr(me, "fake", False)),
+        )
+        # An identity proves the *session* works. It does not prove the *number* does, and
+        # the number is what is sold: a buyer types it in, Telegram sends a login code, our
+        # session reads it. Telegram returns these flags on this very call, and an account
+        # carrying one of them answers the health check perfectly while never delivering that
+        # code -- which is how an inventory fills up with numbers that read `sellable` and no
+        # buyer can sign in to.
+        blocked = identity.unsellable_reason
+        if blocked:
+            return VerifyResult(VerifyOutcome.BANNED, identity=identity, detail=blocked)
+        return VerifyResult(VerifyOutcome.ALIVE, identity=identity)
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None:
         """Event-driven, not polling.
@@ -772,37 +850,24 @@ class TelethonSellerSession:
         self._client = client
 
     async def whoami(self) -> VerifyResult:
-        """Is this account still signed in, and as whom — the 15-minute health check."""
-        from telethon import errors
+        """Is this account still signed in, and as whom — the 15-minute health check.
 
-        try:
-            if not await self._client.is_user_authorized():
-                return VerifyResult(VerifyOutcome.DEAD, detail="Telegram holds no authorisation")
-            me = await self._client.get_me()
-            if me is None:
-                return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
-            return VerifyResult(
-                VerifyOutcome.ALIVE,
-                identity=Identity(
-                    user_id=int(me.id),
-                    first_name=me.first_name or "",
-                    last_name=me.last_name or "",
-                    username=me.username or "",
-                    phone=me.phone or "",
-                ),
-            )
-        except (errors.AuthKeyUnregisteredError, errors.AuthKeyDuplicatedError):
-            return VerifyResult(VerifyOutcome.DEAD, detail="auth key revoked or used elsewhere")
-        except (errors.UserDeactivatedBanError, errors.PhoneNumberBannedError):
-            return VerifyResult(VerifyOutcome.BANNED, detail="account is banned")
-        except errors.FloodWaitError as exc:
-            return VerifyResult(
-                VerifyOutcome.UNREACHABLE,
-                detail=f"flood wait {exc.seconds}s",
-                retry_after_s=int(exc.seconds),
-            )
-        except (OSError, ConnectionError, TimeoutError) as exc:
-            return VerifyResult(VerifyOutcome.UNREACHABLE, detail=f"connection failed: {exc}")
+        Read the same way as an inventory account's (todo.md §2d): a flood wait or a server
+        error here used to read as *signed out*, and the account was then reported as needing to
+        be connected again when nothing about it had changed."""
+        me = await _ask_who_i_am(self._client)
+        if isinstance(me, VerifyResult):
+            return me
+        return VerifyResult(
+            VerifyOutcome.ALIVE,
+            identity=Identity(
+                user_id=int(me.id),
+                first_name=me.first_name or "",
+                last_name=me.last_name or "",
+                username=me.username or "",
+                phone=me.phone or "",
+            ),
+        )
 
     async def snapshot(self) -> AccountSnapshot:
         """The photo and the chat counts. Read-only, and never raises."""
@@ -1352,7 +1417,7 @@ class TelethonGateway:
     """Builds clients. Holds no state beyond what it hands out."""
 
     async def account_session(self, credential: AccountCredential) -> TelethonAccountSession:
-        from telethon import TelegramClient
+        from telethon import TelegramClient, errors
 
         _require_proxy_support(credential.proxy)
         client = TelegramClient(
@@ -1374,14 +1439,33 @@ class TelethonGateway:
         timeout = get_settings().verify_timeout_s
         try:
             await asyncio.wait_for(client.connect(), timeout=timeout)
-        except TimeoutError as exc:
-            with contextlib.suppress(Exception):
-                await client.disconnect()
-            raise TelegramError(f"{credential.phone}: {_who_stalled(credential, timeout)}") from exc
-        except (OSError, ConnectionError) as exc:
-            with contextlib.suppress(Exception):
-                await client.disconnect()
-            raise TelegramError(f"Could not connect as {credential.phone}: {exc}") from exc
+        except BaseException as exc:
+            # **Closed first, whatever failed the connect** (todo.md §2b). Only a timeout and a
+            # network error used to be: a flood wait, a Telegram server error or
+            # AUTH_KEY_DUPLICATED came out of `connect()` with the connection still open, and
+            # the verify loop's next attempt — or the fresh exit the import queues from another
+            # IP seconds later — then dialled the same key while it was. Telegram revokes a key
+            # it sees in use from two places at once; that is a live account killed by us.
+            await _close_quietly(client)
+            if isinstance(exc, TimeoutError):
+                raise TelegramError(
+                    f"{credential.phone}: {_who_stalled(credential, timeout)}"
+                ) from exc
+            if isinstance(exc, OSError | ConnectionError):
+                raise TelegramError(f"Could not connect as {credential.phone}: {exc}") from exc
+            # Telegram's own answers, in the gateway's words: a wait is not retried until it is
+            # over, and a revoked key is not retried at all (`verification.verify_account`).
+            if isinstance(exc, errors.FloodWaitError):
+                raise FloodWait(
+                    f"Telegram is asking us to wait {exc.seconds}s before using "
+                    f"{credential.phone} again.",
+                    retry_after_s=int(exc.seconds),
+                ) from exc
+            if isinstance(exc, errors.AuthKeyDuplicatedError):
+                raise SessionEnded(
+                    f"{credential.phone}: {verdict_for_refusal(exc).detail}"
+                ) from exc
+            raise
         return TelethonAccountSession(client, credential)
 
     async def seller_session(self, phone: str, session_path: Path) -> TelethonSellerSession:
@@ -1406,14 +1490,20 @@ class TelethonGateway:
 
         try:
             await client.connect()
-        except errors.FloodWaitError as exc:
-            # `flood_sleep_threshold=0` above is what makes this reachable rather than slept
-            # through. Carrying the seconds is what makes it useful: the caller writes them
-            # onto the account so the next run waits instead of meeting the same wall.
-            raise FloodWait(
-                f"Telegram is asking us to wait {exc.seconds}s before using {phone} again.",
-                retry_after_s=int(exc.seconds),
-            ) from exc
-        except (OSError, ConnectionError) as exc:
-            raise TelegramError(f"Could not connect as the seller {phone}: {exc}") from exc
+        except BaseException as exc:
+            # Closed first, whatever failed — the same rule as `account_session` (todo.md §2b).
+            # None of these paths closed it before, so every failed connect of the operator's
+            # own account left its connection open behind the error.
+            await _close_quietly(client)
+            if isinstance(exc, errors.FloodWaitError):
+                # `flood_sleep_threshold=0` above is what makes this reachable rather than slept
+                # through. Carrying the seconds is what makes it useful: the caller writes them
+                # onto the account so the next run waits instead of meeting the same wall.
+                raise FloodWait(
+                    f"Telegram is asking us to wait {exc.seconds}s before using {phone} again.",
+                    retry_after_s=int(exc.seconds),
+                ) from exc
+            if isinstance(exc, OSError | ConnectionError):
+                raise TelegramError(f"Could not connect as the seller {phone}: {exc}") from exc
+            raise
         return client

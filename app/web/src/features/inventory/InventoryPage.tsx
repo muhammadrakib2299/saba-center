@@ -1152,12 +1152,12 @@ export function InventoryPage() {
           ) : (
             row.held_reason && <span className="max-w-[110px] truncate text-2xs text-faint">{row.held_reason}</span>
           )}
-          {/* Why *this* dead row is dead: a cloud-password-wall session was saved at the wall
-              and never signed in (§240), so it is unrecoverable — a reset needs a signed-in
-              session it never had. Said on the row so the operator can tell it apart from a
-              number that was once good and later revoked, which reads the same bare "dead". */}
+          {/* Why *this* row waits: a cloud-password-wall session was saved at the wall and never
+              signed in (§240), so no reset can free it — a reset needs a signed-in session it
+              never had. It used to land dead; since todo.md §2–§3 it waits in 2FA Waiting, and
+              this says why it will not move on its own like the others there. */}
           {row.twofa_wall && (
-            <Tooltip tip="Saved at the cloud-password wall — the registrator never signed in. Unrecoverable: a password reset needs a signed-in session, so this could never go to 2FA Waiting. Not a fault of the number; the session was captured before sign-in.">
+            <Tooltip tip="Saved at the cloud-password wall — the registrator never signed in. It waits in 2FA Waiting: a password reset needs a signed-in session, so only its password can open it. Not a fault of the number; the session was captured before sign-in.">
               <span className="text-2xs font-medium text-warn">never signed in</span>
             </Tooltip>
           )}
@@ -1433,7 +1433,7 @@ export function InventoryPage() {
       key: "sold_by",
       header: "Account",
       title:
-        "Which of your own connected accounts sold this number — the accounts on the Profile page. This screen has no account picker, so the row is the only place it can be read.",
+        "Which of your own connected accounts sold this number — the accounts on Connects. This screen has no account picker, so the row is the only place it can be read.",
       width: "124px",
       sortable: true,
       filter: "select",
@@ -1890,7 +1890,7 @@ export function InventoryPage() {
           icon={<Icon.Alert size={13} {...ICON} />}
           action={
             <Button size="sm" variant="ghost" onClick={() => navigate("/profile")}>
-              Telegram accounts
+              Connects
             </Button>
           }
         >

@@ -52,7 +52,7 @@ from ..infra.models import (
     Task,
 )
 from .price_history import UNSTATED
-from .proxies import IN_SERVICE
+from .proxies import IN_USE
 from .reconciliation import RECONSTRUCTED
 from .selling import booked_by_run
 
@@ -502,15 +502,17 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
-    # In service only, which is the same flag the sweep dials by — so the number here and the
-    # number dialled can never drift apart. A number Telegram refused leaves its exit row
-    # behind (**D41**) and 157 such leftovers once sat beside 97 accounts: measured against
-    # 254, every exit in use could be dead and this would still read "warning". That is the
-    # sixteen-hour silence of §64, rebuilt out of rubbish. An exit nothing has retired yet —
-    # a fresh install, every fixture in `test_outage_is_announced` — is in service and counts.
-    total_exits = session.scalar(select(func.count(Proxy.id)).where(IN_SERVICE)) or 0
+    # In use only: in service, which is the flag the sweep dials by, less a saved spare nothing
+    # dials through yet — the same set `breaker_open` judges, so the bell and the breaker can
+    # never disagree. A number Telegram refused leaves its exit row behind (**D41**) and 157
+    # such leftovers once sat beside 97 accounts: measured against 254, every exit in use could
+    # be dead and this would still read "warning". That is the sixteen-hour silence of §64,
+    # rebuilt out of rubbish — and a healthy spare on *Connects → Proxy* would rebuild it again.
+    # An exit nothing has retired yet — a fresh install, every fixture in
+    # `test_outage_is_announced` — is in service and counts.
+    total_exits = session.scalar(select(func.count(Proxy.id)).where(IN_USE)) or 0
 
-    dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead", IN_SERVICE)))
+    dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead", IN_USE)))
     if dead_exits:
         out.append(
             Notice(
@@ -521,7 +523,7 @@ def collect(session: Session) -> list[dict]:
                     f"{len(dead_exits)} of {total_exits} exit(s) are down. "
                     "Every Telegram connection leaves through one of these."
                 ),
-                to="/settings",
+                to="/profile?tab=proxy",
                 count=len(dead_exits),
             )
         )
@@ -530,12 +532,10 @@ def collect(session: Session) -> list[dict]:
     # the scheduled check runs at startup, when the vault is always locked, so it could only
     # manage a bare TCP probe and recorded `unknown`. Nothing looked for that, and a total
     # outage sat behind a green dashboard for sixteen hours (**R5**).
-    unproven_exits = list(
-        session.scalars(select(Proxy).where(Proxy.health == "unknown", IN_SERVICE))
-    )
+    unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown", IN_USE)))
     if unproven_exits:
         # Nothing is *proved* to work: unproven and dead together account for every exit in
-        # service.
+        # use.
         everything = len(unproven_exits) + len(dead_exits) == total_exits
         out.append(
             Notice(
@@ -548,7 +548,7 @@ def collect(session: Session) -> list[dict]:
                     "Unlock the app and check the exits; until then their health is unknown, "
                     "not good."
                 ),
-                to="/settings",
+                to="/profile?tab=proxy",
                 count=len(unproven_exits),
             )
         )

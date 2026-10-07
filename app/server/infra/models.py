@@ -273,6 +273,16 @@ class Proxy(Base):
     account to it puts it straight back in (:func:`services.proxies.get_or_create`), which is
     what an import onto an old exit does.
     """
+    saved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the operator saved this exit on *Connects → Proxy*, to give to imported accounts.
+
+    A saved exit is kept ready rather than kept busy: it may carry no account at all, and
+    waiting for one is the point of saving it. So :func:`services.proxies.retire_unused` never
+    retires it, the hourly sweep still checks it, and *Change proxy* offers it by name. While it
+    carries nothing it is a spare, and a spare neither raises an outage nor hides one
+    (:data:`services.proxies.IN_USE`). Removing it — refused while an account still dials
+    through it — clears this and retires it the usual way.
+    """
 
     __table_args__ = (
         UniqueConstraint(

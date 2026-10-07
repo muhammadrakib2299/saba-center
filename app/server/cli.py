@@ -671,7 +671,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host = settings.host
     with _single_instance(settings):
         print(f"http://{host}:{settings.port}")
-        if args.open:
+        # `--open` is the launcher's wish; TGSELL_OPEN_BROWSER is the operator's answer to it.
+        if args.open and settings.open_browser:
             _open_when_listening(host, settings.port)
         serving.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
     return 0

@@ -776,6 +776,9 @@ def set_exit(
     queued, because a proved sign-in is the only thing that says an exit works for *this*
     account (**B3**). A malformed line is refused with the shape it should have had rather than
     written and discovered later by a run.
+
+    Or one of the saved proxies, by id (*Connects → Proxy*): an exit the operator already typed,
+    tested and kept for exactly this. Only a saved one — an id is not a way past that list.
     """
     from ...services import proxies as proxy_service
 
@@ -783,8 +786,12 @@ def set_exit(
     # Sold, mid-offer, or nothing to dial with — the same door as *Verify now* (§258).
     inventory.refuse_dial(account, new_exit=True)
 
-    value = proxy_service.parse_line(payload.line, kind=payload.kind)
-    row = proxy_service.assign_to_account(session, account, value, actor=actor)
+    target = (
+        proxy_service.saved_exit(session, payload.proxy_id)
+        if payload.proxy_id is not None
+        else proxy_service.parse_line(payload.line or "", kind=payload.kind)
+    )
+    row = proxy_service.assign_to_account(session, account, target, actor=actor)
     assert row is not None
     task = None
     if payload.verify:
@@ -1370,12 +1377,16 @@ def _console_actions(
         )
 
     # Parsed once, before a single account is touched: a malformed line is a bad request, not
-    # the same skip reported twelve times.
+    # the same skip reported twelve times. A saved proxy is looked up once for the same reason.
     value = None
     if payload.action == "set_exit":
         from ...services import proxies as proxy_service
 
-        value = proxy_service.parse_line(payload.line or "", kind=payload.kind)
+        value = (
+            proxy_service.saved_exit(session, payload.proxy_id)
+            if payload.proxy_id is not None
+            else proxy_service.parse_line(payload.line or "", kind=payload.kind)
+        )
 
     changed, skipped = 0, []
     for phone in payload.phones:

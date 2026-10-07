@@ -52,10 +52,10 @@ const TABS: Tab[] = ["site", "lanes", "keys", "schedule"];
 /** The three tabs folded into Site Settings, so an old link still lands somewhere real. */
 const MOVED: Record<string, Tab> = { safety: "site", security: "site", backup: "site" };
 
-/** *Exits* left this page for Activity (§219). `?tab=exits` follows it rather than landing
- *  on Site Settings: an old link that goes somewhere plausible but wrong is worse than one
- *  that goes nowhere. */
-const RELOCATED: Record<string, string> = { exits: "/activity?tab=exits" };
+/** *Exits* left this page for Activity (§219), and Activity for *Connects → Proxy* (todo.md
+ *  §5). `?tab=exits` follows it straight there rather than landing on Site Settings: an old
+ *  link that goes somewhere plausible but wrong is worse than one that goes nowhere. */
+const RELOCATED: Record<string, string> = { exits: "/profile?tab=proxy" };
 
 export function SettingsPage() {
   useTicker(30_000);

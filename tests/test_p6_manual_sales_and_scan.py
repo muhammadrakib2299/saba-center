@@ -234,7 +234,15 @@ def test_rescan_endpoint(gateway: FakeGateway, client: TestClient, tmp_path: Pat
     # sessions a re-scan found saved at the cloud-password wall — and this assertion still
     # described the answer from before, so it failed on every full run from then on (§256).
     # `undialable` joined it with §258: the rows left out because nothing can dial them.
-    assert body == {"verify_queued": 1, "proxy_check": 1, "wall_named": 0, "undialable": 0}
+    # `twofa_waiting` with todo.md §3: the rows left in 2FA Waiting, undialled, for a password
+    # nobody here holds.
+    assert body == {
+        "verify_queued": 1,
+        "proxy_check": 1,
+        "wall_named": 0,
+        "undialable": 0,
+        "twofa_waiting": 0,
+    }
 
 
 # ------------------------------------------------------------ login codes

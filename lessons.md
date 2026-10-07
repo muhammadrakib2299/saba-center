@@ -55,3 +55,26 @@ assumed, and what to do differently next time.
   places had never met it: the wall flag was *cleared* by it, a reset Telegram cannot grant would
   have been queued, and the connected-account health check fell through and left the account
   "connected". When an enum value goes live, check every reader of it.
+
+## 3. 2FA handling
+
+- **Do not ask what you were already told.** The registrator's file says when a password stands
+  and was not handed over, or when the session was saved at the password wall. Dialling such a
+  number to find out spent a connection on an answer already in hand — and, before §2a, filed the
+  wall sessions dead (23 of 36 in one import).
+- **Removing a step changes everything that counted it.** The Health scan counted *no task and no
+  verdict* as **pending**: a row parked without a dial would have read "pending" for ever and the
+  scan would never have finished. The re-scan's answer is a documented whole answer (`API.md` plus
+  a test that asserts it entire) and had to change with it. Three UI texts promised the old
+  behaviour — a refusal, the Dead tab — and would have lied the day this shipped.
+- **One tab, two futures.** A password that stands and a wall both wait in 2FA Waiting, but only
+  the first can be freed by Telegram's reset — the wall's session was never signed in to ask. The
+  sweep already knew; the tooltip now says why a wall will not move on its own.
+- **Keep the operator's exception explicit.** "2FA goes straight to Waiting" would have swept up
+  pairs that *carry* their password; the operator said those sell as before, so a guard test
+  holds that line.
+- **A new sentence on a row needs a reader too.** The Inventory note cell shortens every line
+  the app writes (`components/notes.ts`), and `test_a_note_is_read_short.py` holds the list. The
+  two lines added in §2a and §3 were on no list: the import one read as a buyer called *Import*
+  (*"Import: 2FA in the way"*) and the password-step one was clipped mid-word. Both now have a
+  reading and an anchor — found by reading the neighbouring tests, not by any of them failing.

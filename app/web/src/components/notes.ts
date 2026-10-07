@@ -167,10 +167,21 @@ export function readLine(line: string): NoteLine {
 
     if (/^Import: saved at the cloud-password wall/i.test(body))
       return { ...stamped, short: "Password wall · never signed in", tone: "warn" };
+    // A password the registrator kept: parked in 2FA Waiting at import, nothing dialled
+    // (todo.md §3). Without this it read as a buyer called "Import" — *Import: 2FA in the way*.
+    if (/^Import: a cloud password is set/i.test(body))
+      return { ...stamped, short: "2FA · password not handed over", tone: "warn" };
 
     const cloud = /^Cloud password: (.*)$/i.exec(body);
     if (cloud) {
       const said = cloud[1];
+      // Telegram stopped the session at its password step — once filed dead (todo.md §2a).
+      if (/stopped at the password step/i.test(said))
+        return {
+          ...stamped,
+          short: /no password is held/i.test(said) ? "Stopped at 2FA · no password" : "Stopped at 2FA · password held",
+          tone: "warn",
+        };
       if (/switched off/i.test(said)) return { ...stamped, short: "2FA found · auto-reset off", tone: "warn" };
       if (/already queued/i.test(said)) return { ...stamped, short: "2FA found · reset already queued", tone: "warn" };
       if (/found on the row/i.test(said)) return { ...stamped, short: "2FA found · moved to Waiting", tone: "warn" };

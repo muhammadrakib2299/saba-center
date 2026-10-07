@@ -1640,11 +1640,11 @@ export type ImportPreviewItem = {
   proxy_label: string | null;
   proxy_code: ProxyCode | null;
   proxy_detail: string | null;
-  /** The sidecar's word on a cloud password: `held` (it carries the password — sellable as
-   *  it is), `protected` (a password stands and was not handed over — about a week in 2FA
-   *  Waiting after verification, D84), `wall` (the registrator saved the session at the
-   *  password wall and never signed in — Telegram will refuse it, §240), or null. Never the
-   *  password itself. */
+  /** The sidecar's word on a cloud password: `held` (it carries the password — verified and
+   *  sellable as it is), `protected` (a password stands and was not handed over) or `wall`
+   *  (the registrator saved the session at the password wall and never signed in, §240) —
+   *  both of which go straight to 2FA Waiting at import, without being dialled (todo.md §3)
+   *  — or null. Never the password itself. */
   twofa_state: "held" | "protected" | "wall" | null;
 };
 

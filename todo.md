@@ -61,9 +61,37 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
      produced; it now means the password step. Rescripted as `ALIVE` + `has_cloud_password`
      (D84's real shape), its intent unchanged: the reset is still queued without a click. The
      files touching the health check, re-run on the final code: 111 passed. Ruff clean.
-3. `[ ]` **2FA handling** — a sidecar that says a password is set and does not carry it goes to
-   2FA Waiting at import, with no verification dial.
-4. `[ ]` **The full suite**, once, at the end.
-5. `[!]` **Connects / Proxy** — the rename is small; the Proxy tab needs a decision on what a
-   connected proxy is for (a pool for imported accounts, or the exit of the operator's own
-   connected accounts — which today use none).
+3. `[x]` **2FA handling** — no 2FA health check at import.
+   - `[x]` A pair whose file says a password stands **and does not carry it** — the registrator's
+     `twofa_protected`, or a session saved at the password wall (`twofa_state`) — is created in
+     **2FA Waiting** (`locked_2fa`), with a note saying so, and the import's scan does not dial
+     it. The §273 re-import of a dead number follows the same rule.
+   - `[x]` A pair that **carries** its password is verified and sold as before (a guard test).
+   - `[x]` What 2FA Waiting is for still happens: the hourly sweep starts Telegram's reset for the
+     password that stands, and never for a wall (a reset needs a signed-in session).
+   - `[x]` Everything that counted the old step learned the new one: the Health scan reports these
+     rows as *cloud password*, decided — not *pending* for ever; the re-scan's documented answer
+     gains `twofa_waiting` (`docs/API.md` and its whole-answer test); the pre-import callouts, the
+     wall pill and the Inventory tooltip no longer promise a refusal and the Dead tab.
+   - `[x]` The two note lines §2a and §3 added are read short on Inventory — *"2FA · password
+     not handed over"*, *"Stopped at 2FA · password held / no password"* — where one read as a
+     buyer called *Import* and the other was clipped mid-word (`notes.ts`, with their lines and
+     anchors in `test_a_note_is_read_short.py`: 4 red before).
+   - `[x]` Tests: `test_a_password_nobody_holds_waits_without_a_dial.py` (6 — 5 red before, 1
+     guard). Neighbouring: 92 files, **984 passed, 5 skipped, 0 failed**. Ruff, `tsc` and
+     `npm run build` clean.
+4. `[ ]` **The full suite**, once, at the end — after item 5, the operator's order.
+5. `[ ]` **Connects / Proxy** — decided by the operator, 2026-10-07:
+   - Rename the sidebar's *Telegram accounts* to **Connects**, with two tabs: **Telegram
+     Accounts** (connect the operator's own accounts, as today) and **Proxy**.
+   - **A saved proxy is a pool entry for imported accounts**: typed in (type, host, port,
+     username, password), tested, saved, health-checked hourly, **never auto-retired while
+     saved**, and selectable in the existing *Change proxy* dialog. The operator's connected
+     accounts are unchanged (they still connect from this machine's own IP).
+   - **The proxy list moves** from Activity → Exits into the Proxy tab; the old link redirects.
+6. `[ ]` **Close-out** — asked by the operator, 2026-10-07, for when everything above is done:
+   - `SESSION.md`: today's entry (the first run on this machine, `bugs.md`, items 1–5, the
+     suite) and a fresh *Where this stands*.
+   - `todo.md` and `lessons.md` final.
+   - `start.bat` and `run.cmd` brought in line with everything that changed, and the app
+     started through them once to prove it.

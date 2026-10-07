@@ -678,8 +678,10 @@ POST   /imports/{id}/rescan      re-prove every account from this import and dia
                                  line, its item detail and its flag — `wall_named` says how
                                  many — before the re-dial lands under it. A row with no API
                                  credentials is left out of the re-dial and counted,
-                                 `undialable` (§258). Answers {verify_queued, proxy_check,
-                                 wall_named, undialable}
+                                 `undialable` (§258); so is a row in 2FA Waiting for a password
+                                 nobody here holds — no health check for it — `twofa_waiting`
+                                 (todo.md §3). Answers {verify_queued, proxy_check,
+                                 wall_named, undialable, twofa_waiting}
 POST   /imports/{id}/open-folder show this import's delivery folder in the machine's own file
                                  manager (§234). **Takes no path** — the server reads the
                                  row's own `source_path`, so the endpoint cannot be pointed

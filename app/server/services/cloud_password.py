@@ -118,6 +118,17 @@ def found_at_verification(session: Session, account: Account, *, actor: str) -> 
     return queued
 
 
+def password_step_said(*, held: bool) -> str:
+    """What the row says when Telegram stopped the session at the password step. A function of
+    its own so the browser's note reader can be held to the exact words (`notes.ts`)."""
+    return "Telegram: the session stopped at the password step. " + (
+        "The password is held — the session can be finished with it; nothing was reset."
+        if held
+        else "No password is held here, so it cannot be signed in, and Telegram's reset "
+        "needs a signed-in session. Parked in 2FA Waiting."
+    )
+
+
 def stopped_at_password_step(session: Session, account: Account, *, actor: str) -> None:
     """Telegram said the session stopped at the cloud-password step (todo.md §2a).
 
@@ -128,16 +139,7 @@ def stopped_at_password_step(session: Session, account: Account, *, actor: str) 
     with no password here it is a wall, and with the password held it can be finished with it.
     """
     held = account.twofa_password_enc is not None
-    _note(
-        account,
-        "Telegram: the session stopped at the password step. "
-        + (
-            "The password is held — the session can be finished with it; nothing was reset."
-            if held
-            else "No password is held here, so it cannot be signed in, and Telegram's reset "
-            "needs a signed-in session. Parked in 2FA Waiting."
-        ),
-    )
+    _note(account, password_step_said(held=held))
     audit.record(
         session,
         action="account.password_step",

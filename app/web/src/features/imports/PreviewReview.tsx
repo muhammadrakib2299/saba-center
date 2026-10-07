@@ -151,23 +151,23 @@ export function PreviewReview({
         <Callout tone="info" compact>
           <strong>{preview.twofa_protected}</strong>{" "}
           {preview.twofa_protected === 1 ? "carries" : "carry"} a cloud password the registrator
-          did not hand over. {preview.twofa_protected === 1 ? "It imports" : "They import"} and{" "}
-          {preview.twofa_protected === 1 ? "verifies" : "verify"} like the rest, then{" "}
-          {preview.twofa_protected === 1 ? "waits" : "wait"} about a week in 2FA Waiting while
-          Telegram removes the password — nothing to click.
+          did not hand over. {preview.twofa_protected === 1 ? "It goes" : "They go"} straight to
+          2FA Waiting, without being dialled, and{" "}
+          {preview.twofa_protected === 1 ? "waits" : "wait"} about a week there while Telegram
+          removes the password — nothing to click.
         </Callout>
       )}
       {/* The registrator's own word, read before the copy (§240): a session it saved *at* the
-          cloud-password wall never signed in, so Telegram will refuse it. Said here so that
-          twenty-three rows filed as dead an hour later are not the first the operator hears. */}
+          cloud-password wall never signed in. It used to be dialled and filed dead; since
+          todo.md §3 it goes straight to 2FA Waiting, undialled, and this says so first. */}
       {preview.twofa_wall > 0 && (
         <Callout tone="warn" compact>
           <strong>{preview.twofa_wall}</strong> {preview.twofa_wall === 1 ? "was" : "were"} saved at
           the cloud-password wall — the registrator never got past it and never signed in.{" "}
-          {preview.twofa_wall === 1 ? "It imports" : "They import"} for the record, Telegram will
-          refuse {preview.twofa_wall === 1 ? "it" : "them"}, and the row on the Dead tab says why.
-          Nothing here can recover {preview.twofa_wall === 1 ? "it" : "them"}: a password reset
-          needs a signed-in session.
+          {preview.twofa_wall === 1 ? "It goes" : "They go"} straight to 2FA Waiting, without
+          being dialled, and {preview.twofa_wall === 1 ? "stays" : "stay"} there: a password
+          reset needs a signed-in session, so only the password itself can open{" "}
+          {preview.twofa_wall === 1 ? "it" : "them"}.
         </Callout>
       )}
       {preview.incomplete > 0 && (
@@ -277,7 +277,7 @@ export function PreviewReview({
                         kind="plain"
                         value="password wall"
                         tone="bad"
-                        title="The registrator saved this session at the cloud-password wall and never signed in. It imports for the record; Telegram will refuse it, and the row says why."
+                        title="The registrator saved this session at the cloud-password wall and never signed in. It goes straight to 2FA Waiting, without being dialled; only its password can open it."
                       />
                     )}
                   </span>

@@ -32,12 +32,35 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
      import plus its health scan start no process (a guard: it was already true).
    - `[x]` Neighbouring tests: 63 passed (browser-opening, single instance, Ctrl+C, docs-match,
      `.env.example` readers, secret scan). Ruff clean.
-2. `[~]` **Dead-status fixes**
-   - (a) classify by Telegram's real error — password step → 2FA Waiting; revoked, unregistered,
-     expired, deleted → Dead with the exact reason; banned → Banned.
-   - (b) a connection whose connect failed is always closed.
-   - (c) an *alive* verdict survives a slow snapshot; no second dial for a session just proved.
-   - (d) the same classification for the connected accounts' health check.
+2. `[x]` **Dead-status fixes** — the cause, verified in Telethon 1.43.2: `is_user_authorized()`
+   catches every `RPCError` and `get_me()` swallows every 401, so every 401 was filed *dead*
+   under one sentence; and a failed connect could leave its connection open.
+   - `[x]` (b) **A failed connect is always closed** — `account_session` and `_connect_seller`
+     close the client whatever failed it (flood wait, server error, `AUTH_KEY_DUPLICATED`, an
+     `api_id` refusal, a cancellation). Before, only a timeout or a network error was closed, and
+     the operator's own accounts were never closed at all.
+   - `[x]` **No dial that cannot help** — a flood wait met while connecting is the gateway's
+     `FloodWait` with Telegram's seconds: verification records it and does not re-dial, and the
+     import no longer hands it to a fresh exit (a new IP seconds later). `AUTH_KEY_DUPLICATED` at
+     connect is `SessionEnded`: dead once, not dialled again.
+   - `[x]` (a) `whoami` asks `users.getUsers(self)` itself and reads the error: password step →
+     `NEEDS_2FA` (2FA Waiting — marked a wall when no password is held, so no reset Telegram
+     cannot grant is queued; a note of its own); banned → Banned; `AUTH_KEY_UNREGISTERED`,
+     `SESSION_REVOKED`, `SESSION_EXPIRED`, `USER_DEACTIVATED`, `AUTH_KEY_DUPLICATED` → Dead, with the
+     name; anything else → unreachable.
+   - `[x]` (c) a slow snapshot no longer overturns *alive*, and nothing more is read from a session
+     that is not signed in.
+   - `[x]` (d) the connected accounts' health check reads Telegram the same way; one stopped at the
+     password step is signed out with *"reconnect it and enter the password"*.
+   - `[x]` Tests, 37 new: `test_telegram_is_read_for_what_it_said.py` (23 — a real Telethon client
+     with only the network stubbed, and what verification and the health check then do; 19 red
+     before, 4 guards) and `test_a_failed_dial_is_closed_and_not_repeated.py` (14 — 13 watched red
+     with their own fix taken out, 1 guard).
+   - `[x]` Neighbouring: 85 test files, 946 passed and 1 failed — `test_p6`'s import scan, which
+     scripted "signed in, password standing" as `NEEDS_2FA`, a shape the real adapter never
+     produced; it now means the password step. Rescripted as `ALIVE` + `has_cloud_password`
+     (D84's real shape), its intent unchanged: the reset is still queued without a click. The
+     files touching the health check, re-run on the final code: 111 passed. Ruff clean.
 3. `[ ]` **2FA handling** — a sidecar that says a password is set and does not carry it goes to
    2FA Waiting at import, with no verification dial.
 4. `[ ]` **The full suite**, once, at the end.

@@ -309,7 +309,15 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     # Exactly one retry per import-queued proof, two ways over: the idempotency key, and the
     # fact that `reproxy_and_verify` calls `verification.verify_account` **directly** — its own
     # result never comes back through this handler, so it cannot start another.
-    if payload.get("retry_unreachable") and report.outcome == "unreachable":
+    #
+    # Not for a wait Telegram named (todo.md §2b). A flood wait is not the exit's fault, and the
+    # fresh exit is a different IP seconds later — one more place the same key is used, and
+    # Telegram revokes a key it sees in two. The unreachable ladder asks again after the wait.
+    if (
+        payload.get("retry_unreachable")
+        and report.outcome == "unreachable"
+        and not report.retry_after_s
+    ):
         with session_scope() as session:
             account = session.scalar(select(Account).where(Account.phone == report.phone))
             if account is not None:

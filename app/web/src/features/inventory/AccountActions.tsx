@@ -46,6 +46,7 @@ import {
 } from "../../components/ui";
 import type { useLoginCode } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
+import { runIfInventoryActionable } from "./inventorySnapshot.js";
 
 type Reader = ReturnType<typeof useLoginCode>;
 type RowComponent = (props: { label: string; children: React.ReactNode }) => React.ReactElement;
@@ -376,6 +377,7 @@ export function ChangeExitDialog({
   current,
   onClose,
   onSaved,
+  canSubmit = true,
 }: {
   /** The accounts to point at this line — one from the drawer or a row menu, or every number
    *  the selection bar had ticked. */
@@ -386,6 +388,7 @@ export function ChangeExitDialog({
   current?: AccountDetail["proxy"];
   onClose: () => void;
   onSaved: () => void;
+  canSubmit?: boolean;
 }) {
   const toast = useToast();
   const [line, setLine] = useState("");
@@ -418,9 +421,11 @@ export function ChangeExitDialog({
 
   const save = useMutation<AccountExit | BulkResult>({
     mutationFn: () =>
-      many
-        ? api.bulk("set_exit", phones, undefined, null, target ?? undefined)
-        : api.setAccountExit(phones[0], target as ExitTarget),
+      runIfInventoryActionable({ canBulkAct: canSubmit }, () =>
+        many
+          ? api.bulk("set_exit", phones, undefined, null, target ?? undefined)
+          : api.setAccountExit(phones[0], target as ExitTarget),
+      ),
     onSuccess: (result) => {
       onSaved();
       if ("detail" in result) toast.success("Exit set", result.detail);
@@ -441,10 +446,21 @@ export function ChangeExitDialog({
       title={many ? `Exit for ${phones.length} accounts` : `Exit for +${phones[0]}`}
       confirmLabel="Save and verify"
       loading={save.isPending}
+      disabled={!canSubmit}
       onCancel={onClose}
-      onConfirm={() => (target ? save.mutate() : setPressedEmpty(true))}
+      onConfirm={() => {
+        if (!canSubmit) return;
+        if (target) save.mutate();
+        else setPressedEmpty(true);
+      }}
       body={
         <div className="space-y-3">
+          {!canSubmit && (
+            <Callout tone="warn">
+              Inventory data is loading, stale, or inconsistent. Refresh and wait for the current
+              rows and counts before applying this change.
+            </Callout>
+          )}
           {many && (
             <Callout tone="warn">
               All {phones.length} would then dial through{" "}
@@ -499,7 +515,8 @@ export function ChangeExitDialog({
                     setChosen((was) => was ?? "line");
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && line.trim() && !save.isPending) save.mutate();
+                    if (event.key === "Enter" && line.trim() && !save.isPending && canSubmit)
+                      save.mutate();
                   }}
                 />
               </Field>
@@ -598,17 +615,22 @@ export function ClearAllDialog({
   phones,
   onClose,
   onDone,
+  canSubmit = true,
 }: {
   /** The accounts to clear — one from the drawer or a row menu, or every number the selection
    *  bar had ticked. */
   phones: string[];
   onClose: () => void;
   onDone?: () => void;
+  canSubmit?: boolean;
 }) {
   const toast = useToast();
   const many = phones.length > 1;
   const scrub = useMutation<Task | BulkResult>({
-    mutationFn: () => (many ? api.bulk("scrub", phones) : api.scrubAccount(phones[0])),
+    mutationFn: () =>
+      runIfInventoryActionable({ canBulkAct: canSubmit }, () =>
+        many ? api.bulk("scrub", phones) : api.scrubAccount(phones[0]),
+      ),
     onSuccess: (result) => {
       onDone?.();
       const skipped = "skipped" in result ? result.skipped : [];
@@ -638,10 +660,19 @@ export function ClearAllDialog({
       confirmLabel="Clear all data"
       phrase="CLEAR"
       loading={scrub.isPending}
+      disabled={!canSubmit}
       onCancel={onClose}
-      onConfirm={() => scrub.mutate()}
+      onConfirm={() => {
+        if (canSubmit) scrub.mutate();
+      }}
       body={
         <div className="space-y-2">
+          {!canSubmit && (
+            <Callout tone="warn">
+              Inventory data is loading, stale, or inconsistent. Refresh and wait for the current
+              rows and counts before clearing these accounts.
+            </Callout>
+          )}
           <p>
             This makes{" "}
             {many ? (

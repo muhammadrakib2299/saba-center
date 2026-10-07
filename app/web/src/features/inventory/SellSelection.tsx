@@ -52,6 +52,7 @@ import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
+import { runIfInventoryActionable } from "./inventorySnapshot.js";
 import {
   Button,
   CountryCell,
@@ -68,6 +69,7 @@ export function SellSelectionModal({
   preferBuyer,
   onClose,
   onStarted,
+  canSubmit,
 }: {
   phones: string[];
   /** The buyer the Inventory table already names as best for these rows. Passed rather than
@@ -76,6 +78,7 @@ export function SellSelectionModal({
   preferBuyer?: string;
   onClose: () => void;
   onStarted: () => void;
+  canSubmit: boolean;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -152,17 +155,19 @@ export function SellSelectionModal({
 
   const start = useMutation({
     mutationFn: () =>
-      api.startRun({
-        buyer,
-        phones,
-        dry_run: false,
-        limit: phones.length,
-        confirm_token: preview.data?.confirm_token ?? undefined,
-        seller_phone: sellerPhone || undefined,
-        // Must match the preview that issued the token: it is minted over the accounts the
-        // preview named, and the run verifies it against the accounts *it* takes.
-        retry_tried: retryTried,
-      }),
+      runIfInventoryActionable({ canBulkAct: canSubmit }, () =>
+        api.startRun({
+          buyer,
+          phones,
+          dry_run: false,
+          limit: phones.length,
+          confirm_token: preview.data?.confirm_token ?? undefined,
+          seller_phone: sellerPhone || undefined,
+          // Must match the preview that issued the token: it is minted over the accounts the
+          // preview named, and the run verifies it against the accounts *it* takes.
+          retry_tried: retryTried,
+        }),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["runs"] });
@@ -200,7 +205,7 @@ export function SellSelectionModal({
     && !!data.confirm_token;
   /** The deliberate act: the tick. `ready` says the run *could* go; this says somebody meant
    *  it. Both, or the button stays dead. */
-  const armed = ready && confirmed;
+  const armed = ready && confirmed && canSubmit;
   /* Taken back whenever what it named changes: another buyer, another account speaking, the
      re-offer switched, or the numbers the preview will take. Not on every preview — the preview
      refetches when the window regains focus and mints a fresh token each time, over the same
@@ -216,8 +221,8 @@ export function SellSelectionModal({
      that flickers in on a refetch unmounts it; ticked across that, it came back ticked and
      focused, and a single Enter started the run. */
   useEffect(() => {
-    if (!ready) setConfirmed(false);
-  }, [ready]);
+    if (!ready || !canSubmit) setConfirmed(false);
+  }, [ready, canSubmit]);
   const buyerName = data?.display_name ?? buyer;
   const count = data?.count ?? phones.length;
 
@@ -235,9 +240,11 @@ export function SellSelectionModal({
             <Button
               variant="danger"
               loading={start.isPending}
-              disabled={!armed || start.isPending}
+              disabled={!armed || !canSubmit || start.isPending}
               title={
-                ready
+                !canSubmit
+                  ? "Inventory is loading, stale, or inconsistent. Wait for a reconciled snapshot before starting a run."
+                  : ready
                   ? armed
                     ? `Sell ${count} account(s) to ${buyerName}.`
                     : "Tick the box above to confirm."

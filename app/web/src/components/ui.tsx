@@ -2894,6 +2894,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   icon,
+  disabled,
 }: {
   title: string;
   body: ReactNode;
@@ -2906,6 +2907,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   icon?: ReactNode;
+  disabled?: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const inputId = useId();
@@ -2926,7 +2928,7 @@ export function ConfirmDialog({
           <Button
             variant={tone === "danger" ? "danger" : "primary"}
             loading={loading}
-            disabled={blocked}
+            disabled={blocked || !!disabled}
             onClick={onConfirm}
           >
             {confirmLabel}

@@ -104,3 +104,36 @@ def test_non_sellable_account_has_no_ready_signal(data_dir: Path, tmp_path: Path
     assert row["availability"] == "unverified"
     assert row["ready"] is False
     assert row["blocker"] is None
+
+
+def test_inventory_list_totals_reconcile_with_stats_for_every_state(
+    data_dir: Path, tmp_path: Path, client
+) -> None:
+    source = tmp_path / "delivery"
+    for phone in (PHONE_A, PHONE_B):
+        make_pair(source, phone)
+    Importer().run(source, verify_after=False, check_proxies=False)
+
+    with session_scope() as session:
+        sellable = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        quarantined = session.scalar(select(Account).where(Account.phone == PHONE_B))
+        assert sellable is not None and quarantined is not None
+        sellable.availability = Availability.SELLABLE
+        sellable.liveness = Liveness.ALIVE
+        quarantined.availability = Availability.QUARANTINED
+        quarantined.liveness = Liveness.DEAD
+
+    _unlock(client)
+    stats = client.get("/api/v1/accounts/stats").json()
+    all_accounts = client.get("/api/v1/accounts", params={"page_size": 50}).json()
+
+    assert all_accounts["total"] == stats["total"]
+    assert sum(stats["by_availability"].values()) == stats["total"]
+    for state, count in stats["by_availability"].items():
+        filtered = client.get(
+            "/api/v1/accounts", params={"availability": state, "page_size": 50}
+        ).json()
+        assert filtered["total"] == count, state
+
+    ready = client.get("/api/v1/accounts", params={"ready": True, "page_size": 50}).json()
+    assert ready["total"] == stats["ready"]

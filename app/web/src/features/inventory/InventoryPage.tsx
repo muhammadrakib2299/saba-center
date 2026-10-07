@@ -84,6 +84,11 @@ import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 import { SellSelectionModal } from "./SellSelection";
 import { UnreachableReview } from "./UnreachableReview";
 import { Tooltip } from "../../components/tooltip";
+import {
+  inventoryAccountsQueryKey,
+  inventorySnapshotState,
+  runIfInventoryActionable,
+} from "./inventorySnapshot.js";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
 
@@ -383,12 +388,57 @@ export function InventoryPage() {
   // above them never disagree about the same moment.
   const beat = () => (Date.now() < busyUntil ? 3_000 : 20_000);
   const accounts = useQuery({
-    queryKey: ["accounts", query],
+    queryKey: inventoryAccountsQueryKey(query),
     queryFn: () => api.accounts(query),
     placeholderData: (previous) => previous,
     refetchInterval: beat,
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
+  const inventorySnapshot = inventorySnapshotState({
+    stats: stats.data,
+    accounts: accounts.data,
+    query,
+    statsError: stats.isError,
+    accountsError: accounts.isError,
+    statsFetching: stats.isFetching,
+    accountsFetching: accounts.isFetching,
+    accountsPlaceholder: accounts.isPlaceholderData,
+  });
+  const refreshSnapshot = () => {
+    void Promise.all([accounts.refetch(), stats.refetch()]);
+  };
+  const snapshotNotice =
+    inventorySnapshot.state === "loading"
+      ? {
+          tone: "info" as const,
+          message: "Loading inventory rows and counts. Missing data is unknown—not zero—and bulk actions are paused.",
+        }
+      : inventorySnapshot.state === "refreshing"
+        ? {
+            tone: "info" as const,
+            message: "Refreshing inventory rows and counts. Previous results remain visible; bulk actions are paused until both requests settle.",
+          }
+        : inventorySnapshot.state === "error"
+          ? {
+              tone: "bad" as const,
+              message: "Inventory data could not be loaded. This is not an empty inventory; retry before acting.",
+            }
+          : inventorySnapshot.state === "stale"
+            ? {
+                tone: "bad" as const,
+                message: "A refresh failed. Showing the last successful data where available; bulk actions are paused until a fresh snapshot loads.",
+              }
+            : inventorySnapshot.state === "reconciling"
+              ? {
+                  tone: "warn" as const,
+                  message: "Inventory totals do not reconcile. Bulk actions are paused; refresh both counts and rows.",
+                }
+              : null;
+  useEffect(() => {
+    if (["error", "stale", "reconciling"].includes(inventorySnapshot.state)) {
+      setSelected(new Set());
+    }
+  }, [inventorySnapshot.state]);
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   /** A buyer's own name, falling back to its key — a sale can name a buyer since removed, and
@@ -542,7 +592,9 @@ export function InventoryPage() {
 
   const bulk = useMutation({
     mutationFn: ({ action, phones }: { action: BulkActionKind; phones: string[] }) =>
-      api.bulk(action, phones, action === "hold" ? "held from inventory" : undefined),
+      runIfInventoryActionable(inventorySnapshot, () =>
+        api.bulk(action, phones, action === "hold" ? "held from inventory" : undefined),
+      ),
     onSuccess: (result) => {
       setSelected(new Set());
       refreshInventory({ worker: QUEUES_WORK.has(result.action) });
@@ -563,7 +615,8 @@ export function InventoryPage() {
    *  actions still cover any account the operator picks; this one exists because the header
    *  button's whole job is "all of them", and it used to mean "all of them on this page". */
   const freshExitAll = useMutation({
-    mutationFn: () => api.reproxyUnreachable(),
+    mutationFn: () =>
+      runIfInventoryActionable(inventorySnapshot, () => api.reproxyUnreachable()),
     onSuccess: (result) => {
       refreshInventory({ worker: true });
       toast.success(
@@ -605,7 +658,8 @@ export function InventoryPage() {
    * because every one of them writes; a refusal is counted and named rather than stopping
    * the others. */
   const signOutMany = useMutation({
-    mutationFn: async (offerIds: number[]) => {
+    mutationFn: async (offerIds: number[]) =>
+      runIfInventoryActionable(inventorySnapshot, async () => {
       const refused: string[] = [];
       let queued = 0;
       for (const id of offerIds) {
@@ -617,7 +671,7 @@ export function InventoryPage() {
         }
       }
       return { queued, refused };
-    },
+      }),
     onSuccess: ({ queued, refused }) => {
       setSigningOutMany(null);
       setSelected(new Set());
@@ -669,9 +723,9 @@ export function InventoryPage() {
   // Counted over the whole inventory rather than the rows in view: the header button now acts
   // on all of them, and a button whose count and whose action describe different sets is worse
   // than no button. (`stats` and `accounts` share a poll, so the two never disagree by long.)
-  const unreachable = stats.data?.unreachable ?? 0;
-  const total = accounts.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const unreachable = stats.data?.unreachable;
+  const total = accounts.data?.total;
+  const pages = total === undefined ? null : Math.max(1, Math.ceil(total / pageSize));
 
   /* A page number the results no longer reach — walked back to the last one that exists.
    *
@@ -690,7 +744,7 @@ export function InventoryPage() {
    * rows still on screen), and never at `total === 0` — that is a genuinely empty result and
    * it belongs to the empty state. */
   useEffect(() => {
-    if (accounts.isPlaceholderData || total === 0 || page <= pages) return;
+    if (accounts.isPlaceholderData || total === undefined || total === 0 || pages === null || page <= pages) return;
     const next = new URLSearchParams(params);
     if (pages <= 1) next.delete("page");
     else next.set("page", String(pages));
@@ -746,7 +800,7 @@ export function InventoryPage() {
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
    *  and a run refuses at the last moment. The count comes from `seller_choices` server-side,
    *  which is the rule the run itself uses — not a second copy of it in the browser. */
-  const canSell = (stats.data?.sellers_ready ?? 0) > 0;
+  const canSell = stats.data ? stats.data.sellers_ready > 0 : undefined;
 
   /* Nothing is ticked on arrival (2026-09-07, at the operator's instruction).
      The page used to tick every ready row as it loaded, so opening
@@ -769,6 +823,7 @@ export function InventoryPage() {
   const hasFilters = [...params.keys()].some((key) => !NOT_A_FILTER.includes(key));
   const mix = stats.data?.by_availability ?? {};
   const dispo = stats.data?.by_disposition ?? {};
+  const countForState = (value: number | undefined) => (stats.data ? value ?? 0 : undefined);
   // *Set aside* is generic quarantine: everything quarantined that carries no fate. The
   // fated ones (frozen/banned/dead/deleted) are also `quarantined` but each has its own tab,
   // so subtract them or the same account is counted twice.
@@ -1704,7 +1759,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0, tone: stampTone("sellable") },
+              { value: "sellable", label: "Active Stock", count: countForState(mix.sellable), tone: stampTone("sellable") },
               // Not a standing category. Imports are meant to produce accounts that sign
               // in, so in the ordinary case this is empty and the tab is not there.
               //
@@ -1716,7 +1771,7 @@ export function InventoryPage() {
               // holding them. So it appears only when something is actually waiting, under
               // the name D41 and the import report both use.
               ...((mix.unverified ?? 0) > 0
-                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0, tone: stampTone("unverified") }]
+                ? [{ value: "unverified", label: "Unverified", count: countForState(mix.unverified), tone: stampTone("unverified") }]
                 : []),
               // **2FA Waiting** — one tab over two halves of one mechanism (**D59**), at the
               // operator's request on 2026-09-15.
@@ -1737,7 +1792,7 @@ export function InventoryPage() {
                     {
                       value: TWOFA_WAITING,
                       label: "2FA Waiting",
-                      count: (mix.locked_2fa ?? 0) + (dispo.waiting ?? 0),
+                      count: countForState((mix.locked_2fa ?? 0) + (dispo.waiting ?? 0)),
                       tone: stampTone("locked_2fa"),
                     },
                   ]
@@ -1746,12 +1801,12 @@ export function InventoryPage() {
               // filter is gone (§71 removed the standing Held tab and leaned on that filter;
               // this brings it back conditionally — present only when an account is held).
               ...((mix.held ?? 0) > 0
-                ? [{ value: "held", label: "Held", count: mix.held ?? 0, tone: stampTone("held") }]
+                ? [{ value: "held", label: "Held", count: countForState(mix.held), tone: stampTone("held") }]
                 : []),
               ...((mix.offered ?? 0) > 0
-                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0, tone: stampTone("offered") }]
+                ? [{ value: "offered", label: "Offered", count: countForState(mix.offered), tone: stampTone("offered") }]
                 : []),
-              { value: "sold", label: "Sold", count: mix.sold ?? 0, tone: stampTone("sold") },
+              { value: "sold", label: "Sold", count: countForState(mix.sold), tone: stampTone("sold") },
               // The fate of stock that did not sell — the operator's own verdict, set from
               // the sell-by-hand drawer or a row action when a number could not be sold.
               // Each is a `quarantined` account carrying a `disposition`, so the tab filters
@@ -1759,14 +1814,14 @@ export function InventoryPage() {
               // it is not a tab (§71). Ordered after Sold, as asked.
               ...FATE_TABS.flatMap((fate) =>
                 (dispo[fate] ?? 0) > 0
-                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate], tone: stampTone(fate) }]
+                  ? [{ value: fate, label: FATE_LABEL[fate], count: countForState(dispo[fate]), tone: stampTone(fate) }]
                   : [],
               ),
               // What an operator set aside by hand *without* a stated fate. The fated ones —
               // including every number Telegram refused, which is filed as **Dead** since
               // **D69** — are counted under their own tabs above, so this is the remainder.
               ...(setAsideGeneric > 0
-                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric, tone: stampTone("quarantined") }]
+                ? [{ value: "quarantined", label: "Set aside", count: countForState(setAsideGeneric), tone: stampTone("quarantined") }]
                 : []),
               ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               // Last, and on purpose. It is the way back rather than a state — every other
@@ -1811,26 +1866,29 @@ export function InventoryPage() {
                 `offered` was missing, and `locked_2fa` was drawn as `held`, which is a
                 different decision by a different person. A bar that does not add up to the
                 total is worse than no bar. */}
-            <Tooltip tip="Every account by state">
-              <div className="mr-1 hidden w-[140px] xl:block">
-                <MiniStack
-                  parts={[
-                    { label: "sellable", value: mix.sellable ?? 0, color: "var(--c-good)" },
-                    { label: "unverified", value: mix.unverified ?? 0, color: "var(--c-neutral)" },
-                    { label: "2FA", value: mix.locked_2fa ?? 0, color: "var(--c-accent)" },
-                    { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
-                    { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
-                    { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
-                    { label: "set aside", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
-                  ]}
-                />
-              </div>
-            </Tooltip>
-            {unreachable > 0 && (
+            {stats.data && (
+              <Tooltip tip="Every account by state">
+                <div className="mr-1 hidden w-[140px] xl:block">
+                  <MiniStack
+                    parts={[
+                      { label: "sellable", value: mix.sellable ?? 0, color: "var(--c-good)" },
+                      { label: "unverified", value: mix.unverified ?? 0, color: "var(--c-neutral)" },
+                      { label: "2FA", value: mix.locked_2fa ?? 0, color: "var(--c-accent)" },
+                      { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
+                      { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
+                      { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
+                      { label: "set aside", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
+                    ]}
+                  />
+                </div>
+              </Tooltip>
+            )}
+            {unreachable !== undefined && unreachable > 0 && (
               <Button
                 variant="primary"
                 onClick={() => freshExitAll.mutate()}
                 loading={freshExitAll.isPending}
+                disabled={!inventorySnapshot.canBulkAct}
                 title="Give every unreachable account a fresh exit IP in its own country, then re-verify. A working one becomes sellable on its own. Acts on all of them, not just this page."
               >
                 <Icon.Refresh size={12} {...ICON} />
@@ -1839,18 +1897,34 @@ export function InventoryPage() {
             )}
             <IconButton
               label="Refresh"
-              onClick={() => accounts.refetch()}
-              disabled={accounts.isFetching}
+              onClick={refreshSnapshot}
+              disabled={accounts.isFetching && stats.isFetching}
             >
               <Icon.Refresh
                 size={14}
                 {...ICON}
-                className={accounts.isFetching ? "animate-spin" : undefined}
+                className={accounts.isFetching || stats.isFetching ? "animate-spin" : undefined}
               />
             </IconButton>
           </>
         }
       />
+
+      {snapshotNotice && (
+        <Banner
+          tone={snapshotNotice.tone}
+          icon={<Icon.Refresh size={13} {...ICON} />}
+          action={
+            ["error", "stale", "reconciling"].includes(inventorySnapshot.state) ? (
+              <Button size="sm" variant="ghost" onClick={refreshSnapshot}>
+                Refresh both
+              </Button>
+            ) : undefined
+          }
+        >
+          {snapshotNotice.message}
+        </Banner>
+      )}
 
       {/* A row of chips listing every live run used to sit here. It was the same list the board
          now draws, in less room and with less of it: buyer, account, a fraction. Two lists of
@@ -1884,7 +1958,7 @@ export function InventoryPage() {
           *ready*, the rail badges the count, and the operator finds out at the confirmation
           modal. Said here instead, where the stock is, and the page ticks nothing while it
           stands. */}
-      {readyRows.length > 0 && !canSell && (
+      {inventorySnapshot.canBulkAct && readyRows.length > 0 && !canSell && (
         <Banner
           tone="warn"
           icon={<Icon.Alert size={13} {...ICON} />}
@@ -2480,16 +2554,16 @@ export function InventoryPage() {
             // Each column already carries its own filter in its heading menu, with a funnel
             // when one is set. The toolbar button was a second door to the same map.
             filterPanel={false}
-            loading={accounts.isLoading}
-            error={accounts.error}
-            onRetry={() => accounts.refetch()}
+            loading={accounts.isLoading && !accounts.data}
+            error={accounts.error && !accounts.data ? accounts.error : undefined}
+            onRetry={refreshSnapshot}
             onRowClick={(row) => setOpenPhone(row.phone)}
             activeKey={openPhone}
             rowTone={(row) =>
               row.twofa_present && !row.twofa_password_stored && row.availability === "sellable" ? "warn" : undefined
             }
-            selected={selected}
-            onSelectedChange={setSelected}
+            selected={inventorySnapshot.canBulkAct ? selected : new Set()}
+            onSelectedChange={inventorySnapshot.canBulkAct ? setSelected : undefined}
             sort={sort}
             onSortChange={onSortChange}
             filters={columnFilters}
@@ -2517,12 +2591,14 @@ export function InventoryPage() {
                between the tabs of one table: it was on Sold and absent on Active Stock, which
                read as the control being missing rather than as there being nowhere to go. */
             toolbar={
-              <PageStepper
-                always
-                page={page}
-                pages={pages}
-                onPage={(next) => patch("page", String(next))}
-              />
+              accounts.data ? (
+                <PageStepper
+                  always
+                  page={page}
+                  pages={pages ?? 1}
+                  onPage={(next) => patch("page", String(next))}
+                />
+              ) : null
             }
             /* The money, and only the money (§218).
                What was here — `1–50 of 61 accounts` and a *Rows* select — came off on the
@@ -2532,14 +2608,16 @@ export function InventoryPage() {
                footer is the one strip on a table that is always in the same place, so it is
                where a total belongs. */
             footer={
-              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
-                {footerTotals.map((entry) => (
-                  <span key={entry.label} className="flex items-baseline gap-1.5">
-                    <span className="font-sans text-faint">{entry.label}</span>
-                    <span className="text-base font-semibold text-ink">{entry.value}</span>
-                  </span>
-                ))}
-              </div>
+              accounts.data ? (
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                  {footerTotals.map((entry) => (
+                    <span key={entry.label} className="flex items-baseline gap-1.5">
+                      <span className="font-sans text-faint">{entry.label}</span>
+                      <span className="text-base font-semibold text-ink">{entry.value}</span>
+                    </span>
+                  ))}
+                </div>
+              ) : null
             }
           />
         </Panel>
@@ -2563,6 +2641,7 @@ export function InventoryPage() {
       {changingExit && changingExit.length > 0 && (
         <ChangeExitDialog
           phones={changingExit}
+          canSubmit={inventorySnapshot.canBulkAct}
           onClose={() => setChangingExit(null)}
           onSaved={() => {
             setSelected(new Set());
@@ -2576,6 +2655,7 @@ export function InventoryPage() {
       {clearingAll && clearingAll.length > 0 && (
         <ClearAllDialog
           phones={clearingAll}
+          canSubmit={inventorySnapshot.canBulkAct}
           onClose={() => setClearingAll(null)}
           onDone={() => {
             setSelected(new Set());
@@ -2598,6 +2678,7 @@ export function InventoryPage() {
       {sellingBatch && sellingBatch.length > 0 && (
         <SellSelectionModal
           phones={sellingBatch}
+          canSubmit={inventorySnapshot.canBulkAct}
           /* The buyer this page already names as best for the ticked rows.
              Computed from the same `best` map the Worth column renders, so the modal cannot
              open on a different buyer than the one every row just recommended — which is
@@ -2731,7 +2812,9 @@ export function InventoryPage() {
           confirmLabel="Sign them out"
           cancelLabel="Leave them signed in"
           loading={signOutMany.isPending}
+          disabled={!inventorySnapshot.canBulkAct}
           onConfirm={() =>
+            inventorySnapshot.canBulkAct &&
             signOutMany.mutate(signingOutMany.map((row) => row.sold_offer_id!))
           }
           onCancel={() => setSigningOutMany(null)}

@@ -1,0 +1,131 @@
+/**
+ * Read-side trust checks for the Inventory page.
+ *
+ * These functions do not create business rules: they only decide whether the existing
+ * inventory.stats/list_accounts responses form an actionable presentation.
+ */
+
+export function inventoryAccountsQueryKey(query) {
+  return ["accounts", query];
+}
+
+function present(value) {
+  return value !== undefined && value !== null && value !== false && value !== "";
+}
+
+function filtersFor(query) {
+  const filters = [];
+  for (const key of ["availability", "liveness", "disposition", "country"]) {
+    if ((query[key] ?? []).length > 0) filters.push(key);
+  }
+  for (const key of ["undispositioned", "twofa_waiting", "twofa_wall", "stale", "country_ambiguous", "ready"]) {
+    if (query[key] === true) filters.push(key);
+  }
+  if (query.has_2fa !== undefined) filters.push("has_2fa");
+  if (present(query.q)) filters.push("q");
+  if (present(query.import_id)) filters.push("import_id");
+  return filters;
+}
+
+/**
+ * Return a comparable result count when the existing stats response has that exact slice.
+ * `undefined` means the query combines axes for which the API has no aggregate, not zero.
+ */
+export function expectedInventoryResultTotal(query, stats) {
+  const filters = filtersFor(query);
+  const availability = query.availability ?? [];
+  const disposition = query.disposition ?? [];
+  const liveness = query.liveness ?? [];
+  const byAvailability = stats.by_availability ?? {};
+  const byDisposition = stats.by_disposition ?? {};
+  const byLiveness = stats.by_liveness ?? {};
+  const sum = (values, counts) => values.reduce((total, value) => total + (counts[value] ?? 0), 0);
+
+  if (filters.length === 0) return stats.total;
+  if (filters.length === 1 && filters[0] === "availability") return sum(availability, byAvailability);
+  if (filters.length === 1 && filters[0] === "disposition") return sum(disposition, byDisposition);
+  if (filters.length === 1 && filters[0] === "liveness") return sum(liveness, byLiveness);
+  if (filters.length === 1 && filters[0] === "twofa_wall") return stats.twofa_wall;
+  if (filters.length === 1 && filters[0] === "stale") return stats.stale;
+  if (filters.length === 1 && filters[0] === "country_ambiguous") return stats.country_ambiguous;
+  if (filters.length === 1 && filters[0] === "twofa_waiting" && query.twofa_waiting) {
+    return (byAvailability.locked_2fa ?? 0) + (byDisposition.waiting ?? 0);
+  }
+  if (filters.length === 1 && filters[0] === "undispositioned" && query.undispositioned) {
+    return Math.max(0, (byAvailability.quarantined ?? 0) - sum(Object.keys(byDisposition), byDisposition));
+  }
+  if (
+    filters.length === 2 &&
+    filters.includes("availability") &&
+    filters.includes("undispositioned") &&
+    availability.length === 1 &&
+    availability[0] === "quarantined" &&
+    query.undispositioned
+  ) {
+    return Math.max(0, (byAvailability.quarantined ?? 0) - sum(Object.keys(byDisposition), byDisposition));
+  }
+  if (filters.length === 1 && filters[0] === "ready" && query.ready) return stats.ready;
+  return undefined;
+}
+
+export function availabilityCountTotal(stats) {
+  if (!stats || !Number.isInteger(stats.total) || !stats.by_availability) return undefined;
+  const counts = Object.values(stats.by_availability);
+  if (counts.some((count) => !Number.isInteger(count) || count < 0)) return undefined;
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+/**
+ * Decide whether a list/stats pair is safe to present as current or to use for bulk actions.
+ * Errors with cached data are explicitly stale; a filter transition with placeholder rows or
+ * an in-flight refresh is explicitly refreshing; mismatched totals are not actionable.
+ */
+export function inventorySnapshotState({
+  stats,
+  accounts,
+  query,
+  statsError = false,
+  accountsError = false,
+  statsFetching = false,
+  accountsFetching = false,
+  accountsPlaceholder = false,
+}) {
+  const hasStats = !!stats;
+  const hasAccounts = !!accounts;
+  let state;
+
+  if ((statsError && !hasStats) || (accountsError && !hasAccounts)) {
+    state = "error";
+  } else if (statsError || accountsError) {
+    state = "stale";
+  } else if (!hasStats || !hasAccounts) {
+    state = "loading";
+  } else if (accountsPlaceholder || statsFetching || accountsFetching) {
+    state = "refreshing";
+  } else {
+    const sum = availabilityCountTotal(stats);
+    const expected = expectedInventoryResultTotal(query, stats);
+    const totalsMatch = sum === stats.total && (expected === undefined || expected === accounts.total);
+    state = !totalsMatch
+      ? "reconciling"
+      : stats.total === 0 && accounts.total === 0 && filtersFor(query).length === 0
+        ? "empty"
+        : "ready";
+  }
+
+  return {
+    state,
+    countsAvailable: hasStats,
+    canBulkAct: state === "ready",
+    availabilityTotal: hasStats ? availabilityCountTotal(stats) : undefined,
+    expectedFilteredTotal: hasStats ? expectedInventoryResultTotal(query, stats) : undefined,
+  };
+}
+
+/** Refuse a side effect if the UI snapshot stopped being actionable after a dialog opened. */
+export function runIfInventoryActionable(snapshot, action) {
+  if (!snapshot?.canBulkAct) {
+    throw new Error("Inventory data is loading, stale, or inconsistent; refresh before acting.");
+  }
+  return action();
+}

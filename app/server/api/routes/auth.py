@@ -151,10 +151,25 @@ def setup(
     session: Session = Depends(db_session),
 ) -> SessionOut:
     """First run only: choose the passphrase that protects the vault — and, given the owner
-    fields, become its owner in the same breath."""
+    fields, become its owner in the same breath.
+
+    **Sent again, it finishes the job** (bugs.md §10). The vault is made and committed before
+    the owner fields are judged, so a phone the claim rejects or an obvious PIN left a vault
+    with nobody in it — and the form, sent back to fix the one field, met *"This vault already
+    has a key"* on every try after. While nobody has claimed the installation, the same
+    passphrase now opens the vault that was made and the claim goes ahead. That is what
+    ``/unlock`` then ``/claim`` already allow, and a wrong passphrase counts against the same
+    lockout as ``/unlock``.
+    """
     _guard_csrf(request)
-    auth.setup(session, payload.passphrase)
-    session.commit()
+    finishing = (
+        auth.is_initialised(session)
+        and not auth.users_exist(session)
+        and bool(payload.username and payload.email and payload.password)
+    )
+    if not finishing:
+        auth.setup(session, payload.passphrase)
+        session.commit()
     token = auth.unlock(
         session, payload.passphrase, client_ip=client_ip(request), user_agent=user_agent(request)
     )

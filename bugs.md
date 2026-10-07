@@ -373,9 +373,9 @@ Things the first run printed that look wrong and are not, so nobody spends time 
 ## The suite
 
 - **Before** — `dev` at `afc8785`, this machine, before any change here, in a worktree of its own:
-  groups 1–6 of 7 gave **1,985 passed, 5 skipped, 1 failed** — the failure is §11. The runner
-  process was ended from outside during group 7 (exit 1, no traceback, no summary), so those 29
-  files were run again on their own: *result pending*.
+  **2,245 passed, 5 skipped, 1 failed** — the failure is §11. (The runner process was ended from
+  outside during its last group — exit 1, no traceback, no summary — so those 29 files were run
+  again on their own: 260 passed.)
 - **After** — the whole suite on the fixed tree: *running*.
 - **New tests** — 45 across five files, each watched fail with its own fix taken back out and
   pass with it in; the existing test files nearest every change were run after each fix.

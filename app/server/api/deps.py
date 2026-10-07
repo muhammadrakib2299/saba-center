@@ -19,7 +19,7 @@ Three dependencies, in order of how much they ask:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 
 from fastapi import Depends, Request
@@ -320,6 +320,31 @@ def require_operator(request: Request) -> str:
         raise ScreenLocked("This screen is locked. Enter your PIN to carry on.")
     request.state.principal = principal
     return principal.username
+
+
+def still_signed_in(request: Request) -> Callable[[], bool]:
+    """For a response that outlives its request: may the caller who opened it still have it?
+
+    :func:`require_operator` decides once, when a request arrives — all an ordinary request
+    needs. ``GET /events`` stays open for as long as the tab does, so a stream authorised at
+    connect ran on through a sign-out elsewhere, an idle expiry, a deactivation, a revoked key
+    or a locked screen (bugs.md §6). This asks the same question again, by the same rules, as
+    often as the stream wants it answered.
+
+    **It only reads.** It never slides the session's idle expiry — an open tab is not activity,
+    the rule ``touch(slide=False)`` was written for — and never counts as a use of a key, which
+    is what ``api_keys.actor_for`` exists for. The host was checked at connect and cannot change.
+    """
+    presented = _presented_key(request)
+    if presented and api_keys.parse(presented) is not None:
+        return lambda: api_keys.actor_for(presented) is not None
+    token = request.cookies.get(SESSION_COOKIE)
+
+    def allowed() -> bool:
+        principal = auth.principal_for(token, slide=False)
+        return principal is not None and not principal.screen_locked
+
+    return allowed
 
 
 def require_principal(request: Request, _: str = Depends(require_operator)) -> Principal:

@@ -56,7 +56,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     from app.server import config
     from app.server.infra import db
-    from app.server.services import app_settings, auth, balancer, safety, sellers
+    from app.server.services import app_settings, auth, balancer, proxy_provider, safety, sellers
 
     config.reset_settings_cache()
     db.reset_engine()
@@ -70,6 +70,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # unrelated file wait thirty seconds and then fail on a busy account.
     sellers.reset_locks()
     balancer.reset()
+    proxy_provider.reset()
 
     settings = config.get_settings()
     settings.ensure_dirs()
@@ -90,6 +91,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     app_settings.reset_cache()
     sellers.reset_locks()
     balancer.reset()
+    proxy_provider.reset()
 
 
 @pytest.fixture()

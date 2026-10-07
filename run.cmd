@@ -56,6 +56,16 @@ REM the browser reached the address seconds early and showed connection refused.
 REM server knows when it is ready; a fixed wait here would be slower when it is fast and
 REM still wrong when it is slow.
 REM
+REM A settings file saved as `env` (Explorer will not start a name with a dot) or `.env.txt`
+REM (Notepad) is read by nobody, without a word -- on 2026-10-07 that left a machine's kookeey
+REM identity unused while a dozen imported accounts failed on auth_failed. Said here, and in the
+REM bell; never renamed for the operator.
+.venv\Scripts\python.exe -m app.server.preflight settings
+if errorlevel 1 (
+  echo   Starting with the defaults.
+  echo.
+)
+
 REM Every start opens a tab. Whoever keeps one open already can set TGSELL_OPEN_BROWSER=false
 REM in .env, and serve starts without opening another (docs/env.md).
 REM

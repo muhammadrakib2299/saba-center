@@ -553,6 +553,29 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # A settings file under a near-miss name — `env`, `.env.txt` — is read by nobody, without a
+    # word: on 2026-10-07 that left this machine's kookeey identity unused while a dozen
+    # imported accounts failed on `auth_failed`. `run.cmd` says it at every start; this says it
+    # for as long as it lasts. Never renamed for the operator.
+    from ..preflight import misnamed_settings
+
+    misnamed = misnamed_settings()
+    if misnamed:
+        names = ", ".join(path.name for path in misnamed)
+        out.append(
+            Notice(
+                key="settings_file_misnamed",
+                severity="warning",
+                title="The settings file is not being read",
+                detail=(
+                    f"It is named {names}, and the app reads only .env — so nothing in it is in "
+                    "use. Rename it to .env, then restart the app."
+                ),
+                to="/settings",
+                count=len(misnamed),
+            )
+        )
+
     # The counterpart in the inventory. An unreachable verify deliberately never demotes an
     # account — a proxy outage must not turn the whole stock dead in one sweep — so `alive`
     # stands on a dial that never arrived. Readiness shows that per account; this says it once,

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ...config import MAX_PAGE_SIZE
 from ...domain.errors import ValidationError
 from ...infra.models import AuditEvent
-from ...services import notifications, onboarding, proxies, reporting
+from ...services import notifications, onboarding, proxies, proxy_provider, reporting
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission, still_signed_in
 from ..schemas import (
@@ -23,6 +23,9 @@ from ..schemas import (
     NoticeOut,
     OnboardingOut,
     Page,
+    ProviderIn,
+    ProviderOut,
+    ProviderReverifyOut,
     ProxyHealthOut,
     ProxyIn,
     ProxyTestOut,
@@ -119,6 +122,70 @@ def remove_proxy(
     row = proxies.remove(session, proxy_id, actor=actor)
     session.flush()
     return ProxyHealthOut(**proxies.describe(session, row))
+
+
+@router.get("/proxy-provider", response_model=ProviderOut)
+def proxy_provider_state(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> ProviderOut:
+    """The proxy account card. A masked hint of the security name; neither half, ever."""
+    return ProviderOut(**proxy_provider.state(session))
+
+
+@router.post(
+    "/proxy-provider/test",
+    response_model=ProxyTestOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def test_proxy_provider(
+    payload: ProviderIn,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ProxyTestOut:
+    """Dial Telegram through the gateway with an identity nobody has connected yet. Writes
+    nothing; a failed dial is 200 with what the exit answered."""
+    result = proxy_provider.try_identity(session, **payload.model_dump())
+    return ProxyTestOut(ok=result.ok, code=result.code, detail=result.detail, ms=result.ms)
+
+
+@router.post(
+    "/proxy-provider",
+    response_model=ProviderOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def connect_proxy_provider(
+    payload: ProviderIn,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ProviderOut:
+    """Test the identity and keep it, sealed: the very next kookeey dial uses it, ahead of
+    `.env`'s. Refused, with the exit's own reason, when the gateway turns it away."""
+    return ProviderOut(**proxy_provider.connect(session, **payload.model_dump(), actor=actor))
+
+
+@router.delete(
+    "/proxy-provider",
+    response_model=ProviderOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def disconnect_proxy_provider(
+    session: Session = Depends(db_session), actor: str = Depends(require_operator)
+) -> ProviderOut:
+    """Forget the identity connected here; `.env`'s, if any, is what dials use next."""
+    return ProviderOut(**proxy_provider.disconnect(session, actor=actor))
+
+
+@router.post(
+    "/proxy-provider/reverify",
+    response_model=ProviderReverifyOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def reverify_proxy_provider(
+    session: Session = Depends(db_session), actor: str = Depends(require_operator)
+) -> ProviderReverifyOut:
+    """Queue a verification for every account a kookeey exit left unreachable — the same door
+    as *Verify* on Inventory, so a row that cannot be dialled is skipped with its reason."""
+    return ProviderReverifyOut(**proxy_provider.reverify(session, actor=actor))
 
 
 @router.get("/reports/dashboard", response_model=dict)

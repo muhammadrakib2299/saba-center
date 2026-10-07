@@ -1064,6 +1064,30 @@ POST   /proxies                  the same body → the saved row, in GET /proxie
 DELETE /proxies/{id}             take an exit off the list: retired, not deleted (it holds a
                                  sealed credential). 409 while an account we hold still dials
                                  through it. Needs `settings.manage`
+GET    /proxy-provider           → the proxy account card: {provider, connected, source (`app`
+                                 · `env` · null), locked, security_name_hint (prefix…suffix),
+                                 developer_id, gateway, connected_at, connected_by, env_too,
+                                 exits{total, ok, degraded, dead, unknown}, unreachable_accounts}.
+                                 kookeey's security identity — **neither half, ever**
+POST   /proxy-provider/test      {security_name, security_pass, developer_id?} → {ok, code,
+                                 detail, ms}: dial Telegram through the gateway with an identity
+                                 nobody has connected — an imported kookeey exit's gateway and
+                                 country, a fresh session — or the default gateway with the
+                                 developer id (422 asking for it when no exit is here). Writes
+                                 nothing. 422 for a shape kookeey never issues (name 6–16, pass
+                                 8–24, letters and digits). Needs `settings.manage`
+POST   /proxy-provider           the same body → the card. Tested first and refused (422, with
+                                 the exit's reason) when the gateway turns it away; otherwise both
+                                 halves are sealed under the vault key in `settings`
+                                 (`proxy_provider.kookeey`) and every kookeey dial resolves with
+                                 them from the next one on, ahead of `.env`'s. Audited without
+                                 either half. Needs `settings.manage`
+DELETE /proxy-provider           forget it; `.env`'s identity, if any, is used next. 404 when
+                                 nothing is connected here. Needs `settings.manage`
+POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for every account a
+                                 kookeey exit left *unreachable* — the same door as *Verify*, so
+                                 a row that cannot be dialled is skipped with its reason. Needs
+                                 `inventory.write`
 GET    /lanes                    → {lanes[], sellers, worker_running}. What each pool of
                                  workers is doing right now (**D74**): `configured` (the
                                  width the operator set) beside `width` (what the balancer

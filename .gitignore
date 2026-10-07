@@ -38,6 +38,10 @@ seller.json
 .env
 .env.*
 !.env.example
+# The same file under the names an editor saves it as: Explorer will not start a name with a
+# dot, and Notepad adds .txt. Nothing reads these, and nothing may commit them either.
+/env
+/env.txt
 *.pem
 *.key
 

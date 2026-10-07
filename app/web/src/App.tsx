@@ -391,7 +391,15 @@ function Shell() {
         icon: <Icon.Globe size={14} {...ICON} />,
         group: "Actions",
         keywords: "proxy exit socks5 http connects",
-        run: () => navigate("/profile?tab=proxy"),
+        run: () => navigate("/profile?tab=proxy&add=1"),
+      },
+      {
+        id: "proxy-account",
+        label: "Connect the proxy account",
+        icon: <Icon.Globe size={14} {...ICON} />,
+        group: "Actions",
+        keywords: "kookeey security name pass identity proxy provider connects",
+        run: () => navigate("/profile?tab=proxy&provider=1"),
       },
       {
         id: "import",

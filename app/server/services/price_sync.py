@@ -107,6 +107,16 @@ class SyncReport:
     """Countries a buyer's own complete list no longer carries — they stopped buying."""
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    declined: str | None = None
+    """Set by :meth:`decline` when the whole pass did not happen. A note in ``skipped`` is a
+    buyer or channel passed over *while the pass worked*; the worker logs only this as a skip."""
+
+    def decline(self, reason: str) -> SyncReport:
+        """The pass is not happening, and why. The reason goes into ``skipped`` as well, where
+        every screen that shows a report already reads it."""
+        self.skipped.append(reason)
+        self.declined = reason
+        return self
 
     def as_dict(self) -> dict:
         return {
@@ -118,6 +128,8 @@ class SyncReport:
             "unreadable": self.unreadable,
             "skipped": self.skipped,
             "errors": self.errors,
+            # Only when it happened, so every report that did its work reads exactly as it did.
+            **({"declined": self.declined} if self.declined else {}),
         }
 
 
@@ -228,9 +240,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
         seller_choices = [(s.id, s.phone) for s in sellers]
 
     if not seller_choices:
-        report.skipped.append(
-            "no Telegram account is connected — prices cannot be pulled without one"
-        )
+        report.decline("no Telegram account is connected — prices cannot be pulled without one")
         with session_scope() as session:
             sync_runs.finish(
                 session, run_id, status=SyncRunStatus.COMPLETED, skipped=1, next_run_at=next_run
@@ -270,7 +280,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
         # to tell "in use" from "unreachable" — they need opposite reactions from an operator.
         all_busy = bool(busy) and not report.errors
         if all_busy:
-            report.skipped.append(
+            report.decline(
                 f"{', '.join(busy)} is in use by another task — the prices are read on the "
                 "next pass"
             )
@@ -286,7 +296,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             log.info("price_sync.seller_busy", phones=",".join(busy))
             return report
 
-        report.skipped.append("no connected account could be reached to pull prices")
+        report.decline("no connected account could be reached to pull prices")
         with session_scope() as session:
             sync_runs.finish(
                 session,
@@ -382,8 +392,7 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
             }
 
     if not sellers or not targets:
-        report.skipped.append("no connected account, or no buyer exposes an account command")
-        return report
+        return report.decline("no connected account, or no buyer exposes an account command")
 
     for seller_id, phone in sellers:
         try:

@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-
 INVENTORY_PAGE = (
     Path(__file__).resolve().parents[1]
     / "app"
@@ -69,7 +68,7 @@ def test_dashboard_and_inventory_use_existing_stats_and_account_apis_with_a_shar
     assert "queryFn: api.accountStats" in dashboard
     assert "stats.data?.by_availability" in dashboard
     assert "inventorySnapshotState({" in source
-    assert "availability: params.getAll(\"availability\")" in source
+    assert 'availability: params.getAll("availability")' in source
 
 
 def test_existing_multi_value_and_orthogonal_url_filters_remain_server_side() -> None:
@@ -80,9 +79,9 @@ def test_existing_multi_value_and_orthogonal_url_filters_remain_server_side() ->
         "country",
         "availability",
     ):
-        assert f"{field}: params.getAll(\"{field}\")" in source
-    assert "twofa_waiting: params.get(TWOFA_WAITING) === \"true\" ? true : undefined" in source
-    assert "ready: params.get(\"ready\") === \"true\" ? true : undefined" in source
+        assert f'{field}: params.getAll("{field}")' in source
+    assert 'twofa_waiting: params.get(TWOFA_WAITING) === "true" ? true : undefined' in source
+    assert 'ready: params.get("ready") === "true" ? true : undefined' in source
 
 
 def test_no_bulk_submission_can_bypass_an_unresolved_or_invalid_snapshot() -> None:

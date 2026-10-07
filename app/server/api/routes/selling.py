@@ -488,7 +488,10 @@ def preview_run(
     if payload.seller_phone and chosen is None:
         blockers = [*blockers, f"{mask(payload.seller_phone)} cannot sell right now"]
     elif chosen is None:
-        blockers = [*blockers, "No connected Telegram account can sell. Connect one in Profile."]
+        blockers = [
+            *blockers,
+            "No connected Telegram account can sell. Connect one on Connects → Telegram Accounts.",
+        ]
 
     return RunPreviewOut(
         buyer=buyer.key,

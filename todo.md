@@ -81,7 +81,7 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
      guard). Neighbouring: 92 files, **984 passed, 5 skipped, 0 failed**. Ruff, `tsc` and
      `npm run build` clean.
 4. `[ ]` **The full suite**, once, at the end — after item 5, the operator's order.
-5. `[ ]` **Connects / Proxy** — decided by the operator, 2026-10-07:
+5. `[x]` **Connects / Proxy** — decided by the operator, 2026-10-07:
    - Rename the sidebar's *Telegram accounts* to **Connects**, with two tabs: **Telegram
      Accounts** (connect the operator's own accounts, as today) and **Proxy**.
    - **A saved proxy is a pool entry for imported accounts**: typed in (type, host, port,
@@ -89,6 +89,35 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
      saved**, and selectable in the existing *Change proxy* dialog. The operator's connected
      accounts are unchanged (they still connect from this machine's own IP).
    - **The proxy list moves** from Activity → Exits into the Proxy tab; the old link redirects.
+
+   Done:
+   - `[x]` **Connects** in the rail, still at `/profile` so every old link lands; tabs
+     **Telegram Accounts** and **Proxy** (`?tab=proxy`, badged with the dead exits). The page
+     names that sent the operator to *Profile* / *Telegram accounts* say *Connects* — three
+     server refusals, two tooltips, a banner button, the account page's breadcrumb.
+   - `[x]` **Add a proxy**: five boxes; a provider's whole line pasted into *Host* fills them
+     all (`proxyLine.ts`). *Test* dials Telegram through it and writes nothing; *Save* tests
+     again and refuses with the exit's own reason when it fails. The password is sealed.
+   - `[x]` **Saved = `proxies.saved_at`** (migration `e7a3c9f15b20`): never retired for
+     carrying nothing, still swept hourly, listed with a `saved` pill and *Remove* — which
+     retires it, and is refused (409) while an account still dials through it.
+   - `[x]` **A spare neither raises an outage nor hides one**: the breaker and the bell judge
+     `IN_USE` (in service, less a saved exit nothing dials through), so a healthy spare cannot
+     mask a total outage and a dead one is a red row, not an alarm.
+   - `[x]` **Change proxy** offers the saved ones first, by name, with health and load;
+     `POST /accounts/{phone}/exit` and the bulk `set_exit` take `proxy_id` — a saved one only,
+     exactly one of line or id.
+   - `[x]` **The list moved**: Activity is the log alone again; `/activity?tab=exits`,
+     `/settings?tab=exits` and the bell's two exit notices all land on *Connects → Proxy*.
+   - `[x]` Docs: `API.md` (three endpoints, the exit body), `DATABASE.md` (`saved_at`),
+     `UI-UX.md` (§4.8b), `README.md`, `env.md`.
+   - `[x]` Tests: `test_a_saved_proxy_waits_for_an_account.py` — 35: 33 red before, 1 guard
+     (an empty body was already refused), and the paste reader under Node, cross-checked
+     against the server's own rules and watched red by breaking it on purpose. Ruff, `tsc` and
+     `npm run build` clean. Neighbouring: the ten closest files — exits, outage notices, typed
+     exits, bulk actions, vault gaps, docs, the client's routes — 139 passed. A wider 105-file
+     sweep was stopped at 161 tests (13%), all green, because the full suite (item 4) is its
+     superset and runs next.
 6. `[ ]` **Close-out** — asked by the operator, 2026-10-07, for when everything above is done:
    - `SESSION.md`: today's entry (the first run on this machine, `bugs.md`, items 1–5, the
      suite) and a fresh *Where this stands*.

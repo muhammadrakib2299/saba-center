@@ -187,8 +187,9 @@ def admit(session: Session, lane: Lane, *, configured: int) -> Admission:
         # end by itself: nothing frees up, so the run would sit `pending` for ever with no
         # error and nothing on any screen to explain it — which is precisely the silence
         # `test_a_run_does_not_queue_behind_an_import` was written about. Let it through, and
-        # let `run_offers` refuse it by name: *"Connect one in Profile first"* is a sentence
-        # the operator can act on, and a spinner that never resolves is not.
+        # let `run_offers` refuse it by name: *"Connect one on Connects → Telegram Accounts
+        # first"* is a sentence the operator can act on, and a spinner that never resolves is
+        # not.
 
     with _lock:
         _last_width[lane.name] = width
@@ -224,7 +225,11 @@ def _free_sellers(session: Session) -> tuple[int, int, str]:
         # is nonsense. `admit` never reads this branch (it only holds a run while accounts
         # exist), but `GET /lanes` does, and a panel that says something absurd about an empty
         # installation is one nobody reads the rest of.
-        return 0, 0, "no connected Telegram account can sell — connect one in Profile"
+        return (
+            0,
+            0,
+            "no connected Telegram account can sell — connect one on Connects → Telegram Accounts",
+        )
     return 0, len(able), f"all {len(able)} connected accounts are mid-run"
 
 

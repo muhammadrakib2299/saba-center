@@ -291,7 +291,7 @@ POST   /accounts/{phone}/sessions/end
                                  (`account.frozen` — Telegram refuses the call on a frozen
                                  account) or one with no API credentials (§258). Needs
                                  `sell.run`
-POST   /accounts/{phone}/exit    {line, kind?, verify?} → the exit this account dials
+POST   /accounts/{phone}/exit    {line | proxy_id, kind?, verify?} → the exit this account dials
                                  through, typed by hand. `line` is `host:port` or
                                  `host:port:username:password` — the shape the providers
                                  publish — and `kind` ∈ socks5 · socks4 · http. Nothing dials
@@ -302,7 +302,9 @@ POST   /accounts/{phone}/exit    {line, kind?, verify?} → the exit this accoun
                                  thing that says an exit works for this account (**B3**).
                                  409 for a sold account, one `offered` to a buyer right now
                                  (the exit would move under the sale), or a row with no API
-                                 credentials (§258). Needs `inventory.write`
+                                 credentials (§258). `proxy_id` instead of `line` picks one of
+                                 the saved proxies (*Connects → Proxy*) — only a saved one, 422
+                                 otherwise; exactly one of the two. Needs `inventory.write`
 DELETE /accounts/{phone}/exit    stop dialling this account through anything. A real thing to
                                  want — an exit that no longer exists is worse than none — and
                                  the account is then reached from this machine's own address,
@@ -382,7 +384,8 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  `refresh_exit` — one `offered` right now, each named with the
                                  reason, where they used to be queued and fail three times.
                                  `line` (`host:port` or `host:port:user:pass`) and `kind` are
-                                 read by `set_exit` alone: required there, refused elsewhere,
+                                 read by `set_exit` alone: required there, refused elsewhere —
+                                 `proxy_id`, one of the saved proxies, may stand in for `line` —
                                  and parsed once before anything is written, so a malformed
                                  line is one 422 rather than the same skip per account. An
                                  empty box is **not** read as *clear every selected exit*.
@@ -1039,11 +1042,28 @@ request.
 ### Operations
 
 ```
-GET    /proxies                  + health, usage count. **Exits in service only** — a row no
-                                 account we still hold dials through is retired, kept and not
-                                 listed (D41 leaves an exit behind every refused number)
+GET    /proxies                  + health, usage count, `saved`. **Exits in service only** —
+                                 a row no account we still hold dials through is retired, kept
+                                 and not listed (D41 leaves an exit behind every refused
+                                 number) — except a saved one, which waits for an account
 POST   /proxies/check            dial every exit in service now, synchronously, and return
                                  the same shape as GET /proxies. No body, no task
+POST   /proxies/test             {kind?, host, port, username?, password?} → {ok, code,
+                                 detail, ms}: dial Telegram through an exit typed on
+                                 *Connects → Proxy*, before it is saved. Writes nothing; a
+                                 failed dial is 200 with what the exit answered, a malformed
+                                 exit 422 before anything dials. Needs `settings.manage`
+POST   /proxies                  the same body → the saved row, in GET /proxies' shape with
+                                 `saved: true`. Tested first: 422 with what the exit answered
+                                 when Telegram cannot be reached through it, and nothing kept.
+                                 The same exit twice is one row, re-tested; a retired one comes
+                                 back. A saved exit is never retired for carrying no account,
+                                 is checked hourly, and is offered in *Change proxy* — and while
+                                 it carries nothing it neither trips the breaker nor raises an
+                                 exit notice. Needs `settings.manage`
+DELETE /proxies/{id}             take an exit off the list: retired, not deleted (it holds a
+                                 sealed credential). 409 while an account we hold still dials
+                                 through it. Needs `settings.manage`
 GET    /lanes                    → {lanes[], sellers, worker_running}. What each pool of
                                  workers is doing right now (**D74**): `configured` (the
                                  width the operator set) beside `width` (what the balancer

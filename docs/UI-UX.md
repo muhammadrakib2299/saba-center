@@ -377,7 +377,7 @@ the display name, so a buyer added later reads correctly without anyone remember
 On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to eight
 about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Account ·
 Buyer · Quoted · Paid · Verified · Window · Source · Sold**. *Account* is whichever of the
-operator's own connected accounts sold the number — the accounts on Profile — added
+operator's own connected accounts sold the number — the accounts on Connects — added
 2026-09-08 (§195) because this screen has no account picker and the row was the only place the
 fact could go; the masked number is on its tooltip, since two accounts can carry the same label
 and *..* is what an unread Telegram profile gives you. A dash there reads *not traceable to an
@@ -576,7 +576,7 @@ to skip a block.
 **Ready for nobody.** Readiness asks seven questions about the *account* and none about the app,
 so with no connected Telegram account every sellable row still reads *ready*, the rail badges the
 count, and the run refuses at the confirmation modal. A warning banner says so where the stock
-is, links to *Telegram accounts*, and the page ticks nothing while it stands.
+is, links to *Connects*, and the page ticks nothing while it stands.
 
 **Fresh exit** is the recovery for an `unreachable` account: it gives the account a new exit IP
 in its own country and re-verifies it, and a proved sign-in turns it sellable on its own
@@ -1678,6 +1678,11 @@ pretend to offer it.
 
 ### 4.8 Profile — the Account Management Center
 
+**Connects since 2026-10-07** (`todo.md` §5, at the operator's request): the rail entry once
+called *Profile*, then *Telegram accounts*, is **Connects**, still at `/profile`, with two tabs —
+**Telegram Accounts**, which is this section, and **Proxy** (§4.8b). `?tab=proxy` opens the
+second; with no `tab` the first opens, so every older link to `/profile` lands where it did.
+
 **The Telegram accounts the app sells *from*** — connect several, label them, give each a role,
 watch their health, classify their conversations, and manage them from one screen (**B28**).
 
@@ -1918,13 +1923,42 @@ scan refreshes the card's Chats · Bots · Groups · Channels · Unread, which h
 account was connected. Sync history polls every twenty seconds instead of five and hears
 `sync.finished`.
 
+### 4.8b Connects → Proxy — the exits, and new ones saved for imported accounts
+
+*`features/profile/Proxies.tsx`, 2026-10-07 (`todo.md` §5). Asked: "Proxy — connect proxies
+using user-provided proxy details".*
+
+Two panels.
+
+**Add a proxy** — type, host, port, username, password, box by box, because a password may
+hold a colon and a line cannot say where it ends. Pasting a provider's whole line into *Host*
+(`host:port`, `host:port:user:pass`, `user:pass@host:port`, `socks5://user:pass@host:port`)
+fills every box; anything else lands as typed. **Test** dials Telegram through it and writes
+nothing — a failed dial is an answer, shown under the buttons with the exit's reason. **Save**
+tests again and keeps it, and refuses with that reason when Telegram cannot be reached through
+it: a saved proxy is one the operator will hand to accounts later without looking again. The
+password is sealed in the vault and never shown again.
+
+**Proxies** — every exit in service, the list that was *Activity → Exits*: health with its
+reason, accounts, last check, **Check now**, and the tab's badge counts the dead ones. A saved
+row carries a `saved` pill and a **Remove** button; removing retires it (its sealed credential
+stays) and is refused while an account still dials through it.
+
+What saving means is the operator's decision, recorded in `todo.md`: **a pool entry for
+imported accounts.** It is offered by name in *Change proxy* — first, when there are any —
+checked by the hourly sweep like every exit, and never retired for carrying no account. While
+it carries none it is a spare, and a spare neither trips the breaker nor raises an exit notice:
+a healthy one must not hide a total outage of the exits in use, and a dead one is a red row
+here, not an alarm. The operator's own connected accounts never use these; they connect from
+this machine's own address, as before.
+
 ### 4.9 Settings
 
 **Site Settings** · **Lanes** · **API keys** · **Scheduled work**. Four tabs;
 `?tab=safety`, `?tab=security` and `?tab=backup` all redirect to the first, because those are
 now *sections* of one page rather than tabs of their own — and **`?tab=exits` redirects off
-this page entirely**, to `/activity?tab=exits`, since §219 moved Exits to the log it is read
-beside (**§4.12b**).
+this page entirely**, to `/profile?tab=proxy`: §219 moved Exits to the log it is read beside
+(**§4.12b**), and on 2026-10-07 it moved on to *Connects → Proxy* (**§4.8b**).
 
 **Site Settings** is where twenty-three values live that used to need a file edit and a restart: safe
 mode, the login-code hold, the staleness window, the two *Selling* switches (sign other devices
@@ -2087,6 +2121,10 @@ Each of those replaced something that did not work on the operator's own log:
 * **A `Run` column that was an em dash fifty times.**
 
 ### 4.12b Activity — the log, and the exits (§219)
+
+*Superseded on 2026-10-07: the exits moved on to **Connects → Proxy** (§4.8b), where a new one
+can be added beside them. Activity is the log alone again, and `/activity?tab=exits` redirects
+there. What follows is the record of §219.*
 
 *Two tabs. The log is unchanged; **Exits** moved here from Settings at the operator's request.*
 

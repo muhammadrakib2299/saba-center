@@ -1433,7 +1433,7 @@ export function InventoryPage() {
       key: "sold_by",
       header: "Account",
       title:
-        "Which of your own connected accounts sold this number — the accounts on the Profile page. This screen has no account picker, so the row is the only place it can be read.",
+        "Which of your own connected accounts sold this number — the accounts on Connects. This screen has no account picker, so the row is the only place it can be read.",
       width: "124px",
       sortable: true,
       filter: "select",
@@ -1890,7 +1890,7 @@ export function InventoryPage() {
           icon={<Icon.Alert size={13} {...ICON} />}
           action={
             <Button size="sm" variant="ghost" onClick={() => navigate("/profile")}>
-              Telegram accounts
+              Connects
             </Button>
           }
         >

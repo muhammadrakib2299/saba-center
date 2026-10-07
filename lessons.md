@@ -78,3 +78,24 @@ assumed, and what to do differently next time.
   two lines added in §2a and §3 were on no list: the import one read as a buyer called *Import*
   (*"Import: 2FA in the way"*) and the password-step one was clipped mid-word. Both now have a
   reading and an anchor — found by reading the neighbouring tests, not by any of them failing.
+
+## 5. Connects / Proxy
+
+- **Ask what "saved" means before building the button.** "Connect proxies using user-provided
+  details" could have meant a proxy for the operator's own accounts, a pool, or a list. Three
+  of those touch different code and carry different risk; the operator chose a pool for imported
+  accounts in one question, and nothing was built twice.
+- **A new member of a set changes every question asked of the set.** Saved exits are in service
+  but carry nothing — and *"every exit in service is dead"* is how the breaker and the bell
+  decide an outage. One healthy spare would have hidden a total outage (R5, again); one dead
+  spare would have cried wolf. The fix was a name for the set they mean (`IN_USE`), not a
+  special case in each reader.
+- **Move a screen with its links.** The list had already moved once (Settings → Activity) and
+  left a redirect behind; this move updated that redirect to point straight at the new home
+  instead of chaining two, and the bell's two notices with it.
+- **A pure helper earns a test across the boundary.** The paste reader lives in the browser and
+  the rules it must agree with live in Python; running it under Node and feeding its output to
+  `typed_exit` is the only check that holds the two halves together.
+- **Write the edit script to a file when the shell fights the heredoc.** A long JSX replacement
+  inside `python - <<'EOF'` broke bash's quote parsing; the same script from a file ran first
+  time.

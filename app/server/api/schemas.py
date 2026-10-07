@@ -447,19 +447,29 @@ class AccountPatch(BaseModel):
 
 
 class ExitRequest(BaseModel):
-    """One exit, typed by hand, in the format the providers publish.
+    """One exit: typed by hand in the format the providers publish, or one of the saved
+    proxies picked by name (*Connects → Proxy*). Exactly one of the two.
 
     ``line`` empty is not a request to clear — that is ``DELETE``, deliberately, because
     "save an empty box" and "stop dialling through anything" read alike and only one of them
     is what an operator meant to press.
     """
 
-    line: str = Field(min_length=3, max_length=255)
+    line: str | None = Field(default=None, min_length=3, max_length=255)
     """``host:port`` or ``host:port:username:password``."""
+    proxy_id: int | None = None
+    """A saved proxy's id, as the list on *Connects → Proxy* gives it. Only a saved one."""
     kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
+    """The transport ``line`` speaks. A saved proxy carries its own."""
     verify: bool = True
     """Prove it: queue a verification through the new exit. A sign-in is the only thing that
     says an exit works for *this* account (**B3**)."""
+
+    @model_validator(mode="after")
+    def _one_exit(self) -> ExitRequest:
+        if (self.line is None) == (self.proxy_id is None):
+            raise ValueError("Give the exit line, or pick a saved proxy — one of the two.")
+        return self
 
 
 class ExitOut(BaseModel):
@@ -497,17 +507,26 @@ class BulkAction(BaseModel):
     and re-checks it, so the date is acted on rather than remembered (**D57**)."""
     line: str | None = Field(default=None, min_length=3, max_length=255)
     """For ``set_exit`` only: ``host:port`` or ``host:port:username:password``, the line a
-    provider published. Required there and refused as a request rather than discovered as a
-    skip — an empty box is not an instruction to clear every selected account's exit."""
+    provider published. Required there — unless ``proxy_id`` names a saved proxy instead — and
+    refused as a request rather than discovered as a skip: an empty box is not an instruction to
+    clear every selected account's exit."""
+    proxy_id: int | None = None
+    """For ``set_exit`` only, instead of ``line``: one of the saved proxies (*Connects →
+    Proxy*)."""
     kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
     """For ``set_exit`` only: the transport that line speaks."""
 
     @model_validator(mode="after")
     def _line_belongs_to_set_exit(self) -> BulkAction:
-        if self.action == "set_exit" and not (self.line or "").strip():
-            raise ValueError("set_exit needs the exit line to point these accounts at.")
-        if self.action != "set_exit" and self.line is not None:
-            raise ValueError("line is only read by set_exit.")
+        if self.action == "set_exit":
+            has_line = bool((self.line or "").strip())
+            if has_line == (self.proxy_id is not None):
+                raise ValueError(
+                    "set_exit needs the exit line to point these accounts at, or a saved proxy "
+                    "— one of the two."
+                )
+        elif self.line is not None or self.proxy_id is not None:
+            raise ValueError("line and proxy_id are only read by set_exit.")
         return self
 
 
@@ -2186,6 +2205,33 @@ class ProxyHealthOut(BaseModel):
     fail_count: int
     last_check_at: Utc | None
     accounts: int
+    saved: bool = False
+    """Saved by the operator on *Connects → Proxy*: offered in *Change proxy*, and never
+    retired for carrying no account."""
+
+
+class ProxyIn(BaseModel):
+    """An exit typed into *Connects → Proxy*, box by box.
+
+    Boxes rather than a line because a password may hold a colon, and a line cannot say where
+    it ends. The password is sealed the moment it is saved and never sent back (**I7**).
+    """
+
+    kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(ge=1, le=65535)
+    username: str | None = Field(default=None, max_length=255)
+    password: str | None = Field(default=None, max_length=255)
+
+
+class ProxyTestOut(BaseModel):
+    """What Telegram's side of the exit answered: `reachable`, or why not — `auth_failed`,
+    `refused`, `unreachable`, `dns_failed`, `unsupported`."""
+
+    ok: bool
+    code: str
+    detail: str
+    ms: int = 0
 
 
 # --- connecting the operator's own Telegram accounts ------------------------

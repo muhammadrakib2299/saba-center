@@ -318,8 +318,9 @@ Twelve screens behind one rail (plus the account detail page they open into): **
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
-**Imports**, **Activity log**, **Telegram accounts** (the accounts you sell *from* — connect
-one before anything else) and **Settings** — plus **My account** (you: profile, password,
+**Imports**, **Activity log**, **Connects** (two tabs: **Telegram Accounts**, the accounts you
+sell *from* — connect one before anything else — and **Proxy**, the exits imported accounts
+dial through, where a new one is typed in, tested and saved for them) and **Settings** — plus **My account** (you: profile, password,
 two-factor, login activity), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 

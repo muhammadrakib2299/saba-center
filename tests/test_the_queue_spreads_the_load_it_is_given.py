@@ -122,7 +122,7 @@ def test_a_run_with_no_connected_account_at_all_is_let_through_to_be_refused(
     ``test_a_run_does_not_queue_behind_an_import`` was written about, and a balancer that held
     a run back for ever with no error would have rebuilt it in a new place. So a run is only
     held while accounts exist and are busy. With none connected it is claimed, and
-    ``run_offers`` refuses it by name — *"Connect one in Profile first"* — which is a sentence
+    ``run_offers`` refuses it by name — *"Connect one on Connects → Telegram Accounts first"* — which is a sentence
     the operator can act on.
     """
     with session_scope() as session:

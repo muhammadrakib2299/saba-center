@@ -1,5 +1,12 @@
 /**
- * Profile — the Account Management Center for the Telegram accounts you sell *from*.
+ * Connects — everything the app connects through, in two tabs (todo.md §5, the operator's
+ * request of 2026-10-07; the rail called it *Telegram accounts* until then):
+ *
+ * - **Telegram Accounts**, the Account Management Center for the accounts you sell *from* —
+ *   this file, and what the rest of this comment is about;
+ * - **Proxy**, the exits imported accounts dial through, and new ones typed in, tested and
+ *   saved for them (`Proxies.tsx`). `?tab=proxy` opens it, so the bell and the old
+ *   Activity → Exits and Settings links land there.
  *
  * This is the one screen about *you* rather than about stock. Everything else in the app is
  * inventory: numbers bought to be sold. These are the operator's own accounts, and the app's
@@ -38,9 +45,11 @@ import {
   Page,
   PageFill,
   PageHeader,
+  Panel,
   Pill,
   RelativeTime,
   SkeletonTiles,
+  Tabs,
   cx,
   inputClass,
   problemOf,
@@ -49,6 +58,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
+import { ProxyTab, useDeadExits } from "./Proxies";
 import { Tooltip } from "../../components/tooltip";
 
 const STATE_TONE: Record<SellerState, Tone> = {
@@ -80,6 +90,16 @@ export function ProfilePage() {
   const toast = useToast();
 
   const [params, setParams] = useSearchParams();
+  // In the URL like every other tab in this app, so the bell's exit notices and the two old
+  // homes of the exits list (`/activity?tab=exits`, `/settings?tab=exits`) can open it.
+  const tab: "accounts" | "proxy" = params.get("tab") === "proxy" ? "proxy" : "accounts";
+  const setTab = (next: "accounts" | "proxy") => {
+    const search = new URLSearchParams(params);
+    if (next === "accounts") search.delete("tab");
+    else search.set("tab", next);
+    setParams(search, { replace: true });
+  };
+  const deadExits = useDeadExits();
   // `?connect=1` opens the connect flow straight away, for the palette, the tour and the
   // dashboard checklist.
   const [connecting, setConnecting] = useState<{ phone?: string } | null>(null);
@@ -156,118 +176,145 @@ export function ProfilePage() {
   return (
     <Page>
       <PageHeader
-        title="Telegram accounts"
+        title="Connects"
         actions={
-          <>
-            {/* The four figures that were a 75px tile row above the cards. Every one of them
-                either restated something the cards already show — "Connected 2" over two
-                countable cards, "Last checked" over a per-card *Checked* line — or was a sum
-                of them. §1.1 wants density over decoration and §121 put facts where they are
-                used; this is the compact form of both, and it costs no vertical space. */}
-            {rows.length > 0 && (
-              <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
-                <span className={cx("font-medium", connected ? "text-good" : "text-muted")}>
-                  {connected} connected
+          tab === "accounts" && (
+            <>
+              {/* The four figures that were a 75px tile row above the cards. Every one of them
+                  either restated something the cards already show — "Connected 2" over two
+                  countable cards, "Last checked" over a per-card *Checked* line — or was a sum
+                  of them. §1.1 wants density over decoration and §121 put facts where they are
+                  used; this is the compact form of both, and it costs no vertical space. */}
+              {rows.length > 0 && (
+                <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
+                  <span className={cx("font-medium", connected ? "text-good" : "text-muted")}>
+                    {connected} connected
+                  </span>
+                  <span className="text-faint">·</span>
+                  <span className={reading ? undefined : "text-warn"}>{reading} reading prices</span>
+                  <span className="text-faint">·</span>
+                  <span>{conversations.toLocaleString()} conversations</span>
+                  {lastSync && (
+                    <>
+                      <span className="text-faint">·</span>
+                      <span className={attention ? "text-bad" : undefined}>
+                        checked <RelativeTime value={lastSync} />
+                      </span>
+                    </>
+                  )}
                 </span>
-                <span className="text-faint">·</span>
-                <span className={reading ? undefined : "text-warn"}>{reading} reading prices</span>
-                <span className="text-faint">·</span>
-                <span>{conversations.toLocaleString()} conversations</span>
-                {lastSync && (
-                  <>
-                    <span className="text-faint">·</span>
-                    <span className={attention ? "text-bad" : undefined}>
-                      checked <RelativeTime value={lastSync} />
-                    </span>
-                  </>
-                )}
-              </span>
-            )}
-            {connected > 0 && (
-              <Button onClick={() => syncAll.mutate()} loading={syncAll.isPending}>
-                <Icon.Refresh size={12} {...ICON} />
-                Sync all
+              )}
+              {connected > 0 && (
+                <Button onClick={() => syncAll.mutate()} loading={syncAll.isPending}>
+                  <Icon.Refresh size={12} {...ICON} />
+                  Sync all
+                </Button>
+              )}
+              <Button variant="primary" onClick={() => setConnecting({})}>
+                <Icon.Plus size={12} {...ICON} />
+                Connect an account
               </Button>
-            )}
-            <Button variant="primary" onClick={() => setConnecting({})}>
-              <Icon.Plus size={12} {...ICON} />
-              Connect an account
-            </Button>
-          </>
+            </>
+          )
         }
       />
 
-      <PageFill className="scroll-area">
-        {/* No width cap. Buyers — the other card page — has none, and neither do the five
-            table pages; Profile capped at 1200px and the account page it opens at 1100px,
-            so clicking View shifted the content 50px and narrowed it by 100 (§132). */}
-        <div className="flex flex-col gap-3">
-          {worst && (
-            <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
-              {worst.label || worst.phone_masked}: {worst.state_detail}
-            </Banner>
-          )}
+      <PageFill>
+        <Panel fill bodyClassName="p-0">
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              {
+                value: "accounts",
+                label: "Telegram Accounts",
+                icon: <Icon.Phone size={12} {...ICON} />,
+              },
+              {
+                value: "proxy",
+                label: "Proxy",
+                icon: <Icon.Globe size={12} {...ICON} />,
+                count: deadExits,
+              },
+            ]}
+          />
+          <div className="scroll-area min-h-0 flex-1 p-3">
+            {tab === "proxy" ? (
+              <ProxyTab />
+            ) : (
+              /* No width cap. Buyers — the other card page — has none, and neither do the five
+                 table pages; Profile capped at 1200px and the account page it opens at 1100px,
+                 so clicking View shifted the content 50px and narrowed it by 100 (§132). */
+              <div className="flex flex-col gap-3">
+                {worst && (
+                  <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
+                    {worst.label || worst.phone_masked}: {worst.state_detail}
+                  </Banner>
+                )}
 
-          {sellers.isError ? (
-            <Callout tone="bad" title="Could not load your accounts">
-              {problemOf(sellers.error)?.detail ?? "The server did not answer."}{" "}
-              <button className="font-medium underline" onClick={() => sellers.refetch()}>
-                Try again
-              </button>
-            </Callout>
-          ) : sellers.isLoading ? (
-            <SkeletonTiles count={4} />
-          ) : rows.length === 0 ? (
-            <div className="panel p-2">
-              <EmptyState
-                title="No account is connected"
-                hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start — nothing else works until you do."
-                icon={<Icon.Phone size={16} {...ICON} />}
-                action={
-                  <Button size="sm" variant="primary" onClick={() => setConnecting({})}>
-                    <Icon.Plus size={11} {...ICON} />
-                    Connect an account
-                  </Button>
-                }
-              />
-            </div>
-          ) : (
-            <>
-              {/* As many columns as fit at 460px, which is the width this card actually needs:
-                  its min-content is 454px, and below that the buyer chips wrap and the history
-                  line truncates.
+                {sellers.isError ? (
+                  <Callout tone="bad" title="Could not load your accounts">
+                    {problemOf(sellers.error)?.detail ?? "The server did not answer."}{" "}
+                    <button className="font-medium underline" onClick={() => sellers.refetch()}>
+                      Try again
+                    </button>
+                  </Callout>
+                ) : sellers.isLoading ? (
+                  <SkeletonTiles count={4} />
+                ) : rows.length === 0 ? (
+                  <div className="panel p-2">
+                    <EmptyState
+                      title="No account is connected"
+                      hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start — nothing else works until you do."
+                      icon={<Icon.Phone size={16} {...ICON} />}
+                      action={
+                        <Button size="sm" variant="primary" onClick={() => setConnecting({})}>
+                          <Icon.Plus size={11} {...ICON} />
+                          Connect an account
+                        </Button>
+                      }
+                    />
+                  </div>
+                ) : (
+                  <>
+                    {/* As many columns as fit at 460px, which is the width this card actually needs:
+                        its min-content is 454px, and below that the buyer chips wrap and the history
+                        line truncates.
 
-                  Intrinsic, not a breakpoint. `xl:grid-cols-2` measured the *viewport* while
-                  the cards live in a box 216px narrower — the rail — so the decision was made
-                  on the wrong number, and a plain `2xl:grid-cols-3` put three 420px cards on a
-                  1536px screen and squeezed all of them. `auto-fill` asks the container. */}
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-3">
-                {rows.map((seller) => (
-                  <AccountCard
-                    key={seller.phone}
-                    seller={seller}
-                    multiple={connected > 1}
-                    onView={() => navigate(`/profile/${encodeURIComponent(seller.phone)}`)}
-                    onReconnect={() => setConnecting({ phone: seller.phone })}
-                    onBrowse={() =>
-                      navigate(`/profile/${encodeURIComponent(seller.phone)}/bots-and-channels`)
-                    }
-                    onEdit={() => setEditing(seller)}
-                    onDisconnect={() => setDisconnecting(seller)}
-                    onDelete={() => setDeleting(seller)}
-                  />
-                ))}
+                        Intrinsic, not a breakpoint. `xl:grid-cols-2` measured the *viewport* while
+                        the cards live in a box 216px narrower — the rail — so the decision was made
+                        on the wrong number, and a plain `2xl:grid-cols-3` put three 420px cards on a
+                        1536px screen and squeezed all of them. `auto-fill` asks the container. */}
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-3">
+                      {rows.map((seller) => (
+                        <AccountCard
+                          key={seller.phone}
+                          seller={seller}
+                          multiple={connected > 1}
+                          onView={() => navigate(`/profile/${encodeURIComponent(seller.phone)}`)}
+                          onReconnect={() => setConnecting({ phone: seller.phone })}
+                          onBrowse={() =>
+                            navigate(`/profile/${encodeURIComponent(seller.phone)}/bots-and-channels`)
+                          }
+                          onEdit={() => setEditing(seller)}
+                          onDisconnect={() => setDisconnecting(seller)}
+                          onDelete={() => setDeleting(seller)}
+                        />
+                      ))}
+                    </div>
+
+                    <p className="px-1 pb-2 text-xs leading-relaxed text-faint">
+                      Disconnecting forgets an account here and keeps its record for a reconnect. Deleting
+                      removes the account with everything recorded through it — scans, conversations, buyer
+                      history, books. Neither signs it out of Telegram — that is reserved for Inventory,
+                      where signing out is what completes a sale.
+                    </p>
+                  </>
+                )}
               </div>
-
-              <p className="px-1 pb-2 text-xs leading-relaxed text-faint">
-                Disconnecting forgets an account here and keeps its record for a reconnect. Deleting
-                removes the account with everything recorded through it — scans, conversations, buyer
-                history, books. Neither signs it out of Telegram — that is reserved for Inventory,
-                where signing out is what completes a sale.
-              </p>
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        </Panel>
       </PageFill>
 
       {connecting && (

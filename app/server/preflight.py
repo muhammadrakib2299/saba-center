@@ -34,6 +34,14 @@ REQUIREMENTS = REPO_ROOT / "requirements.txt"
 WEB = REPO_ROOT / "app" / "web"
 DIST_INDEX = WEB / "dist" / "index.html"
 LOCKFILE = WEB / "package-lock.json"
+
+#: Where the app reads its settings, and the near-miss names an editor saves it under instead:
+#: Windows Explorer will not start a file name with a dot, and Notepad adds `.txt`. A settings
+#: file under any of these is read by nobody, without a word — 2026-10-07, `env`, a kookeey
+#: identity unused and a dozen imported accounts unreachable on `auth_failed`.
+SETTINGS_DIR = REPO_ROOT
+ENV_FILE = REPO_ROOT / ".env"
+MISNAMED_SETTINGS = ("env", "env.txt", ".env.txt")
 #: npm's own record of what it installed, rewritten by every install that changes anything.
 INSTALLED_LOCK = WEB / "node_modules" / ".package-lock.json"
 
@@ -111,6 +119,16 @@ def modules_drift() -> list[tuple[str, str, str | None]]:
     return drift
 
 
+def misnamed_settings() -> list[Path]:
+    """Settings files the app will never read: here under a near-miss name while `.env` is not.
+
+    Nothing renames them. The file is the operator's, and so is the rename.
+    """
+    if ENV_FILE.exists():
+        return []
+    return [SETTINGS_DIR / name for name in MISNAMED_SETTINGS if (SETTINGS_DIR / name).is_file()]
+
+
 def _newest_source_mtime() -> float:
     newest = 0.0
     for entry in UI_SOURCES:
@@ -144,6 +162,16 @@ def _report_deps() -> int:
     print("Dependencies do not match requirements.txt:")
     for name, want, got in drift:
         print(f"  {name}: need {want}, {'not installed' if got is None else 'have ' + got}")
+    return 1
+
+
+def _report_settings() -> int:
+    found = misnamed_settings()
+    if not found:
+        return 0
+    names = ", ".join(path.name for path in found)
+    print(f"The settings file is named {names}, and the app reads only .env — nothing in it")
+    print("is in use. Rename it to .env and start again.")
     return 1
 
 
@@ -190,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         return _report_ui()
     if what == "modules":
         return _report_modules()
+    if what == "settings":
+        return _report_settings()
     return 1 if (_report_deps() or _report_ui()) else 0
 
 

@@ -1,0 +1,82 @@
+"""Running the app under uvicorn — and, the part that needed writing, stopping it.
+
+``serve`` used to be one call to ``uvicorn.run``. Two things about the way uvicorn stops were
+wrong for this app, and both are fixed by owning the :class:`uvicorn.Server` (bugs.md §1, §2):
+
+* **An open tab held Ctrl+C for ever.** uvicorn's graceful shutdown waits for every open
+  connection before it stops the application, and ``GET /events`` stays open for as long as a
+  tab does. The wait had no limit, and the force-quit could not break it: on Python 3.12 it still
+  awaits ``asyncio.Server.wait_closed()``, which waits for every connection to drop. So
+  :meth:`Server.shutdown` ends the live streams before uvicorn starts waiting, and
+  ``timeout_graceful_shutdown`` bounds whatever else is open.
+
+* **A second Ctrl+C skipped the app's own shutdown.** That is uvicorn's *force exit*: it never
+  sends the application its shutdown, ``asyncio.run`` then cancels the lifespan task, and
+  Starlette reports the cancellation as ``lifespan.shutdown.failed`` — the ``ERROR: Traceback …
+  CancelledError`` the console showed, over a worker that was cancelled rather than stopped. The
+  application's shutdown is bounded on its own (ten seconds for the worker), so it is run anyway.
+"""
+
+from __future__ import annotations
+
+import socket
+from typing import Any
+
+import uvicorn
+
+from .services import live
+
+#: How long a stop waits for open requests once the live streams have ended. Nothing the
+#: browser does takes this long; it bounds a download in progress, or a client that never hangs
+#: up, after which uvicorn cancels what is left and carries on stopping.
+SHUTDOWN_TIMEOUT_SECONDS = 5
+
+#: uvicorn's own exit status for an application that never finished starting (``uvicorn.main``).
+STARTUP_FAILURE = 3
+
+
+class Server(uvicorn.Server):
+    """uvicorn's server, with the two changes above. Everything else is uvicorn's."""
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        # Before uvicorn waits for connections to close: a live stream is one of them, and it
+        # would otherwise be the one it waits on.
+        live.close_streams()
+        await super().shutdown(sockets=sockets)
+        # A forced exit skipped the application's shutdown. Run it now — unless uvicorn did,
+        # because the second Ctrl+C arrived while that shutdown was already under way.
+        if self.force_exit and not lifespan_finished(self.lifespan):
+            await self.lifespan.shutdown()
+
+
+def lifespan_finished(lifespan: Any) -> bool:
+    """Has the application's shutdown already run — or is there none to run?"""
+    finished = getattr(lifespan, "shutdown_event", None)
+    return finished is None or finished.is_set()
+
+
+def config(app: Any, *, host: str, port: int, **options: Any) -> uvicorn.Config:
+    """The uvicorn configuration every way of serving this app shares."""
+    options.setdefault("timeout_graceful_shutdown", SHUTDOWN_TIMEOUT_SECONDS)
+    return uvicorn.Config(app, host=host, port=port, **options)
+
+
+def run(app: Any, *, host: str, port: int, **options: Any) -> None:
+    """What ``uvicorn.run`` does, through :class:`Server`: serve until stopped.
+
+    ``app`` is an import string or the application itself; ``reload=True`` needs the string,
+    as it does for uvicorn.
+    """
+    settings = config(app, host=host, port=port, **options)
+    server = Server(settings)
+    try:
+        if settings.should_reload:
+            from uvicorn.supervisors import ChangeReload
+
+            ChangeReload(settings, target=server.run, sockets=[settings.bind_socket()]).run()
+        else:
+            server.run()
+    except KeyboardInterrupt:
+        pass  # Ctrl+C is the ordinary way to stop, and uvicorn.run swallows it the same way
+    if not server.started and not settings.should_reload:
+        raise SystemExit(STARTUP_FAILURE)

@@ -1135,6 +1135,33 @@ def _claim_in(
     )
 
 
+def declined_because(result: Any) -> str | None:
+    """Why a handler declined its work, in its own words — or ``None`` when it did the work.
+
+    ``task.skipped`` was written for the backup's answer, ``{"skipped": True, "reason": …}``,
+    and read ``reason`` whenever ``skipped`` was truthy. Two other answers use the same key for
+    something else, and the log paid for it (bugs.md §3):
+
+    * the sweeps put the reason **in** the key — ``"skipped": "switched off"``, and ``""`` when
+      they ran — so there was no ``reason`` to read, and every skip said ``reason: ""``;
+    * a price or books pass reports a **list of notes** under ``skipped`` — a buyer or channel it
+      passed over *while it worked* — so one note turned a pass that did its job into a
+      warning, every minute. Those notes are not a decline. A pass that did not happen at all
+      says so in ``declined`` (``SyncReport.decline``, ``HistoryReport.decline``).
+    """
+    if not isinstance(result, dict):
+        return None
+    skipped = result.get("skipped")
+    if skipped is True:
+        return str(result.get("reason") or "").strip() or "no reason was given"
+    if isinstance(skipped, str) and skipped.strip():
+        return skipped.strip()
+    declined = result.get("declined")
+    if isinstance(declined, str) and declined.strip():
+        return declined.strip()
+    return None
+
+
 def _execute(
     task_id: int,
     kind: str,
@@ -1276,10 +1303,9 @@ def _execute(
         done.last_error = None
     # A handler that declined the work finished cleanly, but it did not do the thing. Logging
     # both as `task.done` is how an empty `data/backups/` sat behind a green log for days.
-    if isinstance(result, dict) and result.get("skipped"):
-        log.warning(
-            "task.skipped", task_id=task_id, kind=kind, reason=str(result.get("reason", ""))[:200]
-        )
+    reason = declined_because(result)
+    if reason is not None:
+        log.warning("task.skipped", task_id=task_id, kind=kind, reason=reason[:200])
     else:
         log.info("task.done", task_id=task_id, kind=kind)
     _current_task_id.reset(token)

@@ -92,6 +92,15 @@ class HistoryReport:
     """Older pages fetched to reach the window floor, beyond the first read of each chat."""
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    declined: str | None = None
+    """Set by :meth:`decline` when nothing was read at all. ``skipped`` alone is not that: the
+    worker logs only this as a skip (bugs.md §3)."""
+
+    def decline(self, reason: str) -> HistoryReport:
+        """Nothing is being read, and why — kept in ``skipped`` too, where the report says it."""
+        self.skipped.append(reason)
+        self.declined = reason
+        return self
 
     def as_dict(self) -> dict:
         return {
@@ -105,6 +114,7 @@ class HistoryReport:
             "pages": self.pages,
             "skipped": self.skipped,
             "errors": self.errors,
+            **({"declined": self.declined} if self.declined else {}),
         }
 
 
@@ -530,8 +540,7 @@ async def sync_seller_history(
     with session_scope() as session:
         seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
         if seller is None or not seller.authorized:
-            report.skipped.append("the account is not connected")
-            return report
+            return report.decline("the account is not connected")
         seller_id = seller.id
         buyers, channels = _reachable(session, seller_id)
         run_id = sync_runs.start(
@@ -539,7 +548,7 @@ async def sync_seller_history(
         ).id
 
     if not buyers and not channels:
-        report.skipped.append(
+        report.decline(
             "no buyer bot or price channel is reachable from this account yet — "
             "scan its conversations first"
         )

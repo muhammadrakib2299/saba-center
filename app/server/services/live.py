@@ -43,7 +43,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+import threading
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -75,6 +77,34 @@ log = get_logger("live")
 POLL_SECONDS = 2.0
 #: A comment line, so a proxy or a browser that has heard nothing does not close the socket.
 PING_SECONDS = 15.0
+#: How often a quiet stream looks up from its wait to see whether the server is stopping. The
+#: poll interval is fine for the browser; it is not fine for Ctrl+C, which every open stream
+#: keeps waiting until it notices (bugs.md §1).
+WAKE_SECONDS = 0.25
+
+#: Set when the server starts shutting down; every stream ends at its next look. A
+#: ``threading.Event`` rather than an ``asyncio.Event``: it is set from the server's loop and
+#: read from whichever loop a stream runs on, and the tests run more than one.
+_closing = threading.Event()
+
+
+def close_streams() -> None:
+    """End every open stream at its next look — the server is shutting down.
+
+    uvicorn's graceful shutdown waits for every open connection to finish before it stops the
+    application, and this stream used to finish only when the *browser* hung up. With a tab
+    open, Ctrl+C printed *"Waiting for connections to close"* and waited for ever, and a second
+    Ctrl+C could not break it either: on Python 3.12 the forced path still waits for every
+    connection to drop (bugs.md §1). ``serving.Server.shutdown`` calls this before uvicorn starts
+    waiting. The browser's EventSource reconnects by itself once the app is back.
+    """
+    _closing.set()
+
+
+def reopen_streams() -> None:
+    """A server is starting in this process, so streams may run again. Called at start-up, so a
+    process that serves twice — the tests do — does not inherit the last one's shutdown."""
+    _closing.clear()
 
 
 @dataclass
@@ -369,14 +399,32 @@ def _poll(cursor: Cursor) -> list[dict]:
         return poll(session, cursor)
 
 
-async def stream(is_disconnected) -> AsyncIterator[bytes]:
-    """The body of ``GET /events``: a hello, then every new fact, pinging in the quiet."""
+async def stream(
+    is_disconnected: Callable[[], Awaitable[bool]],
+    still_allowed: Callable[[], bool] | None = None,
+) -> AsyncIterator[bytes]:
+    """The body of ``GET /events``: a hello, then every new fact, pinging in the quiet.
+
+    It ends when the browser leaves, when the server starts shutting down (:func:`close_streams`)
+    — or when ``still_allowed`` says the caller who opened it no longer may. That is asked on
+    every poll, in a thread because it reads the database: a stream authorised once, at connect,
+    went on through a sign-out elsewhere, a revoked key or a locked screen (bugs.md §6). If the
+    question cannot be answered the stream ends — the browser reconnects through the front door.
+    """
     cursor = await asyncio.to_thread(_open)
     yield encode({"type": "hello", "at": utcnow().isoformat(), "poll_seconds": POLL_SECONDS})
     quiet = 0.0
     while True:
-        if await is_disconnected():
+        if _closing.is_set() or await is_disconnected():
             return
+        if still_allowed is not None:
+            try:
+                allowed = await asyncio.to_thread(still_allowed)
+            except Exception as exc:
+                log.warning("live.auth_check_failed", error=str(exc)[:160])
+                allowed = False
+            if not allowed:
+                return
         try:
             events = await asyncio.to_thread(_poll, cursor)
         except Exception as exc:  # a failed read is a missed beat, not a closed stream
@@ -391,4 +439,15 @@ async def stream(is_disconnected) -> AsyncIterator[bytes]:
             if quiet >= PING_SECONDS:
                 quiet = 0.0
                 yield b": ping\n\n"
-        await asyncio.sleep(POLL_SECONDS)
+        await _rest(POLL_SECONDS)
+
+
+async def _rest(seconds: float) -> None:
+    """Wait out the quiet between polls, looking up every ``WAKE_SECONDS`` — so a server that
+    has started stopping is never kept waiting on this stream for longer than that."""
+    deadline = time.monotonic() + seconds
+    while not _closing.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        await asyncio.sleep(min(left, WAKE_SECONDS))

@@ -31,7 +31,8 @@ DIST_INDEX = WEB / "dist" / "index.html"
 
 #: Sources whose change should force a rebuild. `src/` plus the files that decide how it is
 #: built — a Tailwind or Vite change alters the output without touching a single component.
-UI_SOURCES = ("src", "index.html", "package.json", "package-lock.json")
+#: `public/` is copied into `dist/` as it is: the theme script and the icon live there.
+UI_SOURCES = ("src", "public", "index.html", "package.json", "package-lock.json")
 UI_CONFIG_GLOBS = ("vite.config.*", "tailwind.config.*", "postcss.config.*", "tsconfig*.json")
 
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*(?:\[[^\]]*\])?\s*==\s*([^\s;#]+)")

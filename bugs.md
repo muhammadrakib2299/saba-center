@@ -1,0 +1,382 @@
+# Bugs
+
+Found on 2026-10-07 on a fresh clone, on a new machine (Windows 11, Python 3.12.10, Node 24.21 /
+npm 11.19), by running `start.bat`, reading everything it printed, and tracing each line to its
+cause. Branch `dev`.
+
+**Every entry was reproduced or confirmed before it was written down** — the *Evidence* line says
+how. Nothing here is a guess from reading code alone. The scope is what that first run exercised,
+what tracing it uncovered, and one thing that turned up while verifying the fixes (§10); it is
+not an audit of the whole application.
+
+Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (explained below)
+
+| # | Severity | Bug | Status |
+|---|---|---|---|
+| 1 | High | Ctrl+C cannot stop the app while a browser tab is open | `[x]` |
+| 2 | Medium | A second Ctrl+C prints `ERROR: Traceback … CancelledError` and skips the app's own shutdown | `[x]` |
+| 3 | Medium | `task.skipped` is logged with an empty reason, and passes that ran are logged as skipped | `[x]` |
+| 4 | Low | The page's pre-paint theme script is blocked by the app's own CSP | `[x]` |
+| 5 | Low | `/favicon.ico` is answered with the HTML shell, so the browser asks again on every load | `[x]` |
+| 6 | Low | The live stream outlives the session that opened it | `[x]` |
+| 7 | Low | `npm audit`: one high-severity advisory in a build tool (`source-map-js`) | `[x]` |
+| 8 | Low | npm 11.19+ silently skips esbuild's install script, and warns on every install | `[x]` |
+| 9 | Low | `serve --host` is accepted and ignored | `[ ]` needs a decision |
+| 10 | Medium | A first run refused on one owner field can never be finished from its own form | `[x]` |
+| 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
+
+**How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
+(one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
+above were run again against the fixed tree — the same harness, the same Ctrl+C presses — and the
+page was loaded again in Chrome. The existing suite was run before and after; see the end of this
+file.
+
+---
+
+## 1. Ctrl+C cannot stop the app while a browser tab is open — High
+
+**What you see.** With the app open in a browser — the normal way to use it — pressing Ctrl+C in
+the `start.bat` window prints `Waiting for connections to close. (CTRL+C to force quit)` and then
+nothing happens. Pressing it again changes nothing. The only ways out are closing every tab or
+killing the window, and killing the window skips the app's own shutdown entirely.
+
+**Evidence.** Reproduced against the real app on a throwaway data directory: signed in, opened
+`GET /api/v1/events` as the browser does, pressed Ctrl+C once, then again eight seconds later.
+**The server was still running 40 seconds after the second press**, the stream still sending its
+fifteen-second pings — and the worker still working: a backup ran while the app was "shutting
+down".
+
+**Cause.** `GET /api/v1/events` (server-sent events, `app/server/services/live.py`, `stream()`)
+loops until the *browser* hangs up. uvicorn's graceful shutdown waits for every open connection
+to finish and `serve` set no limit on that wait (`timeout_graceful_shutdown` was unset), so it
+waits for ever. The force-quit does not escape it either: it still awaits
+`asyncio.Server.wait_closed()`, which since Python 3.12.1 also waits for every connection to drop.
+
+**Fix.** The stream ends the moment shutdown begins: `serve` runs its own `uvicorn.Server` whose
+`shutdown()` first calls `live.close_streams()`, and the stream's quiet time wakes on that flag
+rather than sleeping blind. A five-second `timeout_graceful_shutdown` bounds everything else (an
+export still downloading, a client that never hangs up), so Ctrl+C always ends.
+
+**Fixed in** [app/server/serving.py](app/server/serving.py) (new), `app/server/services/live.py`,
+`app/server/cli.py`, `app/server/main.py`. `scripts/serve_demo.py` serves through the same server.
+
+**After.** The same reproduction, one Ctrl+C with a tab open: the stream ended 0.06 s later, then
+`Waiting for application shutdown.`, `worker.stopped`, `Application shutdown complete.`, and
+`serve` returned 0 — 0.14 s from the key press to the end.
+
+**Tests.** [tests/test_ctrl_c_stops_the_app_with_a_tab_open.py](tests/test_ctrl_c_stops_the_app_with_a_tab_open.py)
+serves the real app on a real socket with a signed-in stream open, and asserts it stops before the
+five-second backstop could have been what stopped it.
+
+## 2. A second Ctrl+C prints a traceback and skips the app's own shutdown — Medium
+
+**What you see.** The end of the pasted log:
+
+```
+INFO:     Shutting down
+INFO:     Finished server process [20316]
+{"event": "shutdown.complete", ...}
+ERROR:    Traceback (most recent call last):
+  ...
+KeyboardInterrupt
+During handling of the above exception, another exception occurred:
+  ...
+asyncio.exceptions.CancelledError
+```
+
+**Evidence.** Reproduced exactly — the same traceback, line for line — by pressing Ctrl+C twice
+50 ms apart with no tab open. Compared with a single press on the same build: the single press
+logs `Waiting for application shutdown.`, `worker.stopped` and `Application shutdown complete.`;
+the double press logs **none of the three**.
+
+**Cause.** A second Ctrl+C is uvicorn's *force exit*, and a forced exit skips the application's
+lifespan shutdown. uvicorn then re-raises both captured signals; the second becomes a
+`KeyboardInterrupt`, `asyncio.run` cancels every task still pending — including the lifespan task
+that was never told to shut down — and Starlette reports that cancellation as
+`lifespan.shutdown.failed`, which uvicorn prints as the traceback. The app is not crashing, but it
+is not shutting down properly either: the worker is **cancelled rather than stopped**, so its
+eight-second grace for in-flight work (`SHUTDOWN_GRACE_SECONDS`) never runs. Work already in a
+thread still finishes — the executor is drained before the process exits — so nothing is lost;
+the harm is a shutdown path that is skipped and a log that reads like a crash.
+
+**Fix.** The same `uvicorn.Server` runs the application's shutdown even after a forced exit, when
+uvicorn skipped it. The lifespan is bounded by its own ten-second wait for the worker, so a forced
+exit is still quick, and nothing is left pending for `asyncio.run` to cancel.
+
+**After.** Two presses with no gap between them — the shape of the pasted log — and two 50 ms
+apart: no traceback either way; `Waiting for application shutdown.`, `worker.stopped`,
+`Application shutdown complete.`, exit 0.
+
+**Tests.** `test_a_second_ctrl_c_still_runs_the_apps_own_shutdown` in the same file.
+
+## 3. `task.skipped` with an empty reason, and passes that ran logged as skipped — Medium
+
+**What you see.** In the pasted log:
+
+```
+{"task_id": 4, "kind": "sync_prices_all", "reason": "", "event": "task.skipped", "level": "warning"}
+{"task_id": 5, "kind": "sync_price_channels", "reason": "", "event": "task.skipped", ...}
+{"task_id": 6, "kind": "sync_buyer_books", "reason": "", "event": "task.skipped", ...}
+{"task_id": 18, "kind": "clear_sweep", "reason": "", "event": "task.skipped", ...}
+```
+
+**Evidence.** Read off the run, then traced in `app/server/worker.py` (`_execute`) and in the
+handlers' return values; the tests in the fix pin each shape.
+
+**Cause.** `task.skipped` was added on 2026-08-28 for the backup's contract,
+`{"skipped": True, "reason": "…"}`, and reads `result["reason"]` whenever `result["skipped"]` is
+truthy. Two other shapes use the same key and mean different things:
+
+- The sweeps (`clear_sweep`, `twofa_sweep`, `unreachable_sweep`) put **the reason itself** in the
+  key — `"skipped": "switched off"`, and `""` when they ran. There is no `reason` key, so the
+  reason was dropped.
+- The price and books passes (`sync_price_channels` every minute, `sync_prices_all`,
+  `sync_buyer_books`) return a report whose `skipped` is a **list of notes** — buyers or channels
+  passed over *while the pass worked* (*"no reply to /list — its price channel is carrying the
+  prices"*, *"they flag freeze risk on …"*, a channel waiting out a failure). Any one note turned
+  a pass that did its work into a `task.skipped` warning with an empty reason. On an installation
+  with a connected account that is a warning every minute that says nothing — the opposite of
+  what `task.skipped` was built for.
+
+**Fix.** One reading of a handler's result, `worker.declined_because()`, that understands all
+three: the backup's `True` + `reason`, the sweeps' reason-in-the-key, and an explicit `declined`
+reason that a pass's report now sets only when **the whole pass did not happen** (no account
+connected, every account busy, none reachable, nothing reachable from the account). Notes stay
+notes and the pass logs `task.done`. The report's `skipped` list and the API responses built from
+it are unchanged — `declined` is added only when it is set.
+
+**Fixed in** `app/server/worker.py` (`declined_because`), `app/server/services/price_sync.py` and
+`app/server/services/buyer_history.py` (`decline`, at each place a pass gives up before it starts).
+
+**Tests.** [tests/test_a_skipped_task_says_why.py](tests/test_a_skipped_task_says_why.py) — every
+shape a handler answers in, and the four lines from the pasted log run through the worker for
+real: each now says `switched off`, or the sentence its pass wrote.
+
+*Not changed, deliberately:* `clear_sweep` and `unreachable_sweep` are scheduled while switched
+off, decline, and now say `switched off`. Taking them out of the schedule instead (adding them to
+`jobs.SWITCHES`) would turn their *Last run* red on Settings → Scheduled work, which colours an
+ageing run as a fault whether or not the job is switched on.
+
+## 4. The pre-paint theme script is blocked by the app's own CSP — Low
+
+**What you see.** For anyone using the dark theme, the page flashes white on every load and
+reload — the exact thing the script in `app/web/index.html` exists to prevent (*"a white flash on
+every reload of a dark app is a real annoyance"*).
+
+**Evidence.** Confirmed in Chrome against the built app: on page load the browser recorded a
+`csp-violation` — directive `script-src-elem`, blocked `inline`, **line 9 of `index.html`**, which
+is that script. A probe inserting any inline script confirmed none can run.
+
+**Cause.** The script is inline. It was added on 2026-08-24; on 2026-09-15 (§226) the server began
+sending `Content-Security-Policy: … script-src 'self'`, which forbids inline scripts — correctly,
+and on purpose (*"scripts do not get the same licence"*). From that day the script has been
+refused on every load.
+
+**Fix.** The script moves, unchanged, to its own file served from the app's origin
+(`app/web/public/theme.js`), loaded by a plain `<script src>` in the head. It still runs before the
+first paint, and the policy stays exactly as strict as it is. `app/server/preflight.py` now
+watches `public/` too, so `run.cmd` rebuilds the interface when either new file changes.
+
+**After.** Chrome, the rebuilt page: no CSP violation on load, `theme.js` fetched before the
+bundle, the stored dark theme on the page, no inline script left.
+
+**Tests.** [tests/test_the_page_keeps_to_its_own_policy.py](tests/test_the_page_keeps_to_its_own_policy.py)
+— no inline script while the policy refuses it, every file the page names exists, and the early
+script reads the key the React theme writes.
+
+## 5. `/favicon.ico` is answered with the HTML shell — Low
+
+**What you see.** `GET /favicon.ico … 200 OK` after nearly every page in the pasted log.
+
+**Evidence.** `curl` against the running app: `200`, `content-type: text/html`,
+`cache-control: no-cache`, and the body is `index.html`. Each page load in Chrome produced another
+request.
+
+**Cause.** The app has no icon (`app/web/public/` did not exist). `/favicon.ico` falls through to
+the single-page-app route, which answers any unknown path with the shell — marked `no-cache`, as
+the shell must be. A browser cannot use HTML as an icon, so it never keeps it and asks again.
+
+**Fix.** A real icon, `app/web/public/favicon.svg` — the rail's own `№` mark in the theme's
+accent — declared in `index.html` with `<link rel="icon">`. The browser asks for that file
+instead, gets an image, and caches it.
+
+**After.** Chrome asks for `/favicon.svg` (`200`, `image/svg+xml`) and no longer asks for
+`/favicon.ico` at all. Same test file as §4.
+
+## 6. The live stream outlives the session that opened it — Low
+
+**What you see.** Nothing, in normal use — which is why it is Low.
+
+**Evidence.** `GET /api/v1/events` is authorised once, when it connects (`require_operator`), and
+`live.stream()` then runs until the client disconnects. A sign-out elsewhere, an idle expiry, a
+deactivated user, a revoked API key or a screen lock does not end a stream that is already open.
+
+**Cause and exposure.** The browser closes its own stream when it notices — the shell unmounts on
+sign-out or screen lock, within the thirty-second session poll — so a person at the screen is not
+exposed. A *program* holding a stream with a key or cookie that has since been revoked keeps
+receiving events for as long as it stays connected. That contradicts **D80** (*"one check, and the
+whole API is behind the curtain"*) and `auth.principal_for`'s own rule that a session must not
+outlive its authority.
+
+**Fix.** The stream asks again on every poll, through the same rules as the request that opened
+it, and ends when the answer changes: `auth.principal_for(…, slide=False)` plus the screen lock for
+a cookie, and the read-only `api_keys.actor_for` for a key. Neither check slides the session's idle
+expiry or counts as a use of the key — an open tab must not keep a session alive.
+
+**Fixed in** `app/server/api/deps.py` (`still_signed_in`), `app/server/api/routes/ops.py`,
+`app/server/services/live.py`.
+
+**Tests.** [tests/test_the_live_stream_ends_with_its_session.py](tests/test_the_live_stream_ends_with_its_session.py)
+— a sign-out, a locked screen, a revoked key; a check that cannot be answered ends the stream;
+and asking neither slides the idle expiry nor counts as a use of the key.
+
+## 7. `npm audit`: high-severity advisory in `source-map-js` — Low
+
+**What you see.** `1 high severity vulnerability` during the interface build.
+
+**Evidence.** `npm audit` in `app/web`: `source-map-js` 1.2.1, advisory
+[GHSA-68fv-2mgg-jv7q](https://github.com/advisories/GHSA-68fv-2mgg-jv7q) (CVSS 7.5 — a crafted
+source map can stall the build's event loop). Pulled in by `postcss` (through `vite`) and
+`@tailwindcss/node`.
+
+**Exposure.** Build time only. It is a development dependency and nothing of it ships in the
+bundle the app serves.
+
+**Fix.** `source-map-js` 1.2.2 — a patch release inside the range both dependents already accept,
+so only `package-lock.json` changes.
+
+**After.** `npm audit`: *found 0 vulnerabilities*. The lockfile changed by exactly three lines —
+the version, the tarball and the integrity of `source-map-js` — and `npm ci` installs from it.
+
+## 8. npm 11.19+ silently skips esbuild's install script — Low
+
+**What you see.**
+
+```
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   esbuild@0.25.12 (postinstall: node install.js)
+```
+
+**Cause.** From npm 11.19, dependency install scripts are **blocked by default** unless the
+project's `package.json` lists them under `allowScripts`. So on this machine esbuild's own install
+check never ran, while CI (Node 22, npm 10) and every earlier machine run it. The build still
+works — esbuild finds its binary through its platform package — but two machines now install the
+same lockfile differently.
+
+**Fix.** Approve exactly the version the lockfile pins — `"allowScripts": {"esbuild@0.25.12":
+true}` — as `npm install-scripts approve esbuild` writes it. Pinned, so a future esbuild asks to
+be reviewed again. Older npm ignores the field.
+
+**After.** `npm install-scripts ls`: *no packages with unreviewed install scripts*; `npm ci` and
+`npm run build` run without the warning.
+
+*Found on the way:* `npm install-scripts approve --dry-run` **ignored `--dry-run` and wrote
+`package.json`**. Worth knowing before trusting it to preview.
+
+## 9. `serve --host` is accepted and ignored — Low, open
+
+**What you see.** `python -m app.server.cli serve --host 0.0.0.0` starts on `127.0.0.1` without a
+word.
+
+**Cause.** `serve` declares `--host` and never reads it: `cmd_serve` binds `settings.host`
+(`TGSELL_HOST`, default `127.0.0.1`). Found while tracing `serve` for §1.
+
+**Why it is not fixed here.** It is harmless as it stands — the loopback guard refuses every
+request whose `Host` is not this machine whatever the bind (`LoopbackOnly`; *"Remote access is a
+different product, not a boolean"*) — and both fixes are a decision rather than a correction:
+honour the flag (a bind the guard then refuses anyway), or drop it (and break any script that
+passes it). Dropping it, or refusing it with a message that names `TGSELL_HOST`, is the smaller
+surprise.
+
+## 10. A first run refused on one owner field can never be finished from its own form — Medium
+
+**What you see.** On the first-run screen, an owner field the server refuses — an obvious PIN such
+as `12345` (*"That is a straight run of digits. Choose something else."*), a phone it cannot read
+— sends the form back to its first step with that message. Fix the field, send it again, and the
+answer is **"This vault already has a key."** — on every try. The screen had just said *"Nothing
+has been written yet."*
+
+**Evidence.** Found by accident while setting up the throwaway instances used to verify §1–§5, then
+reproduced against a fresh app: the first try with PIN `12345` → `422`, after which the session
+reads `initialised: true, users_exist: false`; the corrected retry → `409`, and still no owner.
+
+**Cause.** `POST /auth/setup` creates the vault key and **commits it** before `claim_installation`
+and `set_screen_pin` judge the owner fields. When they refuse, the owner is rolled back but the
+vault stays, and `auth.setup()` refuses any installation that already has a key. A way out did
+exist, and nothing pointed to it: within thirty seconds the screen became the passphrase screen,
+to be opened with the key typed into the attempt that had "written nothing", and then a claim.
+
+**Fix.** While nobody has claimed the installation, sending the form again finishes it: the same
+passphrase opens the vault the first try made, and the claim goes ahead. That grants nothing new —
+`/unlock` then `/claim` already allow exactly this — and a wrong passphrase counts against the same
+lockout as `/unlock`. An installation that has an owner, and a passphrase-only setup sent twice,
+are refused exactly as before.
+
+**Fixed in** `app/server/api/routes/auth.py`.
+
+**Tests.** [tests/test_a_first_run_that_fails_can_be_sent_again.py](tests/test_a_first_run_that_fails_can_be_sent_again.py)
+— the obvious PIN and the unreadable phone, each fixed and sent again (both watched fail with
+`409` against the old route), the retry still needing the first try's vault key, and the two
+refusals that must not change.
+
+## 11. The suite has been red since 2026-10-04: one test kept the old wording — Medium
+
+**What you see.** CI on `main` failed on its last three pushes — `0c88fec`, `afc8785` and today's
+`aa2e7b3` — on both Python versions, every time with the same single failure:
+
+```
+FAILED tests/test_p3_settlement.py::TestTheDoor::test_the_mini_app_buyer_cannot_settle_automatically
+  Regex pattern did not match.  Expected regex: 'manually'
+  Actual message: 'NewOne Receiver is set to settle by hand, so a run may not sign this account
+  out. Let runs settle it from the Buyers page.'
+```
+
+**Evidence.** The same one failure in this machine's own run of the whole suite on `dev` *before*
+any change here, and in the logs of the failed CI runs (`gh run view`).
+
+**Cause.** §275 deliberately rewrote this refusal to name the switch and the page; `afc8785`
+(2026-10-04) changed the last two places, and this test — last touched on 2026-09-18 — still
+asserted the old word, *manually*. TODO-NOW's full-suite run for §275 came before that commit. The
+product is right and the test was stale. Medium, not for the operator's sake but the gate's: a
+suite that is always red is one nobody reads, and a real regression lands in the same red.
+
+**Fix.** The test asserts the current words and the refusal's code,
+`buyer.settlement_not_automated`, which does not move when the wording does.
+
+**Fixed in** `tests/test_p3_settlement.py`.
+
+---
+
+## Not bugs
+
+Things the first run printed that look wrong and are not, so nobody spends time on them again.
+
+- `[-]` **`(!) Some chunks are larger than 500 kB`** (Vite). A size advisory, not an error: one
+  347 kB (gzip) bundle served from this machine to this machine. Splitting it is an optimisation
+  with its own risks, not a fix.
+- `[-]` **`backup.skipped_locked` / `task.skipped` for `backup` at start-up and after signing
+  out.** By design: the vault is locked, a backup could only be plaintext, so it declines and says
+  why; unlocking re-arms it (`jobs.rearm_vault_jobs`).
+- `[-]` **`tz_offset=360` on `/reports/dashboard`.** Correct: the client sends
+  `-getTimezoneOffset()`, minutes *east* of UTC, which is what `reporting.dashboard` documents
+  (*"Dhaka is +360"*).
+- `[-]` **The exit code after Ctrl+C.** `serve` swallows the `KeyboardInterrupt` — as
+  `uvicorn.run` did, and `serving.run` still does — so it exits 0 and `run.cmd` does not show its
+  *"another instance is already running"* message.
+- `[-]` **`app/package-lock.json`** (untracked, 82 bytes, empty) was made by an `npm` command run
+  in `app/`, which has no `package.json`. Safe to delete; not committed. `main`'s latest commit
+  (`aa2e7b3`, *update*) committed the same kind of empty stub at the root, `package-lock.json`;
+  it does nothing, and `dev` does not have it.
+
+---
+
+## The suite
+
+- **Before** — `dev` at `afc8785`, this machine, before any change here, in a worktree of its own:
+  **2,245 passed, 5 skipped, 1 failed** — the failure is §11. (The runner process was ended from
+  outside during its last group — exit 1, no traceback, no summary — so those 29 files were run
+  again on their own: 260 passed.)
+- **After** — the whole suite on the fixed tree: *running*.
+- **New tests** — 45 across five files, each watched fail with its own fix taken back out and
+  pass with it in; the existing test files nearest every change were run after each fix.
+- **CI** — runs on the push of this branch: *pending*.

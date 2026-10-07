@@ -41,7 +41,7 @@ from .config import get_settings
 from .infra.db import iso_millis, session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
-from .services import app_settings, audit, settlement, task_triage
+from .services import app_settings, audit, live, settlement, task_triage
 from .services import auth as auth_service
 
 # Aliased: `selling` in this module is already the *router* imported above, and shadowing
@@ -370,6 +370,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             log.info("startup.default_account_repaired", phone=moved)
 
     _size_worker_threads()
+    # The live streams were told to end when this process last stopped serving (bugs.md §1);
+    # a process that serves again — the tests do — must let them run.
+    live.reopen_streams()
     _stop_event = asyncio.Event()
     _worker_task = (
         asyncio.create_task(worker.loop(_stop_event), name="tgsell-worker")

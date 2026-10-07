@@ -663,7 +663,9 @@ def _open_when_listening(host: str, port: int, timeout: float = 60.0) -> None:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    import uvicorn
+    # Not ``uvicorn.run``: with a browser tab open it could not be stopped, and a second Ctrl+C
+    # skipped the app's own shutdown (bugs.md §1, §2). ``serving`` owns the server that fixes both.
+    from . import serving
 
     settings = get_settings()
     host = settings.host
@@ -671,7 +673,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print(f"http://{host}:{settings.port}")
         if args.open:
             _open_when_listening(host, settings.port)
-        uvicorn.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
+        serving.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
     return 0
 
 

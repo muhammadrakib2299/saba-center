@@ -651,6 +651,7 @@ if __name__ == "__main__":
     if "--seed" in sys.argv:
         threading.Thread(target=seed, daemon=True).start()
 
-    import uvicorn
+    # The app's own server rather than `uvicorn.run`, so Ctrl+C stops it with a tab open.
+    from app.server import serving
 
-    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
+    serving.run(app, host="127.0.0.1", port=PORT, log_level="warning")

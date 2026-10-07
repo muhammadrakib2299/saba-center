@@ -17,7 +17,7 @@ from ...domain.errors import ValidationError
 from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission
+from ..deps import db_session, require_operator, require_permission, still_signed_in
 from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
@@ -222,7 +222,8 @@ async def events(request: Request, _: str = Depends(require_operator)):
     from ...services import live
 
     return StreamingResponse(
-        live.stream(request.is_disconnected),
+        # Asked again on every poll, so the stream ends with the session that opened it.
+        live.stream(request.is_disconnected, still_allowed=still_signed_in(request)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )

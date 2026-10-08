@@ -1,9 +1,14 @@
 /**
  * The getting-started checklist.
  *
- * Five steps from an empty app to a live sale, each read from the tables rather than
- * ticked by hand, so the list cannot lie. It sits on the Dashboard until every step is
- * done, can be hidden, and comes back from the Help menu.
+ * Six steps from an empty app to selling live, each read from the tables — or, for the proxy
+ * account, from where its identity lives — rather than ticked by hand, so the list cannot lie.
+ * It sits on the Dashboard until every step is done, can be hidden, and comes back from the
+ * Help menu.
+ *
+ * The proxy account is the second step since 2026-10-08 (todo.md §9): the operator asked for
+ * the first run to tell a person to connect it the way it tells them to connect their Telegram
+ * account, and the import after it cannot verify anything without it.
  */
 
 import type { ReactNode } from "react";
@@ -53,6 +58,17 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
     detail: (step) =>
       step.done ? `${step.count} connected` : "No account connected yet",
   },
+  proxy: {
+    title: "Connect the proxy account",
+    what: "kookeey's security name and pass. Every imported account dials Telegram through an exit built from them — without them, nothing can be verified or sold.",
+    action: "Connect",
+    detail: (step) =>
+      step.done
+        ? step.source === "app"
+          ? "Connected here"
+          : "Read from .env — connect it here to change it without a restart"
+        : "No proxy account connected yet",
+  },
   import: {
     title: "Import the account files",
     what: "A folder of .session + .json pairs. Preview scans for duplicates first; nothing is moved.",
@@ -84,15 +100,17 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
         : "No price list yet",
   },
   live: {
-    title: "Turn live runs on for the buyer",
-    what: "Per buyer. Safe mode stays on; each live run opens the door for its own accounts only.",
+    title: "Let a buyer sell live",
+    what: "On Buyers: the buyer's live switch and its auto-settle switch, both on. Safe mode stays on; each live run opens the door for its own accounts only.",
     action: "Buyers",
+    // Done means a buyer *can* sell live (both switches on), so the count of runs is what is
+    // left to say — "allowed" behind `done` could never be reached, and said nothing new.
     detail: (step) =>
       step.done
-        ? `${step.count} live run(s) completed`
-        : step.live_buyers
-          ? "Live runs allowed — sell from Inventory"
-          : "No buyer is allowed to sell live yet",
+        ? `${step.live_buyers} buyer${step.live_buyers === 1 ? "" : "s"} can sell live${
+            step.count ? ` · ${step.count} live run${step.count === 1 ? "" : "s"} completed` : " — sell from Inventory"
+          }`
+        : "No buyer can sell live yet",
   },
 };
 

@@ -1198,12 +1198,14 @@ export type Health = {
 export type BackupFile = { name: string; kind: string; bytes: number; at: string };
 
 export type OnboardingStep = {
-  key: "seller" | "import" | "verify" | "prices" | "live";
+  key: "seller" | "proxy" | "import" | "verify" | "prices" | "live";
   done: boolean;
   count: number;
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
+  /** The proxy step's: where kookeey's identity comes from — connected here, `.env`, or none. */
+  source?: "app" | "env" | null;
   to: string;
 };
 

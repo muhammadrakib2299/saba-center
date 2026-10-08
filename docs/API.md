@@ -721,10 +721,15 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  half -- so the artefacts that actually fill a quarantine, the
                                  sessions Telegram refused (D41), counted for ever. Asking for
                                  neither ids nor a reason is a 400: there is no "empty it"
-GET    /onboarding               the five steps from an empty app to a live sale, each read
-                                 from the tables: seller · import · verify · prices · live.
-                                 No step asks for the safety guard to be off — `live` means the
-                                 buyer's `live_runs_enabled` switch and nothing else (§151)
+GET    /onboarding               the six steps from an empty app to selling live, each read
+                                 from the tables: seller · proxy · import · verify · prices ·
+                                 live. `proxy` is done when kookeey's identity is connected in
+                                 the app or read from `.env`, and says which (`source`: app ·
+                                 env · null, todo.md §9). No step asks for the safety guard to
+                                 be off — `live` counts the active buyers with **both** switches
+                                 on, live runs and automatic settlement, which is what a live
+                                 run needs since §275 (§151). `seller` and `proxy` point at their
+                                 connect flows (`?connect=1`, `?tab=proxy&provider=1`)
 ```
 
 **Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`
@@ -1264,8 +1269,8 @@ GET    /notifications            everything currently asking for a person, worst
                                  since §259; the response model had not declared the field, so
                                  it was dropped). A price-cut notice names the alerts it stands
                                  for (`alert_ids`), which marking it read acknowledges
-GET    /onboarding               the five steps from an empty app to a live sale — seller,
-                                 import, verify, prices, live. There is no rehearsal step
+GET    /onboarding               the six steps from an empty app to selling live — seller,
+                                 proxy, import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot

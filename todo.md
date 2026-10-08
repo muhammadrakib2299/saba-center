@@ -226,13 +226,51 @@ worktree at `dab7e6e` and not committed — the way `bugs.md` §12 did it. The r
      files — **106 passed, 1 failed by design**: `test_a_pasted_line_fills_every_box_or_none` runs
      `proxyLine.ts` under Node, and that file went with the only form that used it. `tsc -b`
      clean; `vite build` into a scratch folder clean. Docs: `UI-UX.md` §4.8b, `README.md`.
-9. `[ ]` **The first run asks for the proxy account, the way it asks for the Telegram account**
+9. `[x]` **The first run asks for the proxy account, the way it asks for the Telegram account**
+   - `[x]` How the Telegram account is asked for, read first: a checklist step and the bell's
+     `no_seller` notice — which the Dashboard lists under *what is in the way* — plus the tour
+     (item 10). The proxy account gets the same, in the order the work happens.
+   - `[x]` `proxy_provider.source()` — `app` · `env` · `None` — one definition for the card, the
+     checklist and the bell; memory and settings only, so the two that poll can afford it.
+   - `[x]` **Checklist**: six steps — seller · **proxy** · import · verify · prices · live. The
+     proxy step is done when an identity is connected here or read from `.env`, says which, and
+     its *Connect* opens the flow (`/profile?tab=proxy&provider=1`); the Telegram step's now
+     opens its own (`?connect=1`), which `ProfilePage` already handled for exactly this.
+   - `[x]` **Bell**: `no_proxy_account` (warning, → *Connects → Proxy*) while neither exists.
+   - `[x]` **The `live` step said done too early**: it counted the live-runs switch alone, while
+     since §275 a live run also refuses a buyer *set to settle by hand*. It counts active buyers
+     with both switches on now, and its line says how many can sell live — the old *allowed*
+     text sat behind `done` and could never show.
+   - `[x]` Tests: `test_the_first_run_asks_for_the_proxy_account.py` (worktree) — 15: 12 red
+     before, 3 guards. Neighbouring, 13 files: **177 passed, 4 failed** — three pin what this
+     item changed on purpose (exactly five steps; a checklist complete with no identity; a fresh
+     install told only `no_seller`) and pass once told of the new step, identity or notice (11
+     of 11); the fourth is item 8's paste reader. Ruff clean; `tsc -b` clean. `docs/API.md`'s two
+     `/onboarding` entries say six steps and what `live` counts.
 10. `[ ]` **Help, brought up to the project as it is** — the tour, the checklist and its Help
     entry, *How a sale works*, the welcome, the shortcuts
 11. `[ ]` **An API reference that renders**
 12. `[ ]` **Seen working, and the close-out** — `SESSION.md`, `lessons.md`, this file
-13. `[ ]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the
+13. `[x]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the
     current also upate this env file"*. Every setting `config.py` reads, documented; the dead
     `TGSELL_ALLOW_REMOTE` out; the stale notes (safe mode, the kookeey identity) said as they
     are now. **No value changes** — the three set ones are carried over and compared, unprinted.
     Gitignored, so no commit; a copy of the old file is kept outside the repo.
+    - `[x]` Read with every value masked: 3 set (the two kookeey halves, safe mode), 14 listed
+      that `.env.example` no longer has, 19 that it has and this file lacked — and one,
+      `TGSELL_ALLOW_REMOTE`, that the code deleted in Phase 7.1 (`extra="ignore"` would have
+      swallowed it without a word).
+    - `[x]` Rebuilt from `config.py`, the authority: **all 50 settings** in nine sections, each with
+      the code's own default (`TGSELL_BACKUP_KEEP` is 72 there, where `.env.example` and
+      `docs/env.md` still say 14), the 28 Site Settings can override marked `[UI]`. The safe-mode
+      note says D48/D90 as they are (a confirmed sale opens its own window; a tick, not a typed
+      name); the kookeey section says the in-app *Connect the proxy account* outranks it. The
+      machine's own notes are kept: where it came from, why safe mode is on here, the developer
+      id, the data folder.
+    - `[x]` Proved before writing, printing keys only: every field listed, nothing listed that
+      `config.py` lacks, the same 3 keys set, `dotenv_values` identical, and `Settings` loaded from
+      the old and the new file identical; read back identical after writing. `preflight settings`
+      clean; still ignored by git. Old file: `%TEMP%\tgsell-env-backup\.env.before-2026-10-08`.
+    - `[!]` Nothing changes until the app restarts, and then nothing changes either — the values
+      are the same. `.env.example`'s drift (17 settings it does not list, `BACKUP_KEEP=14`) is
+      left as it is: not asked for.

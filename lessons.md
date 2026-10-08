@@ -164,3 +164,29 @@ assumed, and what to do differently next time.
 - **A test for a deleted file fails for the right reason.** The paste reader's Node test now
   fails because the file is gone with its only caller — expected, and said so in `todo.md`
   rather than left for someone to rediscover.
+
+## 9. The first run asks for the proxy account
+
+- **"Like the Telegram account" is a list of places, so find the list.** The Telegram account
+  is asked for by a checklist step, a bell notice (which the Dashboard also shows) and the
+  tour. Matching that, place by place, is what "like" meant — not a new banner.
+- **One definition of *connected*.** The card, the checklist and the bell each had or needed an
+  answer to "is there a proxy identity"; `proxy_provider.source()` is the one they all read,
+  so they cannot disagree about `.env` versus the app.
+- **A checklist step must mean what the next screen will accept.** `live` counted one of the two
+  switches a live run needs, so it could read done while *Start selling* stayed dead. A step is
+  only as true as the gate it summarises.
+- **When a change breaks old tests on purpose, prove that is the only reason.** The three that
+  pinned five steps, a complete list without an identity and a one-notice fresh install were
+  each given the new fact in a scratch copy and passed: nothing else they checked moved.
+
+## 13. This machine's `.env`
+
+- **Compare a settings file with the code, not with its example.** `.env.example` was itself 17
+  settings short and had a wrong default; `config.py` is the only authority, and listing its
+  fields is one line.
+- **A dead setting in a settings file is worse than a missing one.** `TGSELL_ALLOW_REMOTE` read
+  as supported and, with `extra="ignore"`, would have done nothing at all if uncommented.
+- **Edit a file of secrets without seeing them.** Masked reads, values carried over line for
+  line, and proof by comparison — the reader's values and the app's loaded settings, before and
+  after — so nothing secret entered the session's output and nothing changed by accident.

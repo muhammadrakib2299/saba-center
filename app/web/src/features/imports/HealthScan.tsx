@@ -173,11 +173,11 @@ export function HealthScan({
           </Callout>
         )}
 
-        {/* Saved at the cloud-password wall, never signed in (§240). Telegram refuses these
-            (they count under *dead* in the bar above), and — unlike the recoverable gap right
-            above — there is **no way out**: a reset needs a signed-in session they never had.
-            Said here so a "2FA" folder that came in mostly dead is understood as *unrecoverable
-            walls*, not a system failure, at the moment it lands rather than off the Dead tab. */}
+        {/* Saved at the cloud-password wall, never signed in (§240). Since todo.md §3 these land
+            in 2FA Waiting without a dial — not Dead, which is where this text wrongly sent them
+            until the 2026-10-08 audit. Unlike the recoverable gap right above, there is no way
+            out from inside the app: a reset needs a signed-in session they never had, and
+            starting one needs a fresh login code to the number, which the app cannot receive. */}
         {(scan?.twofa_wall ?? 0) > 0 && (
           <Callout
             tone="warn"
@@ -193,10 +193,13 @@ export function HealthScan({
             }
           >
             {scan?.twofa_wall} {scan?.twofa_wall === 1 ? "was" : "were"} saved at the
-            cloud-password wall and never signed in — <strong>unrecoverable</strong>. A password
-            reset needs a signed-in session, so {scan?.twofa_wall === 1 ? "it" : "they"} cannot go
-            to 2FA Waiting; {scan?.twofa_wall === 1 ? "it is" : "they are"} in <strong>Dead</strong>,
-            marked <em>never signed in</em>. This is not a fault of the number.
+            cloud-password wall and never signed in — in <strong>2FA Waiting</strong>, marked{" "}
+            <em>never signed in</em>, and not dialled. Unlike the recoverable gap above,{" "}
+            {scan?.twofa_wall === 1 ? "it has" : "they have"} no way out from inside the app: a
+            reset needs a signed-in session, and starting one needs a fresh login code to the
+            number that the app cannot receive. Set {scan?.twofa_wall === 1 ? "it" : "them"} aside
+            unless you can sign {scan?.twofa_wall === 1 ? "it" : "them"} in yourself. This is not a
+            fault of the number.
           </Callout>
         )}
 

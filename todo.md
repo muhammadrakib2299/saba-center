@@ -315,3 +315,54 @@ worktree at `dab7e6e` and not committed — the way `bugs.md` §12 did it. The r
     - `[!]` Nothing changes until the app restarts, and then nothing changes either — the values
       are the same. `.env.example`'s drift (17 settings it does not list, `BACKUP_KEEP=14`) is
       left as it is: not asked for.
+
+---
+
+# todo — the 2FA wall accounts: investigation, and the safe first step, 2026-10-08
+
+Asked on the live app (209 accounts in *2FA Waiting*): investigate and design the correct
+**7-day 2FA reset workflow** for accounts blocked by a Telegram cloud password, integrating with
+the existing state machine; *"first inspect the existing 2FA, account-state, readiness, import,
+and Inventory logic"* and *"explain exactly how the existing code currently handles these ...
+before implementing"*. Then, when asked which direction: **investigate OTP feasibility first, do
+not start any reset timer, make no live login/reset calls without approval**, and keep the rule
+*"7-day completion alone must never make an account sellable — a proved post-reset login + health
++ readiness is required."*
+
+## 14. The investigation, and step 1 (the safe, no-live-call part)
+
+- `[x]` **Read the live `data/app.db` read-only**: all 208 `locked_2fa` are one shape —
+  `twofa_present=0, twofa_wall=1, no password` (`cloud_password_unreachable`): sessions the
+  registrator **saved at the password wall and never signed in**. Zero are the resettable
+  `cloud_password_gap` shape.
+- `[x]` **Reported the feasibility** (in chat): the existing 7-day reset (D59) is built for
+  *signed-in* accounts — `account.resetPassword` needs an authorised session, which a wall
+  account has never had, so the sweep rightly excludes them. Every OTP path in the app reads the
+  account's **own 777000 service chat** (needs a signed-in session); there is **no SMS / SIM /
+  registrator-API** OTP integration anywhere; the only login initiator is the operator's own
+  seller-connect flow. So a wall account's reset cannot be *started* from inside the app without
+  a way to receive a fresh login code for the number. The `sendCode` **delivery-channel probe**
+  is the one thing that could tell us per-number — but it is a live call and needs approval.
+- `[x]` **Step 1a — the ordering, fixed** (`cloud_password.py`): on `ResetPasswordOk` the account
+  now lands **`UNVERIFIED`**, not `SELLABLE`, and the queued `verify_account` is what promotes it
+  — to Active Stock only if alive, out of stock with a reason if not. Before, it was set sellable
+  and verified after, so a crash or claim in the gap left it sellable on the timer alone.
+- `[x]` **Step 1b — the wall says its reason and next action** (`readiness.py`): the walled 2FA
+  check now states that unstucking it needs a fresh login code to the number the app cannot
+  receive — *set it aside unless you can sign it in yourself.*
+- `[x]` **Step 1c — the drawer stops lying** (`AccountDrawer.tsx`): a wall account read **"2FA:
+  not set"** (because `twofa_present=0`); it now takes a `twofa_wall` branch naming the wall and
+  the next action. And `HealthScan.tsx` + two stale comments said walls go to **Dead**; since
+  `a96c05e` they go to **2FA Waiting** (the live 208 confirm it) — corrected.
+- `[x]` **Tests** (worktree at `dab7e6e`): `test_a_reset_sells_only_after_a_proved_sign_in.py`
+  (4), `test_the_wall_reads_clearly_in_the_app.py` (2), and the existing
+  `test_the_cloud_password_clears_itself.py` full-path test adapted (reset `ok` → `UNVERIFIED` →
+  verify → Active Stock). Neighbouring 8 files: **103 passed**. Ruff + `tsc` clean; the served
+  demo bundle carries the new text.
+- `[!]` **Not done, by instruction**: no reset timer started for the 208; no live `sendCode`
+  probe. The login-flow reset for walls is **step 3**, gated on confirming OTP access (the user
+  chose *mixed / not sure* → the probe decides per number) and on explicit approval of a
+  controlled test.
+- `[!]` **Live visual check**: the live app was restarted by the operator at 20:10, *before*
+  these step-1 edits, so 8765 does not show them yet — restart it again (Ctrl+C, `start.bat`)
+  to see the wall accounts read their reason + next action.

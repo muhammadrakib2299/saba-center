@@ -393,6 +393,18 @@ export function AccountDrawer({
                     sooner
                   </span>
                 )
+              ) : data.twofa_wall ? (
+                // A session saved at the cloud-password wall reads `twofa_present=false`
+                // (Telegram was never asked — we never signed in), so this used to fall through
+                // to "not set" for an account that is in fact stuck behind a password. It is
+                // neither "set" (we have no Telegram answer) nor "not set" (a password stands):
+                // it is the wall, and the one line that can be true says so and names the way
+                // out (2026-10-08 audit).
+                <span className="text-warn">
+                  saved at the cloud-password wall · never signed in — a reset needs a fresh login
+                  code to this number, which the app cannot receive. Set it aside unless you can
+                  sign it in yourself.
+                </span>
               ) : (
                 "not set"
               )}

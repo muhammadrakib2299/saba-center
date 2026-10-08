@@ -278,9 +278,16 @@ def for_account(
             "Telegram removes it after seven days"
         )
     elif walled:
+        # The next action, stated: a wall account can only be unstuck by signing it in fresh —
+        # which needs a new login code sent to the number — and this app has no way to receive
+        # that code for a number it is not already signed into (every OTP path reads the
+        # account's own Telegram service chat, which needs an authorised session). So there is
+        # nothing to click; it sells only if you can sign it in out of band (2026-10-08 audit).
         twofa_detail = (
-            "saved at the cloud-password wall — a password stands, this session was never "
-            "signed in, and nothing here can ask Telegram to remove it"
+            "saved at the cloud-password wall — a password stands and this session was never "
+            "signed in, so there is no session to reset with. Unstucking it needs a fresh login "
+            "code to the number, which the app cannot receive; set it aside unless you can sign "
+            "it in yourself"
         )
     elif account.twofa_present:
         twofa_detail = "password stored"

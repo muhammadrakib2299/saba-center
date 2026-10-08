@@ -361,12 +361,21 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
             # A password we held, if any, is gone with the reset.
             account.twofa_password_enc = None
             account.updated_at = utcnow()
+            # The reset completing does **not** make the number sellable — the operator's rule
+            # of 2026-10-08: *"7-day reset completion alone must never make an account sellable;
+            # a successful post-reset login, health and readiness check is required"*. The
+            # session is signed in (the reset was run through it), but a proved health check is
+            # what promotes stock, so the account lands UNVERIFIED and the `verify_account`
+            # below does the promoting — to SELLABLE only if it is alive, and to quarantined or
+            # left unreachable with a reason if it is not. Before this it was set SELLABLE here
+            # and verified after, so a crash or a claim in between could leave it sellable on
+            # the strength of the timer alone.
             if account.availability in (Availability.QUARANTINED, Availability.LOCKED_2FA):
                 inventory.set_availability(
                     session,
                     account,
-                    Availability.SELLABLE,
-                    reason="the cloud password was reset",
+                    Availability.UNVERIFIED,
+                    reason="cloud password reset — re-verifying before it can sell",
                     actor=owner,
                 )
             from ..worker import enqueue
@@ -387,7 +396,10 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
                 entity_id=phone,
                 after={"reason": reason, "clear_queued": cleared},
             )
-            _note(account, "removed; back in stock" + (", clearing data" if cleared else ""))
+            _note(
+                account,
+                "removed; re-verifying before it can sell" + (", clearing data" if cleared else ""),
+            )
             log.info("twofa.reset_done", phone=phone, clear_queued=cleared)
         elif outcome.state == "wait":
             until = outcome.until or utcnow() + DEFAULT_WAIT

@@ -205,6 +205,25 @@ assumed, and what to do differently next time.
   would trade a blank page for a supply-chain door. Rendering the same OpenAPI document as plain
   HTML kept every link working and needs no network at all.
 
+## 14. The 2FA wall accounts, and the safe first step
+
+- **Read the data before designing the workflow.** The request was a 7-day reset for "2FA
+  accounts"; the live DB showed all 208 are the *never-signed-in wall* shape, which the existing
+  reset explicitly cannot touch — a different problem from the one the code already solves.
+- **Trace every path a claim depends on before asserting feasibility.** "Can we get the OTP"
+  turned on one fact: every OTP reader in the app needs a signed-in session (777000), and there
+  is no SMS/SIM integration — so a never-signed-in number's code has nowhere to land. Grep, not
+  guess.
+- **A feature can be built and still be wrong to run.** Starting a reset needs a login OTP the
+  app can't receive; building the timer without that would produce 208 reset requests that go
+  nowhere. The honest step was to label the dead end and stop, not to ship motion.
+- **Fix the latent version of the rule you were handed.** The operator's "completion alone must
+  not sell" already had a hole in the *signed-in* path (sellable set before verify). Closing it
+  there was free and in scope.
+- **A row that says the opposite of the truth is the worst status.** The drawer read "2FA: not
+  set" for an account stuck behind a password, because `twofa_present` is only Telegram's answer
+  and we never asked. The wall is a third state, and the line now says so.
+
 ## 13. This machine's `.env`
 
 - **Compare a settings file with the code, not with its example.** `.env.example` was itself 17

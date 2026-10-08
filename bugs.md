@@ -9,6 +9,11 @@ how. Nothing here is a guess from reading code alone. The scope is what that fir
 what tracing it uncovered, and one thing that turned up while verifying the fixes (§10); it is
 not an audit of the whole application.
 
+**§12 onward were found on 2026-10-08**, reading the running app — its `run.logs`, its database
+opened read-only, and the code those led to — after the operator connected a Telegram account
+and sold through it on this machine. The same rule holds: each one was reproduced before it was
+written down.
+
 Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (explained below)
 
 | # | Severity | Bug | Status |
@@ -24,6 +29,8 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 9 | Low | `serve --host` is accepted and ignored | `[ ]` needs a decision |
 | 10 | Medium | A first run refused on one owner field can never be finished from its own form | `[x]` |
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
+| 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
+| 13 | High | Inventory: every poll takes the checkboxes and the selection bar away and unticks the Sell dialog; loading breaks the layout | `[x]` |
 
 **How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
 (one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
@@ -350,6 +357,117 @@ suite that is always red is one nobody reads, and a real regression lands in the
 `buyer.settlement_not_automated`, which does not move when the wording does.
 
 **Fixed in** `tests/test_p3_settlement.py`.
+
+## 12. A fifteen-second flood wait on a price channel stops it being read for an hour — Medium
+
+**What you see.** Prices from the buyers' channels — the every-minute, *near-real-time* source —
+stop changing for an hour after the account connects. Every pass in that hour logs the same two
+skips:
+
+```
+"skipped": ["tglion channel TG-Liои We buy frом you: waiting until 07:16 before trying again",
+            "newone channel NewOne Receiver News | …: waiting until 07:16 before trying again"]
+```
+
+**Evidence.** This machine, 2026-10-08. The account was connected at 06:16 UTC and its first
+sync read the buyers' history and both channels at once. Telegram answered the channel reads
+with `A wait of 15 seconds is required (caused by GetHistoryRequest)` and `A wait of 12 seconds`.
+The database, opened read-only: both channels' `retry_after_at` is `07:16`, an hour on, and all
+19 `sync_price_channels` passes logged by 06:31 skipped them.
+
+**Cause.** `price_sync._channel_failed` backs off every failed channel read for
+`CHANNEL_BACKOFF`, an hour. The hour is right for what it was written for, a channel the account
+has been removed from (`test_a_dead_channel_backs_off_instead_of_failing_the_run.py`), which will
+not answer however often it is asked. A flood wait is the opposite case: Telegram names the
+moment the read will work again, usually seconds away. The seller's client runs with
+`flood_sleep_threshold=0`, so Telethon raises the wait instead of sleeping through it, and
+`history()` passes Telethon's `FloodWaitError` through as it is. The back-off kept the error's
+words and ignored the seconds it carried.
+
+**Fix.** A flood wait is backed off for exactly Telegram's figure, read off the error. That is
+the gateway's `FloodWait.retry_after_s`, or `seconds` on Telethon's own `FloodWaitError` and its
+slow-mode kin (`_wait_asked_for`; services do not import Telethon). Every other failure keeps the
+hour. `history()` itself is unchanged: five other callers, the selling dialogue among them,
+depend on what it raises.
+
+**Fixed in** `app/server/services/price_sync.py`.
+
+**Tests.** Five cases in a scratch worktree at `HEAD` (`tests/` is deleted in this checkout, so
+they are not committed): Telethon's `FloodWaitError(15)`, the gateway's `FloodWait(40)` and a
+5,400-second wait are each backed off for their own seconds. All three were watched fail on the
+old code, each backed off 3,600 s. A removed channel still waits the hour, and a flooded channel
+is read again once its wait is over. With the 19 existing test files that exercise price sync:
+**198 passed**.
+
+## 13. Inventory: every poll takes the checkboxes and the selection bar away and unticks the Sell dialog; loading breaks the layout — High
+
+**What you see.** On Inventory, every 20 seconds (every 3 seconds after any action) a blue
+*"Refreshing inventory rows and counts…"* banner pushes the page down, the checkbox column and
+the selection bar vanish, and both come back half a second later. A click in that moment is
+lost. In the Sell dialog, the confirmation tick clears itself at every poll, so *Sell* goes dead
+unless it is pressed between two polls. While the page first loads, the operator reported the
+whole layout looking broken: a banner, the table drawn as a block of grey bars with no column
+headings and no checkboxes, no page stepper, no footer, tabs with no counts, and then everything
+jumps into place at once.
+
+**Evidence.** On the running app, 2026-10-08, a page observer counted the banner and the
+checkboxes through one poll: `0 ms` no banner, 15 checkboxes; `10,150 ms` banner, **0**
+checkboxes; `10,607 ms` no banner, 15 checkboxes. A reload captured mid-load shows the broken
+layout described above.
+
+**Cause.** `0dab74f` (*keep counts truthful until snapshot loads*, written with another agent)
+made `inventorySnapshotState` call a view *refreshing*, and therefore not actionable, whenever
+either query was fetching. But the page polls on a timer (`refetchInterval: beat`), so that is
+every poll, not only a first load. The page then tied the selection UI to `canBulkAct`:
+`onSelectedChange={canBulkAct ? setSelected : undefined}` removes the table's whole checkbox
+column, `SellSelectionModal` clears its tick whenever `canSubmit` is false, and the *refreshing*
+state shows a banner. The same commit dropped the page stepper, the footer and the tab counts
+while loading. And the shared table, which predates it, swapped itself for seven generic
+skeleton bars with no heading. `docs/UI-UX.md` §7 asks for the opposite: *"Skeletons matching
+the final layout; no layout shift"* and *"The table renders while counters still load"*.
+
+Two smaller faults in the same logic. A pair of answers taken a moment apart while the worker
+moves stock, reconciled before both had landed, read as *"totals do not reconcile"* and **wiped
+the operator's ticks**. And `?stale=true` could never reconcile: `stats.stale` counts sellable
+and held accounts only, while the list's filter counts every state.
+
+**Fix.**
+- A poll of the view already on screen stays actionable. Only placeholder rows from the
+  previous view (a tab or page change) are *refreshing*. The pair is compared once both answers
+  have landed, and a disagreement pauses the actions without wiping the ticks.
+  `?stale=true` and a lone `undispositioned` are not compared, since no stats bucket counts
+  what they list (`inventorySnapshot.js`).
+- The table is always selectable, so the checkbox column never comes and goes. The selection
+  bar's *Verify*, *Sell* and *More* are disabled, with the reason on hover, until the snapshot
+  is actionable. Every dialog and mutation keeps its own `canSubmit` /
+  `runIfInventoryActionable` check.
+- Loading draws **skeleton rows on the table's own grid**: the real heading, the checkbox column,
+  each column at its width, and the real row height (`DataTable`, so every table in the app gets
+  it). Tab counts still on their way are a breathing pill the size of a count (`Segmented`
+  `count: null`), never a zero. The page stepper reads `1 / –` (`PageStepper`), the footer reads
+  `Worth —`, and the header's state bar keeps its place.
+- A tab or page change fades the previous rows in place, unclickable, until the new ones land
+  (`DataTable` `replacing`). The loading and change-of-view notices are announced to screen
+  readers instead of drawn as banners. Failures and disagreements still get their banner.
+
+**Fixed in** `app/web/src/features/inventory/inventorySnapshot.js`, `InventoryPage.tsx`,
+`app/web/src/components/table.tsx`, `app/web/src/components/ui.tsx`.
+
+**Tests.** `inventorySnapshot.test.mjs` (`npm test`): 16 passed, of which 4 are new or
+rewritten and were watched fail against `HEAD`'s `inventorySnapshot.js`. `tsc -b` clean. The
+build was checked in a scratch worktree on the demo instance (`scripts/serve_demo.py`, port
+8766) with the account endpoints slowed to 3 s, *not* in the running app's `dist/`:
+- mid-load, every element was already in its final place;
+- a tab change faded the old rows in place;
+- three refetches changed nothing but the spinning refresh icon, with 26 of 26 checkboxes
+  throughout.
+
+`test_inventory_snapshot_ui_contract.py` still runs in CI, because `tests/` is deleted only in
+this checkout. One of its assertions pinned
+`selected={inventorySnapshot.canBulkAct ? selected : new Set()}`, the line that made the column
+vanish. It now holds the selection bar's actions to a good snapshot instead, and a new case
+holds the selection itself in place. All 8 pass, and the two changed cases were watched fail
+against `0dab74f`'s page.
 
 ---
 

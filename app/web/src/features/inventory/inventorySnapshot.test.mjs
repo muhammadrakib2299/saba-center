@@ -63,13 +63,7 @@ test("a failed refresh with cached data is explicitly stale and disables bulk ac
   assert.equal(view.canBulkAct, false);
 });
 
-test("an in-flight refresh or previous-filter placeholder is explicit and non-actionable", () => {
-  const refresh = inventorySnapshotState({
-    stats: threeAccounts,
-    accounts: allRows,
-    query: emptyQuery,
-    accountsFetching: true,
-  });
+test("a previous-filter placeholder is explicit and non-actionable", () => {
   const placeholder = inventorySnapshotState({
     stats: threeAccounts,
     accounts: { total: 3 },
@@ -77,10 +71,50 @@ test("an in-flight refresh or previous-filter placeholder is explicit and non-ac
     accountsPlaceholder: true,
   });
 
-  assert.equal(refresh.state, "refreshing");
-  assert.equal(refresh.canBulkAct, false);
   assert.equal(placeholder.state, "refreshing");
   assert.equal(placeholder.canBulkAct, false);
+});
+
+test("a poll of the view already on screen keeps it actionable", () => {
+  // The page polls every 3–20 s. Calling each poll non-actionable took the checkboxes, the
+  // selection bar and the Sell dialog's tick away for the length of every request.
+  for (const fetching of [{ accountsFetching: true }, { statsFetching: true }, { accountsFetching: true, statsFetching: true }]) {
+    const view = inventorySnapshotState({ stats: threeAccounts, accounts: allRows, query: emptyQuery, ...fetching });
+    assert.equal(view.state, "ready", JSON.stringify(fetching));
+    assert.equal(view.canBulkAct, true, JSON.stringify(fetching));
+  }
+});
+
+test("a half-arrived pair is not a disagreement; the same pair once settled is", () => {
+  // The rows came back with the account the worker just verified; the counts are still the
+  // previous answer. That is a timing until both have landed.
+  const halfArrived = inventorySnapshotState({
+    stats: threeAccounts,
+    accounts: { total: 2 },
+    query: { availability: ["sellable"] },
+    statsFetching: true,
+  });
+  const settled = inventorySnapshotState({
+    stats: threeAccounts,
+    accounts: { total: 2 },
+    query: { availability: ["sellable"] },
+  });
+
+  assert.equal(halfArrived.state, "ready");
+  assert.equal(settled.state, "reconciling");
+  assert.equal(settled.canBulkAct, false);
+});
+
+test("counts that do not add up are reconciling even while a poll is in flight", () => {
+  // Not a timing: one response disagreeing with itself.
+  const view = inventorySnapshotState({
+    stats: { ...threeAccounts, by_availability: { sellable: 1, sold: 1 } },
+    accounts: allRows,
+    query: emptyQuery,
+    accountsFetching: true,
+  });
+
+  assert.equal(view.state, "reconciling");
 });
 
 test("Dashboard total, Inventory All total and availability buckets reconcile", () => {
@@ -127,16 +161,30 @@ test("every supported single-axis filter reconciles to its existing stats bucket
     [{ ready: true }, 1],
     [{ twofa_waiting: true }, 0],
     [{ twofa_wall: true }, 0],
-    [{ stale: true }, 2],
     [{ country_ambiguous: true }, 1],
     [{ availability: ["quarantined"], undispositioned: true }, 0],
-    [{ undispositioned: true }, 0],
   ];
 
   for (const [query, count] of cases) {
     const view = inventorySnapshotState({ stats: threeAccounts, accounts: { total: count }, query });
     assert.equal(view.state, "ready", `query ${JSON.stringify(query)}`);
     assert.equal(view.expectedFilteredTotal, count, `query ${JSON.stringify(query)}`);
+  }
+});
+
+test("a filter whose list counts a different set from its stats bucket is not compared", () => {
+  // `stats.stale` counts sellable and held accounts only and `?stale=true` lists every state, so
+  // the two differ whenever a sold or set-aside account is past its window. A lone
+  // `undispositioned` lists every unfated account — here the sellable and the sold one.
+  const cases = [
+    [{ stale: true }, 3],
+    [{ undispositioned: true }, 2],
+  ];
+
+  for (const [query, count] of cases) {
+    const view = inventorySnapshotState({ stats: threeAccounts, accounts: { total: count }, query });
+    assert.equal(view.state, "ready", `query ${JSON.stringify(query)}`);
+    assert.equal(view.expectedFilteredTotal, undefined, `query ${JSON.stringify(query)}`);
   }
 });
 

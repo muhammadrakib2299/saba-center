@@ -45,7 +45,6 @@ import {
   Popover,
   SearchInput,
   Segmented,
-  SkeletonRows,
   anOverlayIsOpen,
   inputClass,
   isTypingTarget,
@@ -152,8 +151,9 @@ export type SortState = { key: string; dir: "asc" | "desc" } | null;
 export type QuickFilter = {
   value: string;
   onChange: (next: string) => void;
-  /** `tone` colours a tab's count by what it counts — stock, a fate, a wait (§269). */
-  options: { value: string; label: ReactNode; count?: number; title?: string; tone?: SegmentTone }[];
+  /** `tone` colours a tab's count by what it counts — stock, a fate, a wait (§269). A `null`
+   *  count is one still being counted (see `Segmented`). */
+  options: { value: string; label: ReactNode; count?: number | null; title?: string; tone?: SegmentTone }[];
 };
 
 /** Tailwind's defaults, in the one place this file needs them as numbers. */
@@ -197,6 +197,10 @@ const ALIGN: Record<Align, string> = {
 const CHECK_W = 38;
 const NUMBER_W = 46;
 
+/** How many placeholder rows a loading table draws, and the bar lengths they cycle through. */
+const SKELETON_ROWS = 12;
+const SKELETON_WIDTHS = ["w-24", "w-14", "w-20", "w-16", "w-28", "w-12", "w-20"];
+
 /** How long the box waits, once typing stops, before a **server** search is actually asked.
  *
  *  Long enough that a number typed at speed is one request rather than twelve; short enough
@@ -239,6 +243,7 @@ export function DataTable<T>({
   getKey,
   rowLabel,
   loading,
+  replacing = false,
   error,
   onRetry,
   empty,
@@ -289,6 +294,10 @@ export function DataTable<T>({
    *  "row 12". A masked number, never the full one: the name is read aloud (§253). */
   rowLabel?: (row: T) => string;
   loading?: boolean;
+  /** The rows on screen are the previous view's, kept while this one loads (a query's
+   *  placeholder data). Drawn faded and not clickable, in place — so a change of tab or page
+   *  shows at once, and nothing is ticked or opened from a view that is on its way out. */
+  replacing?: boolean;
   error?: unknown;
   onRetry?: () => void;
   empty?: ReactNode;
@@ -833,12 +842,14 @@ export function DataTable<T>({
 
       {/* -------------------------------------------------------------- table */}
       <div ref={scroller} onScroll={onScroll} className="table-scroll min-h-0 flex-1">
-        {loading ? (
-          <SkeletonRows rows={12} cols={Math.min(visibleColumns.length + 1, 7)} />
-        ) : error ? (
+        {error && !loading ? (
           <ErrorState error={error} onRetry={onRetry} />
         ) : (
-          <table className="w-full border-collapse" style={{ minWidth: tableMinWidth }}>
+          <table
+            className="w-full border-collapse"
+            style={{ minWidth: tableMinWidth }}
+            aria-busy={loading || undefined}
+          >
             <thead className="thead sticky top-0 z-20">
               {hasGroups && (
                 <tr>
@@ -1053,8 +1064,51 @@ export function DataTable<T>({
               </tr>
             </thead>
 
-            <tbody>
-              {visible.map((row, index) => {
+            <tbody
+              className={cx(
+                "transition-opacity duration-150",
+                replacing && !loading && "pointer-events-none opacity-50",
+              )}
+              aria-busy={replacing || undefined}
+            >
+              {/* Loading draws placeholder rows on the table's own grid: the real heading, the
+                  same columns at the same widths, the same row height. It used to swap the
+                  whole table for seven generic bars with no heading and no checkbox column,
+                  and the page jumped when the real one arrived (UI-UX §7: *skeletons matching
+                  the final layout; no layout shift*). */}
+              {loading && Array.from({ length: SKELETON_ROWS }, (_, index) => (
+                <tr key={`skeleton-${index}`} aria-hidden className={cx("border-b border-line", rowHeight)}>
+                  {selectable && (
+                    <td className="sticky left-0 z-[5] bg-surface px-3">
+                      <span className="inline-block h-3.5 w-3.5 rounded-[3px] align-middle shimmer" />
+                    </td>
+                  )}
+                  {numbers && (
+                    <td style={{ left: selectable ? CHECK_W : 0 }} className="sticky z-[5] bg-surface px-2" />
+                  )}
+                  {visibleColumns.map((column, col) => (
+                    <td
+                      key={column.key}
+                      style={{
+                        left: leftOffsets.get(column.key),
+                        width: column.grow ? "auto" : column.width,
+                        minWidth: column.width,
+                      }}
+                      className={cx(pad, "align-middle", ALIGN[column.align ?? "left"], pinClass(column, false, "bg-surface"))}
+                    >
+                      <span
+                        className={cx(
+                          "inline-block h-2.5 max-w-full rounded align-middle shimmer",
+                          SKELETON_WIDTHS[(index + col) % SKELETON_WIDTHS.length],
+                        )}
+                      />
+                    </td>
+                  ))}
+                  <td aria-hidden className={cx(spacer, "bg-surface")} />
+                  {hasRight && <td className="sticky right-0 z-[5] bg-surface px-2" />}
+                </tr>
+              ))}
+              {!loading && visible.map((row, index) => {
                 const key = String(getKey(row));
                 const isSelected = selectable && selected!.has(key);
                 const isActive = activeKey !== undefined && activeKey !== null && String(activeKey) === key;
@@ -1161,7 +1215,7 @@ export function DataTable<T>({
             {/* The totals row is ruled off the way a ledger rules off a sum: a double rule
                 above it. It is the one row on the screen that is arithmetic rather than a
                 record, and the rule says so. */}
-            {showTotals && visible.length > 0 && (
+            {!loading && showTotals && visible.length > 0 && (
               <tfoot ref={tfootRef} className="sticky bottom-0 z-20">
                 <tr>
                   {selectable && <td className="sticky left-0 z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-3" />}
@@ -1672,7 +1726,9 @@ export function PageStepper({
   always,
 }: {
   page: number;
-  pages: number;
+  /** `undefined` while the total is still on its way: it reads `page / –` and steps nowhere
+   *  forward, rather than leaving the toolbar to close up and reopen around it. */
+  pages: number | undefined;
   onPage: (next: number) => void;
   /** Draw it on a single-page table too, greyed and reading `1 / 1`.
    *
@@ -1682,16 +1738,21 @@ export function PageStepper({
    *  arrows does. */
   always?: boolean;
 }) {
-  if (pages <= 1 && !always) return null;
+  if (pages !== undefined && pages <= 1 && !always) return null;
   return (
     <span className="flex items-center gap-0.5">
       <IconButton size="sm" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         <Icon.ChevronLeft size={13} {...ICON} />
       </IconButton>
       <span className="px-1 text-xs tabular-nums text-faint">
-        {page} / {pages}
+        {page} / {pages ?? "–"}
       </span>
-      <IconButton size="sm" label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+      <IconButton
+        size="sm"
+        label="Next page"
+        disabled={pages === undefined || page >= pages}
+        onClick={() => onPage(page + 1)}
+      >
         <Icon.ChevronRight size={13} {...ICON} />
       </IconButton>
     </span>

@@ -352,10 +352,11 @@ export function DevicesRow({ account, Row }: { account: AccountDetail; Row: RowC
 /**
  * *Change proxy* — the line an operator was handed, typed in, or one of the saved proxies.
  *
- * **The saved ones come first when there are any** (*Connects → Proxy*, todo.md §5): an exit
- * the operator already typed, tested and kept for exactly this, picked by name instead of
- * pasted again. Only saved ones are offered — the list of every exit in service is not a menu
- * of things to hand an account, most of them are other accounts' own.
+ * **The saved ones come first when there are any** (todo.md §5): an exit the operator already
+ * typed, tested and kept for exactly this, picked by name instead of pasted again. Only saved
+ * ones are offered — the list of every exit in service is not a menu of things to hand an
+ * account, most of them are other accounts' own. The panel that saved them came off
+ * *Connects → Proxy* on 2026-10-08 (todo.md §8); one saved before then is still offered here.
  *
  * Every other exit in this app is chosen for them: the sidecar's on import, a fresh kookeey
  * session in the same country on *Try a fresh exit*, and nothing at all when a country's pool is
@@ -542,9 +543,6 @@ export function ChangeExitDialog({
                 <span className="font-mono">host:port:username:password</span>. Saving queues a
                 verification through it — a proved sign-in is the only thing that says an exit works
                 for this account, and the row&apos;s <em>Ready</em> column will say so either way.
-                {saved.length === 0 && (
-                  <> Proxies saved on <em>Connects → Proxy</em> are offered here by name.</>
-                )}
               </p>
             </>
           )}
@@ -588,9 +586,8 @@ function SavedExitPicker({
       </Field>
       {pressedEmpty && <p className="text-sm text-bad">Pick one of the saved proxies first.</p>}
       <p className="text-sm text-faint">
-        Saved on <em>Connects → Proxy</em>, and tested when they were. Saving queues a verification
-        through it all the same — a proved sign-in is the only thing that says an exit works for
-        this account.
+        Each was tested when it was saved. Saving queues a verification through it all the same —
+        a proved sign-in is the only thing that says an exit works for this account.
       </p>
     </>
   );

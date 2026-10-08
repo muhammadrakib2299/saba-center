@@ -1,33 +1,28 @@
 /**
- * Connects → Proxy's two connect flows, built the way *Connect a Telegram account* is built: one
+ * Connects → Proxy's connect flow, built the way *Connect a Telegram account* is built: one
  * screen at a time, a step strip that never changes length, the error said above the form, and
  * a last step that reports what really happened rather than a timer.
  *
  *   The proxy account   account → test → exits → done    (ConnectProviderModal)
- *   A single proxy      details → test → saved            (AddProxyModal)
  *
  * Asked by the operator on 2026-10-07 — "connect proxy account profile dynamically like
  * telegram account connection" (todo.md §7). The proxy account is kookeey's security identity:
  * every imported account's exit is built from it, so connecting it here puts it to work on the
- * very next dial, with no file to edit and no restart. A single proxy is an exit a provider
- * handed over, kept for imported accounts and offered by name in *Change proxy*.
+ * very next dial, with no file to edit and no restart.
  *
- * Nothing secret comes back from the server. The security pass and a proxy password are sent
- * once, and the fields that held them are emptied as soon as they are kept.
+ * A second flow lived here until 2026-10-08 — *Add a proxy*, details → test → saved, an exit a
+ * provider handed over kept for imported accounts. It went with the **Saved proxies** panel when
+ * the operator took that off the tab (todo.md §8).
+ *
+ * Nothing secret comes back from the server. The security pass is sent once, and the field that
+ * held it is emptied as soon as it is kept.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "../../api/client";
-import type {
-  ExitKind,
-  ProviderInput,
-  ProxyInput,
-  ProxyProvider,
-  ProxyRow,
-  ProxyTest,
-} from "../../api/client";
+import type { ProviderInput, ProxyProvider, ProxyRow, ProxyTest } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -37,12 +32,10 @@ import {
   Loading,
   Modal,
   SecretInput,
-  Segmented,
   cx,
   inputClass,
   problemOf,
 } from "../../components/ui";
-import { readProxyLine } from "./proxyLine";
 
 /** What a failed dial means, in the words the operator acts on. */
 const REASON: Record<string, string> = {
@@ -490,280 +483,5 @@ export function Figure({
       </p>
       <p className="text-2xs uppercase tracking-[0.05em] text-faint">{label}</p>
     </div>
-  );
-}
-
-/* ========================================================================== a single proxy */
-
-type ProxyPhase = "details" | "tested" | "saved";
-
-const PROXY_STEPS = ["Details", "Test", "Saved"];
-const PROXY_INDEX: Record<ProxyPhase, number> = { details: 0, tested: 1, saved: 2 };
-
-type Draft = { kind: ExitKind; host: string; port: string; username: string; password: string };
-const BLANK: Draft = { kind: "socks5", host: "", port: "", username: "", password: "" };
-
-/**
- * *Add a proxy* — an exit a provider handed over, typed in box by box (a password may hold a
- * colon, and a line cannot say where it ends) or pasted as the provider's own line. Tested by
- * dialling Telegram through it, kept only if that worked, and offered by name in *Change proxy*.
- */
-export function AddProxyModal({ onClose }: { onClose: () => void }) {
-  const queryClient = useQueryClient();
-  const [phase, setPhase] = useState<ProxyPhase>("details");
-  const [draft, setDraft] = useState<Draft>(BLANK);
-  const [line, setLine] = useState("");
-  const [answer, setAnswer] = useState<ProxyTest | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<ProxyRow | null>(null);
-
-  const edit = (patch: Partial<Draft>) => {
-    setDraft((was) => ({ ...was, ...patch }));
-    setError(null);
-  };
-
-  const port = Number(draft.port.trim());
-  const ready =
-    draft.host.trim() !== "" && /^\d{1,5}$/.test(draft.port.trim()) && port >= 1 && port <= 65535;
-  const typed = (): ProxyInput => ({
-    kind: draft.kind,
-    host: draft.host.trim(),
-    port,
-    username: draft.username.trim() || null,
-    password: draft.password.trim() || null,
-  });
-  const address = `${draft.kind}://${draft.host.trim()}:${draft.port.trim()}`;
-
-  const test = useMutation({
-    mutationFn: () => api.testProxy(typed()),
-    onSuccess: (result) => {
-      setError(null);
-      setAnswer(result);
-      setPhase("tested");
-    },
-    onError: (err) => setError(problem(err)),
-  });
-
-  const save = useMutation({
-    mutationFn: () => api.saveProxy(typed()),
-    onSuccess: (row) => {
-      setError(null);
-      setSaved(row);
-      setDraft(BLANK); // the password is sealed server-side now; the page forgets it
-      setLine("");
-      queryClient.invalidateQueries({ queryKey: ["proxies"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      setPhase("saved");
-    },
-    onError: (err) => setError(problem(err)),
-  });
-
-  const again = () => {
-    setSaved(null);
-    setAnswer(null);
-    setError(null);
-    setPhase("details");
-  };
-
-  const titles: Record<ProxyPhase, { title: string; subtitle: string; icon: ReactNode }> = {
-    details: {
-      title: "Add a proxy",
-      subtitle: "An exit your provider handed over, kept for imported accounts.",
-      icon: <Icon.Plus size={17} />,
-    },
-    tested: {
-      title: answer?.ok ? "It reached Telegram" : "It did not get through",
-      subtitle: answer?.ok
-        ? "Save it to offer it by name in Change proxy."
-        : "Nothing was kept. Check the details your provider gave you.",
-      icon: answer?.ok ? <Icon.Check size={17} /> : <Icon.Alert size={17} />,
-    },
-    saved: {
-      title: "Proxy saved",
-      subtitle: "Ready for imported accounts — checked every hour, kept while it waits.",
-      icon: <Icon.Check size={17} />,
-    },
-  };
-  const current = titles[phase];
-
-  return (
-    <Modal
-      title={current.title}
-      subtitle={current.subtitle}
-      icon={current.icon}
-      onClose={onClose}
-      footer={
-        phase === "details" ? (
-          <>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button
-              variant="primary"
-              loading={test.isPending}
-              disabled={!ready}
-              onClick={() => test.mutate()}
-            >
-              <Icon.Refresh size={13} />
-              Test connection
-            </Button>
-          </>
-        ) : phase === "tested" ? (
-          answer?.ok ? (
-            <>
-              <Button onClick={() => setPhase("details")} disabled={save.isPending}>
-                Back
-              </Button>
-              <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
-                <Icon.Check size={13} />
-                Save proxy
-              </Button>
-            </>
-          ) : (
-            <Button variant="primary" onClick={() => setPhase("details")}>
-              Edit the details
-            </Button>
-          )
-        ) : (
-          <>
-            <Button onClick={again}>
-              <Icon.Plus size={13} />
-              Add another
-            </Button>
-            <Button variant="primary" onClick={onClose}>
-              Done
-            </Button>
-          </>
-        )
-      }
-    >
-      <StepStrip steps={PROXY_STEPS} index={PROXY_INDEX[phase]} />
-      <ErrorLine message={error} />
-
-      {phase === "details" && (
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (ready && !test.isPending) test.mutate();
-          }}
-        >
-          <Field
-            label="Paste the line"
-            hint="Optional. host:port, host:port:user:pass, user:pass@host:port or socks5://… — fills the boxes below."
-          >
-            <input
-              autoFocus
-              className={cx(inputClass, "font-mono")}
-              placeholder="gate.example.net:1080:user:pass"
-              value={line}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => {
-                setLine(event.target.value);
-                const read = readProxyLine(event.target.value);
-                if (read)
-                  edit({
-                    kind: read.kind ?? draft.kind,
-                    host: read.host,
-                    port: String(read.port),
-                    username: read.username ?? "",
-                    password: read.password ?? "",
-                  });
-              }}
-            />
-          </Field>
-
-          <Field label="Type">
-            <Segmented
-              ariaLabel="Proxy type"
-              value={draft.kind}
-              onChange={(kind) => edit({ kind })}
-              options={[
-                { value: "socks5", label: "SOCKS5" },
-                { value: "http", label: "HTTP" },
-                { value: "socks4", label: "SOCKS4" },
-              ]}
-            />
-          </Field>
-
-          <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
-            <Field label="Host">
-              <input
-                className={cx(inputClass, "h-[38px] font-mono")}
-                placeholder="gate.example.net"
-                value={draft.host}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => edit({ host: event.target.value })}
-              />
-            </Field>
-            <Field label="Port">
-              <input
-                className={cx(inputClass, "h-[38px] font-mono")}
-                placeholder="1080"
-                inputMode="numeric"
-                value={draft.port}
-                autoComplete="off"
-                onChange={(event) => edit({ port: event.target.value })}
-              />
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Username" hint="Optional">
-              <input
-                className={cx(inputClass, "h-[38px] font-mono")}
-                value={draft.username}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => edit({ username: event.target.value })}
-              />
-            </Field>
-            <Field label="Password" hint="Optional — with the username or not at all">
-              <SecretInput
-                autoComplete="new-password"
-                className="h-[38px] font-mono"
-                value={draft.password}
-                onChange={(password) => edit({ password })}
-              />
-            </Field>
-          </div>
-
-          <Notes
-            items={[
-              {
-                icon: <Icon.Refresh size={13} {...ICON} />,
-                text: "Tested by dialling Telegram through it — and kept only if that worked.",
-              },
-              {
-                icon: <Icon.Secure size={13} {...ICON} />,
-                text: "The password is sealed in the vault and never shown again.",
-              },
-              {
-                icon: <Icon.Info size={13} {...ICON} />,
-                text: "Offered by name in Change proxy, checked every hour, kept while it waits.",
-              },
-            ]}
-          />
-        </form>
-      )}
-
-      {phase === "tested" && answer && <TestAnswer answer={answer} through={address} />}
-
-      {phase === "saved" && saved && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3 rounded-[6px] bg-sunken px-3.5 py-3">
-            <Icon.Globe size={16} className="shrink-0 text-faint" />
-            <p className="min-w-0 flex-1 truncate font-mono text-base text-ink">
-              {saved.kind}://{saved.host}:{saved.port}
-              {saved.has_credentials && <span className="ml-1.5 text-faint">(auth)</span>}
-            </p>
-          </div>
-          <p className="text-sm text-muted">
-            Give it to an account from Inventory: <em>Change proxy</em> lists the saved proxies
-            first, by name, and verifies the account through the one you pick.
-          </p>
-        </div>
-      )}
-    </Modal>
   );
 }

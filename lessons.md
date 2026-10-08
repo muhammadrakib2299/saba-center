@@ -149,3 +149,18 @@ assumed, and what to do differently next time.
   `run.cmd` already rebuilds a stale build at the next start.
 - **One sentence, two features: ask.** "Connect proxy account profile" could mean the provider's
   identity or each proxy. One question — answered "both" — saved building the wrong one.
+
+## 8. Connects → Proxy: the Saved proxies panel goes
+
+- **Remove the door, keep the room.** The operator wanted the panel gone, not the data model.
+  Taking out every way *in* (panel, header button, modal, palette entry, `?add=1`, the hint in
+  *Change proxy*) while keeping the endpoints, the column and the conditional picker means a
+  proxy saved on another installation is still honoured, and no migration was needed.
+- **Read the database before deleting a feature's UI.** Zero saved rows here (read-only) said
+  nothing would be stranded on this machine; the picker staying conditional covers the other.
+- **A removal still gets a failing check first.** Asserting the absence of each entry point —
+  and the presence of what must stay — caught the palette entry and the `?add=1` handler, which
+  a look at the page alone would not have shown.
+- **A test for a deleted file fails for the right reason.** The paste reader's Node test now
+  fails because the file is gone with its only caller — expected, and said so in `todo.md`
+  rather than left for someone to rediscover.

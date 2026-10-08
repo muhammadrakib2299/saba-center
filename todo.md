@@ -177,3 +177,62 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
    - `[!]` **Restart the app** (Ctrl+C in its window, then `start.bat`) to load the `.env`, the
      safe mode, the new routes and the rebuilt interface. The startup proxy check then re-tests
      the 12 exits with the identity, and the unreachable sweep retries the accounts.
+
+---
+
+# todo — Connects → Proxy, the first run, and Help, 2026-10-08
+
+Asked on the running app, in one message: remove the **Saved proxies** panel from
+*Connects → Proxy* — *"this page remove this sections don't need"*; *"when user run this
+project for the first time then also our system tell user to connect proxy account like
+telegram accounts connections"*; and *"based on current project status update the help
+features take tour, getting started checklist, how a sale work, keyboard shortcut, api
+reference etc"*.
+
+Each item, in order: **the check that fails first → the fix → typecheck, a scratch build and
+the nearest tests → this file and `lessons.md` → a local commit on `dev`.** Nothing is pushed.
+`tests/` is deleted in this checkout (`1d0ddbb`), so new tests are written and run in a scratch
+worktree at `dab7e6e` and not committed — the way `bugs.md` §12 did it. The running app's
+`dist/` is not rebuilt; builds go to a scratch folder and `start.bat` rebuilds on the next start.
+
+## Decisions
+
+- **The saved-proxy UI goes; the server keeps its half.** The panel, its header button, the
+  *Add a proxy* modal, its palette entry and the paste reader only it used are removed. The
+  endpoints, `proxies.saved_at` and *Change proxy*'s picker stay: the picker only appears when a
+  saved proxy exists, this machine has never saved one, and the other installation might have.
+  No migration, nothing deleted from a database.
+- **The proxy account is a step and a notice, not a gate.** Like the Telegram account: the
+  checklist asks for it, the bell says when there is none, the tour stops on it. Nothing refuses
+  to work without it. `.env`'s identity counts as connected — it is one.
+
+## The items
+
+8. `[x]` **Connects → Proxy: the Saved proxies panel goes**
+   - `[x]` Gone: the panel and its cards (`Proxies.tsx`), the header's *Add a proxy* and `?add=1`
+     (`ProfilePage.tsx`), `AddProxyModal` (`ProxyModals.tsx`), the palette's *Add a proxy*
+     (`App.tsx`), `proxyLine.ts` (read by that modal alone), and *Change proxy*'s line sending the
+     operator to save one (`AccountActions.tsx`). The header summary drops *N saved*.
+   - `[x]` The tab's header action is now the proxy account's: **Connect proxy account**
+     (primary), or *Replace proxy account* once one is connected here — the way *Connect an
+     account* heads the other tab.
+   - `[x]` Kept, as decided: `POST /proxies`, `DELETE /proxies/{id}`, `saved_at`, `IN_USE`, the
+     *saved* pill on a row, and *Change proxy*'s picker — drawn only when a saved proxy exists.
+     This machine has never saved one (read-only: 0 rows); nothing is orphaned here.
+   - `[x]` Check: `test_the_proxy_tab_saves_no_proxies.py` (worktree) — 6: 4 red before, 2 guards
+     (the proxy account's flow and the server's endpoints stay).
+   - `[x]` Neighbouring, in the worktree with the change copied in: the saved-proxy, UI-reaches-the-
+     backend, docs-match-the-build, console-actions, re-exit, proxy-account and inventory-contract
+     files — **106 passed, 1 failed by design**: `test_a_pasted_line_fills_every_box_or_none` runs
+     `proxyLine.ts` under Node, and that file went with the only form that used it. `tsc -b`
+     clean; `vite build` into a scratch folder clean. Docs: `UI-UX.md` §4.8b, `README.md`.
+9. `[ ]` **The first run asks for the proxy account, the way it asks for the Telegram account**
+10. `[ ]` **Help, brought up to the project as it is** — the tour, the checklist and its Help
+    entry, *How a sale works*, the welcome, the shortcuts
+11. `[ ]` **An API reference that renders**
+12. `[ ]` **Seen working, and the close-out** — `SESSION.md`, `lessons.md`, this file
+13. `[ ]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the
+    current also upate this env file"*. Every setting `config.py` reads, documented; the dead
+    `TGSELL_ALLOW_REMOTE` out; the stale notes (safe mode, the kookeey identity) said as they
+    are now. **No value changes** — the three set ones are carried over and compared, unprinted.
+    Gitignored, so no commit; a copy of the old file is kept outside the repo.

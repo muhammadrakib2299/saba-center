@@ -9,6 +9,11 @@ how. Nothing here is a guess from reading code alone. The scope is what that fir
 what tracing it uncovered, and one thing that turned up while verifying the fixes (§10); it is
 not an audit of the whole application.
 
+**§12 onward were found on 2026-10-08**, reading the running app — its `run.logs`, its database
+opened read-only, and the code those led to — after the operator connected a Telegram account
+and sold through it on this machine. The same rule holds: each one was reproduced before it was
+written down.
+
 Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (explained below)
 
 | # | Severity | Bug | Status |
@@ -24,6 +29,7 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 9 | Low | `serve --host` is accepted and ignored | `[ ]` needs a decision |
 | 10 | Medium | A first run refused on one owner field can never be finished from its own form | `[x]` |
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
+| 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
 
 **How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
 (one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
@@ -350,6 +356,47 @@ suite that is always red is one nobody reads, and a real regression lands in the
 `buyer.settlement_not_automated`, which does not move when the wording does.
 
 **Fixed in** `tests/test_p3_settlement.py`.
+
+## 12. A fifteen-second flood wait on a price channel stops it being read for an hour — Medium
+
+**What you see.** Prices from the buyers' channels — the every-minute, *near-real-time* source —
+stop changing for an hour after the account connects. Every pass in that hour logs the same two
+skips:
+
+```
+"skipped": ["tglion channel TG-Liои We buy frом you: waiting until 07:16 before trying again",
+            "newone channel NewOne Receiver News | …: waiting until 07:16 before trying again"]
+```
+
+**Evidence.** This machine, 2026-10-08. The account was connected at 06:16 UTC and its first
+sync read the buyers' history and both channels at once. Telegram answered the channel reads
+with `A wait of 15 seconds is required (caused by GetHistoryRequest)` and `A wait of 12 seconds`.
+The database, opened read-only: both channels' `retry_after_at` is `07:16`, an hour on, and all
+19 `sync_price_channels` passes logged by 06:31 skipped them.
+
+**Cause.** `price_sync._channel_failed` backs off every failed channel read for
+`CHANNEL_BACKOFF`, an hour. The hour is right for what it was written for, a channel the account
+has been removed from (`test_a_dead_channel_backs_off_instead_of_failing_the_run.py`), which will
+not answer however often it is asked. A flood wait is the opposite case: Telegram names the
+moment the read will work again, usually seconds away. The seller's client runs with
+`flood_sleep_threshold=0`, so Telethon raises the wait instead of sleeping through it, and
+`history()` passes Telethon's `FloodWaitError` through as it is. The back-off kept the error's
+words and ignored the seconds it carried.
+
+**Fix.** A flood wait is backed off for exactly Telegram's figure, read off the error. That is
+the gateway's `FloodWait.retry_after_s`, or `seconds` on Telethon's own `FloodWaitError` and its
+slow-mode kin (`_wait_asked_for`; services do not import Telethon). Every other failure keeps the
+hour. `history()` itself is unchanged: five other callers, the selling dialogue among them,
+depend on what it raises.
+
+**Fixed in** `app/server/services/price_sync.py`.
+
+**Tests.** Five cases in a scratch worktree at `HEAD` (`tests/` is deleted in this checkout, so
+they are not committed): Telethon's `FloodWaitError(15)`, the gateway's `FloodWait(40)` and a
+5,400-second wait are each backed off for their own seconds. All three were watched fail on the
+old code, each backed off 3,600 s. A removed channel still waits the hour, and a flooded channel
+is read again once its wait is over. With the 19 existing test files that exercise price sync:
+**198 passed**.
 
 ---
 

@@ -47,6 +47,7 @@ from ..infra.models import (
     SyncRun,
 )
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
+from ..infra.telegram.gateway import FloodWait
 from . import app_settings, pricing, sync_runs
 from .sellers import SellerBusyError, open_seller
 
@@ -744,7 +745,7 @@ def _retire_no_reply(buyer_key: str) -> None:
 
 #: How long a channel that refused a read is left alone. Long enough that a removed channel
 #: costs one request an hour instead of sixty, short enough that being re-added is noticed the
-#: same morning.
+#: same morning. A flood wait is not this: Telegram names its own length (`_wait_asked_for`).
 CHANNEL_BACKOFF = timedelta(hours=1)
 
 
@@ -768,17 +769,40 @@ def _channel_failed(channel: dict, target: dict, exc: Exception, report: SyncRep
     wolf is one nobody reads. It is recorded as a skip, written onto the channel so a screen
     can say why, and backed off so the request is not repeated every sixty seconds against
     something that will never answer.
+
+    Except a flood wait, which is backed off for exactly as long as Telegram asked. It used to
+    get the hour too: on 2026-10-08 a freshly connected account's first sync met *"A wait of 15
+    seconds is required (caused by GetHistoryRequest)"* on both price channels, and the
+    every-minute channel read then passed over them both for the next hour — prices an hour
+    stale over a fifteen-second wait. A wait is Telegram saying *when*, not *never*.
     """
     label = channel["title"] or channel["peer_id"]
     detail = str(exc)[:300]
     report.skipped.append(f"{target['key']} channel {label}: {detail}")
     log.warning("price_sync.channel_unreadable", buyer=target["key"], channel=label, error=detail)
+    wait = _wait_asked_for(exc)
     with session_scope() as session:
         row = session.get(BuyerChannel, channel["id"])
         if row is not None:
             row.last_error = detail
             # Not restarted by a pass that never dialled: only a real attempt sets the clock.
-            row.retry_after_at = utcnow() + CHANNEL_BACKOFF
+            row.retry_after_at = utcnow() + (
+                timedelta(seconds=wait) if wait is not None else CHANNEL_BACKOFF
+            )
+
+
+def _wait_asked_for(exc: Exception) -> int | None:
+    """Telegram's own figure in seconds, when ``exc`` is it asking us to wait — else ``None``.
+
+    Two shapes carry it. The gateway's :class:`FloodWait` names it ``retry_after_s``. A channel
+    read arrives with Telethon's own ``FloodWaitError`` (and its slow-mode and premium kin),
+    which names it ``seconds``: ``history()`` passes Telethon's errors through, and this module
+    does not import Telethon, so the figure is read off the attribute rather than the class.
+    """
+    if isinstance(exc, FloodWait):
+        return max(1, exc.retry_after_s)
+    seconds = getattr(exc, "seconds", None)
+    return seconds if isinstance(seconds, int) and seconds > 0 else None
 
 
 async def _ask_balance(

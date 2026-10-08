@@ -1923,18 +1923,18 @@ scan refreshes the card's Chats · Bots · Groups · Channels · Unread, which h
 account was connected. Sync history polls every twenty seconds instead of five and hears
 `sync.finished`.
 
-### 4.8b Connects → Proxy — the proxy account, saved proxies, every exit
+### 4.8b Connects → Proxy — the proxy account, and every exit
 
 *`features/profile/Proxies.tsx` and `ProxyModals.tsx`, 2026-10-07 (`todo.md` §5, §7). Asked:
 "Proxy — connect proxies using user-provided proxy details", and then "connect proxy account
 profile dynamically like telegram account connection".*
 
-Laid out like the Telegram Accounts tab beside it: **cards for what the operator connects, each
-with a connect flow of its own**, built the way *Connect a Telegram account* is — one screen at a
+Laid out like the Telegram Accounts tab beside it: **a card for what the operator connects, with
+a connect flow of its own**, built the way *Connect a Telegram account* is — one screen at a
 time, a step strip that never changes length, the error said above the form, and a last step
-that reports what really happened. The header carries the tab's one line (*in service · saved ·
-not answering*), **Proxy account** and **Add a proxy**; `?add=1` and `?provider=1` open the two
-flows, for the palette.
+that reports what really happened. The header carries the tab's one line (*in service · not
+answering*) and **Connect proxy account** — *Replace proxy account* once one is connected here;
+`?provider=1` opens the flow, for the palette and the getting-started checklist.
 
 **The proxy account card** — kookeey's security identity, which every imported account's exit is
 built from. It says where the identity comes from (*connected here*, *from .env*, *not
@@ -1948,18 +1948,14 @@ unreachable accounts offered for verification. Connected here it is sealed in th
 from the very next dial — no file, no restart — and it outranks `.env`'s. *Disconnect* falls
 back to `.env`.
 
-**Saved proxies** — each a card: endpoint, type, *auth*, health with its reason, accounts,
-fails, last check, **Remove** (retired, not deleted; refused while an account still dials
-through it). *Add a proxy* runs **details → test → saved**: an optional box for the provider's
-whole line (`host:port`, `host:port:user:pass`, `user:pass@host:port`, `socks5://…`) that fills
-the others, the type, host, port, username and password box by box (a password may hold a
-colon, which a line cannot delimit), a real dial, and the save — refused with the exit's reason
-when Telegram cannot be reached through it. What saving means is the operator's decision,
-recorded in `todo.md`: **a pool entry for imported accounts**, offered by name first in *Change
-proxy*, checked hourly, never retired while it waits. A spare neither trips the breaker nor
-raises an exit notice (`IN_USE`).
+**Saved proxies** were a third panel from 2026-10-07 until 2026-10-08, when the operator took
+them off the tab — *"this page remove this sections don't need"* (`todo.md` §8) — with *Add a
+proxy*, its palette entry and the paste reader only it used. The server's half stays
+(`POST /proxies`, `DELETE /proxies/{id}`, `proxies.saved_at`, `IN_USE`): a proxy saved before
+then is still marked in the table below, still kept while it carries nothing, and still offered
+by name in *Change proxy*, whose picker appears only when one exists.
 
-**Every exit in service** — the table that was *Activity → Exits*, saved rows marked, with
+**Every exit in service** — the table that was *Activity → Exits*, a saved row marked, with
 **Check now**; the tab's badge counts its dead rows. The operator's own connected accounts never
 use any of this; they connect from this machine's own address, as before.
 

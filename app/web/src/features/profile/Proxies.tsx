@@ -1,30 +1,30 @@
 /**
- * Connects → Proxy — the proxy account, the proxies saved for imported accounts, and every exit
- * in service.
+ * Connects → Proxy — the proxy account, and every exit in service.
  *
  * **It moved here from Activity on 2026-10-07 (todo.md §5), at the operator's request**, beside
  * the operator's own Telegram accounts: *Connects* is everything the app connects through. It
  * had moved once before, from Settings to Activity on 2026-09-11 (§219); both old links follow
  * it here rather than landing somewhere plausible but wrong.
  *
- * Laid out like the Telegram Accounts tab beside it — cards for the things the operator
- * connects, each with its own connect flow (`ProxyModals.tsx`, todo.md §7):
+ * Laid out like the Telegram Accounts tab beside it:
  *
  * - **The proxy account** — kookeey's security identity, which every imported account's exit is
- *   built from. Connected here it is sealed in the vault and used from the very next dial;
- *   `.env`'s is the fallback, read at startup. The card says which is in use, a masked hint of
- *   the name, and how the exits it opens are answering.
- * - **Saved proxies** — exits a provider handed over, tested and kept for imported accounts:
- *   offered by name in *Change proxy*, checked every hour, never retired while they wait. The
- *   operator's own connected accounts never use them; they connect from this machine's own
- *   address, as they always have.
- * - **Every exit in service**, saved ones marked, with *Check now* — the list Activity → Exits
- *   used to be. One line per endpoint is deliberate, and older than this file: a provider that
- *   varies only the password (kookeey puts the country there) would otherwise draw seven
- *   identical rows for one outage.
+ *   built from, as a card with its own connect flow (`ProxyModals.tsx`, todo.md §7). Connected
+ *   here it is sealed in the vault and used from the very next dial; `.env`'s is the fallback,
+ *   read at startup. The card says which is in use, a masked hint of the name, and how the
+ *   exits it opens are answering.
+ * - **Every exit in service**, with *Check now* — the list Activity → Exits used to be. One line
+ *   per endpoint is deliberate, and older than this file: a provider that varies only the
+ *   password (kookeey puts the country there) would otherwise draw seven identical rows for one
+ *   outage.
+ *
+ * A third panel, **Saved proxies** — exits typed in, tested and kept for imported accounts — sat
+ * between the two from 2026-10-07 until the operator took it off on 2026-10-08: *"this page
+ * remove this sections don't need"* (todo.md §8). Its server half stays: a proxy saved before
+ * then is still marked below and still offered by name in *Change proxy*.
  *
  * Self-contained: each section owns its queries and its buttons, so the page hosting them needs
- * to know nothing but where to put them, and which modal its two buttons open.
+ * to know nothing but where to put them, and which modal the card's button opens.
  */
 
 import { useState } from "react";
@@ -43,7 +43,6 @@ import {
   Panel,
   Pill,
   RelativeTime,
-  cx,
   problemOf,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
@@ -78,31 +77,21 @@ export function ProxySummary() {
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const rows = proxies.data ?? [];
   if (!rows.length) return null;
-  const saved = rows.filter((row) => row.saved).length;
   const dead = rows.filter((row) => row.health === "dead").length;
   return (
     <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
       <span className="font-medium text-ink">{rows.length} in service</span>
-      <span className="text-faint">·</span>
-      <span>{saved} saved</span>
       <span className="text-faint">·</span>
       <span className={dead ? "text-bad" : undefined}>{dead} not answering</span>
     </span>
   );
 }
 
-/** The whole tab: the proxy account, the saved proxies, every exit in service. */
-export function ProxyTab({
-  onConnectProvider,
-  onAddProxy,
-}: {
-  onConnectProvider: () => void;
-  onAddProxy: () => void;
-}) {
+/** The whole tab: the proxy account, then every exit in service. */
+export function ProxyTab({ onConnectProvider }: { onConnectProvider: () => void }) {
   return (
     <div className="flex flex-col gap-3">
       <ProviderCard onConnect={onConnectProvider} />
-      <SavedProxies onAdd={onAddProxy} />
       <ExitsPanel />
     </div>
   );
@@ -302,145 +291,9 @@ function Chip({ icon, children }: { icon: React.ReactNode; children: React.React
   );
 }
 
-/* ======================================================================= saved proxies */
-
-/** Each saved proxy as a card: what it is, whether it answers, how many accounts it carries. */
-function SavedProxies({ onAdd }: { onAdd: () => void }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
-  const saved = (proxies.data ?? []).filter((row) => row.saved);
-  const [removing, setRemoving] = useState<ProxyRow | null>(null);
-
-  const remove = useMutation({
-    mutationFn: (id: number) => api.removeProxy(id),
-    onSuccess: (row) => {
-      queryClient.invalidateQueries({ queryKey: ["proxies"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      setRemoving(null);
-      toast.success("Proxy removed", `${row.kind}://${row.host}:${row.port} is off the list.`);
-    },
-    onError: (error) => {
-      setRemoving(null);
-      toast.error("Not removed", problemOf(error)?.detail);
-    },
-  });
-
-  return (
-    <Panel
-      title="Saved proxies"
-      icon={<Icon.Globe size={13} {...ICON} />}
-      hint="typed in, tested, and kept for imported accounts"
-      actions={
-        <Button size="sm" onClick={onAdd}>
-          <Icon.Plus size={11} {...ICON} />
-          Add a proxy
-        </Button>
-      }
-    >
-      {saved.length === 0 ? (
-        <EmptyState
-          title="No saved proxies yet"
-          hint="Add one a provider handed over: it is tested before it is kept, and offered by name in Change proxy."
-          icon={<Icon.Globe size={16} {...ICON} />}
-          compact
-          action={
-            <Button size="sm" variant="primary" onClick={onAdd}>
-              <Icon.Plus size={11} {...ICON} />
-              Add a proxy
-            </Button>
-          }
-        />
-      ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-          {saved.map((row) => (
-            <SavedProxyCard key={row.id} row={row} onRemove={() => setRemoving(row)} />
-          ))}
-        </div>
-      )}
-
-      {removing && (
-        <ConfirmDialog
-          title="Remove this proxy?"
-          tone="danger"
-          icon={<Icon.Delete size={16} {...ICON} />}
-          body={
-            <>
-              <span className="font-mono">
-                {removing.kind}://{removing.host}:{removing.port}
-              </span>{" "}
-              leaves the list and is no longer offered in Change proxy.
-              <span className="mt-2 block text-muted">
-                It is retired, not deleted: its sealed credential stays, and saving the same proxy
-                again brings it back. While an account still dials through it, it cannot be
-                removed — move those accounts first.
-              </span>
-            </>
-          }
-          confirmLabel="Remove"
-          cancelLabel="Keep it"
-          loading={remove.isPending}
-          onConfirm={() => remove.mutate(removing.id)}
-          onCancel={() => setRemoving(null)}
-        />
-      )}
-    </Panel>
-  );
-}
-
-function SavedProxyCard({ row, onRemove }: { row: ProxyRow; onRemove: () => void }) {
-  return (
-    <section className="panel flex min-w-0 flex-col overflow-hidden">
-      <div className="flex items-start gap-2.5 p-3">
-        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-sunken text-faint">
-          <Icon.Globe size={15} {...ICON} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-sm font-medium text-ink">
-            {row.host}:{row.port}
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            <Chip icon={<Icon.Globe size={10} {...ICON} />}>{row.kind}</Chip>
-            {row.has_credentials && <Chip icon={<Icon.Secure size={10} {...ICON} />}>auth</Chip>}
-            <Pill size="sm" kind="plain" dot tone={HEALTH_TONE[row.health] ?? "neutral"} value={row.health} />
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-px border-y border-line bg-line">
-        <Figure label="Accounts" value={row.accounts} />
-        <Figure label="Fails" value={row.fail_count} tone={row.fail_count ? "bad" : undefined} />
-      </div>
-      <div className="flex items-center gap-1.5 px-3 py-2 text-xs text-muted">
-        <span
-          className={cx(
-            "h-[7px] w-[7px] shrink-0 rounded-full",
-            row.health === "ok" ? "bg-good" : row.health === "dead" ? "bg-bad" : "bg-faint",
-          )}
-        />
-        {row.last_check_at ? (
-          <span className="min-w-0 truncate">
-            Checked <RelativeTime value={row.last_check_at} />
-            {row.last_code && row.last_code !== "reachable" && (
-              <span className="text-bad"> · {EXIT_REASON[row.last_code] ?? row.last_code}</span>
-            )}
-          </span>
-        ) : (
-          "Not checked yet"
-        )}
-      </div>
-      <div className="mt-auto flex items-center gap-1.5 border-t border-line bg-sunken px-3 py-2">
-        <Button size="sm" variant="ghost" onClick={onRemove}>
-          <Icon.Delete size={11} {...ICON} />
-          Remove
-        </Button>
-      </div>
-    </section>
-  );
-}
-
 /* ====================================================================== every exit in service */
 
-/** Every exit in service — imported accounts' own and the saved ones — and whether it answers. */
+/** Every exit in service — the ones imported accounts dial through — and whether it answers. */
 export function ExitsPanel() {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -475,7 +328,7 @@ export function ExitsPanel() {
             {row.has_credentials && <span className="ml-1.5 text-faint">(auth)</span>}
           </span>
           {row.saved && (
-            <Tooltip tip="Saved on this tab: offered in Change proxy, and kept while it carries no account.">
+            <Tooltip tip="A saved proxy: offered by name in Change proxy, and kept while it carries no account.">
               <span>
                 <Pill value="saved" kind="plain" tone="accent" />
               </span>
@@ -559,7 +412,7 @@ export function ExitsPanel() {
         empty={
           <EmptyState
             title="No exits in service"
-            hint="Imported accounts carry their own exit in the sidecar file; saved proxies appear here too."
+            hint="Each imported account carries its own exit in its sidecar file; it appears here once the account is imported."
             icon={<Icon.Globe size={16} {...ICON} />}
             compact
           />

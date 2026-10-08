@@ -4,8 +4,8 @@
  *
  * - **Telegram Accounts**, the Account Management Center for the accounts you sell *from* —
  *   this file, and what the rest of this comment is about;
- * - **Proxy**, the exits imported accounts dial through, and new ones typed in, tested and
- *   saved for them (`Proxies.tsx`). `?tab=proxy` opens it, so the bell and the old
+ * - **Proxy**, the proxy account every imported account's exit is built from, and every exit
+ *   in service (`Proxies.tsx`). `?tab=proxy` opens it, so the bell and the old
  *   Activity → Exits and Settings links land there.
  *
  * This is the one screen about *you* rather than about stock. Everything else in the app is
@@ -59,7 +59,7 @@ import {
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
 import { ProxySummary, ProxyTab, useDeadExits } from "./Proxies";
-import { AddProxyModal, ConnectProviderModal } from "./ProxyModals";
+import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
 
 const STATE_TONE: Record<SellerState, Tone> = {
@@ -101,24 +101,19 @@ export function ProfilePage() {
     setParams(search, { replace: true });
   };
   const deadExits = useDeadExits();
-  // The Proxy tab's two connect flows (todo.md §7), each a modal like *Connect an account*.
-  // `?add=1` and `?provider=1` open them, for the palette.
-  const [addingProxy, setAddingProxy] = useState(false);
+  // The Proxy tab's connect flow (todo.md §7), a modal like *Connect an account*. `?provider=1`
+  // opens it, for the palette and the getting-started checklist.
   const [connectingProvider, setConnectingProvider] = useState(false);
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
   useEffect(() => {
-    const add = params.get("add") === "1";
-    const account = params.get("provider") === "1";
-    if (!add && !account) return;
-    if (add) setAddingProxy(true);
-    if (account) setConnectingProvider(true);
+    if (params.get("provider") !== "1") return;
+    setConnectingProvider(true);
     const search = new URLSearchParams(params);
-    search.delete("add");
     search.delete("provider");
     search.set("tab", "proxy");
     setParams(search, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.get("add"), params.get("provider")]);
+  }, [params.get("provider")]);
   // `?connect=1` opens the connect flow straight away, for the palette, the tour and the
   // dashboard checklist.
   const [connecting, setConnecting] = useState<{ phone?: string } | null>(null);
@@ -200,14 +195,19 @@ export function ProfilePage() {
           tab === "proxy" ? (
             <>
               <ProxySummary />
-              <Button onClick={() => setConnectingProvider(true)}>
-                <Icon.Globe size={12} {...ICON} />
-                Proxy account
-              </Button>
-              <Button variant="primary" onClick={() => setAddingProxy(true)}>
-                <Icon.Plus size={12} {...ICON} />
-                Add a proxy
-              </Button>
+              {/* The tab's one action, as *Connect an account* is the other tab's. Once the
+                  account is connected here it becomes the quieter *Replace*. */}
+              {provider.data?.source === "app" ? (
+                <Button onClick={() => setConnectingProvider(true)}>
+                  <Icon.Globe size={12} {...ICON} />
+                  Replace proxy account
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={() => setConnectingProvider(true)}>
+                  <Icon.Plus size={12} {...ICON} />
+                  Connect proxy account
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -271,10 +271,7 @@ export function ProfilePage() {
           />
           <div className="scroll-area min-h-0 flex-1 p-3">
             {tab === "proxy" ? (
-              <ProxyTab
-                onConnectProvider={() => setConnectingProvider(true)}
-                onAddProxy={() => setAddingProxy(true)}
-              />
+              <ProxyTab onConnectProvider={() => setConnectingProvider(true)} />
             ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
                  table pages; Profile capped at 1200px and the account page it opens at 1100px,
@@ -358,8 +355,6 @@ export function ProfilePage() {
       {connectingProvider && (
         <ConnectProviderModal provider={provider.data} onClose={() => setConnectingProvider(false)} />
       )}
-
-      {addingProxy && <AddProxyModal onClose={() => setAddingProxy(false)} />}
 
       {editing && <EditSellerModal seller={editing} onClose={() => setEditing(null)} />}
 

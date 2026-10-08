@@ -97,7 +97,11 @@ Everything else still applies, and this is the part worth reading twice:
 What a read-only key is for: `GET /prices`, `GET /prices/best`, `GET /prices/history`,
 `GET /accounts`, `GET /accounts/stats`, `GET /sales`, `GET /sell/runs/live`, `GET /lanes`, and
 the live stream at `GET /events` — which is the real-time half, and needs no polling. The whole
-surface is described at `/api/openapi.json` and browsable at `/api/docs`.
+surface is described at `/api/openapi.json` and browsable at `/api/docs` — a read-only page the
+app renders from that same document, with no script on it (`app/server/api/reference.py`). It
+replaced FastAPI's Swagger UI and ReDoc on 2026-10-08: both load their code from a CDN and start
+it with an inline script, which the app's own content-security policy refuses, so from §226
+until then both were blank (`todo.md` §11).
 
 ```
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,

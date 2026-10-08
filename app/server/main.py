@@ -16,11 +16,11 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
-from .api import errors
+from .api import errors, reference
 from .api.deps import SESSION_COOKIE, host_allowed
 from .api.routes import (
     accounts,
@@ -408,14 +408,27 @@ def create_app() -> FastAPI:
         title="TG Sell Automations",
         version=__version__,
         description=(
-            "Inventory, prices and recorded sales for Telegram accounts. "
-            "P0: import and inventory only — nothing here connects to Telegram."
+            "Inventory, prices, selling and the books for Telegram accounts — the same API "
+            "every screen of the app is built on."
         ),
         lifespan=lifespan,
-        docs_url="/api/docs",
+        # FastAPI's own pages — Swagger UI here, ReDoc at /redoc — load from a CDN and start
+        # with an inline script, which `SecurityHeaders` below refuses: both were blank from
+        # §226 on, and Help → API reference opened one. The reference is rendered by the app
+        # instead, script-free and read-only (`api/reference.py`, todo.md §11).
+        docs_url=None,
+        redoc_url=None,
         openapi_url="/api/openapi.json",
         default_response_class=FixedWidthJSONResponse,
     )
+
+    @app.get("/api/docs", include_in_schema=False)
+    async def api_reference() -> HTMLResponse:
+        # Rendered on first ask and kept: the routes do not change while the process runs.
+        page = getattr(app.state, "reference_page", None)
+        if page is None:
+            page = app.state.reference_page = reference.render(app.openapi())
+        return HTMLResponse(page)
 
     errors.install(app)
     app.add_middleware(ActorContext)

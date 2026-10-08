@@ -194,6 +194,17 @@ assumed, and what to do differently next time.
 - **A menu item that fixes a stored flag must reach a mounted page.** Clearing localStorage did
   nothing to a Dashboard already on screen; a URL the page reads works whether it mounts or not.
 
+## 11. An API reference that renders
+
+- **A security header is a promise about every page — including the ones a framework adds.**
+  §226 wrote "this app has no third-party anything" and was right about the SPA; FastAPI's own
+  docs pages were the third party, and the policy blanked them silently for three weeks.
+- **Click every link a help menu offers.** *API reference* had never been opened since the policy
+  went in; one GET showed the CDN tags beside `script-src 'self'`.
+- **Fix the page, not the policy.** Allowing a CDN on the origin that holds the operator's session
+  would trade a blank page for a supply-chain door. Rendering the same OpenAPI document as plain
+  HTML kept every link working and needs no network at all.
+
 ## 13. This machine's `.env`
 
 - **Compare a settings file with the code, not with its example.** `.env.example` was itself 17

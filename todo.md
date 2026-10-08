@@ -273,7 +273,24 @@ worktree at `dab7e6e` and not committed — the way `bugs.md` §12 did it. The r
       Each reads the help's source against what it describes (anchors, `SEEDS`, the rail's
       keys, the server's step count), so the next drift fails there. `tsc -b` clean; scratch
       build clean. Docs: `UI-UX.md` §9.
-11. `[ ]` **An API reference that renders**
+11. `[x]` **An API reference that renders**
+    - `[x]` Found while checking Help: `/api/docs` was FastAPI's Swagger UI — code and stylesheet
+      from `cdn.jsdelivr.net`, started by an inline script — and the app's own policy since §226
+      (`script-src 'self'`) refuses all three. From 2026-09-15 it was an empty `<div>`, and so was
+      ReDoc at `/redoc`; Help, `start.bat` and `docs/API.md` all pointed at it. Seen with a plain
+      GET on the running app: the CDN tags and the policy side by side.
+    - `[x]` Kept the policy, changed the page: `app/server/api/reference.py` renders the OpenAPI
+      document — the one `/api/openapi.json` serves — as plain HTML: how to call it (the loopback
+      rule, API keys and their header, the CSRF header, problem+json), contents by area, every
+      endpoint with parameters, body and responses, and every schema. No script, nothing from
+      another origin, read-only — no *Try it out* on an API that signs accounts out. Rendered once
+      per process. `docs_url` and `redoc_url` are off; the API's description no longer says *P0:
+      nothing here connects to Telegram*.
+    - `[x]` Check: `test_the_api_reference_renders.py` (worktree) — 8: 5 red before, 3 guards (it
+      answers, the policy is unchanged, Help opens it). Neighbouring: security headers, the
+      loopback door, docs-match-the-build, the API-key client, `test_api.py`, the UI's routes, the
+      snapshot, the page's policy — **86 passed, 1 skipped**. 390 KB for 200 endpoints and 173
+      schemas. Ruff clean. `docs/API.md` says what the page is.
 12. `[ ]` **Seen working, and the close-out** — `SESSION.md`, `lessons.md`, this file
 13. `[x]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the
     current also upate this env file"*. Every setting `config.py` reads, documented; the dead

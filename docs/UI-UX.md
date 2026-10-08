@@ -2394,13 +2394,21 @@ proved, and whether its exit answers.
 
 ### The tour, and getting started
 
-A spotlight tour of ten stops walks the order the work happens in — connect your own
-Telegram, import (with the preview scan), inventory and selling by hand, prices, buyers and
-markers, and what to check before going live — navigating between screens as it goes. There is
-no rehearsal stop, because there is no rehearsal step. It offers itself once, on first unlock,
-and lives under **Help** with a "how a sale works" walkthrough and the shortcuts. The Dashboard
-keeps a five-step checklist, read from the tables rather than ticked by hand, until the first
-live sale; **Ctrl+K** jumps to any screen or finds a number.
+A spotlight tour of eleven stops walks the order the work happens in — connect your own
+Telegram, connect the proxy account, import (with the preview scan), inventory and selling by
+hand, prices, buyers with their markers and two switches, and what to check before going live —
+navigating between screens as it goes. There is no rehearsal stop, because there is no
+rehearsal step. It offers itself once, on first unlock, and lives under **Help** with a "how a
+sale works" walkthrough, the shortcuts and the API reference. The Dashboard keeps a six-step
+checklist — seller, proxy account, import, verify, prices, a buyer that can sell live — read
+from the tables rather than ticked by hand, until every step is done; Help brings it back at any
+time (`/dashboard?checklist=1`). The bell says *No Telegram account* and *No proxy account* for
+as long as each is true. **Ctrl+K** jumps to any screen or finds a number.
+
+*Brought up to the project on 2026-10-08 (`todo.md` §9–§10).* Every tour stop now has an anchor
+on its page (the Telegram stop's never had one, so it hung for three seconds and sat centred), the
+shortcuts list the rail's real `g` letters, and the walkthrough and welcome say the tick (**D90**)
+and the two buyer switches (§275) instead of the typed name and the rehearsal.
 
 ### Selling by hand
 

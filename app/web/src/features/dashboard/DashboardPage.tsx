@@ -14,8 +14,8 @@
  * panel loads, fails and refreshes on its own and one slow query cannot blank the screen.
  */
 
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -68,7 +68,22 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const onboarding = useOnboarding();
   const [hidden, setHidden] = useState(checklistHidden);
-  const showChecklist = !!onboarding.data && !onboarding.data.complete && !hidden;
+  // Help → *Getting-started checklist* arrives with `?checklist=1` (todo.md §10): the panel is
+  // drawn again even when every step is done — its footer promises exactly that — and un-hidden
+  // even when this page was already open, since `hidden` is read from storage once, on mount.
+  const [params, setParams] = useSearchParams();
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (params.get("checklist") !== "1") return;
+    setChecklistHidden(false);
+    setHidden(false);
+    setAsked(true);
+    const next = new URLSearchParams(params);
+    next.delete("checklist");
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.get("checklist")]);
+  const showChecklist = !!onboarding.data && !hidden && (!onboarding.data.complete || asked);
 
   /* Which account this screen is about.
    *

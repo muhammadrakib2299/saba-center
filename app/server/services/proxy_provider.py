@@ -131,6 +131,23 @@ def connected_here() -> bool:
         return _sealed is not None
 
 
+def source() -> str | None:
+    """Where the identity every kookeey dial uses comes from: ``"app"`` when it is connected
+    here, ``"env"`` when only `.env` carries both halves, ``None`` when nothing does.
+
+    One definition for the card, the getting-started checklist and the bell (todo.md §9). It
+    reads memory and settings only — no database, nothing decrypted — so the two that poll can
+    ask it every time. Whether a sealed identity can be *opened* right now is the card's
+    separate question (`locked`).
+    """
+    if connected_here():
+        return "app"
+    settings = get_settings()
+    if settings.kookeey_master_password and settings.kookeey_security_name:
+        return "env"
+    return None
+
+
 # --------------------------------------------------------------------------- what is shown
 
 
@@ -188,7 +205,7 @@ def state(session: Session) -> dict:
         counts[row.health if row.health in counts else "unknown"] += 1
     return {
         "provider": PROVIDER,
-        "source": "app" if here else ("env" if env_has else None),
+        "source": source(),
         "connected": bool(security_pass() and name),
         "locked": here and not secret_box.unlocked,
         "security_name_hint": _hint(name),

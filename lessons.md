@@ -164,3 +164,73 @@ assumed, and what to do differently next time.
 - **A test for a deleted file fails for the right reason.** The paste reader's Node test now
   fails because the file is gone with its only caller — expected, and said so in `todo.md`
   rather than left for someone to rediscover.
+
+## 9. The first run asks for the proxy account
+
+- **"Like the Telegram account" is a list of places, so find the list.** The Telegram account
+  is asked for by a checklist step, a bell notice (which the Dashboard also shows) and the
+  tour. Matching that, place by place, is what "like" meant — not a new banner.
+- **One definition of *connected*.** The card, the checklist and the bell each had or needed an
+  answer to "is there a proxy identity"; `proxy_provider.source()` is the one they all read,
+  so they cannot disagree about `.env` versus the app.
+- **A checklist step must mean what the next screen will accept.** `live` counted one of the two
+  switches a live run needs, so it could read done while *Start selling* stayed dead. A step is
+  only as true as the gate it summarises.
+- **When a change breaks old tests on purpose, prove that is the only reason.** The three that
+  pinned five steps, a complete list without an identity and a one-notice fresh install were
+  each given the new fact in a scratch copy and passed: nothing else they checked moved.
+
+## 10. Help, brought up to the project as it is
+
+- **Help text is a set of claims; check each against the code.** Every stale line here was a
+  decision recorded elsewhere (D53, D90, §275) that nobody carried back into Help. Reading the
+  seeds, the job table and the key handlers took an hour and found nine.
+- **A tour anchor is a contract with a page.** `profile-accounts` was named by the tour and drawn
+  by nothing; the tour's own fallback hid it as a centred card after three seconds. A test that
+  every target is drawn somewhere costs four lines.
+- **Generate the checkable parts, or test them against their source.** The `g` shortcuts are the
+  rail's letters, the bot names are the seeds', the step count is the server's — each now
+  asserted against the thing it copies.
+- **A menu item that fixes a stored flag must reach a mounted page.** Clearing localStorage did
+  nothing to a Dashboard already on screen; a URL the page reads works whether it mounts or not.
+
+## 11. An API reference that renders
+
+- **A security header is a promise about every page — including the ones a framework adds.**
+  §226 wrote "this app has no third-party anything" and was right about the SPA; FastAPI's own
+  docs pages were the third party, and the policy blanked them silently for three weeks.
+- **Click every link a help menu offers.** *API reference* had never been opened since the policy
+  went in; one GET showed the CDN tags beside `script-src 'self'`.
+- **Fix the page, not the policy.** Allowing a CDN on the origin that holds the operator's session
+  would trade a blank page for a supply-chain door. Rendering the same OpenAPI document as plain
+  HTML kept every link working and needs no network at all.
+
+## 14. The 2FA wall accounts, and the safe first step
+
+- **Read the data before designing the workflow.** The request was a 7-day reset for "2FA
+  accounts"; the live DB showed all 208 are the *never-signed-in wall* shape, which the existing
+  reset explicitly cannot touch — a different problem from the one the code already solves.
+- **Trace every path a claim depends on before asserting feasibility.** "Can we get the OTP"
+  turned on one fact: every OTP reader in the app needs a signed-in session (777000), and there
+  is no SMS/SIM integration — so a never-signed-in number's code has nowhere to land. Grep, not
+  guess.
+- **A feature can be built and still be wrong to run.** Starting a reset needs a login OTP the
+  app can't receive; building the timer without that would produce 208 reset requests that go
+  nowhere. The honest step was to label the dead end and stop, not to ship motion.
+- **Fix the latent version of the rule you were handed.** The operator's "completion alone must
+  not sell" already had a hole in the *signed-in* path (sellable set before verify). Closing it
+  there was free and in scope.
+- **A row that says the opposite of the truth is the worst status.** The drawer read "2FA: not
+  set" for an account stuck behind a password, because `twofa_present` is only Telegram's answer
+  and we never asked. The wall is a third state, and the line now says so.
+
+## 13. This machine's `.env`
+
+- **Compare a settings file with the code, not with its example.** `.env.example` was itself 17
+  settings short and had a wrong default; `config.py` is the only authority, and listing its
+  fields is one line.
+- **A dead setting in a settings file is worse than a missing one.** `TGSELL_ALLOW_REMOTE` read
+  as supported and, with `extra="ignore"`, would have done nothing at all if uncommented.
+- **Edit a file of secrets without seeing them.** Masked reads, values carried over line for
+  line, and proof by comparison — the reader's values and the app's loaded settings, before and
+  after — so nothing secret entered the session's output and nothing changed by accident.

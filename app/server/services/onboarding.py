@@ -1,10 +1,17 @@
 """Where a new operator is on the road from an empty app to a live sale.
 
-Nothing here is a new fact — every step is read from tables that already exist — but
-the first screen someone sees should say *what to do next*, not present eight empty
-panels. The order is the order things actually have to happen in:
+Nothing here is a new fact — every step is read from tables, or from where the proxy
+identity lives, that already exist — but the first screen someone sees should say *what to
+do next*, not present eight empty panels. The order is the order things actually have to
+happen in:
 
-    unlock → connect your own Telegram → import files → verify → prices → dry run → live
+    unlock → connect your own Telegram → connect the proxy account → import files → verify
+           → prices → live
+
+The proxy account joined on 2026-10-08 (todo.md §9), at the operator's request — *"tell user
+to connect proxy account like telegram accounts connections"*. It sits before the import
+because the import's health scan dials every new account through a kookeey exit built from
+it: with no identity anywhere, each dial is refused at the gateway and nothing verifies.
 """
 
 from __future__ import annotations
@@ -16,6 +23,7 @@ from ..config import get_settings
 from ..domain.states import Availability, Liveness, RunState
 from ..infra.db import utcnow
 from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun
+from . import proxy_provider
 
 
 def status(session: Session) -> dict:
@@ -61,9 +69,22 @@ def status(session: Session) -> dict:
         session.scalar(select(func.count(func.distinct(BuyerCountryPrice.country_iso)))) or 0
     )
     newest_price = session.scalar(select(func.max(BuyerCountryPrice.observed_at)))
+    # A buyer that can sell live has **both** switches on. Since §275 a live run refuses a buyer
+    # "set to settle by hand" as firmly as one with live runs off — the sell dialog's two
+    # `live_blockers` — so counting the first switch alone told the operator to go and sell
+    # from Inventory, where *Start selling* then stayed dead. And an inactive buyer has no live
+    # runs at all (the Buyers page draws its switch disabled).
     live_buyers = (
-        session.scalar(select(func.count(Buyer.id)).where(Buyer.live_runs_enabled.is_(True))) or 0
+        session.scalar(
+            select(func.count(Buyer.id)).where(
+                Buyer.active.is_(True),
+                Buyer.live_runs_enabled.is_(True),
+                Buyer.supports_automated_settlement.is_(True),
+            )
+        )
+        or 0
     )
+    proxy_source = proxy_provider.source()
     live_sales = (
         session.scalar(
             select(func.count(SellRun.id)).where(
@@ -73,8 +94,19 @@ def status(session: Session) -> dict:
         or 0
     )
 
+    # Both *Connect* steps open their connect flow on arrival (`?connect=1`, `?provider=1`)
+    # rather than landing on the page and leaving the button to be found a second time.
     steps = [
-        {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/profile"},
+        {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/profile?connect=1"},
+        # Connected in the app or read from `.env` — either is an identity every kookeey dial
+        # can use, and `source` says which, for the step's line.
+        {
+            "key": "proxy",
+            "done": proxy_source is not None,
+            "count": 1 if proxy_source else 0,
+            "source": proxy_source,
+            "to": "/profile?tab=proxy&provider=1",
+        },
         {"key": "import", "done": accounts > 0, "count": accounts, "to": "/imports"},
         {
             "key": "verify",
@@ -93,8 +125,9 @@ def status(session: Session) -> dict:
             "to": "/prices",
         },
         # There is no rehearsal step any more. It was never a gate — what lifts a live block
-        # is the buyer's own `live_runs_enabled` switch — and a checklist that asks for a
-        # button the selling dialog no longer has is a checklist nobody can finish.
+        # is the buyer's own switches, live runs and automatic settlement — and a checklist
+        # that asks for a button the selling dialog no longer has is a checklist nobody can
+        # finish.
         #
         # **And this step no longer asks for the safety guard to be off.** It did until
         # 2026-09-05, and that was a leftover from before **D48**: back when safe mode was a

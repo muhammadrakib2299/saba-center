@@ -275,8 +275,9 @@ export function ProfilePage() {
             ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
                  table pages; Profile capped at 1200px and the account page it opens at 1100px,
-                 so clicking View shifted the content 50px and narrowed it by 100 (§132). */
-              <div className="flex flex-col gap-3">
+                 so clicking View shifted the content 50px and narrowed it by 100 (§132).
+                 `profile-accounts` is the tour's first stop (todo.md §10). */
+              <div className="flex flex-col gap-3" data-tour="profile-accounts">
                 {worst && (
                   <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
                     {worst.label || worst.phone_masked}: {worst.state_detail}

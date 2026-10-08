@@ -1198,12 +1198,14 @@ export type Health = {
 export type BackupFile = { name: string; kind: string; bytes: number; at: string };
 
 export type OnboardingStep = {
-  key: "seller" | "import" | "verify" | "prices" | "live";
+  key: "seller" | "proxy" | "import" | "verify" | "prices" | "live";
   done: boolean;
   count: number;
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
+  /** The proxy step's: where kookeey's identity comes from — connected here, `.env`, or none. */
+  source?: "app" | "env" | null;
   to: string;
 };
 
@@ -1528,8 +1530,9 @@ export type AccountStats = {
   ready: number;
   by_country: Record<string, number>;
   twofa_gap: number;
-  /** Cloud-password-wall sessions: saved at the wall, never signed in (§240), unrecoverable.
-   *  Mixed into Dead with the genuinely-revoked; the *never signed in* pill and filter use this. */
+  /** Cloud-password-wall sessions: saved at the wall, never signed in (§240). Land in 2FA Waiting
+   *  (todo.md §3), not Dead; no reset is possible from inside the app, so unrecoverable here. The
+   *  *never signed in* pill and filter use this. */
   twofa_wall: number;
   stale: number;
   country_ambiguous: number;

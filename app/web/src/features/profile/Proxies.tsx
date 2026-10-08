@@ -156,7 +156,8 @@ function ProviderCard({ onConnect }: { onConnect: () => void }) {
   const waiting = provider?.unreachable_accounts ?? 0;
 
   return (
-    <section className="panel flex min-w-0 flex-col overflow-hidden">
+    // `proxy-account` is the tour's second stop (todo.md §10).
+    <section className="panel flex min-w-0 flex-col overflow-hidden" data-tour="proxy-account">
       <div className="flex items-start gap-3 p-3.5">
         <span className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
           <Icon.Globe size={20} {...ICON} />

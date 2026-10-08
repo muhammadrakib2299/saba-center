@@ -226,13 +226,143 @@ worktree at `dab7e6e` and not committed — the way `bugs.md` §12 did it. The r
      files — **106 passed, 1 failed by design**: `test_a_pasted_line_fills_every_box_or_none` runs
      `proxyLine.ts` under Node, and that file went with the only form that used it. `tsc -b`
      clean; `vite build` into a scratch folder clean. Docs: `UI-UX.md` §4.8b, `README.md`.
-9. `[ ]` **The first run asks for the proxy account, the way it asks for the Telegram account**
-10. `[ ]` **Help, brought up to the project as it is** — the tour, the checklist and its Help
+9. `[x]` **The first run asks for the proxy account, the way it asks for the Telegram account**
+   - `[x]` How the Telegram account is asked for, read first: a checklist step and the bell's
+     `no_seller` notice — which the Dashboard lists under *what is in the way* — plus the tour
+     (item 10). The proxy account gets the same, in the order the work happens.
+   - `[x]` `proxy_provider.source()` — `app` · `env` · `None` — one definition for the card, the
+     checklist and the bell; memory and settings only, so the two that poll can afford it.
+   - `[x]` **Checklist**: six steps — seller · **proxy** · import · verify · prices · live. The
+     proxy step is done when an identity is connected here or read from `.env`, says which, and
+     its *Connect* opens the flow (`/profile?tab=proxy&provider=1`); the Telegram step's now
+     opens its own (`?connect=1`), which `ProfilePage` already handled for exactly this.
+   - `[x]` **Bell**: `no_proxy_account` (warning, → *Connects → Proxy*) while neither exists.
+   - `[x]` **The `live` step said done too early**: it counted the live-runs switch alone, while
+     since §275 a live run also refuses a buyer *set to settle by hand*. It counts active buyers
+     with both switches on now, and its line says how many can sell live — the old *allowed*
+     text sat behind `done` and could never show.
+   - `[x]` Tests: `test_the_first_run_asks_for_the_proxy_account.py` (worktree) — 15: 12 red
+     before, 3 guards. Neighbouring, 13 files: **177 passed, 4 failed** — three pin what this
+     item changed on purpose (exactly five steps; a checklist complete with no identity; a fresh
+     install told only `no_seller`) and pass once told of the new step, identity or notice (11
+     of 11); the fourth is item 8's paste reader. Ruff clean; `tsc -b` clean. `docs/API.md`'s two
+     `/onboarding` entries say six steps and what `live` counts.
+10. `[x]` **Help, brought up to the project as it is** — the tour, the checklist and its Help
     entry, *How a sale works*, the welcome, the shortcuts
-11. `[ ]` **An API reference that renders**
+    - `[x]` Every claim read against the code first (buyer seeds, the job table, `OUTCOME_MAP`,
+      the importer's rules, the sell dialog's blockers, D48/D53/D90, every key handler). What was
+      wrong, as a person would meet it:
+      - **The tour's first stop pointed at nothing**: `profile-accounts` was on no page, so it
+        waited three seconds and sat centred. It named three of the four bots (`@STTAR1_BOT`
+        missing), said *things waiting for you on Sell* for a badge that counts stock, and
+        *ten stops*. Now: an anchor on each Connects tab, a **proxy account** stop between the
+        Telegram account and the import, all four bots, eleven stops, the two buyer switches,
+        and *before you go live* with the tick instead of the typed name.
+      - **How a sale works** told a person to dry-run every buyer first (no dry run is in the UI
+        since D53) and that a live run is armed by typing the buyer's name (a tick since D90);
+        verify outcomes said *quarantined* and *locked* for what Inventory calls a fate and *2FA
+        Waiting*; prices *hourly* where channels are read every minute; offers for two buyers of
+        four. Rewritten step by step, with a *Connect* step first.
+      - **The welcome** had the same two, and promised a six-step checklist that had five.
+      - **Shortcuts**: `g s` goes nowhere; `g u`, `g a` and `g ,` were missing; ↑/↓ and the sell
+        dialog's Space-then-↵ (D90) unlisted.
+      - **The checklist entry** un-hid a stored flag the Dashboard reads only on mount — a no-op
+        from the Dashboard — and a completed list was never drawn, though its footer said *the
+        checklist stays available from Help*. `?checklist=1` now does both.
+    - `[x]` Check: `test_help_says_what_the_app_does.py` (worktree) — 8: 7 red before, 1 guard.
+      Each reads the help's source against what it describes (anchors, `SEEDS`, the rail's
+      keys, the server's step count), so the next drift fails there. `tsc -b` clean; scratch
+      build clean. Docs: `UI-UX.md` §9.
+11. `[x]` **An API reference that renders**
+    - `[x]` Found while checking Help: `/api/docs` was FastAPI's Swagger UI — code and stylesheet
+      from `cdn.jsdelivr.net`, started by an inline script — and the app's own policy since §226
+      (`script-src 'self'`) refuses all three. From 2026-09-15 it was an empty `<div>`, and so was
+      ReDoc at `/redoc`; Help, `start.bat` and `docs/API.md` all pointed at it. Seen with a plain
+      GET on the running app: the CDN tags and the policy side by side.
+    - `[x]` Kept the policy, changed the page: `app/server/api/reference.py` renders the OpenAPI
+      document — the one `/api/openapi.json` serves — as plain HTML: how to call it (the loopback
+      rule, API keys and their header, the CSRF header, problem+json), contents by area, every
+      endpoint with parameters, body and responses, and every schema. No script, nothing from
+      another origin, read-only — no *Try it out* on an API that signs accounts out. Rendered once
+      per process. `docs_url` and `redoc_url` are off; the API's description no longer says *P0:
+      nothing here connects to Telegram*.
+    - `[x]` Check: `test_the_api_reference_renders.py` (worktree) — 8: 5 red before, 3 guards (it
+      answers, the policy is unchanged, Help opens it). Neighbouring: security headers, the
+      loopback door, docs-match-the-build, the API-key client, `test_api.py`, the UI's routes, the
+      snapshot, the page's policy — **86 passed, 1 skipped**. 390 KB for 200 endpoints and 173
+      schemas. Ruff clean. `docs/API.md` says what the page is.
 12. `[ ]` **Seen working, and the close-out** — `SESSION.md`, `lessons.md`, this file
-13. `[ ]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the
+13. `[x]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the
     current also upate this env file"*. Every setting `config.py` reads, documented; the dead
     `TGSELL_ALLOW_REMOTE` out; the stale notes (safe mode, the kookeey identity) said as they
     are now. **No value changes** — the three set ones are carried over and compared, unprinted.
     Gitignored, so no commit; a copy of the old file is kept outside the repo.
+    - `[x]` Read with every value masked: 3 set (the two kookeey halves, safe mode), 14 listed
+      that `.env.example` no longer has, 19 that it has and this file lacked — and one,
+      `TGSELL_ALLOW_REMOTE`, that the code deleted in Phase 7.1 (`extra="ignore"` would have
+      swallowed it without a word).
+    - `[x]` Rebuilt from `config.py`, the authority: **all 50 settings** in nine sections, each with
+      the code's own default (`TGSELL_BACKUP_KEEP` is 72 there, where `.env.example` and
+      `docs/env.md` still say 14), the 28 Site Settings can override marked `[UI]`. The safe-mode
+      note says D48/D90 as they are (a confirmed sale opens its own window; a tick, not a typed
+      name); the kookeey section says the in-app *Connect the proxy account* outranks it. The
+      machine's own notes are kept: where it came from, why safe mode is on here, the developer
+      id, the data folder.
+    - `[x]` Proved before writing, printing keys only: every field listed, nothing listed that
+      `config.py` lacks, the same 3 keys set, `dotenv_values` identical, and `Settings` loaded from
+      the old and the new file identical; read back identical after writing. `preflight settings`
+      clean; still ignored by git. Old file: `%TEMP%\tgsell-env-backup\.env.before-2026-10-08`.
+    - `[!]` Nothing changes until the app restarts, and then nothing changes either — the values
+      are the same. `.env.example`'s drift (17 settings it does not list, `BACKUP_KEEP=14`) is
+      left as it is: not asked for.
+
+---
+
+# todo — the 2FA wall accounts: investigation, and the safe first step, 2026-10-08
+
+Asked on the live app (209 accounts in *2FA Waiting*): investigate and design the correct
+**7-day 2FA reset workflow** for accounts blocked by a Telegram cloud password, integrating with
+the existing state machine; *"first inspect the existing 2FA, account-state, readiness, import,
+and Inventory logic"* and *"explain exactly how the existing code currently handles these ...
+before implementing"*. Then, when asked which direction: **investigate OTP feasibility first, do
+not start any reset timer, make no live login/reset calls without approval**, and keep the rule
+*"7-day completion alone must never make an account sellable — a proved post-reset login + health
++ readiness is required."*
+
+## 14. The investigation, and step 1 (the safe, no-live-call part)
+
+- `[x]` **Read the live `data/app.db` read-only**: all 208 `locked_2fa` are one shape —
+  `twofa_present=0, twofa_wall=1, no password` (`cloud_password_unreachable`): sessions the
+  registrator **saved at the password wall and never signed in**. Zero are the resettable
+  `cloud_password_gap` shape.
+- `[x]` **Reported the feasibility** (in chat): the existing 7-day reset (D59) is built for
+  *signed-in* accounts — `account.resetPassword` needs an authorised session, which a wall
+  account has never had, so the sweep rightly excludes them. Every OTP path in the app reads the
+  account's **own 777000 service chat** (needs a signed-in session); there is **no SMS / SIM /
+  registrator-API** OTP integration anywhere; the only login initiator is the operator's own
+  seller-connect flow. So a wall account's reset cannot be *started* from inside the app without
+  a way to receive a fresh login code for the number. The `sendCode` **delivery-channel probe**
+  is the one thing that could tell us per-number — but it is a live call and needs approval.
+- `[x]` **Step 1a — the ordering, fixed** (`cloud_password.py`): on `ResetPasswordOk` the account
+  now lands **`UNVERIFIED`**, not `SELLABLE`, and the queued `verify_account` is what promotes it
+  — to Active Stock only if alive, out of stock with a reason if not. Before, it was set sellable
+  and verified after, so a crash or claim in the gap left it sellable on the timer alone.
+- `[x]` **Step 1b — the wall says its reason and next action** (`readiness.py`): the walled 2FA
+  check now states that unstucking it needs a fresh login code to the number the app cannot
+  receive — *set it aside unless you can sign it in yourself.*
+- `[x]` **Step 1c — the drawer stops lying** (`AccountDrawer.tsx`): a wall account read **"2FA:
+  not set"** (because `twofa_present=0`); it now takes a `twofa_wall` branch naming the wall and
+  the next action. And `HealthScan.tsx` + two stale comments said walls go to **Dead**; since
+  `a96c05e` they go to **2FA Waiting** (the live 208 confirm it) — corrected.
+- `[x]` **Tests** (worktree at `dab7e6e`): `test_a_reset_sells_only_after_a_proved_sign_in.py`
+  (4), `test_the_wall_reads_clearly_in_the_app.py` (2), and the existing
+  `test_the_cloud_password_clears_itself.py` full-path test adapted (reset `ok` → `UNVERIFIED` →
+  verify → Active Stock). Neighbouring 8 files: **103 passed**. Ruff + `tsc` clean; the served
+  demo bundle carries the new text.
+- `[!]` **Not done, by instruction**: no reset timer started for the 208; no live `sendCode`
+  probe. The login-flow reset for walls is **step 3**, gated on confirming OTP access (the user
+  chose *mixed / not sure* → the probe decides per number) and on explicit approval of a
+  controlled test.
+- `[!]` **Live visual check**: the live app was restarted by the operator at 20:10, *before*
+  these step-1 edits, so 8765 does not show them yet — restart it again (Ctrl+C, `start.bat`)
+  to see the wall accounts read their reason + next action.

@@ -30,6 +30,7 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 10 | Medium | A first run refused on one owner field can never be finished from its own form | `[x]` |
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
 | 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
+| 13 | High | Inventory: every poll takes the checkboxes and the selection bar away and unticks the Sell dialog; loading breaks the layout | `[x]` |
 
 **How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
 (one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
@@ -397,6 +398,74 @@ they are not committed): Telethon's `FloodWaitError(15)`, the gateway's `FloodWa
 old code, each backed off 3,600 s. A removed channel still waits the hour, and a flooded channel
 is read again once its wait is over. With the 19 existing test files that exercise price sync:
 **198 passed**.
+
+## 13. Inventory: every poll takes the checkboxes and the selection bar away and unticks the Sell dialog; loading breaks the layout — High
+
+**What you see.** On Inventory, every 20 seconds (every 3 seconds after any action) a blue
+*"Refreshing inventory rows and counts…"* banner pushes the page down, the checkbox column and
+the selection bar vanish, and both come back half a second later. A click in that moment is
+lost. In the Sell dialog, the confirmation tick clears itself at every poll, so *Sell* goes dead
+unless it is pressed between two polls. While the page first loads, the operator reported the
+whole layout looking broken: a banner, the table drawn as a block of grey bars with no column
+headings and no checkboxes, no page stepper, no footer, tabs with no counts, and then everything
+jumps into place at once.
+
+**Evidence.** On the running app, 2026-10-08, a page observer counted the banner and the
+checkboxes through one poll: `0 ms` no banner, 15 checkboxes; `10,150 ms` banner, **0**
+checkboxes; `10,607 ms` no banner, 15 checkboxes. A reload captured mid-load shows the broken
+layout described above.
+
+**Cause.** `0dab74f` (*keep counts truthful until snapshot loads*, written with another agent)
+made `inventorySnapshotState` call a view *refreshing*, and therefore not actionable, whenever
+either query was fetching. But the page polls on a timer (`refetchInterval: beat`), so that is
+every poll, not only a first load. The page then tied the selection UI to `canBulkAct`:
+`onSelectedChange={canBulkAct ? setSelected : undefined}` removes the table's whole checkbox
+column, `SellSelectionModal` clears its tick whenever `canSubmit` is false, and the *refreshing*
+state shows a banner. The same commit dropped the page stepper, the footer and the tab counts
+while loading. And the shared table, which predates it, swapped itself for seven generic
+skeleton bars with no heading. `docs/UI-UX.md` §7 asks for the opposite: *"Skeletons matching
+the final layout; no layout shift"* and *"The table renders while counters still load"*.
+
+Two smaller faults in the same logic. A pair of answers taken a moment apart while the worker
+moves stock, reconciled before both had landed, read as *"totals do not reconcile"* and **wiped
+the operator's ticks**. And `?stale=true` could never reconcile: `stats.stale` counts sellable
+and held accounts only, while the list's filter counts every state.
+
+**Fix.**
+- A poll of the view already on screen stays actionable. Only placeholder rows from the
+  previous view (a tab or page change) are *refreshing*. The pair is compared once both answers
+  have landed, and a disagreement pauses the actions without wiping the ticks.
+  `?stale=true` and a lone `undispositioned` are not compared, since no stats bucket counts
+  what they list (`inventorySnapshot.js`).
+- The table is always selectable, so the checkbox column never comes and goes. The selection
+  bar's *Verify*, *Sell* and *More* are disabled, with the reason on hover, until the snapshot
+  is actionable. Every dialog and mutation keeps its own `canSubmit` /
+  `runIfInventoryActionable` check.
+- Loading draws **skeleton rows on the table's own grid**: the real heading, the checkbox column,
+  each column at its width, and the real row height (`DataTable`, so every table in the app gets
+  it). Tab counts still on their way are a breathing pill the size of a count (`Segmented`
+  `count: null`), never a zero. The page stepper reads `1 / –` (`PageStepper`), the footer reads
+  `Worth —`, and the header's state bar keeps its place.
+- A tab or page change fades the previous rows in place, unclickable, until the new ones land
+  (`DataTable` `replacing`). The loading and change-of-view notices are announced to screen
+  readers instead of drawn as banners. Failures and disagreements still get their banner.
+
+**Fixed in** `app/web/src/features/inventory/inventorySnapshot.js`, `InventoryPage.tsx`,
+`app/web/src/components/table.tsx`, `app/web/src/components/ui.tsx`.
+
+**Tests.** `inventorySnapshot.test.mjs` (`npm test`): 16 passed, of which 4 are new or
+rewritten and were watched fail against `HEAD`'s `inventorySnapshot.js`. `tsc -b` clean. The
+build was checked in a scratch worktree on the demo instance (`scripts/serve_demo.py`, port
+8766) with the account endpoints slowed to 3 s, *not* in the running app's `dist/`:
+- mid-load, every element was already in its final place;
+- a tab change faded the old rows in place;
+- three refetches changed nothing but the spinning refresh icon, with 26 of 26 checkboxes
+  throughout.
+
+*If `tests/` is restored:* `test_inventory_snapshot_ui_contract.py` passes 6 of its 7 against
+this fix. The one that fails pins
+`selected={inventorySnapshot.canBulkAct ? selected : new Set()}`, the line that made the column
+vanish. It should assert that the selection bar's actions are disabled instead.
 
 ---
 

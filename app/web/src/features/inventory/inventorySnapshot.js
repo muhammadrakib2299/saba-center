@@ -30,6 +30,12 @@ function filtersFor(query) {
 /**
  * Return a comparable result count when the existing stats response has that exact slice.
  * `undefined` means the query combines axes for which the API has no aggregate, not zero.
+ *
+ * Two filters look as if they have one and do not. `?stale=true` lists every account past its
+ * verification window in any state, while `stats.stale` counts only sellable and held ones —
+ * the Dashboard's *needs re-verifying* — so one stale sold account made that view disagree for
+ * good. A lone `undispositioned` lists every account with no fate, sellable and sold included;
+ * only the Set aside tab's pairing with `quarantined` has a count of its own.
  */
 export function expectedInventoryResultTotal(query, stats) {
   const filters = filtersFor(query);
@@ -46,13 +52,9 @@ export function expectedInventoryResultTotal(query, stats) {
   if (filters.length === 1 && filters[0] === "disposition") return sum(disposition, byDisposition);
   if (filters.length === 1 && filters[0] === "liveness") return sum(liveness, byLiveness);
   if (filters.length === 1 && filters[0] === "twofa_wall") return stats.twofa_wall;
-  if (filters.length === 1 && filters[0] === "stale") return stats.stale;
   if (filters.length === 1 && filters[0] === "country_ambiguous") return stats.country_ambiguous;
   if (filters.length === 1 && filters[0] === "twofa_waiting" && query.twofa_waiting) {
     return (byAvailability.locked_2fa ?? 0) + (byDisposition.waiting ?? 0);
-  }
-  if (filters.length === 1 && filters[0] === "undispositioned" && query.undispositioned) {
-    return Math.max(0, (byAvailability.quarantined ?? 0) - sum(Object.keys(byDisposition), byDisposition));
   }
   if (
     filters.length === 2 &&
@@ -77,8 +79,15 @@ export function availabilityCountTotal(stats) {
 
 /**
  * Decide whether a list/stats pair is safe to present as current or to use for bulk actions.
- * Errors with cached data are explicitly stale; a filter transition with placeholder rows or
- * an in-flight refresh is explicitly refreshing; mismatched totals are not actionable.
+ * Errors with cached data are explicitly stale; a filter transition with placeholder rows is
+ * explicitly refreshing; mismatched totals are not actionable.
+ *
+ * A poll of the view already on screen is none of those. The page asks again every 3–20 s, and
+ * calling every poll *refreshing* took the checkbox column, the selection bar and the Sell
+ * dialog's tick away for the length of each request, several times a minute. The rows are still
+ * this view's last answer while the next one is on its way. And while one of the two answers has
+ * landed and the other has not, the pair on screen is half old and half new — comparing the
+ * two then reports a disagreement that is only a timing, so they are compared once both land.
  */
 export function inventorySnapshotState({
   stats,
@@ -100,13 +109,14 @@ export function inventorySnapshotState({
     state = "stale";
   } else if (!hasStats || !hasAccounts) {
     state = "loading";
-  } else if (accountsPlaceholder || statsFetching || accountsFetching) {
+  } else if (accountsPlaceholder) {
     state = "refreshing";
   } else {
-    const sum = availabilityCountTotal(stats);
+    const settled = !statsFetching && !accountsFetching;
+    const bucketsAddUp = availabilityCountTotal(stats) === stats.total;
     const expected = expectedInventoryResultTotal(query, stats);
-    const totalsMatch = sum === stats.total && (expected === undefined || expected === accounts.total);
-    state = !totalsMatch
+    const rowsAgree = !settled || expected === undefined || expected === accounts.total;
+    state = !bucketsAddUp || !rowsAgree
       ? "reconciling"
       : stats.total === 0 && accounts.total === 0 && filtersFor(query).length === 0
         ? "empty"

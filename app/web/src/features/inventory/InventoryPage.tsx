@@ -92,6 +92,9 @@ import {
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
 
+/** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
+const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
+
 /** The sale on a sold row, as both screens read it (D66). */
 function saleOf(row: AccountSummary): SaleLike {
   return {
@@ -407,35 +410,48 @@ export function InventoryPage() {
   const refreshSnapshot = () => {
     void Promise.all([accounts.refetch(), stats.refetch()]);
   };
+  /* Loading and a change of view are **said, not drawn** (`quiet`): to a screen reader, while
+     the skeleton rows, the breathing tab counts and the dimmed rows show them on screen. As
+     banners they pushed the whole page down and pulled it back up on every load and every poll
+     — the layout the operator saw break (UI-UX §7: *no layout shift*). The three below need a
+     decision, so they stay banners. */
   const snapshotNotice =
     inventorySnapshot.state === "loading"
       ? {
           tone: "info" as const,
+          quiet: true,
           message: "Loading inventory rows and counts. Missing data is unknown—not zero—and bulk actions are paused.",
         }
       : inventorySnapshot.state === "refreshing"
         ? {
             tone: "info" as const,
-            message: "Refreshing inventory rows and counts. Previous results remain visible; bulk actions are paused until both requests settle.",
+            quiet: true,
+            message: "Loading this view. The rows on screen belong to the previous one until it arrives, and bulk actions wait for it.",
           }
         : inventorySnapshot.state === "error"
           ? {
               tone: "bad" as const,
+              quiet: false,
               message: "Inventory data could not be loaded. This is not an empty inventory; retry before acting.",
             }
           : inventorySnapshot.state === "stale"
             ? {
                 tone: "bad" as const,
+                quiet: false,
                 message: "A refresh failed. Showing the last successful data where available; bulk actions are paused until a fresh snapshot loads.",
               }
             : inventorySnapshot.state === "reconciling"
               ? {
                   tone: "warn" as const,
+                  quiet: false,
                   message: "Inventory totals do not reconcile. Bulk actions are paused; refresh both counts and rows.",
                 }
               : null;
+  /* A failed load takes the ticks with it. Totals that disagree do not: two answers taken a
+     moment apart while the worker moves stock disagree for one poll, and the actions are paused
+     until they agree anyway — wiping the ticks threw away the operator's choice over a timing. */
   useEffect(() => {
-    if (["error", "stale", "reconciling"].includes(inventorySnapshot.state)) {
+    if (["error", "stale"].includes(inventorySnapshot.state)) {
       setSelected(new Set());
     }
   }, [inventorySnapshot.state]);
@@ -823,7 +839,9 @@ export function InventoryPage() {
   const hasFilters = [...params.keys()].some((key) => !NOT_A_FILTER.includes(key));
   const mix = stats.data?.by_availability ?? {};
   const dispo = stats.data?.by_disposition ?? {};
-  const countForState = (value: number | undefined) => (stats.data ? value ?? 0 : undefined);
+  /** A tab's count, or `null` while the counts are still on their way — drawn as a breathing
+   *  placeholder the size of a count, so the tab neither reads zero nor widens when it lands. */
+  const countForState = (value: number | undefined) => (stats.data ? value ?? 0 : null);
   // *Set aside* is generic quarantine: everything quarantined that carries no fate. The
   // fated ones (frozen/banned/dead/deleted) are also `quarantined` but each has its own tab,
   // so subtract them or the same account is counted twice.
@@ -1883,6 +1901,12 @@ export function InventoryPage() {
                 </div>
               </Tooltip>
             )}
+            {/* Its place is kept while the counts load, so the buttons beside it stay put. */}
+            {!stats.data && (
+              <div aria-hidden className="mr-1 hidden w-[140px] xl:block">
+                <div className="h-[6px] w-full rounded-full shimmer" />
+              </div>
+            )}
             {unreachable !== undefined && unreachable > 0 && (
               <Button
                 variant="primary"
@@ -1910,7 +1934,12 @@ export function InventoryPage() {
         }
       />
 
-      {snapshotNotice && (
+      {snapshotNotice?.quiet && (
+        <p role="status" className="sr-only">
+          {snapshotNotice.message}
+        </p>
+      )}
+      {snapshotNotice && !snapshotNotice.quiet && (
         <Banner
           tone={snapshotNotice.tone}
           icon={<Icon.Refresh size={13} {...ICON} />}
@@ -2102,11 +2131,13 @@ export function InventoryPage() {
                       size="sm"
                       onClick={() => bulk.mutate({ action: "verify", phones: verifiable })}
                       loading={bulk.isPending}
-                      disabled={!verifiable.length}
+                      disabled={!verifiable.length || !inventorySnapshot.canBulkAct}
                       title={
-                        verifiable.length
-                          ? undefined
-                          : "None of these can be verified — sold, or no API credentials to dial with."
+                        !inventorySnapshot.canBulkAct
+                          ? SNAPSHOT_PAUSED
+                          : verifiable.length
+                            ? undefined
+                            : "None of these can be verified — sold, or no API credentials to dial with."
                       }
                     >
                       <Icon.Verify size={12} {...ICON} />
@@ -2114,7 +2145,13 @@ export function InventoryPage() {
                     </Button>
                   );
                 })()}
-                <Button size="sm" variant="primary" onClick={() => setSellingBatch([...chosen])}>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setSellingBatch([...chosen])}
+                  disabled={!inventorySnapshot.canBulkAct}
+                  title={inventorySnapshot.canBulkAct ? undefined : SNAPSHOT_PAUSED}
+                >
                   <Icon.Sell size={12} {...ICON} />
                   Sell
                 </Button>
@@ -2130,6 +2167,8 @@ export function InventoryPage() {
                       variant={open ? "soft" : "default"}
                       onClick={toggle}
                       loading={bulk.isPending}
+                      disabled={!inventorySnapshot.canBulkAct}
+                      title={inventorySnapshot.canBulkAct ? undefined : SNAPSHOT_PAUSED}
                     >
                       <Icon.More size={12} {...ICON} />
                       More
@@ -2562,8 +2601,13 @@ export function InventoryPage() {
             rowTone={(row) =>
               row.twofa_present && !row.twofa_password_stored && row.availability === "sellable" ? "warn" : undefined
             }
-            selected={inventorySnapshot.canBulkAct ? selected : new Set()}
-            onSelectedChange={inventorySnapshot.canBulkAct ? setSelected : undefined}
+            /* Always selectable, so the checkbox column is there from the first skeleton row
+               and never comes and goes. Taking it away whenever the snapshot was not
+               actionable shifted every column sideways on every poll; what must wait for a
+               good snapshot is acting on the ticks, and each action below asks for one. */
+            selected={selected}
+            onSelectedChange={setSelected}
+            replacing={accounts.isPlaceholderData}
             sort={sort}
             onSortChange={onSortChange}
             filters={columnFilters}
@@ -2591,14 +2635,12 @@ export function InventoryPage() {
                between the tabs of one table: it was on Sold and absent on Active Stock, which
                read as the control being missing rather than as there being nowhere to go. */
             toolbar={
-              accounts.data ? (
-                <PageStepper
-                  always
-                  page={page}
-                  pages={pages ?? 1}
-                  onPage={(next) => patch("page", String(next))}
-                />
-              ) : null
+              <PageStepper
+                always
+                page={page}
+                pages={accounts.isPlaceholderData ? undefined : pages ?? undefined}
+                onPage={(next) => patch("page", String(next))}
+              />
             }
             /* The money, and only the money (§218).
                What was here — `1–50 of 61 accounts` and a *Rows* select — came off on the
@@ -2607,17 +2649,20 @@ export function InventoryPage() {
                that used to be the Σ row, which sat wherever the last row happened to end. A
                footer is the one strip on a table that is always in the same place, so it is
                where a total belongs. */
+            /* Drawn while the rows load too — its strip is part of the layout — with a dash
+               where the sum will be: no rows yet is not a total of $0.00, and the last view's
+               rows are not this one's. */
             footer={
-              accounts.data ? (
-                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
-                  {footerTotals.map((entry) => (
-                    <span key={entry.label} className="flex items-baseline gap-1.5">
-                      <span className="font-sans text-faint">{entry.label}</span>
-                      <span className="text-base font-semibold text-ink">{entry.value}</span>
+              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                {footerTotals.map((entry) => (
+                  <span key={entry.label} className="flex items-baseline gap-1.5">
+                    <span className="font-sans text-faint">{entry.label}</span>
+                    <span className="text-base font-semibold text-ink">
+                      {accounts.data && !accounts.isPlaceholderData ? entry.value : "—"}
                     </span>
-                  ))}
-                </div>
-              ) : null
+                  </span>
+                ))}
+              </div>
             }
           />
         </Panel>

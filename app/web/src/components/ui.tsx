@@ -1921,7 +1921,9 @@ export function Segmented<T extends string>({
   size = "md",
   ariaLabel,
 }: {
-  options: { value: T; label: ReactNode; title?: string; count?: number; tone?: SegmentTone }[];
+  /** `count: null` is a count still on its way: a pill the size of one, breathing, so the tab
+   *  neither reads zero nor widens when the number lands. `undefined` is no count at all. */
+  options: { value: T; label: ReactNode; title?: string; count?: number | null; tone?: SegmentTone }[];
   value: T;
   onChange: (next: T) => void;
   size?: "sm" | "md";
@@ -2035,7 +2037,9 @@ export function Segmented<T extends string>({
                       : toneClass(option.tone ?? "neutral"),
                   )}
                 >
-                  {option.count}
+                  {option.count ?? (
+                    <span aria-hidden className="inline-block h-1.5 w-3 rounded-full align-middle shimmer" />
+                  )}
                 </span>
               )}
             </button>

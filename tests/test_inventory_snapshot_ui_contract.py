@@ -87,9 +87,18 @@ def test_existing_multi_value_and_orthogonal_url_filters_remain_server_side() ->
 def test_no_bulk_submission_can_bypass_an_unresolved_or_invalid_snapshot() -> None:
     source = INVENTORY_PAGE.read_text(encoding="utf-8")
     assert source.count("runIfInventoryActionable(inventorySnapshot") >= 3
-    assert "selected={inventorySnapshot.canBulkAct ? selected : new Set()}" in source
     assert "canSubmit={inventorySnapshot.canBulkAct}" in source
-    assert "disabled={!inventorySnapshot.canBulkAct}" in source
+    # Fresh exit, and the selection bar's Sell and More: each waits for a good snapshot.
+    assert source.count("disabled={!inventorySnapshot.canBulkAct}") >= 3
+    assert "disabled={!verifiable.length || !inventorySnapshot.canBulkAct}" in source
+
+
+def test_the_selection_stays_while_the_snapshot_is_not_actionable() -> None:
+    """Hiding the selection whenever the snapshot was not actionable took the whole checkbox
+    column away on every poll (bugs.md §13). The ticks stay; the actions over them wait."""
+    source = INVENTORY_PAGE.read_text(encoding="utf-8")
+    assert "onSelectedChange={setSelected}" in source
+    assert "canBulkAct ? selected : new Set()" not in source
 
 
 def test_inventory_continues_to_use_the_existing_readiness_verdict() -> None:

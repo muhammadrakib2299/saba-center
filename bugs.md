@@ -462,10 +462,12 @@ build was checked in a scratch worktree on the demo instance (`scripts/serve_dem
 - three refetches changed nothing but the spinning refresh icon, with 26 of 26 checkboxes
   throughout.
 
-*If `tests/` is restored:* `test_inventory_snapshot_ui_contract.py` passes 6 of its 7 against
-this fix. The one that fails pins
+`test_inventory_snapshot_ui_contract.py` still runs in CI, because `tests/` is deleted only in
+this checkout. One of its assertions pinned
 `selected={inventorySnapshot.canBulkAct ? selected : new Set()}`, the line that made the column
-vanish. It should assert that the selection bar's actions are disabled instead.
+vanish. It now holds the selection bar's actions to a good snapshot instead, and a new case
+holds the selection itself in place. All 8 pass, and the two changed cases were watched fail
+against `0dab74f`'s page.
 
 ---
 

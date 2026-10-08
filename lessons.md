@@ -180,6 +180,20 @@ assumed, and what to do differently next time.
   pinned five steps, a complete list without an identity and a one-notice fresh install were
   each given the new fact in a scratch copy and passed: nothing else they checked moved.
 
+## 10. Help, brought up to the project as it is
+
+- **Help text is a set of claims; check each against the code.** Every stale line here was a
+  decision recorded elsewhere (D53, D90, §275) that nobody carried back into Help. Reading the
+  seeds, the job table and the key handlers took an hour and found nine.
+- **A tour anchor is a contract with a page.** `profile-accounts` was named by the tour and drawn
+  by nothing; the tour's own fallback hid it as a centred card after three seconds. A test that
+  every target is drawn somewhere costs four lines.
+- **Generate the checkable parts, or test them against their source.** The `g` shortcuts are the
+  rail's letters, the bot names are the seeds', the step count is the server's — each now
+  asserted against the thing it copies.
+- **A menu item that fixes a stored flag must reach a mounted page.** Clearing localStorage did
+  nothing to a Dashboard already on screen; a URL the page reads works whether it mounts or not.
+
 ## 13. This machine's `.env`
 
 - **Compare a settings file with the code, not with its example.** `.env.example` was itself 17

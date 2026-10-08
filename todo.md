@@ -247,8 +247,32 @@ worktree at `dab7e6e` and not committed — the way `bugs.md` §12 did it. The r
      install told only `no_seller`) and pass once told of the new step, identity or notice (11
      of 11); the fourth is item 8's paste reader. Ruff clean; `tsc -b` clean. `docs/API.md`'s two
      `/onboarding` entries say six steps and what `live` counts.
-10. `[ ]` **Help, brought up to the project as it is** — the tour, the checklist and its Help
+10. `[x]` **Help, brought up to the project as it is** — the tour, the checklist and its Help
     entry, *How a sale works*, the welcome, the shortcuts
+    - `[x]` Every claim read against the code first (buyer seeds, the job table, `OUTCOME_MAP`,
+      the importer's rules, the sell dialog's blockers, D48/D53/D90, every key handler). What was
+      wrong, as a person would meet it:
+      - **The tour's first stop pointed at nothing**: `profile-accounts` was on no page, so it
+        waited three seconds and sat centred. It named three of the four bots (`@STTAR1_BOT`
+        missing), said *things waiting for you on Sell* for a badge that counts stock, and
+        *ten stops*. Now: an anchor on each Connects tab, a **proxy account** stop between the
+        Telegram account and the import, all four bots, eleven stops, the two buyer switches,
+        and *before you go live* with the tick instead of the typed name.
+      - **How a sale works** told a person to dry-run every buyer first (no dry run is in the UI
+        since D53) and that a live run is armed by typing the buyer's name (a tick since D90);
+        verify outcomes said *quarantined* and *locked* for what Inventory calls a fate and *2FA
+        Waiting*; prices *hourly* where channels are read every minute; offers for two buyers of
+        four. Rewritten step by step, with a *Connect* step first.
+      - **The welcome** had the same two, and promised a six-step checklist that had five.
+      - **Shortcuts**: `g s` goes nowhere; `g u`, `g a` and `g ,` were missing; ↑/↓ and the sell
+        dialog's Space-then-↵ (D90) unlisted.
+      - **The checklist entry** un-hid a stored flag the Dashboard reads only on mount — a no-op
+        from the Dashboard — and a completed list was never drawn, though its footer said *the
+        checklist stays available from Help*. `?checklist=1` now does both.
+    - `[x]` Check: `test_help_says_what_the_app_does.py` (worktree) — 8: 7 red before, 1 guard.
+      Each reads the help's source against what it describes (anchors, `SEEDS`, the rail's
+      keys, the server's step count), so the next drift fails there. `tsc -b` clean; scratch
+      build clean. Docs: `UI-UX.md` §9.
 11. `[ ]` **An API reference that renders**
 12. `[ ]` **Seen working, and the close-out** — `SESSION.md`, `lessons.md`, this file
 13. `[x]` **This machine's `.env`, brought up to the code** — asked mid-pass: *"complete the

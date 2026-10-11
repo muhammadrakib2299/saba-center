@@ -2774,6 +2774,8 @@ export type ProviderInput = {
   security_pass: string;
   /** Not a secret: the number every kookeey proxy username starts with. */
   developer_id: string | null;
+  /** Secret: Kookeey Developer Token for API authentication. */
+  developer_token?: string | null;
 };
 
 export type ProxyProvider = {
@@ -2787,6 +2789,7 @@ export type ProxyProvider = {
   /** Prefix and suffix of the security name, never the middle. */
   security_name_hint: string | null;
   developer_id: string | null;
+  developer_token_hint?: string | null;
   gateway: string;
   connected_at: string | null;
   connected_by: string | null;

@@ -22795,3 +22795,55 @@ connected through the new flow against the real gateway from here; the tests stu
 * **The 195 Figure**: The 195 accounts in `locked_2fa` that have never been dialed (`last_verified_at IS NULL`, `twofa_present = 0`, `liveness = 'unknown'`), imported in Import #48 from `2Fa Accounts`.
 * **The 208 / 209 Figure**: The source folder `2Fa Accounts` contained 209 session pairs. Import #48 imported 195 new accounts and skipped 14 duplicates from Import #47 (195 + 14 = 209). 208 was recorded in §14 as the net count of wall accounts. Adding the 4 from Import #44 brings the live inventory count to exactly **213**.
 * **Reset Status**: Only 3 accounts in the entire DB ever had `waiting_kind = 'twofa_reset'` (from Sept 2026); all 3 are now in quarantine as `dead`. Zero accounts currently have an active reset countdown. Zero accounts hold a stored 2FA password.
+
+---
+
+## 279 · 2026-10-11 — Dynamic proxy connection, Developer Token support, and UI modernization
+
+**Asked**: On `http://127.0.0.1:8765/profile?tab=proxy`, fix bug where the proxy connection modal lacked a **Developer Token** field after **Developer ID** for Kookeey Proxy (`https://www.kookeey.net/`). Make the proxy account connection fully dynamic like Telegram accounts connections, and modernize the Proxy page UI with a clean workflow. Update `SESSION.md` and `todo.md` and commit locally on `dev` before advancing to the Inventory page UI.
+
+### 1. Backend Schema & Sealed Storage
+* **Schema Updates (`app/server/api/schemas.py`)**:
+  * Added `developer_token: str | None` to `ProviderIn`.
+  * Added `developer_token_hint: str | None` to `ProviderOut`.
+* **Vault & Service Updates (`app/server/services/proxy_provider.py`)**:
+  * Added `TOKEN_KEY = "proxy_provider_developer_token"` and `TOKEN_RULE = re.compile(r"^[A-Za-z0-9+/=_-]{16,128}$")`.
+  * Updated `connected_token()` and `developer_token()` to load/cache sealed tokens from database settings.
+  * Sealed `developer_token` with AES-256-GCM in the vault on `connect()`, deleting it on `disconnect()`.
+  * Updated `state()` to return masked hint `developer_token_hint` (e.g., `MzUw...5OT`).
+  * Updated `try_identity()` and `_validated()` to accept `developer_token`.
+* **Live Network Verification**:
+  * Live tested dialing Telegram DC (`149.154.167.51:443`) through Kookeey residential gateway (`gate.kookeey.info:1000`) using user credentials (`8851089`, token, `45cd91858`, `d74832cc10ic`). Successfully reached Telegram in 406–434 ms with `reachable` status.
+
+### 2. Frontend Connection Flow & Modal Updates
+* **API Client (`app/web/src/api/client.ts`)**:
+  * Added `developer_token?: string | null` to `ProviderInput` and `developer_token_hint?: string | null` to `ProxyProvider`.
+* **Modal Workflow (`app/web/src/features/profile/ProxyModals.tsx`)**:
+  * Added `Developer Token` `SecretInput` directly after `Developer ID`.
+  * Organized modal into two structured sections:
+    1. **Developer Account (kookeey.net)**: Developer ID & Developer Token with secret toggle and tooltips.
+    2. **Proxy Credentials (Residential Security)**: Proxy Username & Proxy Password with masking.
+  * Form clears password and developer token from memory immediately upon vault sealing.
+
+### 3. Proxy Page Modernization & Dynamic Workflow (`Proxies.tsx`)
+* **Dynamic Provider Hero Card**:
+  * Real-time status pulse indicator (`connected`, `from .env`, `not connected`, `locked`).
+  * `AES-GCM Vault Sealed` security badge and `Session Rotation` indicator.
+  * Dynamic identity badges with one-click `CopyButton` for Developer ID, Developer Token (hint), Proxy Username, and SOCKS5 Gateway.
+* **4-Stage Workflow Pipeline**:
+  * Step 1: **Developer Identity** (kookeey.net API credentials, sealed in vault).
+  * Step 2: **Residential Security** (Rotating residential auth, sealed in vault).
+  * Step 3: **SOCKS5 Gateway** (`gate.kookeey.info:1000` dynamic pool).
+  * Step 4: **Telegram Multi-Dial** (Real-time live exits routing without IP collision).
+* **Interactive Exits Explorer**:
+  * Segmented filter tabs: *All* ({total}), *Answering* ({ok}), *Failing* ({failing}), *Saved* ({saved}).
+  * Real-time search bar filtering across endpoint, health code, or error detail.
+  * Monospace endpoint display with protocol badge (`SOCKS5`, `HTTP`) and quick copy button.
+  * Diagnostic health details displaying exact exit reasons (e.g. `credentials rejected`, `connection refused`, `not answering`).
+* **Kookeey Workflow Architecture Guide**:
+  * Collapsible educational guide explaining how Kookeey residential proxies rotate sessions and protect Telegram accounts from bans.
+
+### 4. Verification & Gates
+* Frontend build: `npm.cmd run build` (`tsc -b && vite build`) built in 13.7s with zero errors or warnings.
+* Backend lint: `.venv\Scripts
+uff.exe check app/server` passed with 0 errors.

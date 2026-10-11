@@ -61,8 +61,9 @@ DEFAULT_GATEWAY = ("gate.kookeey.info", 1000)
 NAME_RULE = re.compile(r"^[A-Za-z0-9]{6,16}$")
 PASS_RULE = re.compile(r"^[A-Za-z0-9]{8,24}$")
 DEVELOPER_ID_RULE = re.compile(r"^[0-9]{4,12}$")
+TOKEN_RULE = re.compile(r"^[A-Za-z0-9+/=_\-]{16,128}$")
 
-_HALVES = ("security_name", "security_pass")
+_HALVES = ("security_name", "security_pass", "developer_token")
 
 _lock = threading.Lock()
 _sealed: dict[str, Any] | None = None
@@ -116,6 +117,11 @@ def connected_name() -> str | None:
     return _open("security_name")
 
 
+def connected_token() -> str | None:
+    """The developer token connected here, if any."""
+    return _open("developer_token")
+
+
 def security_pass() -> str | None:
     """The security pass every kookeey dial uses: the one connected here, else `.env`'s."""
     return connected_pass() or get_settings().kookeey_master_password or None
@@ -124,6 +130,11 @@ def security_pass() -> str | None:
 def security_name() -> str | None:
     """The security name every kookeey dial uses: the one connected here, else `.env`'s."""
     return connected_name() or get_settings().kookeey_security_name or None
+
+
+def developer_token() -> str | None:
+    """The developer token connected here, else from settings if available."""
+    return connected_token() or getattr(get_settings(), "kookeey_developer_token", None) or None
 
 
 def connected_here() -> bool:
@@ -203,6 +214,7 @@ def state(session: Session) -> dict:
     counts = {"total": len(exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
     for row in exits:
         counts[row.health if row.health in counts else "unknown"] += 1
+    dev_token = developer_token()
     return {
         "provider": PROVIDER,
         "source": source(),
@@ -210,6 +222,7 @@ def state(session: Session) -> dict:
         "locked": here and not secret_box.unlocked,
         "security_name_hint": _hint(name),
         "developer_id": _developer_id(session),
+        "developer_token_hint": _hint(dev_token),
         "gateway": f"{DEFAULT_GATEWAY[0]}:{DEFAULT_GATEWAY[1]}",
         "connected_at": sealed.get("connected_at"),
         "connected_by": sealed.get("connected_by"),
@@ -223,12 +236,16 @@ def state(session: Session) -> dict:
 
 
 def _validated(
-    security_name: str, security_pass: str, developer_id: str | None
-) -> tuple[str, str, str | None]:
+    security_name: str,
+    security_pass: str,
+    developer_id: str | None,
+    developer_token: str | None = None,
+) -> tuple[str, str, str | None, str | None]:
     from ..domain.errors import ValidationError
 
     name, password = security_name.strip(), security_pass.strip()
     developer = (developer_id or "").strip() or None
+    token = (developer_token or "").strip() or None
     if not NAME_RULE.match(name):
         raise ValidationError(
             "The security name is 6 to 16 letters and digits — kookeey.net → Residential → "
@@ -243,7 +260,11 @@ def _validated(
         raise ValidationError(
             "The developer id is the number every kookeey proxy username starts with."
         )
-    return name, password, developer
+    if token is not None and not TOKEN_RULE.match(token):
+        raise ValidationError(
+            "The developer token is invalid — kookeey.net → Account Setting → Developer Token."
+        )
+    return name, password, developer, token
 
 
 def _test_value(session: Session, name: str, password: str, developer: str | None):
@@ -284,13 +305,20 @@ def _test_value(session: Session, name: str, password: str, developer: str | Non
 
 
 def try_identity(
-    session: Session, *, security_name: str, security_pass: str, developer_id: str | None = None
+    session: Session,
+    *,
+    security_name: str,
+    security_pass: str,
+    developer_id: str | None = None,
+    developer_token: str | None = None,
 ):
     """Dial Telegram through the gateway with an identity nobody has connected yet. Writes
     nothing; a failed dial is an answer, returned with the exit's own reason."""
     from . import proxies
 
-    name, password, developer = _validated(security_name, security_pass, developer_id)
+    name, password, developer, _token = _validated(
+        security_name, security_pass, developer_id, developer_token
+    )
     return proxies.probe(_test_value(session, name, password, developer))
 
 
@@ -309,6 +337,7 @@ def connect(
     security_name: str,
     security_pass: str,
     developer_id: str | None = None,
+    developer_token: str | None = None,
     actor: str,
 ) -> dict:
     """Test the identity, and keep it: sealed, in memory, and used by the very next dial.
@@ -320,14 +349,20 @@ def connect(
     from ..domain.errors import LockedError, ValidationError
     from . import audit
 
-    name, password, developer = _validated(security_name, security_pass, developer_id)
+    name, password, developer, token = _validated(
+        security_name, security_pass, developer_id, developer_token
+    )
     # Said before the dial, not after it: sealing needs the vault, and a wait that ends in
     # "unlock first" is a wait for nothing.
     if not secret_box.unlocked:
         raise LockedError("The vault is locked. Unlock it before connecting the proxy account.")
 
     result = try_identity(
-        session, security_name=name, security_pass=password, developer_id=developer
+        session,
+        security_name=name,
+        security_pass=password,
+        developer_id=developer,
+        developer_token=token,
     )
     if not result.ok:
         raise ValidationError(f"Not connected: {result.detail}.")
@@ -341,6 +376,8 @@ def connect(
         "connected_at": iso_millis(utcnow()),
         "connected_by": actor,
     }
+    if token:
+        value["developer_token"] = _seal(token, "developer_token")
     row = session.get(SettingRow, KEY)
     if row is None:
         session.add(SettingRow(key=KEY, value=value, updated_by=actor))

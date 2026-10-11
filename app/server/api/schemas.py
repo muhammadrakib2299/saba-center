@@ -2244,6 +2244,8 @@ class ProviderIn(BaseModel):
     security_pass: str = Field(min_length=1, max_length=64)
     developer_id: str | None = Field(default=None, max_length=32)
     """Not a secret. Only needed while no kookeey exit is here to take it from."""
+    developer_token: str | None = Field(default=None, max_length=128)
+    """Secret: Kookeey Developer Token for API authentication."""
 
 
 class ProviderExitsOut(BaseModel):
@@ -2266,6 +2268,7 @@ class ProviderOut(BaseModel):
     """Connected here, but the vault is locked, so no dial can open it until it is unlocked."""
     security_name_hint: str | None = None
     developer_id: str | None = None
+    developer_token_hint: str | None = None
     gateway: str
     connected_at: Utc | None = None
     connected_by: str | None = None

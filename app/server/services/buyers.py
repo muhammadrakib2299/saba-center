@@ -9,15 +9,29 @@ documentation assumed: neither chat buyer uses ``/sell``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError, NotFoundError, ValidationError
 from ..domain.states import Transport
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Buyer, BuyerChannel, CountryCapacity
+from ..infra.models import (
+    AccountConversation,
+    Buyer,
+    BuyerBalanceRow,
+    BuyerChannel,
+    BuyerCountryPrice,
+    BuyerMarker,
+    BuyerMessage,
+    CountryCapacity,
+    Offer,
+    Sale,
+    SellerAccount,
+    SellRun,
+)
 from . import audit
 
 log = get_logger("buyers")
@@ -680,3 +694,367 @@ def known_price_channels(session: Session) -> dict[int, str]:
 def handle_root(handle: str | None) -> str:
     """``@TGLionAPI_bot`` and ``tglionapi_bot`` are the same handle."""
     return (handle or "").strip().lstrip("@").lower()
+
+
+# --------------------------------------------------------------------------
+# Integration templates & Guided buyer management
+# --------------------------------------------------------------------------
+
+BUYER_TEMPLATES: dict[str, dict[str, Any]] = {
+    "tglion": {
+        "key": "tglion",
+        "name": "TG-LioN / Cheetah Protocol",
+        "description": "Interactive bot session with /sell command, prompt detection, OTP reading, and quoted price capture. Used by @TgCheetahAPI_bot.",
+        "transport": "bot_chat",
+        "commands": {"sell": "/sell", "start": "/start", "cancel": "/cancel"},
+        "dialogue": [
+            {"step": "send", "text": "/sell"},
+            {"step": "await", "kind": "prompt", "timeout_s": 60},
+            {"step": "submit_account"},
+            {"step": "await", "kind": "code_requested", "timeout_s": 90},
+            {"step": "read_otp"},
+            {"step": "await", "kind": "received", "timeout_s": 180},
+            {"step": "capture", "field": "quoted_price"},
+            {"step": "capture", "field": "verification_deadline"},
+            {"step": "await_final", "timeout_s": 45},
+            {"step": "classify"},
+        ],
+        "requires_sign_out": False,
+        "verification_seconds": None,
+        "signout_on_duplicate": False,
+        "default_markers_key": "tglion",
+    },
+    "tg_get2": {
+        "key": "tg_get2",
+        "name": "TG GET Protocol",
+        "description": "Interactive bot session with /start reset, OTP verification, and mandatory session sign-out after receipt.",
+        "transport": "bot_chat",
+        "commands": {"start": "/start", "account": "/account", "prices": "/cap", "cancel": "/cancel"},
+        "dialogue": [
+            {"step": "send", "text": "/start"},
+            {"step": "await", "kind": "prompt", "timeout_s": 60},
+            {"step": "submit_account"},
+            {"step": "await", "kind": "code_requested", "timeout_s": 90},
+            {"step": "read_otp"},
+            {"step": "await", "kind": "received", "timeout_s": 180},
+            {"step": "sign_out_required"},
+            {"step": "capture", "field": "quoted_price"},
+            {"step": "classify"},
+        ],
+        "requires_sign_out": True,
+        "verification_seconds": 3600,
+        "signout_on_duplicate": False,
+        "default_markers_key": "tg_get2",
+    },
+    "botstar": {
+        "key": "botstar",
+        "name": "Direct Receiver (BOT STAR Protocol)",
+        "description": "Direct phone number submission without /sell prefix. Requires sign-out and deferred confirmation button click. Matches @ELITETGBOT and @SuperReceiverBot.",
+        "transport": "bot_chat",
+        "commands": {"start": "/start", "balance": "/balance", "help": "/help"},
+        "dialogue": [
+            {"step": "submit_account"},
+            {"step": "await", "kind": "received", "timeout_s": 120},
+            {"step": "capture", "field": "quoted_price"},
+            {"step": "sign_out_required"},
+            {"step": "classify"},
+        ],
+        "requires_sign_out": True,
+        "verification_seconds": None,
+        "signout_on_duplicate": False,
+        "default_markers_key": "botstar",
+    },
+    "mini_app": {
+        "key": "mini_app",
+        "name": "Telegram Mini App (HTTP / Webview)",
+        "description": "Mini-app web interaction with /start launch command and HTTP-based API account handover.",
+        "transport": "mini_app",
+        "commands": {"start": "/start"},
+        "dialogue": None,
+        "requires_sign_out": False,
+        "verification_seconds": None,
+        "signout_on_duplicate": False,
+        "default_markers_key": "newone",
+    },
+    "custom": {
+        "key": "custom",
+        "name": "Custom Bot Chat",
+        "description": "Standard interactive bot dialogue with configurable commands and verification rules.",
+        "transport": "bot_chat",
+        "commands": {"start": "/start"},
+        "dialogue": [
+            {"step": "submit_account"},
+            {"step": "await", "kind": "received", "timeout_s": 90},
+            {"step": "classify"},
+        ],
+        "requires_sign_out": False,
+        "verification_seconds": None,
+        "signout_on_duplicate": False,
+        "default_markers_key": None,
+    },
+}
+
+
+def get_buyer_templates() -> list[dict[str, Any]]:
+    """Return all available buyer integration templates."""
+    return [
+        {
+            "key": t["key"],
+            "name": t["name"],
+            "description": t["description"],
+            "transport": t["transport"],
+            "commands": t["commands"],
+            "requires_sign_out": t["requires_sign_out"],
+            "verification_seconds": t["verification_seconds"],
+        }
+        for t in BUYER_TEMPLATES.values()
+    ]
+
+
+def create_buyer(
+    session: Session,
+    data: dict[str, Any],
+    *,
+    actor: str = "operator",
+) -> Buyer:
+    """Create a new buyer profile from input or template.
+
+    Live selling and automated settlement are always forced to False on creation (**D53**, **C1**).
+    """
+    from ..domain.classifier import DEFAULT_MARKERS, rules_version
+
+    key = (data.get("key") or "").strip().lower()
+    if not key:
+        raise ValidationError("Buyer key cannot be empty")
+
+    if session.scalar(select(Buyer).where(Buyer.key == key)) is not None:
+        raise ConflictError(f"Buyer with key '{key}' already exists")
+
+    bot_handle = (data.get("bot_handle") or "").strip()
+    if bot_handle and not bot_handle.startswith("@"):
+        bot_handle = f"@{bot_handle}"
+    if not bot_handle:
+        raise ValidationError("Bot handle cannot be empty")
+
+    existing_handle = session.scalar(
+        select(Buyer).where(func.lower(Buyer.bot_handle) == func.lower(bot_handle))
+    )
+    if existing_handle is not None:
+        raise ConflictError(
+            f"Buyer with bot handle '{bot_handle}' already exists (key: '{existing_handle.key}')"
+        )
+
+    template_key = data.get("template_key")
+    template = BUYER_TEMPLATES.get(template_key) if template_key else None
+
+    transport_str = data.get("transport") or (template["transport"] if template else "bot_chat")
+    try:
+        transport = Transport(transport_str)
+    except ValueError:
+        transport = Transport.BOT_CHAT
+
+    commands = data.get("commands")
+    if commands is None and template:
+        commands = dict(template["commands"])
+    elif commands is None:
+        commands = {}
+
+    dialogue = data.get("dialogue")
+    if dialogue is None and template:
+        dialogue = list(template["dialogue"]) if template["dialogue"] is not None else None
+
+    requires_sign_out = data.get("requires_sign_out")
+    if requires_sign_out is None and template:
+        requires_sign_out = template["requires_sign_out"]
+    elif requires_sign_out is None:
+        requires_sign_out = False
+
+    verification_seconds = data.get("verification_seconds")
+    if verification_seconds is None and template:
+        verification_seconds = template["verification_seconds"]
+
+    signout_on_duplicate = False
+    if template:
+        signout_on_duplicate = template.get("signout_on_duplicate", False)
+
+    expects_otp = False
+    if dialogue and isinstance(dialogue, list):
+        expects_otp = any(
+            isinstance(step, dict) and step.get("step") == "read_otp" for step in dialogue
+        )
+
+    display_name = (data.get("display_name") or "").strip() or key.capitalize()
+    short_name = (data.get("short_name") or "").strip() or None
+    notes = data.get("notes") or ""
+
+    buyer = Buyer(
+        key=key,
+        display_name=display_name,
+        short_name=short_name,
+        bot_handle=bot_handle,
+        transport=transport,
+        commands=commands,
+        dialogue=dialogue,
+        expects_otp=expects_otp,
+        requires_sign_out=bool(requires_sign_out),
+        requires_2fa_password=bool(data.get("requires_2fa_password", False)),
+        signout_on_duplicate=bool(signout_on_duplicate),
+        supports_automated_settlement=False,
+        verification_seconds=verification_seconds,
+        active=bool(data.get("active", True)),
+        live_runs_enabled=False,
+        notes=notes,
+    )
+    session.add(buyer)
+    session.flush()
+
+    channel_peer_id = data.get("channel_peer_id")
+    channel_handle = (data.get("channel_handle") or data.get("channel") or "").strip()
+    channel_title = (data.get("channel_title") or "").strip()
+    if channel_peer_id or channel_handle:
+        bc = BuyerChannel(
+            buyer_id=buyer.id,
+            channel_peer_id=channel_peer_id,
+            title=channel_title or channel_handle,
+            invite_or_handle=channel_handle,
+        )
+        session.add(bc)
+        session.flush()
+
+    marker_source_key = template.get("default_markers_key") if template else None
+    if not marker_source_key:
+        marker_source_key = key
+    markers_to_install = DEFAULT_MARKERS.get(marker_source_key, [])
+    if markers_to_install:
+        for spec in markers_to_install:
+            session.add(
+                BuyerMarker(
+                    buyer_id=buyer.id,
+                    kind=spec["kind"],
+                    pattern=spec["pattern"],
+                    is_regex=bool(spec.get("is_regex")),
+                    source="captured",
+                    created_by="system",
+                )
+            )
+        session.flush()
+        from .selling import live_markers
+
+        buyer.rules_version = rules_version(live_markers(session, buyer), buyer.dialogue)
+        session.flush()
+
+    audit.record(
+        session,
+        action="buyer.created",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=buyer.id,
+        after={
+            "key": buyer.key,
+            "display_name": buyer.display_name,
+            "bot_handle": buyer.bot_handle,
+        },
+    )
+    return buyer
+
+
+def delete_buyer(session: Session, key: str, *, actor: str = "operator") -> None:
+    """Delete a buyer if they have no financial or operational history.
+
+    Protects ledgers: refuses if sales, offers, or runs exist.
+    """
+    buyer = get_buyer(session, key)
+
+    sales_count = session.scalar(select(func.count(Sale.id)).where(Sale.buyer_id == buyer.id)) or 0
+    offers_count = (
+        session.scalar(select(func.count(Offer.id)).where(Offer.buyer_id == buyer.id)) or 0
+    )
+    runs_count = (
+        session.scalar(select(func.count(SellRun.id)).where(SellRun.buyer_id == buyer.id)) or 0
+    )
+
+    if sales_count > 0 or offers_count > 0 or runs_count > 0:
+        raise ConflictError(
+            f"Cannot delete buyer '{buyer.display_name}': has {sales_count} sale(s), "
+            f"{offers_count} offer(s), and {runs_count} run(s). Deactivate the buyer instead "
+            "to preserve financial and audit history."
+        )
+
+    session.query(BuyerMarker).filter(BuyerMarker.buyer_id == buyer.id).delete()
+    session.query(BuyerCountryPrice).filter(BuyerCountryPrice.buyer_id == buyer.id).delete()
+    session.query(BuyerBalanceRow).filter(BuyerBalanceRow.buyer_id == buyer.id).delete()
+    session.query(BuyerChannel).filter(BuyerChannel.buyer_id == buyer.id).delete()
+    session.query(BuyerMessage).filter(BuyerMessage.buyer_id == buyer.id).delete()
+    session.query(CountryCapacity).filter(CountryCapacity.buyer_id == buyer.id).delete()
+
+    audit.record(
+        session,
+        action="buyer.deleted",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=buyer.id,
+        before={"key": key, "display_name": buyer.display_name},
+    )
+
+    session.delete(buyer)
+    session.flush()
+
+
+def check_buyer_health(session: Session, key: str) -> dict[str, Any]:
+    """Inspect runtime connectivity, pinned peer state, and message activity for a buyer."""
+    buyer = get_buyer(session, key)
+
+    reachable_accounts: list[str] = []
+    if buyer.peer_id:
+        reachable_accounts = list(
+            session.scalars(
+                select(SellerAccount.phone)
+                .join(AccountConversation, AccountConversation.seller_account_id == SellerAccount.id)
+                .where(
+                    AccountConversation.external_conversation_id == buyer.peer_id,
+                    SellerAccount.active.is_(True),
+                    SellerAccount.authorized.is_(True),
+                )
+                .distinct()
+            ).all()
+        )
+
+    last_message_at = session.scalar(
+        select(func.max(BuyerMessage.sent_at)).where(BuyerMessage.buyer_id == buyer.id)
+    )
+    last_price_update_at = session.scalar(
+        select(func.max(BuyerCountryPrice.observed_at)).where(BuyerCountryPrice.buyer_id == buyer.id)
+    )
+
+    peer_pinned = buyer.peer_id is not None
+    connected = len(reachable_accounts) > 0
+
+    if not peer_pinned:
+        status = "unpinned"
+        message = "Buyer peer_id is not pinned. Messages cannot be sent until peer is pinned."
+    elif not connected:
+        status = "unreachable"
+        message = (
+            f"No active seller accounts currently have an open chat with {buyer.bot_handle} "
+            f"(Peer ID: {buyer.peer_id})."
+        )
+    else:
+        status = "healthy"
+        message = f"Connected and reachable via {len(reachable_accounts)} active seller account(s)."
+
+    return {
+        "key": buyer.key,
+        "display_name": buyer.display_name,
+        "bot_handle": buyer.bot_handle,
+        "peer_id": buyer.peer_id,
+        "peer_pinned": peer_pinned,
+        "peer_pinned_at": buyer.peer_pinned_at,
+        "connected": connected,
+        "reachable_accounts_count": len(reachable_accounts),
+        "reachable_accounts": reachable_accounts,
+        "last_message_at": last_message_at,
+        "last_price_update_at": last_price_update_at,
+        "status": status,
+        "message": message,
+    }
+

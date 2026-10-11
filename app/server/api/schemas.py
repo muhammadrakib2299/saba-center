@@ -1964,23 +1964,68 @@ class BuyerCountryOut(BaseModel):
     since: Utc | None
 
 
+class BuyerCreate(BaseModel):
+    key: str = Field(min_length=2, max_length=40, pattern=r"^[a-zA-Z0-9_-]+$")
+    display_name: str = Field(min_length=2, max_length=120)
+    bot_handle: str = Field(min_length=2, max_length=80)
+    short_name: str | None = Field(default=None, max_length=40)
+    transport: str = Field(default="bot_chat", pattern=r"^(bot_chat|mini_app)$")
+    template_key: str | None = Field(default=None, max_length=40)
+    commands: dict[str, str] = Field(default_factory=dict)
+    dialogue: list[dict[str, Any]] | None = None
+    requires_sign_out: bool = False
+    requires_2fa_password: bool = False
+    supports_automated_settlement: bool = False
+    live_runs_enabled: bool = False
+    active: bool = True
+    verification_seconds: int | None = Field(default=None, ge=0)
+    notes: str = Field(default="", max_length=8000)
+    channel: str = Field(default="", max_length=120)
+    channel_title: str = Field(default="", max_length=120)
+    channel_peer_id: int | None = None
+    channel_handle: str = Field(default="", max_length=80)
+
+
 class BuyerPatch(BaseModel):
     """What the operator may change about a buyer without editing SQLite by hand."""
 
+    display_name: str | None = Field(default=None, max_length=120)
+    bot_handle: str | None = Field(default=None, max_length=80)
     active: bool | None = None
     live_runs_enabled: bool | None = None
-    """Earned by a reviewed dry run (**C1**). There was no way to set it at all, so the
-    whole automated path was gated behind a switch with no handle."""
     supports_automated_settlement: bool | None = None
-    """The other half of the same pair (**D53**), and it had the same fault for longer: no
-    field here, no route, and a read-only tag on the Buyers page. A mini-app buyer seeded
-    manual-settlement under **D20** could therefore never be switched over after §272 made
-    its hand-over real — the operator turned live runs on and found nothing else to turn."""
     requires_sign_out: bool | None = None
+    requires_2fa_password: bool | None = None
     short_name: str | None = Field(default=None, max_length=40)
-    """The name for a column too narrow for `display_name`. Empty clears it, and a cleared
-    short name means *use the display name* rather than *show nothing*."""
+    verification_seconds: int | None = Field(default=None, ge=0)
+    commands: dict[str, str] | None = None
     notes: str | None = Field(default=None, max_length=8000)
+
+
+class BuyerHealthCheckOut(BaseModel):
+    key: str
+    display_name: str
+    bot_handle: str
+    peer_id: int | None = None
+    peer_pinned: bool
+    peer_pinned_at: Utc | None = None
+    connected: bool
+    reachable_accounts_count: int = 0
+    reachable_accounts: list[str] = Field(default_factory=list)
+    last_message_at: Utc | None = None
+    last_price_update_at: Utc | None = None
+    status: str
+    message: str
+
+
+class BuyerTemplateOut(BaseModel):
+    key: str
+    name: str
+    description: str
+    transport: str
+    commands: dict[str, str]
+    requires_sign_out: bool
+    verification_seconds: int | None = None
 
 
 class RunOut(BaseModel):

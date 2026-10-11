@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -26,10 +28,13 @@ from ..schemas import (
     BuyerBookOut,
     BuyerChannelOut,
     BuyerCountryOut,
+    BuyerCreate,
+    BuyerHealthCheckOut,
     BuyerOut,
     BuyerPatch,
     BuyerSalesByAccountOut,
     BuyerSourceOut,
+    BuyerTemplateOut,
     CountryCloseRequest,
     PinPeerRequest,
     ReconcileRequest,
@@ -356,6 +361,31 @@ def list_buyers(
     ]
 
 
+@router.get("/templates", response_model=list[BuyerTemplateOut])
+def list_templates(
+    _: str = Depends(require_operator),
+) -> list[BuyerTemplateOut]:
+    """List available pre-configured integration templates for adding buyers."""
+    return [BuyerTemplateOut.model_validate(t) for t in buyers_service.get_buyer_templates()]
+
+
+@router.post(
+    "",
+    response_model=BuyerOut,
+    status_code=201,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
+def create_buyer(
+    payload: BuyerCreate,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> BuyerOut:
+    """Create a new buyer profile from guided template or custom parameters."""
+    buyer = buyers_service.create_buyer(session, payload.model_dump(), actor=actor)
+    session.flush()
+    return _to_out(session, buyer)
+
+
 @router.get("/{key}", response_model=BuyerOut)
 def get_buyer(
     key: str,
@@ -363,6 +393,31 @@ def get_buyer(
     _: str = Depends(require_operator),
 ) -> BuyerOut:
     return _to_out(session, buyers_service.get_buyer(session, key))
+
+
+@router.get("/{key}/health", response_model=BuyerHealthCheckOut)
+def get_buyer_health(
+    key: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> BuyerHealthCheckOut:
+    """Inspect Telegram connectivity and message freshness for a buyer."""
+    health = buyers_service.check_buyer_health(session, key)
+    return BuyerHealthCheckOut.model_validate(health)
+
+
+@router.delete(
+    "/{key}",
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
+def delete_buyer(
+    key: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict[str, Any]:
+    """Delete a buyer configuration if they have no associated sales, offers, or runs."""
+    buyers_service.delete_buyer(session, key, actor=actor)
+    return {"ok": True, "deleted": key}
 
 
 @router.patch(
@@ -393,10 +448,23 @@ def patch_buyer(
     unattended, not about the rules a dry run read.
     """
     buyer = buyers_service.get_buyer(session, key)
+    if payload.display_name is not None:
+        buyer.display_name = payload.display_name.strip()
+    if payload.bot_handle is not None:
+        handle = payload.bot_handle.strip()
+        if handle and not handle.startswith("@"):
+            handle = f"@{handle}"
+        buyer.bot_handle = handle
     if payload.active is not None:
         buyer.active = payload.active
     if payload.requires_sign_out is not None:
         buyer.requires_sign_out = payload.requires_sign_out
+    if payload.requires_2fa_password is not None:
+        buyer.requires_2fa_password = payload.requires_2fa_password
+    if payload.verification_seconds is not None:
+        buyer.verification_seconds = payload.verification_seconds
+    if payload.commands is not None:
+        buyer.commands = payload.commands
     if payload.short_name is not None:
         # Blank clears it, and a cleared short name falls back to the display name rather than
         # leaving the Inventory cell empty — so this can be emptied without breaking a column.

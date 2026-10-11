@@ -23070,5 +23070,43 @@ Execute a deep UI/UX audit and professional visual refinement across the entire 
 * **Backend Lint**: `ruff check` passed with zero errors.
 * **Backend Tests**: `pytest tests/test_archive_cleanup.py -v` passed 5/5 tests (100%).
 
+---
+
+## 2026-10-11 · Buyers Page Redesign & Guided Add-Buyer Workflow
+
+### 1. Goal
+Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving raw regex rules, regex testing, deep-link explanations, and the running "Read the restMarkers" label into a dedicated collapsible Technical Details drawer), implement a guided multi-step "+ Add Buyer" wizard with pre-configured protocol templates and direct bot presets (`@TgCheetahAPI_bot`, `@ELITETGBOT`, `@SuperReceiverBot`), add live connection diagnostics (health check), and enforce ledger protection on buyer deletion.
+
+### 2. Implementation
+* **Backend Services & API**:
+  * Added `BuyerTemplateOut`, `BuyerCreate`, and `BuyerHealthCheckOut` schemas in [schemas.py](file:///d:/Saba%20Center/SB%20Projects/Saba%20Master%20TG-Sell/TG_Sell_Automation/app/server/api/schemas.py).
+  * Expanded `BuyerPatch` to accept `display_name`, `bot_handle`, `short_name`, `requires_2fa_password`, `verification_seconds`, and `commands`.
+  * Implemented `BUYER_TEMPLATES` dictionary (`tglion`, `tg_get2`, `botstar`, `mini_app`, `custom`) and `get_buyer_templates()` in [buyers.py](file:///d:/Saba%20Center/SB%20Projects/Saba%20Master%20TG-Sell/TG_Sell_Automation/app/server/services/buyers.py).
+  * Implemented `create_buyer()` with safety invariants: creates buyer with `live_runs_enabled=False` and `supports_automated_settlement=False`, verifies handle and key uniqueness, derives `expects_otp`, installs template default markers, and logs audit record.
+  * Implemented `delete_buyer()` with ledger safety: checks for associated `Sale`, `Offer`, or `SellRun` records and raises `ConflictError` advising deactivation if financial history exists. Cleans up markers, prices, balances, and channels if safe.
+  * Implemented `check_buyer_health()` inspecting MTProto peer pinning, reachable authorized seller account routes, and message/price update freshness.
+  * Added REST endpoints `GET /buyers/templates`, `POST /buyers`, `DELETE /buyers/{key}`, and `GET /buyers/{key}/health` in [routes/buyers.py](file:///d:/Saba%20Center/SB%20Projects/Saba%20Master%20TG-Sell/TG_Sell_Automation/app/server/api/routes/buyers.py).
+* **Frontend Web Client & UI**:
+  * Added TypeScript interfaces and API methods `buyerTemplates()`, `createBuyer()`, `deleteBuyer()`, `checkBuyerHealth()` in [client.ts](file:///d:/Saba%20Center/SB%20Projects/Saba%20Master%20TG-Sell/TG_Sell_Automation/app/web/src/api/client.ts).
+  * Redesigned [BuyersPage.tsx](file:///d:/Saba%20Center/SB%20Projects/Saba%20Master%20TG-Sell/TG_Sell_Automation/app/web/src/features/buyers/BuyersPage.tsx):
+    * Top 4-metric statistics summary grid (Active Buyers, Live Runs Enabled, Auto-Settlement Active, Peer-Pinned Buyers).
+    * Executive Buyer Profile Cards with clear visual separation between connection status, live switches (`live_runs_enabled`, `supports_automated_settlement`), 4-metric performance figures, capability pills, and action toolbar.
+    * 4-step guided `AddBuyerModal` wizard with quick presets for `@TgCheetahAPI_bot`, `@ELITETGBOT`, and `@SuperReceiverBot`.
+    * `HealthCheckModal` real-time connection diagnostic drawer.
+    * `EditBuyerModal` configuration dialog.
+    * `DeleteBuyerDialog` financial ledger guard dialog with deactivation fallback for traded buyers.
+    * `BuyerDetailsDrawer` isolating technical notes, dialogue commands, and accounting breakdown.
+    * `MarkerPanel` safe regex marker tester preserved cleanly.
+    * Full Dark and Light theme fidelity using design system tokens and IBM Plex typography.
+
+### 3. Verification & Test Gates
+* **Automated Backend Tests (`tests/test_buyers_guided.py`)**:
+  * 5 tests passing 100%: template discovery, template instantiation, presets for `@TgCheetahAPI_bot`, `@ELITETGBOT`, `@SuperReceiverBot`, ledger deletion safety, and health diagnostics.
+  * Pytest suite: 10 passed in 23.74s (`tests/test_archive_cleanup.py` + `tests/test_buyers_guided.py`).
+* **Backend Lint**: `ruff check app/server tests/` passed cleanly (0 errors).
+* **Frontend Build**: `tsc -b && vite build` built cleanly in 9.20s with zero errors.
+* **Frontend Unit Tests**: `npm test` passed 16/16 tests (100%).
+
+
 
 

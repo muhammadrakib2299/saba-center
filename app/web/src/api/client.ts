@@ -488,6 +488,18 @@ export const api = {
 
   // --- buyers, prices, selling ---------------------------------------------
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
+  buyerTemplates: () => request<BuyerTemplate[]>("/buyers/templates"),
+  createBuyer: (body: BuyerCreateInput) =>
+    request<BuyerSummary>("/buyers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteBuyer: (buyer: string) =>
+    request<{ ok: boolean; deleted: string }>(`/buyers/${buyer}`, {
+      method: "DELETE",
+    }),
+  checkBuyerHealth: (buyer: string) =>
+    request<BuyerHealthCheck>(`/buyers/${buyer}/health`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
   priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
   /** The alerts a notice stood for, acknowledged when the notice is marked read (§259). One
@@ -745,6 +757,8 @@ export const api = {
   patchBuyer: (
     buyer: string,
     body: Partial<{
+      display_name: string;
+      bot_handle: string;
       active: boolean;
       live_runs_enabled: boolean;
       /** The second gate a live run answers to (**D53**). It had no handle anywhere in the
@@ -753,6 +767,9 @@ export const api = {
       /** Blank clears it, and a cleared short name falls back to the display name. */
       short_name: string;
       requires_sign_out: boolean;
+      requires_2fa_password: boolean;
+      verification_seconds: number | null;
+      commands: Record<string, string>;
       notes: string;
     }>,
   ) => request<BuyerSummary>(`/buyers/${buyer}`, { method: "PATCH", body: JSON.stringify(body) }),
@@ -1972,6 +1989,52 @@ export type QuarantineItem = {
 };
 
 // --- P2-P4 types -------------------------------------------------------------
+
+export type BuyerTemplate = {
+  key: string;
+  name: string;
+  description: string;
+  transport: string;
+  commands: Record<string, string>;
+  requires_sign_out: boolean;
+  verification_seconds: number | null;
+};
+
+export type BuyerCreateInput = {
+  key: string;
+  display_name: string;
+  bot_handle: string;
+  short_name?: string | null;
+  transport?: "bot_chat" | "mini_app";
+  template_key?: string | null;
+  commands?: Record<string, string>;
+  dialogue?: Array<Record<string, unknown>> | null;
+  requires_sign_out?: boolean;
+  requires_2fa_password?: boolean;
+  verification_seconds?: number | null;
+  notes?: string;
+  channel?: string;
+  channel_title?: string;
+  channel_peer_id?: number | null;
+  channel_handle?: string;
+  active?: boolean;
+};
+
+export type BuyerHealthCheck = {
+  key: string;
+  display_name: string;
+  bot_handle: string;
+  peer_id: number | null;
+  peer_pinned: boolean;
+  peer_pinned_at: string | null;
+  connected: boolean;
+  reachable_accounts_count: number;
+  reachable_accounts: string[];
+  last_message_at: string | null;
+  last_price_update_at: string | null;
+  status: "healthy" | "unpinned" | "unreachable";
+  message: string;
+};
 
 export type BuyerSummary = {
   key: string;

@@ -152,7 +152,7 @@ export function ActionRow({
           Sign others out
         </Button>
       )}
-      {gap && !resetQueued && !sold && (
+      {(gap || walled) && !resetQueued && !sold && (
         <Button
           size="sm"
           onClick={onResetPassword}
@@ -160,22 +160,21 @@ export function ActionRow({
           disabled={!!refused}
           title={
             refused ??
-            "Telegram removes the password seven days after it is asked; the account waits and comes back on its own. The hourly sweep asks for this by itself; this is sooner."
+            "Telegram initiates a 7-day cooldown before clearing the cloud password. The hourly sweep verifies and clears it upon completion."
           }
         >
-          <Icon.Lock size={12} {...ICON} />
-          Reset the cloud password
+          <Icon.Refresh size={12} {...ICON} />
+          7-Day 2FA Reset
         </Button>
       )}
-      {walled && !sold && (
-        <Tooltip focusable tip="The registrator saved this session at the cloud-password wall and never signed in. A reset is a request a signed-in session makes, so there is nothing here to make it with.">
-          <span
-            className="inline-flex items-center gap-1 rounded-[6px] border border-line px-1.5 py-1 text-xs text-faint"
-          >
-            <Icon.Lock size={12} {...ICON} />
-            Password wall — no reset possible
-          </span>
-        </Tooltip>
+      {resetQueued && !sold && (
+        <span
+          className="inline-flex items-center gap-1 rounded-[6px] border border-warn-line bg-warn-soft px-2 py-1 text-xs font-medium text-warn"
+          title="7-day Telegram cloud password cooldown is in progress"
+        >
+          <Icon.Clock size={12} {...ICON} />
+          7-Day Reset In Progress
+        </span>
       )}
       <Button
         size="sm"

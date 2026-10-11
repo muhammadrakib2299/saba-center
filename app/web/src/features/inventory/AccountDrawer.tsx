@@ -56,7 +56,6 @@ import {
   Pill,
   RelativeTime,
   SkeletonText,
-  Tabs,
   cx,
   dayLabel,
   money,
@@ -83,7 +82,7 @@ import { Tooltip } from "../../components/tooltip";
  *  to it? **Session**: the credential — what we present to Telegram and what the two files
  *  say. **Sidecar**: the registrator's own file and where the number came from. **Actions**:
  *  the four things you can do to it. */
-type DrawerTab = "all" | "overview" | "session" | "sidecar" | "chats" | "activity";
+type DrawerTab = "overview" | "session" | "sidecar" | "chats" | "activity";
 
 export function AccountDrawer({
   phone,
@@ -98,9 +97,10 @@ export function AccountDrawer({
   const toast = useToast();
   const account = useQuery({ queryKey: ["account", phone], queryFn: () => api.account(phone) });
   const data = account.data;
-  /* Which tab. Defaults to "all" so every section is viewable directly without mandatory tab clicking,
-     with tabs acting as quick filters when isolation is desired. */
-  const [tab, setTab] = useState<DrawerTab>("all");
+  /* View mode: "all" displays all sections continuously with smooth jump navigation,
+     "tabbed" isolates to a single active section tab. */
+  const [viewMode, setViewMode] = useState<"all" | "tabbed">("all");
+  const [activeTab, setActiveTab] = useState<DrawerTab>("overview");
   /* One reader for the action row's button and the panel under it (§238). Nothing dials
      until `request` is pressed, so holding it here for every tab costs nothing. */
   const reader = useLoginCode(phone);
@@ -276,31 +276,68 @@ export function AccountDrawer({
 
       {data && (
         <>
-          {/* The strip sticks to the top of the scrolling body, so switching tabs never means
-              scrolling back up to find them. */}
-          <div className="sticky top-0 z-10 border-b border-line bg-surface px-2 pt-1">
-            <Tabs
-              tabs={[
-                { value: "all", label: "All Details", icon: <Icon.Layers size={12} {...ICON} /> },
-                { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
-                { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
-                { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
-                {
-                  value: "chats",
-                  label: "Chats",
-                  icon: <Icon.MessageSquare size={12} {...ICON} />,
-                },
-                {
-                  value: "activity",
-                  label: "Activity",
-                  icon: <Icon.Clock size={12} {...ICON} />,
-                  count: data.events.length,
-                },
-              ]}
-              value={tab}
-              onChange={setTab}
-            />
+          {/* Sticky Navigation Bar */}
+          <div className="sticky top-0 z-10 border-b border-line bg-surface/95 px-3 py-1.5 backdrop-blur-sm flex items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-1 overflow-x-auto text-xs">
+              {(
+                [
+                  { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
+                  { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
+                  { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
+                  { value: "chats", label: "Chats", icon: <Icon.MessageSquare size={12} {...ICON} /> },
+                  {
+                    value: "activity",
+                    label: "Activity",
+                    icon: <Icon.Clock size={12} {...ICON} />,
+                    count: data.events.length,
+                  },
+                ] as { value: DrawerTab; label: string; icon: React.ReactNode; count?: number }[]
+              ).map((item) => {
+                const isSelected = activeTab === item.value;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.value);
+                      if (viewMode === "all") {
+                        document.getElementById(`section-${item.value}`)?.scrollIntoView({ behavior: "smooth" });
+                      }
+                    }}
+                    className={cx(
+                      "flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium transition-colors shrink-0",
+                      isSelected
+                        ? "bg-accent/10 text-accent font-semibold"
+                        : "text-muted hover:text-ink hover:bg-sunken",
+                    )}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                    {item.count !== undefined && (
+                      <span className="ml-0.5 rounded-full bg-sunken px-1.5 py-0.2 text-2xs text-muted">
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setViewMode((m) => (m === "all" ? "tabbed" : "all"))}
+              className="flex items-center gap-1 shrink-0 rounded-[6px] border border-line bg-surface px-2.5 py-1 text-2xs font-medium text-muted hover:text-ink hover:bg-sunken transition-colors shadow-2xs"
+              title={viewMode === "all" ? "Switch to single tab mode" : "Switch to continuous scroll showing all sections"}
+            >
+              <Icon.Layers size={11} {...ICON} />
+              <span>{viewMode === "all" ? "All in One" : "Single Tab"}</span>
+            </button>
           </div>
+          {viewMode === "all" && (
+            <div className="flex items-center gap-1.5 border-b border-line/60 bg-sunken/40 px-3 py-1 text-2xs font-medium text-muted">
+              <span className="text-faint uppercase tracking-wider shrink-0 text-3xs">Continuous Scroll:</span>
+              <span className="truncate text-faint">Viewing complete profile. Click tabs above to jump directly to any section.</span>
+            </div>
+          )}
         <div className="space-y-5 p-4">
           {data.held_reason && (
             <Callout tone="warn" compact>
@@ -387,202 +424,195 @@ export function AccountDrawer({
             </div>
           )}
 
-          {(tab === "all" || tab === "overview") && (
-            <>
-          <ReadinessSection phone={phone} />
+          {(viewMode === "all" || activeTab === "overview") && (
+            <div id="section-overview" className="space-y-5">
+              <ReadinessSection phone={phone} />
 
-          {/* The acts, on the tab the drawer opens to (§238). */}
-          <ActionRow
-            account={data}
-            phone={phone}
-            reader={reader}
-            onEndSessions={() => endSessions.mutate()}
-            endingSessions={endSessions.isPending}
-            onResetPassword={() => resetPassword.mutate()}
-            resettingPassword={resetPassword.isPending}
-            onSaved={invalidateAccount}
-          />
-          <LoginCodePanel reader={reader} />
-
-          {sale && (
-            <Section title="Sale" icon={<Icon.Sales size={13} {...ICON} />}>
-              <Row label="Buyer">{soldTo ?? "—"}</Row>
-              <Row label="Quoted">
-                {data.sold_quoted_cents !== null ? (
-                  <span className="font-mono tabular-nums">{money(data.sold_quoted_cents)}</span>
-                ) : (
-                  "—"
-                )}
-              </Row>
-              <Row label="Paid">
-                {data.sold_unpriced ? (
-                  <Tooltip tip="The buyer confirmed without stating an amount. It is not zero — it is unknown." focusable>
-                    <span>
-                      not stated
-                    </span>
-                  </Tooltip>
-                ) : (
-                  <span className="font-mono tabular-nums">{money(data.sold_price_cents ?? 0)}</span>
-                )}
-              </Row>
-              <Row label="Verified">
-                <span className="inline-flex flex-wrap items-center gap-2">
-                  <VerifiedPill sale={sale} size="sm" />
-                  <Window sale={sale} />
-                </span>
-              </Row>
-              <Row label="Source">
-                <SourceCell source={data.sold_source} />
-              </Row>
-              <Row label="Sold">
-                <WhenCell value={data.sold_at as string} />
-              </Row>
-              <Row label="Session">
-                {data.sold_signed_out
-                  ? "signed out — the session file is gone"
-                  : "still signed in — the sale is not finished"}
-              </Row>
-            </Section>
-          )}
-
-          {/* Facts Section */}
-          <Section title="Facts" icon={<Icon.Verify size={13} {...ICON} />}>
-            <ExitRow account={data} phone={phone} Row={Row} onSaved={invalidateAccount} />
-            <DevicesRow account={data} Row={Row} />
-            <Row label="2FA">
-              {data.waiting_kind === "twofa_reset" ? (
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-warn">
-                    reset requested · completes{" "}
-                    {data.waiting_until
-                      ? `${dayLabel(data.waiting_until)} ${timeLabel(data.waiting_until)}`
-                      : "in 7 days"}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-sm text-muted hover:text-ink hover:underline disabled:opacity-60"
-                    onClick={() => cancelReset.mutate()}
-                    disabled={cancelReset.isPending}
-                  >
-                    cancel the reset
-                  </button>
-                </span>
-              ) : data.twofa_present ? (
-                data.twofa_password_stored ? (
-                  "set · password stored"
-                ) : (
-                  <span className="text-warn">
-                    set · no password stored — 7-day reset available above
-                  </span>
-                )
-              ) : data.twofa_wall ? (
-                <span className="text-warn">
-                  saved at cloud-password wall · 7-day reset available
-                </span>
-              ) : (
-                "not set"
-              )}
-            </Row>
-            {data.twofa_present && (
-              <SecretRow
-                label="Password"
+              {/* The acts, on the tab the drawer opens to (§238). */}
+              <ActionRow
+                account={data}
                 phone={phone}
-                field="twofa_password"
-                present={data.twofa_password_stored}
+                reader={reader}
+                onEndSessions={() => endSessions.mutate()}
+                endingSessions={endSessions.isPending}
+                onResetPassword={() => resetPassword.mutate()}
+                resettingPassword={resetPassword.isPending}
+                onSaved={invalidateAccount}
               />
-            )}
-            <Row label="Last proved">
-              <RelativeTime value={data.last_verified_at} />
-              {data.verify_result && <span className="ml-2 text-muted">{data.verify_result}</span>}
-              {data.is_stale && data.last_verified_at && <span className="ml-2 text-warn">stale</span>}
-            </Row>
-          </Section>
+              <LoginCodePanel reader={reader} />
 
-          <PendingFromSidecar phone={phone} />
-          <NoteSection phone={phone} note={data.notes ?? null} />
-            </>
-          )}
+              {sale && (
+                <Section title="Sale" icon={<Icon.Sales size={13} {...ICON} />}>
+                  <Row label="Buyer">{soldTo ?? "—"}</Row>
+                  <Row label="Quoted">
+                    {data.sold_quoted_cents !== null ? (
+                      <span className="font-mono tabular-nums">{money(data.sold_quoted_cents)}</span>
+                    ) : (
+                      "—"
+                    )}
+                  </Row>
+                  <Row label="Paid">
+                    {data.sold_unpriced ? (
+                      <Tooltip tip="The buyer confirmed without stating an amount. It is not zero — it is unknown." focusable>
+                        <span>
+                          not stated
+                        </span>
+                      </Tooltip>
+                    ) : (
+                      <span className="font-mono tabular-nums">{money(data.sold_price_cents ?? 0)}</span>
+                    )}
+                  </Row>
+                  <Row label="Verified">
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <VerifiedPill sale={sale} size="sm" />
+                      <Window sale={sale} />
+                    </span>
+                  </Row>
+                  <Row label="Source">
+                    <SourceCell source={data.sold_source} />
+                  </Row>
+                  <Row label="Sold">
+                    <WhenCell value={data.sold_at as string} />
+                  </Row>
+                  <Row label="Session">
+                    {data.sold_signed_out
+                      ? "signed out — the session file is gone"
+                      : "still signed in — the sale is not finished"}
+                  </Row>
+                </Section>
+              )}
 
-          {(tab === "all" || tab === "sidecar") && (
-            <>
-          <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
-            <Row label="Imported">
-              <RelativeTime value={data.imported_at} />
-              {data.import_id && <span className="ml-2 text-faint">#{data.import_id}</span>}
-            </Row>
-            <Row label="Registered">
-              <RelativeTime value={data.register_time} />
-            </Row>
-            <Row label="Provider">{data.reg_provider ?? "—"}</Row>
-            <Row label="Outcome">{data.reg_outcome ?? "—"}</Row>
-            <Row label="Country source">
-              {data.country_source}
-              {data.sidecar_country && <span className="ml-2 text-faint">sidecar said “{data.sidecar_country}”</span>}
-            </Row>
-            <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
-          </Section>
-          <FilesSection phone={phone} only="sidecar" />
-            </>
-          )}
-
-          {(tab === "all" || tab === "chats") && <ConversationScanSection phone={phone} account={data} />}
-
-          {(tab === "all" || tab === "session") && (
-          <>
-          <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
-            <Row label="api_id">{data.api_id ?? "—"}</Row>
-            <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
-            {[
-              ...FINGERPRINT_ORDER.filter((key) => key in data.device_fingerprint),
-              ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
-            ].map((key) => (
-              <Row key={key} label={key}>
-                <span className="font-mono text-sm">
-                  {formatFingerprint(data.device_fingerprint[key])}
-                </span>
-                {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key]) && (
-                  <span className="ml-2 text-xs text-faint">
-                    {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key])}
-                  </span>
+              {/* Facts Section */}
+              <Section title="Facts" icon={<Icon.Verify size={13} {...ICON} />}>
+                <ExitRow account={data} phone={phone} Row={Row} onSaved={invalidateAccount} />
+                <DevicesRow account={data} Row={Row} />
+                <Row label="2FA">
+                  {data.waiting_kind === "twofa_reset" ? (
+                    <span className="text-warn font-medium">
+                      Reset requested · 7-day cooldown in progress
+                    </span>
+                  ) : data.twofa_present ? (
+                    data.twofa_password_stored ? (
+                      "set · password stored"
+                    ) : (
+                      <span className="text-warn">
+                        set · no password stored — 7-day reset available above
+                      </span>
+                    )
+                  ) : data.twofa_wall ? (
+                    <span className="text-warn">
+                      saved at cloud-password wall · 7-day reset available above
+                    </span>
+                  ) : (
+                    "not set"
+                  )}
+                </Row>
+                {data.twofa_present && (
+                  <SecretRow
+                    label="Password"
+                    phone={phone}
+                    field="twofa_password"
+                    present={data.twofa_password_stored}
+                  />
                 )}
-              </Row>
-            ))}
-            {Object.keys(data.device_fingerprint).length === 0 && (
-              <p className="py-2 text-base text-faint">No fingerprint was recorded with this account.</p>
-            )}
-          </Section>
-          <FilesSection phone={phone} only="session" />
-          </>
+                <Row label="Last proved">
+                  <RelativeTime value={data.last_verified_at} />
+                  {data.verify_result && <span className="ml-2 text-muted">{data.verify_result}</span>}
+                  {data.is_stale && data.last_verified_at && <span className="ml-2 text-warn">stale</span>}
+                </Row>
+              </Section>
+
+              <NoteSection phone={phone} note={data.notes ?? null} />
+            </div>
           )}
 
-          {(tab === "all" || tab === "activity") && (
-          <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
-            {data.events.length === 0 ? (
-              <p className="py-2 text-base text-faint">No events yet.</p>
-            ) : (
-              <ol className="space-y-0">
-                {data.events.map((event, index) => (
-                  <li
-                    key={index}
-                    className="flex items-baseline gap-3 border-b border-line py-1.5 text-base last:border-0"
-                  >
-                    <span className="w-[76px] shrink-0 text-xs text-faint">
-                      <RelativeTime value={event.at} />
+          {(viewMode === "all" || activeTab === "sidecar") && (
+            <div id="section-sidecar" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+              <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
+                <Row label="Imported">
+                  <RelativeTime value={data.imported_at} />
+                  {data.import_id && <span className="ml-2 text-faint">#{data.import_id}</span>}
+                </Row>
+                <Row label="Registered">
+                  <RelativeTime value={data.register_time} />
+                </Row>
+                <Row label="Provider">{data.reg_provider ?? "—"}</Row>
+                <Row label="Outcome">{data.reg_outcome ?? "—"}</Row>
+                <Row label="Country source">
+                  {data.country_source}
+                  {data.sidecar_country && <span className="ml-2 text-faint">sidecar said “{data.sidecar_country}”</span>}
+                </Row>
+                <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
+              </Section>
+              <PendingFromSidecar phone={phone} />
+              <FilesSection phone={phone} only="sidecar" />
+            </div>
+          )}
+
+          {(viewMode === "all" || activeTab === "chats") && (
+            <div id="section-chats" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+              <ConversationScanSection phone={phone} account={data} />
+            </div>
+          )}
+
+          {(viewMode === "all" || activeTab === "session") && (
+            <div id="section-session" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+              <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
+                <Row label="api_id">{data.api_id ?? "—"}</Row>
+                <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
+                {[
+                  ...FINGERPRINT_ORDER.filter((key) => key in data.device_fingerprint),
+                  ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
+                ].map((key) => (
+                  <Row key={key} label={key}>
+                    <span className="font-mono text-sm">
+                      {formatFingerprint(data.device_fingerprint[key])}
                     </span>
-                    <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
-                    <span className="min-w-0 truncate text-muted">
-                      {event.from_state ? `${event.from_state} → ` : ""}
-                      {event.to_state ?? ""}
-                      {typeof event.detail?.reason === "string" && (
-                        <span className="ml-1.5 text-faint">— {event.detail.reason}</span>
-                      )}
-                    </span>
-                    <span className="ml-auto shrink-0 text-xs text-faint">{event.actor}</span>
-                  </li>
+                    {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key]) && (
+                      <span className="ml-2 text-xs text-faint">
+                        {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key])}
+                      </span>
+                    )}
+                  </Row>
                 ))}
-              </ol>
-            )}
-          </Section>
+                {Object.keys(data.device_fingerprint).length === 0 && (
+                  <p className="py-2 text-base text-faint">No fingerprint was recorded with this account.</p>
+                )}
+              </Section>
+              <FilesSection phone={phone} only="session" />
+            </div>
+          )}
+
+          {(viewMode === "all" || activeTab === "activity") && (
+            <div id="section-activity" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+              <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
+                {data.events.length === 0 ? (
+                  <p className="py-2 text-base text-faint">No events yet.</p>
+                ) : (
+                  <ol className="space-y-0">
+                    {data.events.map((event, index) => (
+                      <li
+                        key={index}
+                        className="flex items-baseline gap-3 border-b border-line py-1.5 text-base last:border-0"
+                      >
+                        <span className="w-[76px] shrink-0 text-xs text-faint">
+                          <RelativeTime value={event.at} />
+                        </span>
+                        <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
+                        <span className="min-w-0 truncate text-muted">
+                          {event.from_state ? `${event.from_state} → ` : ""}
+                          {event.to_state ?? ""}
+                          {typeof event.detail?.reason === "string" && (
+                            <span className="ml-1.5 text-faint">— {event.detail.reason}</span>
+                          )}
+                        </span>
+                        <span className="ml-auto shrink-0 text-xs text-faint">{event.actor}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </Section>
+            </div>
           )}
         </div>
         </>

@@ -444,8 +444,15 @@ Asked on the running app: explore all tab pages (`?availability=sellable`, `?two
   - Backend: Added `request_stop(..., emergency=True)` in `selling.py` and route `POST /sell/runs/{id}/emergency-stop`. Immediately breaks selling loop, stops state with reason `emergency_stopped`, aborts queued offers, and releases remaining accounts back to stock.
   - `SellSelection.tsx`: Expanded modal to `width="lg"`, added active run monitoring banner with emergency stop button, buyer status pills, 3-stat valuation widget cards (Total Accounts, Total Quoted Value, Average Rate), country distribution badges, and safety confirm guards.
   - `RunConsole.tsx`: Added emergency stop button, stop confirmation dialog, and emergency halted alert banner.
+- `[x]` **Side drawer deduplication & navigation refactor (`AccountDrawer.tsx`, `AccountActions.tsx`)**:
+  - Eliminated the confusing twin tabs "All Details" vs "Overview".
+  - Implemented responsive view modes: **All in One (Default)** showing all sections in continuous scroll with 1-click sticky anchor navigation (`Overview`, `Sidecar`, `Session`, `Chats`, `Activity`), and a **Single Tab** toggle for isolated inspection.
+  - Deduplicated 2FA countdown and cancel buttons between banner and Facts row.
+  - Replaced outdated "Password wall — no reset possible" blocker in `AccountActions.tsx` with active 7-Day 2FA Reset buttons and progress indicators.
+  - Removed duplicate `PendingFromSidecar` callout so it only renders authoritatively in the Sidecar & Provenance section.
 - `[x]` **Gates clean**:
-  - `npm.cmd run build` (`tsc -b && vite build`) passed with zero errors in 11.9s.
+  - `npm.cmd run build` (`tsc -b && vite build`) passed with zero errors in 16.7s.
   - `.venv\Scripts\python.exe -m ruff check app/server` passed with 0 errors.
   - Python server modules import cleanly. Verified live API endpoints with authenticated test client.
+
 

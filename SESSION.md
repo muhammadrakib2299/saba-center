@@ -22921,3 +22921,31 @@ connected through the new flow against the real gateway from here; the tests stu
 * **Frontend Build**: `npm.cmd run build` (`tsc -b && vite build`) passed with zero errors in 11.9s.
 * **Backend Checks**: `.venv\Scripts\python.exe -m ruff check app/server` passed with 0 errors. All services import cleanly.
 * **API Validation**: Queried `/api/v1/accounts` for `availability=sellable`, `twofa_waiting=true` (213 items), and `disposition=frozen` (16 items) using an authenticated API key; verified 200 responses and clean schemas.
+
+---
+
+## 281 · 2026-10-11 — Side drawer deduplication and navigation refactor
+
+**Asked**: Investigate why "All Details" and "Overview" felt identical in the side drawer. Reorganize and improve the drawer, eliminate duplicate information and twin tabs, and ensure all content remains directly accessible.
+
+### 1. Root Cause Analysis
+* In the previous iteration, `AccountDrawer` introduced an `"all"` tab alongside the existing `"overview"` tab.
+* In the component tree, `"all"` rendered Overview first, followed by Sidecar, Session, Chats, and Activity. `"overview"` rendered only Overview.
+* Because Overview occupies ~700px of height, clicking between "All Details" and "Overview" produced no visual change in the visible viewport.
+* On accounts with no chat scans or events (e.g. newly imported or 2FA wall accounts), the lower sections were collapsed or empty, making the two tabs 99% identical across the entire drawer.
+
+### 2. Architecture & Navigation Improvements
+* **Eliminated Twin Tabs**: Removed the redundant `"all"` vs `"overview"` distinction from the tab list.
+* **Responsive View Modes**:
+  * **All in One (Default)**: Displays all 5 sections in one continuous, cohesive document (`#section-overview`, `#section-sidecar`, `#section-session`, `#section-chats`, `#section-activity`).
+  * **Sticky Section Navigation**: The sticky header features 1-click smooth anchor jump buttons (`Overview`, `Sidecar`, `Session`, `Chats`, `Activity ({count})`) that immediately scroll to the target section.
+  * **View Mode Toggle**: Added a compact toggle (`All in One` vs `Single Tab`) allowing operators to isolate individual sections when preferred.
+* **Deduplication of Elements**:
+  * **2FA Status in Facts**: Removed duplicate countdown timestamps and duplicate cancel buttons from the Facts table; simplified to a clean indicator referencing the authoritative banner above.
+  * **ActionRow Wall Blocker**: Removed the outdated `Password wall — no reset possible` pill from `AccountActions.tsx`. Replaced with active 7-Day 2FA Reset buttons and progress pills.
+  * **Sidecar Callouts**: Removed the duplicate `PendingFromSidecar` callout from Overview so it only renders authoritatively in the Sidecar & Provenance section.
+
+### 3. Verification & Gates
+* Frontend build: `npm.cmd run build` (`tsc -b && vite build`) passed with 0 errors in 16.7s.
+* Backend checks: `.venv\Scripts\python.exe -m ruff check app/server` passed with 0 errors.
+

@@ -105,6 +105,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Phone,
   Pin,
   PinOff,
@@ -224,6 +225,7 @@ export {
   X,
   ClipboardCopy,
   Minus,
+  Pencil,
   SlidersHorizontal,
 };
 export const Refresh = RefreshCw;

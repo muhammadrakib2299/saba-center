@@ -82,7 +82,7 @@ import { Tooltip } from "../../components/tooltip";
  *  to it? **Session**: the credential — what we present to Telegram and what the two files
  *  say. **Sidecar**: the registrator's own file and where the number came from. **Actions**:
  *  the four things you can do to it. */
-type DrawerTab = "overview" | "session" | "sidecar" | "chats" | "activity";
+type DrawerTab = "overview" | "session" | "chats" | "activity" | "notes";
 
 export function AccountDrawer({
   phone,
@@ -97,6 +97,25 @@ export function AccountDrawer({
   const toast = useToast();
   const account = useQuery({ queryKey: ["account", phone], queryFn: () => api.account(phone) });
   const data = account.data;
+
+  const scanQuery = useQuery({
+    queryKey: ["conversation-scan", phone],
+    queryFn: async (): Promise<ConversationScan | null> => {
+      try {
+        return await api.conversationScan(phone);
+      } catch (error) {
+        if (error instanceof ApiError && error.problem.status === 404) return null;
+        throw error;
+      }
+    },
+    staleTime: 10000,
+  });
+
+  const chatsCount =
+    (scanQuery.data?.status === "completed" ? scanQuery.data.total_conversations : undefined) ??
+    data?.dialogs?.total ??
+    0;
+
   /* View mode: "all" displays all sections continuously with smooth jump navigation,
      "tabbed" isolates to a single active section tab. */
   const [viewMode, setViewMode] = useState<"all" | "tabbed">("all");
@@ -282,14 +301,24 @@ export function AccountDrawer({
               {(
                 [
                   { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
-                  { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
                   { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
-                  { value: "chats", label: "Chats", icon: <Icon.MessageSquare size={12} {...ICON} /> },
+                  {
+                    value: "chats",
+                    label: "Chats",
+                    icon: <Icon.MessageSquare size={12} {...ICON} />,
+                    count: chatsCount,
+                  },
                   {
                     value: "activity",
                     label: "Activity",
                     icon: <Icon.Clock size={12} {...ICON} />,
                     count: data.events.length,
+                  },
+                  {
+                    value: "notes",
+                    label: "Note",
+                    icon: <Icon.Guide size={12} {...ICON} />,
+                    count: data.notes ? 1 : undefined,
                   },
                 ] as { value: DrawerTab; label: string; icon: React.ReactNode; count?: number }[]
               ).map((item) => {
@@ -347,80 +376,77 @@ export function AccountDrawer({
 
           {/* Active 2FA 7-Day Reset Countdown Banner */}
           {data.waiting_kind === "twofa_reset" && (
-            <div className="rounded-[10px] border border-warn-line bg-warn-soft p-3.5 space-y-2 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold text-warn text-sm">
-                  <Icon.Clock size={16} {...ICON} />
-                  7-Day Telegram 2FA Reset In Progress
-                </span>
-                <Button
-                  size="sm"
-                  variant="default"
-                  onClick={() => cancelReset.mutate()}
-                  loading={cancelReset.isPending}
-                >
-                  Cancel Reset
-                </Button>
+            <div className="rounded-[8px] border border-warn-line bg-warn-soft px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Icon.Clock size={13} {...ICON} className="shrink-0 text-warn" />
+                <div className="flex flex-wrap items-baseline gap-1.5 min-w-0 text-xs">
+                  <span className="font-semibold text-warn">7-Day 2FA Reset In Progress:</span>
+                  <span className="text-2xs text-muted">
+                    Completes: <strong className="font-mono text-ink">{data.waiting_until ? `${dayLabel(data.waiting_until)} at ${timeLabel(data.waiting_until)}` : "in 7 days"}</strong>. Hourly sweep will wipe password.
+                  </span>
+                </div>
               </div>
-              <p className="text-xs text-ink/80 leading-relaxed">
-                Telegram enforces a mandatory 7-day cooldown before clearing the cloud password.
-                Completes on: <strong className="font-mono text-ink">{data.waiting_until ? `${dayLabel(data.waiting_until)} at ${timeLabel(data.waiting_until)}` : "in 7 days"}</strong>.
-              </p>
-              <p className="text-2xs text-muted">
-                Our hourly background sweep will automatically wipe the password and promote this account to Active Stock once the timer expires.
-              </p>
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => cancelReset.mutate()}
+                loading={cancelReset.isPending}
+                className="shrink-0 h-6 text-2xs px-2"
+              >
+                Cancel Reset
+              </Button>
             </div>
           )}
 
           {/* Frozen Account Recovery Banner */}
           {data.disposition === "frozen" && (
-            <div className="rounded-[10px] border border-info/40 bg-info/10 p-3.5 space-y-2 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold text-info text-sm">
-                  <Icon.Frozen size={16} {...ICON} className="shrink-0" />
-                  Frozen Disposition Flagged
-                </span>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => recoverFrozen.mutate()}
-                  loading={recoverFrozen.isPending}
-                >
-                  <Icon.Verify size={12} {...ICON} />
-                  Recover to Active Stock
-                </Button>
+            <div className="rounded-[8px] border border-info/40 bg-info/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Icon.Frozen size={13} {...ICON} className="shrink-0 text-info" />
+                <div className="flex flex-wrap items-baseline gap-1.5 min-w-0 text-xs">
+                  <span className="font-semibold text-info">Frozen Disposition Flagged:</span>
+                  <span className="text-2xs text-muted">
+                    Liveness: <strong className="font-mono text-ink">{data.liveness}</strong>. Recovery clears tag &amp; restores to Active Stock.
+                  </span>
+                </div>
               </div>
-              <p className="text-xs text-ink/80 leading-relaxed">
-                This account was flagged as frozen when sensitive registration methods were invoked on fresh login.
-                Current liveness: <strong className="font-mono text-ink">{data.liveness}</strong> ({data.verify_result ?? "alive"}).
-              </p>
-              <p className="text-2xs text-muted">
-                Recovery clears the frozen restriction and immediately runs account verification to promote alive sessions back into sellable Active Stock.
-              </p>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => recoverFrozen.mutate()}
+                loading={recoverFrozen.isPending}
+                className="shrink-0 h-6 text-2xs px-2"
+              >
+                <Icon.Verify size={10} {...ICON} />
+                Recover Stock
+              </Button>
             </div>
           )}
 
           {/* Locked 2FA / Password-Wall Start Reset Banner */}
           {data.waiting_kind !== "twofa_reset" && (data.twofa_wall || (data.twofa_present && !data.twofa_password_stored)) && (
-            <div className="rounded-[10px] border border-warn/40 bg-warn/10 p-3.5 space-y-2 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold text-warn text-sm">
-                  <Icon.Lock size={16} {...ICON} />
-                  Password-Wall / 2FA Locked
-                </span>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => resetPassword.mutate()}
-                  loading={resetPassword.isPending}
-                >
-                  <Icon.Refresh size={12} {...ICON} />
-                  Start 7-Day 2FA Reset
-                </Button>
+            <div className="rounded-[8px] border border-warn/35 bg-warn/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <Icon.Lock size={13} {...ICON} className="shrink-0 text-warn" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-warn text-xs">Password-Wall / 2FA Locked</span>
+                  </div>
+                  <p className="text-2xs text-muted truncate mt-0.5">
+                    This session is blocked at the 2FA cloud password wall. Initiating the 7-day Telegram reset workflow queues <code className="font-mono text-3xs bg-surface px-1 py-0.2 rounded border border-line/60">account.resetPassword</code> via MTProto.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-ink/80 leading-relaxed">
-                This session is blocked at the 2FA cloud password wall. Initiating the 7-day Telegram reset workflow queues <code className="font-mono text-2xs bg-surface px-1 py-0.5 rounded">account.resetPassword</code> via MTProto.
-              </p>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => resetPassword.mutate()}
+                loading={resetPassword.isPending}
+                className="shrink-0 h-6 text-2xs px-2"
+              >
+                <Icon.Refresh size={10} {...ICON} />
+                Start 7-Day 2FA Reset
+              </Button>
             </div>
           )}
 
@@ -521,31 +547,6 @@ export function AccountDrawer({
                   {data.is_stale && data.last_verified_at && <span className="ml-2 text-warn">stale</span>}
                 </Row>
               </Section>
-
-              <NoteSection phone={phone} note={data.notes ?? null} />
-            </div>
-          )}
-
-          {(viewMode === "all" || activeTab === "sidecar") && (
-            <div id="section-sidecar" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
-              <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
-                <Row label="Imported">
-                  <RelativeTime value={data.imported_at} />
-                  {data.import_id && <span className="ml-2 text-faint">#{data.import_id}</span>}
-                </Row>
-                <Row label="Registered">
-                  <RelativeTime value={data.register_time} />
-                </Row>
-                <Row label="Provider">{data.reg_provider ?? "—"}</Row>
-                <Row label="Outcome">{data.reg_outcome ?? "—"}</Row>
-                <Row label="Country source">
-                  {data.country_source}
-                  {data.sidecar_country && <span className="ml-2 text-faint">sidecar said “{data.sidecar_country}”</span>}
-                </Row>
-                <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
-              </Section>
-              <PendingFromSidecar phone={phone} />
-              <FilesSection phone={phone} only="sidecar" />
             </div>
           )}
 
@@ -579,7 +580,47 @@ export function AccountDrawer({
                   <p className="py-2 text-base text-faint">No fingerprint was recorded with this account.</p>
                 )}
               </Section>
+
+              {/* The session file itself: Session database & On disk */}
               <FilesSection phone={phone} only="session" />
+
+              {/* Where it came from: kept after "On disk" and before "Activity" */}
+              <div id="section-provenance" className="space-y-5 border-t border-line/60 pt-5">
+                <Section
+                  title="Where it came from"
+                  icon={<Icon.Upload size={13} {...ICON} />}
+                  hint="Original registration provider, import batch provenance, and sidecar metadata."
+                >
+                  <Row label="Imported">
+                    <div className="flex items-center gap-2">
+                      <RelativeTime value={data.imported_at} />
+                      {data.import_id && (
+                        <span className="font-mono text-2xs bg-sunken px-1.5 py-0.5 rounded border border-line text-muted">
+                          #{data.import_id}
+                        </span>
+                      )}
+                    </div>
+                  </Row>
+                  <Row label="Registered">
+                    <RelativeTime value={data.register_time} />
+                  </Row>
+                  <Row label="Provider">{data.reg_provider ?? "—"}</Row>
+                  <Row label="Outcome">{data.reg_outcome ?? "—"}</Row>
+                  <Row label="Country source">
+                    <div className="flex items-center gap-2">
+                      <span>{data.country_source}</span>
+                      {data.sidecar_country && (
+                        <span className="text-2xs text-faint bg-sunken/60 px-1.5 py-0.5 rounded border border-line">
+                          sidecar said “{data.sidecar_country}”
+                        </span>
+                      )}
+                    </div>
+                  </Row>
+                  <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
+                </Section>
+                <PendingFromSidecar phone={phone} />
+                <FilesSection phone={phone} only="sidecar" />
+              </div>
             </div>
           )}
 
@@ -612,6 +653,12 @@ export function AccountDrawer({
                   </ol>
                 )}
               </Section>
+            </div>
+          )}
+
+          {(viewMode === "all" || activeTab === "notes") && (
+            <div id="section-notes" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+              <NoteSection phone={phone} note={data.notes ?? null} />
             </div>
           )}
         </div>
@@ -1091,7 +1138,6 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
   const [draft, setDraft] = useState(note ?? "");
   const [editing, setEditing] = useState(false);
 
-  // A note changed elsewhere — the table's own cell, another tab — wins while this is idle.
   useEffect(() => {
     if (!editing) setDraft(note ?? "");
   }, [note, editing]);
@@ -1102,6 +1148,7 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account", phone] });
       toast.success("Note saved");
+      setEditing(false);
     },
     onError: (error) => {
       setDraft(note ?? "");
@@ -1110,40 +1157,124 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
   });
 
   const commit = () => {
-    setEditing(false);
-    if (draft.trim() === (note ?? "")) return;
+    if (draft.trim() === (note ?? "")) {
+      setEditing(false);
+      return;
+    }
     save.mutate(draft.trim());
   };
 
+  const cancel = () => {
+    setDraft(note ?? "");
+    setEditing(false);
+  };
+
+  const rawText = note ?? draft ?? "";
+  const lines = rawText.split("\n").filter((l) => l.trim().length > 0);
+
   return (
-    <Section title="Note" icon={<Icon.Guide size={13} {...ICON} />}>
-      <textarea
-        value={draft}
-        rows={draft.length > 90 || draft.includes("\n") ? 3 : 1}
-        placeholder="What you want to remember about this number"
-        aria-label={`Note for ${phone}`}
-        onFocus={() => setEditing(true)}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          // Enter saves, Shift+Enter is a new line — the note is usually one line, and the
-          // importer's *"Handed over before…"* warning is the reason it is sometimes three.
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-          if (event.key === "Escape") {
-            setDraft(note ?? "");
-            setEditing(false);
-            event.currentTarget.blur();
-          }
-        }}
-        className={cx(
-          "w-full resize-y rounded-[6px] border border-line bg-surface px-2 py-1.5 text-base text-ink",
-          "placeholder:text-faint focus:border-accent-line focus:outline-none",
-          save.isPending && "opacity-60",
-        )}
-      />
+    <Section
+      title="Note & Historical Logs"
+      icon={<Icon.Guide size={13} {...ICON} />}
+      hint="Operator notes, import provenance history, and account event log entries."
+      actions={
+        editing ? (
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="ghost" onClick={cancel} disabled={save.isPending}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" onClick={commit} loading={save.isPending}>
+              <Icon.Check size={11} {...ICON} />
+              Save Note
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            {rawText.trim() && (
+              <CopyButton value={rawText} label="Copy full note" size="sm" />
+            )}
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+              <Icon.Pencil size={11} {...ICON} />
+              {rawText.trim() ? "Edit Note" : "Add Note"}
+            </Button>
+          </div>
+        )
+      }
+    >
+      {editing ? (
+        <div className="space-y-2">
+          <textarea
+            value={draft}
+            rows={Math.max(6, draft.split("\n").length + 2)}
+            placeholder="Write reminders, historical details, or operational instructions for this account..."
+            aria-label={`Note for ${phone}`}
+            autoFocus
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                commit();
+              }
+              if (event.key === "Escape") {
+                cancel();
+              }
+            }}
+            className={cx(
+              "w-full min-h-[140px] resize-y rounded-[8px] border border-accent-line/70 bg-surface p-3 text-xs leading-relaxed text-ink font-mono",
+              "placeholder:text-faint focus:border-accent-line focus:ring-1 focus:ring-accent-line focus:outline-none shadow-xs",
+              save.isPending && "opacity-60",
+            )}
+          />
+          <div className="flex items-center justify-between text-2xs text-faint px-0.5">
+            <span>Ctrl+Enter to save · Esc to cancel</span>
+            <span>{draft.length} characters</span>
+          </div>
+        </div>
+      ) : lines.length > 0 ? (
+        <div className="rounded-[8px] border border-line bg-surface/80 p-3.5 space-y-2 shadow-2xs">
+          <div className="space-y-2">
+            {lines.map((line, idx) => {
+              const isDateOrImport = /^(20\d\d-\d\d-\d\d|re-imported|import:)/i.test(line.trim());
+              const isDeadOrError = /(telegram answered dead|holds no authorisation|password wall|wall_only)/i.test(line.trim());
+              return (
+                <div
+                  key={idx}
+                  className={cx(
+                    "rounded-[6px] p-2.5 text-xs font-mono leading-relaxed select-text",
+                    isDeadOrError
+                      ? "border border-warn/30 bg-warn/10 text-warn"
+                      : isDateOrImport
+                        ? "border border-line bg-sunken/60 text-ink"
+                        : "border border-line/50 bg-sunken/30 text-ink/90",
+                  )}
+                >
+                  <p className="whitespace-pre-wrap break-words">{line}</p>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between border-t border-line/60 pt-2 text-2xs text-faint">
+            <span className="flex items-center gap-1">
+              <Icon.Check size={11} className="text-good" />
+              Full view on record · Permanent account log
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="hover:text-ink hover:underline cursor-pointer"
+            >
+              Click to edit
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          onClick={() => setEditing(true)}
+          className="rounded-[8px] border border-dashed border-line bg-surface/50 p-4 text-center cursor-pointer hover:border-line hover:bg-surface transition-colors"
+        >
+          <p className="text-xs text-faint">No note on record. Click to add account instructions or notes.</p>
+        </div>
+      )}
     </Section>
   );
 }
@@ -1222,13 +1353,29 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
   );
 }
 
-function Section({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
+function Section({
+  title,
+  icon,
+  hint,
+  actions,
+  children,
+}: {
+  title: string;
+  icon?: ReactNode;
+  hint?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section>
-      <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
-        {icon}
-        {title}
-      </h3>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
+          {icon}
+          {title}
+        </h3>
+        {actions}
+      </div>
+      {hint && <p className="mb-2 text-2xs text-faint leading-normal">{hint}</p>}
       <dl>{children}</dl>
     </section>
   );
@@ -1566,73 +1713,121 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
             ) : (
               <>
                 <Row label="Datacentre">
-                  {data.session.dc_id ?? "—"}
-                  {data.session.server_address && (
-                    <span className="ml-2 font-mono text-sm text-muted">
-                      {data.session.server_address}:{data.session.port}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Pill value={`DC ${data.session.dc_id ?? "—"}`} kind="plain" size="sm" tone="info" />
+                    {data.session.server_address && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs text-ink bg-sunken/60 px-2 py-0.5 rounded border border-line">
+                          {data.session.server_address}:{data.session.port}
+                        </span>
+                        <CopyButton
+                          value={`${data.session.server_address}:${data.session.port}`}
+                          label="Copy server address"
+                          size="sm"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </Row>
                 <Row label="Auth key">
                   {data.session.auth_key_bytes === null ? (
                     "—"
                   ) : (
-                    <span
-                      className={data.session.auth_key_bytes === 256 ? "text-good" : "text-bad"}
-                    >
-                      {data.session.auth_key_bytes} bytes
-                      <span className="ml-1.5 text-xs text-faint">
-                        {data.session.auth_key_bytes === 256 ? "whole" : "expected 256"}
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-ink">
+                        {data.session.auth_key_bytes} bytes
                       </span>
-                    </span>
+                      <Pill
+                        value={
+                          data.session.auth_key_bytes === 256
+                            ? "whole (valid 256-byte key)"
+                            : `invalid (${data.session.auth_key_bytes} bytes, expected 256)`
+                        }
+                        kind="plain"
+                        size="sm"
+                        tone={data.session.auth_key_bytes === 256 ? "good" : "bad"}
+                      />
+                    </div>
                   )}
                 </Row>
-                <Row label="Telethon schema">{data.session.schema_version ?? "—"}</Row>
+                <Row label="Telethon schema">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-medium text-ink">
+                      v{data.session.schema_version ?? "—"}
+                    </span>
+                    <span className="text-2xs text-faint">
+                      (Telethon SQLite schema version {data.session.schema_version ?? "unknown"})
+                    </span>
+                  </div>
+                </Row>
                 <Row label="Remembers">
-                  {/* `entities` is how many peers this session has already met. A session that
-                      has spoken to nobody reads differently from a lived-in one. */}
-                  {data.session.tables.entities ?? 0} peers
-                  <span className="ml-2 text-xs text-faint">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Pill value={`${data.session.tables.entities ?? 0} peers`} size="sm" tone="neutral" />
                     {Object.entries(data.session.tables)
                       .filter(([name]) => name !== "entities")
-                      .map(([name, count]) => `${name} ${count}`)
-                      .join(" · ")}
-                  </span>
+                      .map(([name, count]) => (
+                        <span
+                          key={name}
+                          className="text-2xs font-mono bg-sunken/60 border border-line px-1.5 py-0.5 rounded text-faint"
+                        >
+                          {name}: <strong className="text-ink font-semibold">{count}</strong>
+                        </span>
+                      ))}
+                  </div>
                 </Row>
               </>
             )}
           </Section>
 
-          <Section title="On disk">
+          <Section title="On disk" hint="Physical vault directory and integrity checksums on disk.">
             <Row label="Folder">
-              <span className="break-all font-mono text-xs">{data.directory}</span>
+              <div className="flex items-center gap-2 max-w-full">
+                <span className="break-all font-mono text-xs text-ink select-all bg-sunken/40 border border-line px-2 py-1 rounded">
+                  {data.directory}
+                </span>
+                <CopyButton value={data.directory} label="Copy folder path" size="sm" />
+              </div>
             </Row>
             <Row label="sidecar.json">
               {data.sidecar.present ? (
-                <>
-                  {bytes(data.sidecar.size)}
-                  <span className="ml-2 font-mono text-xs text-faint">
-                    {(data.sidecar.sha256 ?? "").slice(0, 12)}
-                  </span>
-                  <span className="ml-2 text-xs text-faint">
-                    <RelativeTime value={data.sidecar.modified_at} />
-                  </span>
-                </>
+                <div className="flex flex-col gap-1.5 w-full">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Pill value={bytes(data.sidecar.size)} size="sm" tone="neutral" />
+                    <span className="text-2xs text-faint flex items-center gap-1">
+                      Modified <RelativeTime value={data.sidecar.modified_at} />
+                    </span>
+                  </div>
+                  {data.sidecar.sha256 && (
+                    <div className="flex items-center gap-2 max-w-full">
+                      <span className="font-mono text-2xs text-muted select-all break-all bg-sunken/60 border border-line px-2 py-0.5 rounded">
+                        SHA-256: {data.sidecar.sha256}
+                      </span>
+                      <CopyButton value={data.sidecar.sha256} label="Copy full SHA-256" size="sm" />
+                    </div>
+                  )}
+                </div>
               ) : (
                 <span className="text-faint">missing</span>
               )}
             </Row>
             <Row label="account.session">
               {data.session.present ? (
-                <>
-                  {bytes(data.session.size)}
-                  <span className="ml-2 font-mono text-xs text-faint">
-                    {(data.session.sha256 ?? "").slice(0, 12)}
-                  </span>
-                  <span className="ml-2 text-xs text-faint">
-                    <RelativeTime value={data.session.modified_at} />
-                  </span>
-                </>
+                <div className="flex flex-col gap-1.5 w-full">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Pill value={bytes(data.session.size)} size="sm" tone="neutral" />
+                    <span className="text-2xs text-faint flex items-center gap-1">
+                      Modified <RelativeTime value={data.session.modified_at} />
+                    </span>
+                  </div>
+                  {data.session.sha256 && (
+                    <div className="flex items-center gap-2 max-w-full">
+                      <span className="font-mono text-2xs text-muted select-all break-all bg-sunken/60 border border-line px-2 py-0.5 rounded">
+                        SHA-256: {data.session.sha256}
+                      </span>
+                      <CopyButton value={data.session.sha256} label="Copy full SHA-256" size="sm" />
+                    </div>
+                  )}
+                </div>
               ) : (
                 <span className="text-faint">missing</span>
               )}

@@ -1509,3 +1509,135 @@ class ApiKey(Base):
     calls: Mapped[int] = mapped_column(Integer, default=0)
     """How many requests this key has made. The cheap answer to *"is anything still using
     it?"* — the question that decides whether revoking one is safe."""
+
+
+# --------------------------------------------------------------------------
+# Permanent Account Archive & Automated 7-Day Cleanup System
+#
+# Preserves complete historical records of every account even after its folder
+# in `data/vault/accounts/<phone>` is deleted.
+# --------------------------------------------------------------------------
+
+
+class AccountArchive(Base):
+    """Permanent historical record of an account, preserved forever."""
+
+    __tablename__ = "account_archives"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    telegram_user_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    country_iso: Mapped[str | None] = mapped_column(String(2), index=True)
+    dial_code: Mapped[str | None] = mapped_column(String(8))
+    country_source: Mapped[str | None] = mapped_column(String(20))
+    first_name: Mapped[str] = mapped_column(String(255), default="")
+    last_name: Mapped[str] = mapped_column(String(255), default="")
+    username: Mapped[str] = mapped_column(String(255), default="")
+
+    reg_provider: Mapped[str | None] = mapped_column(String(80))
+    reg_outcome: Mapped[str | None] = mapped_column(String(32))
+    register_time: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    device_fingerprint: Mapped[dict] = mapped_column(JSON, default=dict)
+    sidecar_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    cost_cents: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id", ondelete="SET NULL"), index=True)
+    import_source_path: Mapped[str | None] = mapped_column(Text)
+    imported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    import_history: Mapped[list] = mapped_column(JSON, default=list)
+
+    lifecycle_history: Mapped[list] = mapped_column(JSON, default=list)
+    diagnostics: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    sale_id: Mapped[int | None] = mapped_column(ForeignKey("sales.id", ondelete="SET NULL"), index=True)
+    buyer_id: Mapped[int | None] = mapped_column(ForeignKey("buyers.id", ondelete="SET NULL"), index=True)
+    buyer_name: Mapped[str | None] = mapped_column(String(120))
+    price_cents: Mapped[int | None] = mapped_column(Integer)
+    quoted_price_cents: Mapped[int | None] = mapped_column(Integer)
+    price_source: Mapped[str | None] = mapped_column(String(20))
+    raw_price_line: Mapped[str | None] = mapped_column(Text)
+    sold_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    payment_verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    sale_adjustments_cents: Mapped[int] = mapped_column(Integer, default=0)
+    net_proceeds_cents: Mapped[int | None] = mapped_column(Integer)
+    offers_summary: Mapped[list] = mapped_column(JSON, default=list)
+
+    cleanup_status: Mapped[str] = mapped_column(String(24), default="archived", index=True)
+    folder_cleaned_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    cleanup_job_id: Mapped[int | None] = mapped_column(Integer)
+
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+    files: Mapped[list[ArchiveFile]] = relationship(
+        back_populates="archive", cascade="all, delete-orphan"
+    )
+
+
+class ArchiveFile(Base):
+    """One preserved file belonging to an archived account."""
+
+    __tablename__ = "archive_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    archive_id: Mapped[int] = mapped_column(
+        ForeignKey("account_archives.id", ondelete="CASCADE"), index=True
+    )
+    phone: Mapped[str] = mapped_column(String(20), index=True)
+    filename: Mapped[str] = mapped_column(String(80))
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256_checksum: Mapped[str] = mapped_column(String(64), index=True)
+    is_encrypted: Mapped[bool] = mapped_column(Boolean, default=True)
+    encrypted_payload: Mapped[bytes | None] = mapped_column(LargeBinary)
+    archived_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+    archive: Mapped[AccountArchive] = relationship(back_populates="files")
+
+
+class CleanupJob(Base):
+    """One scheduled or manual cleanup run."""
+
+    __tablename__ = "cleanup_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(32), default="scheduled_7day", index=True)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    accounts_scanned: Mapped[int] = mapped_column(Integer, default=0)
+    accounts_eligible: Mapped[int] = mapped_column(Integer, default=0)
+    accounts_cleaned: Mapped[int] = mapped_column(Integer, default=0)
+    accounts_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    accounts_failed: Mapped[int] = mapped_column(Integer, default=0)
+    reclaimed_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    error_summary: Mapped[str | None] = mapped_column(Text)
+
+    logs: Mapped[list[CleanupLog]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class CleanupLog(Base):
+    """Item-level decision audit for one account evaluated by a cleanup job."""
+
+    __tablename__ = "cleanup_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("cleanup_jobs.id", ondelete="CASCADE"), index=True
+    )
+    phone: Mapped[str] = mapped_column(String(20), index=True)
+    decision: Mapped[str] = mapped_column(String(32), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    sale_id: Mapped[int | None] = mapped_column(Integer)
+    sold_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    payment_verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    archive_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    files_removed: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+    job: Mapped[CleanupJob] = relationship(back_populates="logs")
+

@@ -882,6 +882,32 @@ def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
     return purge_due()
 
 
+@handler("cleanup_sold_accounts")
+def _cleanup_sold_accounts(payload: dict[str, Any]) -> dict[str, Any]:
+    from .infra.db import session_scope
+    from .services.cleanup import run_cleanup_job
+
+    dry_run = bool(payload.get("dry_run", False))
+    cooldown_days = int(payload.get("cooldown_days", 7))
+    with session_scope() as session:
+        job = run_cleanup_job(
+            session,
+            dry_run=dry_run,
+            cooldown_days=cooldown_days,
+            actor="worker",
+        )
+        return {
+            "job_id": job.id,
+            "scanned": job.accounts_scanned,
+            "eligible": job.accounts_eligible,
+            "cleaned": job.accounts_cleaned,
+            "skipped": job.accounts_skipped,
+            "failed": job.accounts_failed,
+            "reclaimed_bytes": job.reclaimed_bytes,
+            "dry_run": job.dry_run,
+        }
+
+
 @handler("prune_login_history")
 def _prune_login_history(_payload: dict[str, Any]) -> dict[str, Any]:
     from .infra.db import session_scope

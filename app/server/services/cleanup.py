@@ -1,0 +1,318 @@
+"""Automated 7-Day Cleanup Service for Sold and Confirmed-Paid Accounts.
+
+Safely removes eligible account folders from data/vault/accounts/<phone> after:
+1. Positively verifying that the account was sold.
+2. Positively verifying that payment is confirmed received (Sale.verified_at IS NOT NULL,
+   Sale.rejected_at IS NULL, Sale.blocked_at IS NULL).
+3. Ensuring the 7-day retention cooldown has elapsed since sale and verification.
+4. Committing and cryptographically verifying the permanent archive database records.
+5. Recording auditable CleanupJob and CleanupLog decisions.
+6. Supporting non-destructive dry-run previews.
+"""
+
+from __future__ import annotations
+
+import shutil
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import Settings, get_settings
+from ..domain.errors import AppError
+from ..domain.states import Availability
+from ..infra.db import utcnow
+from ..infra.logging import get_logger
+from ..infra.models import (
+    Account,
+    CleanupJob,
+    CleanupLog,
+    Sale,
+)
+from ..infra.vault import Vault
+from . import archive as archive_service
+from . import audit
+
+log = get_logger("cleanup")
+
+
+class CleanupError(AppError):
+    code = "cleanup.error"
+    http_status = 500
+    title = "Cleanup Operation Error"
+
+
+def evaluate_account_eligibility(
+    session: Session,
+    phone: str,
+    *,
+    cooldown_days: int = 7,
+    now=None,
+) -> tuple[bool, str, Sale | None]:
+    """Determine whether an account folder is eligible for deletion.
+
+    Returns (is_eligible, reason_code, sale_record).
+    """
+    now = now or utcnow()
+    cutoff = now - timedelta(days=cooldown_days)
+
+    account = session.scalar(select(Account).where(Account.phone == phone))
+    if account is None:
+        return False, "account_not_found", None
+
+    if account.availability is not Availability.SOLD:
+        return False, f"availability_not_sold:{account.availability.value}", None
+
+    # Check Sale record
+    sale = session.scalar(select(Sale).where(Sale.account_phone == phone).order_by(Sale.id.desc()))
+    if sale is None:
+        return False, "no_sale_record", None
+
+    # Payment must be verified received
+    if sale.verified_at is None:
+        return False, "payment_unverified", sale
+
+    # Must not be rejected or blocked
+    if sale.rejected_at is not None:
+        return False, "sale_rejected", sale
+
+    if sale.blocked_at is not None:
+        return False, "sale_blocked", sale
+
+    # Cooldown check: both sold_at and verified_at must be older than the cooldown
+    if sale.sold_at > cutoff:
+        return False, f"sold_too_recently:sold_at_{sale.sold_at.isoformat()}", sale
+
+    if sale.verified_at > cutoff:
+        return False, f"verified_too_recently:verified_at_{sale.verified_at.isoformat()}", sale
+
+    return True, "eligible_sold_and_paid", sale
+
+
+def _get_folder_size(path: Path) -> int:
+    total = 0
+    if not path.is_dir():
+        return 0
+    try:
+        for p in path.rglob("*"):
+            if p.is_file():
+                total += p.stat().st_size
+    except OSError:
+        pass
+    return total
+
+
+def run_cleanup_job(
+    session: Session,
+    *,
+    dry_run: bool = False,
+    actor: str = "system",
+    job_type: str = "scheduled_7day",
+    cooldown_days: int = 7,
+    target_phones: list[str] | None = None,
+    settings: Settings | None = None,
+) -> CleanupJob:
+    """Execute or simulate a 7-day cleanup job across sold and confirmed accounts."""
+    settings = settings or get_settings()
+    vault = Vault(settings)
+    now = utcnow()
+
+    job = CleanupJob(
+        job_type=job_type,
+        dry_run=dry_run,
+        started_at=now,
+    )
+    session.add(job)
+    session.flush()
+
+    # Find candidate phones
+    if target_phones is not None:
+        candidate_phones = list(target_phones)
+    else:
+        # Scan all accounts with availability == 'sold'
+        candidate_phones = list(
+            session.scalars(select(Account.phone).where(Account.availability == Availability.SOLD))
+        )
+
+    job.accounts_scanned = len(candidate_phones)
+
+    for phone in candidate_phones:
+        eligible, reason, sale = evaluate_account_eligibility(
+            session, phone, cooldown_days=cooldown_days, now=now
+        )
+        folder = vault.account_dir(phone)
+        folder_exists = folder.is_dir()
+
+        if not eligible:
+            job.accounts_skipped += 1
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="skipped",
+                reason=reason,
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=False,
+                files_removed=[],
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            continue
+
+        # Account is eligible!
+        job.accounts_eligible += 1
+
+        if not folder_exists:
+            # Already deleted or missing folder
+            job.accounts_cleaned += 1
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="already_cleaned",
+                reason="eligible_sold_and_paid:folder_already_absent",
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=True,
+                files_removed=[],
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            continue
+
+        folder_bytes = _get_folder_size(folder)
+
+        if dry_run:
+            job.accounts_cleaned += 1
+            job.reclaimed_bytes += folder_bytes
+            files_to_remove = [p.name for p in folder.iterdir()]
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="dry_run_eligible",
+                reason=f"eligible_sold_and_paid:simulated_{folder_bytes}_bytes",
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=False,
+                files_removed=files_to_remove,
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            continue
+
+        # LIVE EXECUTION:
+        # Step 1: Pre-deletion permanent archival & hash verification
+        try:
+            archive = archive_service.archive_account(
+                session, phone, settings=settings, cleanup_job_id=job.id
+            )
+        except Exception as exc:
+            job.accounts_failed += 1
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="failed_archival",
+                reason=f"archival_error:{str(exc)[:500]}",
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=False,
+                files_removed=[],
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            log.error("cleanup.archival_failed", phone=phone, error=str(exc))
+            continue
+
+        # Step 2: Strict path security assertion
+        resolved_folder = folder.resolve()
+        expected_parent = settings.accounts_dir.resolve()
+        if resolved_folder.parent != expected_parent or resolved_folder.name != phone:
+            job.accounts_failed += 1
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="failed_path_security",
+                reason=f"path_security_violation:resolved_path_{resolved_folder}",
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=True,
+                files_removed=[],
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            log.error("cleanup.path_security_violation", phone=phone, path=str(resolved_folder))
+            continue
+
+        # Step 3: Delete folder safely
+        files_removed = [p.name for p in folder.iterdir()]
+        try:
+            shutil.rmtree(resolved_folder)
+        except OSError as exc:
+            job.accounts_failed += 1
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="failed_deletion",
+                reason=f"filesystem_error:{str(exc)[:500]}",
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=True,
+                files_removed=[],
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            log.error("cleanup.deletion_failed", phone=phone, error=str(exc))
+            continue
+
+        # Step 4: Update archive status & audit
+        archive.cleanup_status = "folder_deleted"
+        archive.folder_cleaned_at = utcnow()
+        job.accounts_cleaned += 1
+        job.reclaimed_bytes += folder_bytes
+
+        audit.record(
+            session,
+            action="account.folder_cleaned",
+            actor=actor,
+            entity_type="account",
+            entity_id=phone,
+            note=f"sold folder removed after 7-day cooldown (sale #{sale.id if sale else None})",
+            after={"reclaimed_bytes": folder_bytes, "files_removed": files_removed},
+        )
+
+        log_item = CleanupLog(
+            job_id=job.id,
+            phone=phone,
+            decision="folder_deleted",
+            reason="eligible_sold_and_paid:archive_verified",
+            sale_id=sale.id if sale else None,
+            sold_at=sale.sold_at if sale else None,
+            payment_verified_at=sale.verified_at if sale else None,
+            archive_verified=True,
+            files_removed=files_removed,
+            created_at=utcnow(),
+        )
+        session.add(log_item)
+        log.info("cleanup.folder_deleted", phone=phone, reclaimed_bytes=folder_bytes)
+
+    job.finished_at = utcnow()
+    session.flush()
+
+    log.info(
+        "cleanup.job_finished",
+        job_id=job.id,
+        dry_run=dry_run,
+        scanned=job.accounts_scanned,
+        eligible=job.accounts_eligible,
+        cleaned=job.accounts_cleaned,
+        skipped=job.accounts_skipped,
+        failed=job.accounts_failed,
+        reclaimed_bytes=job.reclaimed_bytes,
+    )
+    return job

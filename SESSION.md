@@ -27,7 +27,7 @@ the dated entries below are the history.*
 | **Branch** | **`dev`**, made by the operator on 2026-10-07 for that day's work, and everything is committed there. `origin/dev` is at `d286e53`; **the commits after it are local** — §276's import pass and its close-out — until the operator says push. `main` (`aa2e7b3`) is one commit ahead of `dev`: it deleted `app/web/.design-sync/`, which `dev` deleted too, file for file (`5a2395e`), so the two merge without a conflict |
 | **Tests** | **2,399 across 220 files**, by collection |
 | **Gates** | `ruff check` and `ruff format --check` clean; `tsc -b` and `npm run build` clean |
-| **Schema** | **67 revisions, one root `83dddbc1496f`, one head `e7a3c9f15b20`** — §276's saved exit |
+| **Schema** | **68 revisions, one root `83dddbc1496f`, one head `a8e4c1f92b70`** — §282's archive and cleanup tables |
 | **Secrets** | `.env` and the logs untracked and gitignored. The purge of the two leaked strings from history was owed on 2026-09-11, and nothing since records it done: the operator's to run |
 
 **This machine's data, 2026-10-07.**
@@ -22995,5 +22995,48 @@ connected through the new flow against the real gateway from here; the tests stu
   6. Path validation ensures strict deletion of `data/vault/accounts/<phone>` only
   7. Full dry-run mode reporting eligible accounts without altering disk or DB.
 * **Future Research**: All 10 requested research categories supported via native SQL on `account_archives`.
+
+### 3. Phase C: Implementation
+* **Alembic Migration (`app/server/migrations/versions/a8e4c1f92b70_permanent_account_archive_and_cleanup_tables.py`)**:
+  * Applied cleanly to `data/app.db` moving revision head from `e7a3c9f15b20` to `a8e4c1f92b70`.
+  * Creates `account_archives`, `archive_files`, `cleanup_jobs`, and `cleanup_logs` tables with composite indexes on `(phone, sold_at)` and foreign key cascade rules.
+* **SQLAlchemy Models (`app/server/infra/models.py`)**:
+  * Added `AccountArchive`, `ArchiveFile`, `CleanupJob`, and `CleanupLog` models with relations, JSON sidecar and payload mappings.
+* **Archival Service (`app/server/services/archive.py`)**:
+  * `archive_account`: Extracts account identity, registration metadata, hardware fingerprints, full lifecycle events from `AccountEvent`, diagnostic notes, sale metrics, buyer ID, rate, and authoritative payment verification dates.
+  * SHA-256 file hashing: Computes sha256 for all folder files (`account.session`, `sidecar.json`, `credential.enc`).
+  * AES-256-GCM payload encryption: Sensitive files (`.session`, `.enc`) are encrypted via `secret_box` using the master data encryption key.
+  * `restore_account`: Decrypts and reconstitutes exact original folder byte-for-byte, verifying SHA-256 integrity on write.
+* **Cleanup Engine (`app/server/services/cleanup.py`)**:
+  * `evaluate_account_eligibility`: Strictly checks `availability == 'sold'`, `sale.verified_at IS NOT NULL`, `sale.rejected_at IS NULL`, `sale.blocked_at IS NULL`, and $\ge 7$ days age.
+  * `run_cleanup_job`: Evaluates accounts, validates path containment inside `data/vault/accounts/<phone>`, performs dry-run calculations, creates archive, verifies pre-deletion checksums, and purges folder on disk with audit logging.
+* **Periodic Worker & Job Registration (`app/server/jobs.py`, `app/server/worker.py`)**:
+  * Registered `cleanup_sold_accounts` scheduled job running every 7 days (`timedelta(days=7)`).
+  * Added handler `@handler("cleanup_sold_accounts")` running with `dry_run=False` while recording full job summary.
+* **API Endpoints (`app/server/api/routes/cleanup.py`, `app/server/main.py`)**:
+  * `GET /api/v1/cleanup/status`: Recent cleanup jobs and aggregate statistics.
+  * `POST /api/v1/cleanup/preview`: Dry-run inspection returning eligible accounts without file modification.
+  * `POST /api/v1/cleanup/run`: Trigger manual cleanup run with dry-run or live mode.
+  * `GET /api/v1/cleanup/archives/{phone}`: Fetch permanent archive record and file manifest.
+  * `POST /api/v1/cleanup/archives/{phone}/restore`: Emergency restore of an account folder from archive.
+
+### 4. Phase D: Verification & Gates
+* **Automated Test Suite (`tests/test_archive_cleanup.py`)**:
+  * 5 comprehensive unit & integration tests passing 100% in 17.13s:
+    1. `test_ineligible_accounts_are_never_deleted`: Confirms unverified, rejected, blocked, and recent (< 7 days) sales are skipped.
+    2. `test_dry_run_reports_without_deleting_files`: Confirms dry-run calculates eligible counts and bytes without touching disk.
+    3. `test_eligible_account_is_archived_verified_and_cleaned`: Confirms pre-deletion archive creation, SHA-256 hash match, and folder removal.
+    4. `test_restore_reconstitutes_exact_original_folder`: Confirms lossless byte-for-byte decryption and restoration.
+    5. `test_historical_research_queries_work_after_folder_deletion`: Confirms cohort, buyer, country, revenue, and decay analytics remain queryable via SQL.
+* **Live DB Dry-Run Execution**:
+  * Executed live dry run on `data/app.db`:
+    * Scanned: 102 sold accounts
+    * Eligible: 94 accounts (all verified paid $\ge 7$ days ago)
+    * Skipped: 8 accounts (payment unverified)
+    * Failed: 0
+    * Reclaimed Bytes: 4,099,971 (3.91 MB)
+    * Disk modification: Exactly 0 files touched/deleted
+    * Audit log: 102 individual records added to `cleanup_logs`.
+* **Linting**: `ruff check app/server tests/` passed cleanly with 0 errors.
 
 

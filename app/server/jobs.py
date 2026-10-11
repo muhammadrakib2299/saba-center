@@ -127,6 +127,13 @@ JOBS: tuple[Job, ...] = (
         description="Shred revoked session copies past the retention window (B22).",
     ),
     Job(
+        kind="cleanup_sold_accounts",
+        every=timedelta(days=7),
+        payload={},
+        needs_vault=True,
+        description="Permanently archive and delete accounts whose sale and payment were confirmed at least 7 days ago.",
+    ),
+    Job(
         kind="backup",
         every=timedelta(hours=1),
         payload={},

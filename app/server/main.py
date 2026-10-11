@@ -25,6 +25,7 @@ from .api.deps import SESSION_COOKIE, host_allowed
 from .api.routes import (
     accounts,
     buyers,
+    cleanup,
     health,
     imports,
     me,
@@ -451,6 +452,7 @@ def create_app() -> FastAPI:
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(sellers.router, prefix=api_prefix)
     app.include_router(site_settings.router, prefix=api_prefix)
+    app.include_router(cleanup.router, prefix=api_prefix)
     app.include_router(users.router, prefix=api_prefix)
     app.include_router(api_key_routes.router, prefix=api_prefix)
     app.include_router(me.router, prefix=api_prefix)

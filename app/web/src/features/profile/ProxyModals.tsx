@@ -163,6 +163,7 @@ export function ConnectProviderModal({
   const [name, setName] = useState("");
   const [pass, setPass] = useState("");
   const [developer, setDeveloper] = useState(provider?.developer_id ?? "");
+  const [developerToken, setDeveloperToken] = useState("");
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<ProxyRow[]>([]);
@@ -177,6 +178,7 @@ export function ConnectProviderModal({
     security_name: name.trim(),
     security_pass: pass.trim(),
     developer_id: developer.trim() || null,
+    developer_token: developerToken.trim() || null,
   });
   const ready = name.trim().length > 0 && pass.trim().length > 0;
   const through = provider?.gateway ?? "the kookeey gateway";
@@ -196,6 +198,7 @@ export function ConnectProviderModal({
     onSuccess: () => {
       setError(null);
       setPass(""); // kept and sealed now: it has no business staying in this page's memory
+      setDeveloperToken("");
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setPhase("exits");
@@ -292,60 +295,97 @@ export function ConnectProviderModal({
             if (ready && !test.isPending) test.mutate();
           }}
         >
-          <Field
-            label="Security name"
-            hint="kookeey.net → Residential → Proxy Generator → Security · Proxy username"
-          >
-            <input
-              autoFocus
-              className={cx(inputClass, "h-[38px] font-mono")}
-              value={name}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
-          <Field label="Security pass" hint="The same page · Proxy password">
-            <SecretInput
-              autoComplete="new-password"
-              capsHint
-              className="h-[38px] font-mono"
-              value={pass}
-              onChange={setPass}
-            />
-          </Field>
-          <Field
-            label="Developer ID"
-            hint={
-              provider?.developer_id
-                ? "Read from your imported exits. Not a secret."
-                : "The number every kookeey proxy username starts with. Not a secret."
-            }
-          >
-            <input
-              className={cx(inputClass, "h-[38px] font-mono")}
-              value={developer}
-              inputMode="numeric"
-              autoComplete="off"
-              onChange={(event) => setDeveloper(event.target.value)}
-            />
-          </Field>
+          <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+              <Icon.Badge size={12} {...ICON} />
+              <span>Developer Account (kookeey.net)</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field
+                label="Developer ID"
+                hint={
+                  provider?.developer_id
+                    ? "kookeey.net → Account Setting → Developer ID"
+                    : "Number every proxy username starts with"
+                }
+              >
+                <input
+                  className={cx(inputClass, "h-[38px] font-mono")}
+                  value={developer}
+                  placeholder="8851089"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  onChange={(event) => setDeveloper(event.target.value)}
+                />
+              </Field>
+              <Field
+                label="Developer Token"
+                hint="kookeey.net → Account Setting → Developer Token"
+              >
+                <SecretInput
+                  autoComplete="new-password"
+                  capsHint
+                  className="h-[38px] font-mono text-xs"
+                  placeholder="MzUwNTAyc2lz..."
+                  value={developerToken}
+                  onChange={setDeveloperToken}
+                />
+              </Field>
+            </div>
+          </div>
+
+          <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+              <Icon.Globe size={12} {...ICON} />
+              <span>Proxy Credentials (Residential Security)</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field
+                label="Proxy Username (Security name)"
+                hint="kookeey.net → Residential → Proxy Generator → Security"
+              >
+                <input
+                  autoFocus
+                  className={cx(inputClass, "h-[38px] font-mono")}
+                  value={name}
+                  placeholder="45cd91858"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </Field>
+              <Field
+                label="Proxy Password (Security pass)"
+                hint="Residential → Proxy Generator → Security"
+              >
+                <SecretInput
+                  autoComplete="new-password"
+                  capsHint
+                  className="h-[38px] font-mono"
+                  placeholder="d74832cc10ic"
+                  value={pass}
+                  onChange={setPass}
+                />
+              </Field>
+            </div>
+          </div>
+
           <Notes
             items={[
               {
                 icon: <Icon.Secure size={13} {...ICON} />,
-                text: "Sealed in the vault the moment it is kept. Never shown again, never logged.",
+                text: "Sealed in the vault the moment it is kept. Developer Token and Password are never shown again.",
               },
               {
                 icon: <Icon.Refresh size={13} {...ICON} />,
                 text:
                   provider?.source === "env"
-                    ? "It replaces the identity read from .env at startup, from the very next dial."
-                    : "Used from the very next dial — no file to edit, no restart.",
+                    ? "It replaces the identity read from .env at startup, dynamically from the very next dial."
+                    : "Used dynamically from the very next dial — no file to edit, no restart required.",
               },
               {
                 icon: <Icon.Info size={13} {...ICON} />,
-                text: "Your own Telegram accounts never use it — only imported accounts' exits do.",
+                text: "Your own Telegram accounts connect direct — only imported accounts' exits use this identity.",
               },
             ]}
           />

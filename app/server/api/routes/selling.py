@@ -970,6 +970,24 @@ def stop_run(
 
 
 @router.post(
+    "/sell/runs/{run_id}/emergency-stop",
+    response_model=RunOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
+def emergency_stop_run(
+    run_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> RunOut:
+    """Emergency halt: immediately abort the selling run and stop remaining accounts."""
+    run = selling.request_stop(session, run_id, emergency=True)
+    session.flush()
+    keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
+    return _run_out(run, keys, booked_by_run(session, [run.id]), _sellers_map(session))
+
+
+
+@router.post(
     "/offers/{offer_id}/review",
     response_model=dict,
     dependencies=[Depends(require_permission("sell.run"))],

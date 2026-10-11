@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 
 from .buyer_messages import EventKind, parse_event
-from .states import Verdict
+from .states import DESTRUCTIVE_VERDICTS, Verdict
 
 #: Evaluation order. Not configurable, not sortable, not a priority column.
 KIND_ORDER: tuple[str, ...] = (
@@ -76,7 +76,7 @@ class Classification:
 
     @property
     def is_destructive(self) -> bool:
-        return self.verdict in (Verdict.SOLD, Verdict.DUPLICATE)
+        return self.verdict in DESTRUCTIVE_VERDICTS
 
 
 def rules_version(markers: list[Marker], dialogue: object = None) -> str:
@@ -146,6 +146,13 @@ def classify(text: str, markers: list[Marker], *, expect_phone: str = "") -> Cla
                     reason=f"matched {kind} marker #{marker.id}",
                 )
 
+    if event is not None and event.kind is EventKind.DUPLICATE:
+        return Classification(
+            verdict=Verdict.DUPLICATE,
+            phone=event.phone,
+            reason=event.detail or "buyer reported this number as already submitted / duplicate",
+        )
+
     return Classification(
         Verdict.UNKNOWN,
         price_cents=None,
@@ -203,15 +210,14 @@ def danger_report(
 #: operator edits — never a hardcoded classifier.
 DEFAULT_MARKERS: dict[str, list[dict]] = {
     "tglion": [
-        # "👎 Number already exists" — 40 times in 4,076 messages, and it classified as
-        # nothing at all.
-        #
-        # It says the number is *spent for this buyer*, not that the buyer holds the account.
-        # `DUPLICATE` reaches the one-way door, so this marker ships alongside
-        # `signout_on_duplicate=False`: the verdict becomes honest, and nothing can be
-        # destroyed on the strength of a sentence nobody has yet watched happen. Turning the
-        # flag back on is one edit on the Buyers page, once a real run shows what it means.
+        # "👎 Number already exists" — 40 times in 4,076 messages.
+        # It says the number is spent for this buyer, not that the buyer holds the account.
         {"kind": "duplicate", "pattern": "Number already exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number already sent", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already sold", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already added", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Duplicate number", "is_regex": False},
         {"kind": "rejected", "pattern": r"\bfreeze\b.*\bno\s*add\b", "is_regex": True},
         {"kind": "sold", "pattern": r"\bcongrats\b.*\badd\b", "is_regex": True},
         {"kind": "country_full", "pattern": "→ full", "is_regex": False},
@@ -276,32 +282,37 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
             "pattern": "temporarily banned due to excessive code",
             "is_regex": False,
         },
-        # "⚠️ ⚠️ Error, the sent number is already registered !⚠️" — 67 times. The same
-        # reading and the same guard as TG-Lion's above: recorded as a duplicate, with
-        # `signout_on_duplicate` off so it cannot reach the door.
+        # "⚠️ ⚠️ Error, the sent number is already registered !⚠️" — 67 times.
         {"kind": "duplicate", "pattern": "sent number is already registered", "is_regex": False},
-    ],
-    "newone": [],
-    # Read off 1,673 real messages (2026-06-03 → 09-01) and the live chat. Every pattern
-    # below is a sentence this bot actually sent; the counts are how often, which is also
-    # the argument for having them at all — 30 duplicates and 13 two-step refusals is a
-    # third of the exchange going unclassified.
-    #
-    # **The receipt deliberately gets no marker.** `Account +… received!` is the middle of
-    # this buyer's hand-over, not the end: it pays only once our session is gone and the
-    # button is pressed. It is recognised as a RECEIVED *event*, which is what
-    # `_handover_acknowledged` reads — giving it a `sold` marker would open the one-way
-    # door on an acknowledgement.
-    "botstar": [
-        # "⚠️ ⚠️ Error, the number is already registered." (30×) — names no number, which
-        # `classify` judges on its words alone. Paired with `signout_on_duplicate=False` on
-        # the buyer, so this can never reach the door until a real run has been watched.
         {"kind": "duplicate", "pattern": "number is already registered", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number already exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number already sent", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already sold", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already added", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Duplicate number", "is_regex": False},
+    ],
+    "newone": [
+        {"kind": "duplicate", "pattern": "Number already exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number already sent", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already sold", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already added", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Duplicate number", "is_regex": False},
+    ],
+    # Read off 1,673 real messages (2026-06-03 → 09-01) and the live chat.
+    "botstar": [
+        # "⚠️ ⚠️ Error, the number is already registered." (30×)
+        {"kind": "duplicate", "pattern": "number is already registered", "is_regex": False},
+        {"kind": "duplicate", "pattern": "sent number is already registered", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number already exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number already sent", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Number exists", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already sold", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Already added", "is_regex": False},
+        {"kind": "duplicate", "pattern": "Duplicate number", "is_regex": False},
         {"kind": "blocked", "pattern": "you must join the following channel", "is_regex": False},
         # "❕- Sorry, you must cancel two-step verification before adding the account…" (13×).
-        # The *opposite* of TG-Lion, which asks for the cloud password: this buyer refuses the
-        # account until 2FA is off. Same verdict either way — the run stops rather than
-        # improvising (**R2**).
         {"kind": "needs_2fa", "pattern": "cancel two-step verification", "is_regex": False},
         {
             "kind": "country_full",
@@ -319,8 +330,7 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
             "is_regex": False,
         },
         # "🎉 Congratulations, number +66820937389 confirmed". Anchored on the number so an
-        # unprompted confirmation about somebody else's account cannot be read as ours —
-        # this bot sends those constantly, and `classify(expect_phone=…)` is the guard.
+        # unprompted confirmation about somebody else's account cannot be read as ours.
         {
             "kind": "sold",
             "pattern": r"congratulations,?\s*(?:the\s+)?number\s*\+?\d{6,15}\s+confirmed",

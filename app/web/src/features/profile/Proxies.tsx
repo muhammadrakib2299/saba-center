@@ -1,33 +1,14 @@
 /**
- * Connects → Proxy — the proxy account, and every exit in service.
+ * Connects → Proxy — the dynamic proxy system, provider credentials, and exits in service.
  *
- * **It moved here from Activity on 2026-10-07 (todo.md §5), at the operator's request**, beside
- * the operator's own Telegram accounts: *Connects* is everything the app connects through. It
- * had moved once before, from Settings to Activity on 2026-09-11 (§219); both old links follow
- * it here rather than landing somewhere plausible but wrong.
- *
- * Laid out like the Telegram Accounts tab beside it:
- *
- * - **The proxy account** — kookeey's security identity, which every imported account's exit is
- *   built from, as a card with its own connect flow (`ProxyModals.tsx`, todo.md §7). Connected
- *   here it is sealed in the vault and used from the very next dial; `.env`'s is the fallback,
- *   read at startup. The card says which is in use, a masked hint of the name, and how the
- *   exits it opens are answering.
- * - **Every exit in service**, with *Check now* — the list Activity → Exits used to be. One line
- *   per endpoint is deliberate, and older than this file: a provider that varies only the
- *   password (kookeey puts the country there) would otherwise draw seven identical rows for one
- *   outage.
- *
- * A third panel, **Saved proxies** — exits typed in, tested and kept for imported accounts — sat
- * between the two from 2026-10-07 until the operator took it off on 2026-10-08: *"this page
- * remove this sections don't need"* (todo.md §8). Its server half stays: a proxy saved before
- * then is still marked below and still offered by name in *Change proxy*.
- *
- * Self-contained: each section owns its queries and its buttons, so the page hosting them needs
- * to know nothing but where to put them, and which modal the card's button opens.
+ * Fully dynamic proxy workflow modeled after the Telegram Accounts center:
+ * - Kookeey Developer Identity: Developer ID + Developer Token sealed in AES-GCM vault
+ * - Residential Security: Proxy Username & Password for residential IP rotation
+ * - SOCKS5 Dynamic Gateway: Dials through gate.kookeey.info:1000 with session isolation
+ * - Every Exit in Service: Monitored with live health checks, latency tracking & diagnostics
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -39,10 +20,12 @@ import { useToast } from "../../components/toast";
 import {
   Button,
   ConfirmDialog,
+  CopyButton,
   EmptyState,
   Panel,
   Pill,
   RelativeTime,
+  cx,
   problemOf,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
@@ -51,13 +34,14 @@ import { Figure } from "./ProxyModals";
 
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
 const EXIT_REASON: Record<string, string> = {
+  reachable: "dialled OK",
   auth_failed: "credentials rejected",
-  refused: "refused",
+  refused: "connection refused",
   unreachable: "not answering",
-  dns_failed: "will not resolve",
+  dns_failed: "will not resolve DNS",
   no_proxy: "no proxy configured",
-  unsupported: "unsupported type",
-  tcp_only: "credentials not tested",
+  unsupported: "unsupported protocol",
+  tcp_only: "TCP open, credentials not tested",
 };
 
 const HEALTH_TONE: Record<string, Tone> = {
@@ -72,32 +56,42 @@ export function useDeadExits(): number {
   return (proxies.data ?? []).filter((row) => row.health === "dead").length;
 }
 
-/** The header's one line about the tab, the way the Telegram Accounts tab has one. */
+/** The header's one line about the tab, formatted like the Telegram Accounts summary. */
 export function ProxySummary() {
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const rows = proxies.data ?? [];
   if (!rows.length) return null;
   const dead = rows.filter((row) => row.health === "dead").length;
+  const ok = rows.filter((row) => row.health === "ok").length;
   return (
     <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
-      <span className="font-medium text-ink">{rows.length} in service</span>
+      <span className={cx("font-medium", ok ? "text-good" : "text-muted")}>
+        {ok} answering
+      </span>
       <span className="text-faint">·</span>
-      <span className={dead ? "text-bad" : undefined}>{dead} not answering</span>
+      <span className="text-ink">{rows.length} total exits</span>
+      {dead > 0 && (
+        <>
+          <span className="text-faint">·</span>
+          <span className="font-medium text-bad">{dead} not answering</span>
+        </>
+      )}
     </span>
   );
 }
 
-/** The whole tab: the proxy account, then every exit in service. */
+/** The whole tab: Provider Hero Card, Exits Explorer, and Dynamic Workflow Architecture. */
 export function ProxyTab({ onConnectProvider }: { onConnectProvider: () => void }) {
   return (
     <div className="flex flex-col gap-3">
       <ProviderCard onConnect={onConnectProvider} />
       <ExitsPanel />
+      <WorkflowGuide />
     </div>
   );
 }
 
-/* ====================================================================== the proxy account */
+/* ====================================================================== Provider Hero Card */
 
 function providerStatus(provider: ProxyProvider | undefined): { label: string; tone: Tone } {
   if (!provider) return { label: "loading", tone: "neutral" };
@@ -107,9 +101,8 @@ function providerStatus(provider: ProxyProvider | undefined): { label: string; t
 }
 
 /**
- * The proxy account, as a card beside the Telegram accounts' — what it is, where it comes from,
- * and whether the exits it opens are answering. Its buttons open the connect flow, take it out
- * of the app again, and verify the accounts it had left unreachable.
+ * Modern Provider Hero Card — displays the active Kookeey residential proxy identity,
+ * sealed credentials in vault, gateway connectivity, and responsive workflow triggers.
  */
 function ProviderCard({ onConnect }: { onConnect: () => void }) {
   const queryClient = useQueryClient();
@@ -118,16 +111,33 @@ function ProviderCard({ onConnect }: { onConnect: () => void }) {
   const provider = query.data;
   const [disconnecting, setDisconnecting] = useState(false);
 
+  const check = useMutation({
+    mutationFn: api.checkProxies,
+    onSuccess: (checked) => {
+      queryClient.invalidateQueries({ queryKey: ["proxies"] });
+      queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      const dead = checked.filter((row) => row.health === "dead").length;
+      if (dead) {
+        toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
+      } else {
+        toast.success("All exits verified", `${checked.length} exits answered Telegram cleanly.`);
+      }
+    },
+    onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
+  });
+
   const disconnect = useMutation({
     mutationFn: api.disconnectProxyProvider,
     onSuccess: (state) => {
       setDisconnecting(false);
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
+      queryClient.invalidateQueries({ queryKey: ["proxies"] });
       toast.success(
         "Proxy account disconnected",
         state.source === "env"
-          ? "Dials use the identity in .env again, from the very next one."
-          : "Nothing is connected now: kookeey exits cannot sign in until one is.",
+          ? "Dials use the fallback identity in .env again, from the very next dial."
+          : "Nothing is connected now: kookeey exits cannot sign in until one is connected.",
       );
     },
     onError: (error) => {
@@ -154,104 +164,172 @@ function ProviderCard({ onConnect }: { onConnect: () => void }) {
   const status = providerStatus(provider);
   const exits = provider?.exits ?? { total: 0, ok: 0, degraded: 0, dead: 0, unknown: 0 };
   const waiting = provider?.unreachable_accounts ?? 0;
+  const isConnected = provider?.connected ?? false;
 
   return (
-    // `proxy-account` is the tour's second stop (todo.md §10).
     <section className="panel flex min-w-0 flex-col overflow-hidden" data-tour="proxy-account">
-      <div className="flex items-start gap-3 p-3.5">
-        <span className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-          <Icon.Globe size={20} {...ICON} />
-        </span>
+      {/* Top Banner / Identity Overview */}
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:gap-4">
+        <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line">
+          <Icon.Globe size={24} {...ICON} />
+          {isConnected && (
+            <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
+              <span className="h-2 w-2 rounded-full bg-good animate-pulse" />
+            </span>
+          )}
+        </div>
+
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p className="truncate text-base font-semibold text-ink">Proxy account · kookeey</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-ink">
+              Kookeey Residential Dynamic Proxy
+            </h2>
             <Pill size="sm" kind="plain" dot tone={status.tone} value={status.label} />
+            {provider?.source === "app" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-2xs font-medium text-good ring-1 ring-good/25">
+                <Icon.Vault size={10} {...ICON} />
+                AES-GCM Sealed
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-2xs font-medium text-muted ring-1 ring-line">
+              <Icon.Sparkles size={10} {...ICON} />
+              Session Rotation
+            </span>
           </div>
-          <p className="mt-0.5 text-sm text-muted">
+
+          <p className="mt-1 text-sm leading-relaxed text-muted">
             {!provider ? (
-              "Reading the proxy account…"
+              "Reading the proxy provider credentials…"
             ) : provider.locked ? (
-              "Connected here, but the vault is locked — unlock the app and every kookeey dial can use it again."
+              "Connected here, but the vault is locked — unlock the app to resume dynamic proxy dials."
             ) : provider.source === "app" ? (
               <>
-                Connected here
+                Connected dynamically in app
                 {provider.connected_at && (
                   <>
                     {" "}
                     <RelativeTime value={provider.connected_at} />
                   </>
                 )}
-                {provider.connected_by && <> by {provider.connected_by}</>} — sealed in the vault,
-                used by every kookeey dial{provider.env_too ? ", ahead of .env's" : ""}.
+                {provider.connected_by && <> by {provider.connected_by}</>} — sealed in vault and used ahead of .env by every Telegram account dial.
               </>
             ) : provider.source === "env" ? (
-              "Read from .env when the app started. Connect it here to change it without a restart."
+              "Read from .env when the app started. Connect here to manage Developer Token and credentials dynamically without restart."
             ) : (
-              "Not connected — imported accounts on kookeey exits cannot sign in until it is."
+              "No proxy account connected — imported Telegram accounts dialing through kookeey residential exits will remain unreachable."
             )}
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            {provider?.security_name_hint && (
-              <Chip icon={<Icon.Secure size={10} {...ICON} />}>
-                name <span className="font-mono">{provider.security_name_hint}</span>
-              </Chip>
-            )}
+
+          {/* Dynamic Identity Badges */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {provider?.developer_id && (
-              <Chip icon={<Icon.Badge size={10} {...ICON} />}>
-                developer <span className="font-mono">{provider.developer_id}</span>
-              </Chip>
+              <IdentityBadge
+                icon={<Icon.Badge size={11} {...ICON} />}
+                label="Developer ID"
+                value={provider.developer_id}
+              />
             )}
-            {provider && (
-              <Chip icon={<Icon.Globe size={10} {...ICON} />}>
-                <span className="font-mono">{provider.gateway}</span>
-              </Chip>
+            {provider?.developer_token_hint && (
+              <IdentityBadge
+                icon={<Icon.Vault size={11} {...ICON} />}
+                label="Developer Token"
+                value={provider.developer_token_hint}
+                hint="Sealed in vault"
+              />
+            )}
+            {provider?.security_name_hint && (
+              <IdentityBadge
+                icon={<Icon.Secure size={11} {...ICON} />}
+                label="Proxy Username"
+                value={provider.security_name_hint}
+              />
+            )}
+            {provider?.gateway && (
+              <IdentityBadge
+                icon={<Icon.Globe size={11} {...ICON} />}
+                label="SOCKS5 Gateway"
+                value={provider.gateway}
+              />
             )}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-px border-y border-line bg-line">
-        <Figure label="Exits" value={exits.total} />
-        <Figure label="Answering" value={exits.ok} tone={exits.ok ? "good" : undefined} />
+      {/* Dynamic 4-Stage Workflow Pipeline */}
+      <div className="border-t border-line bg-surface/40 p-3 sm:px-4">
+        <WorkflowPipeline provider={provider} exits={exits} />
+      </div>
+
+      {/* KPI Metrics Figures */}
+      <div className="grid grid-cols-2 gap-px border-y border-line bg-line sm:grid-cols-4">
+        <Figure label="Exits in Service" value={exits.total} />
         <Figure
-          label="Failing"
+          label="Answering OK"
+          value={exits.ok}
+          tone={exits.ok ? "good" : undefined}
+        />
+        <Figure
+          label="Failing / Down"
           value={exits.dead + exits.degraded}
           tone={exits.dead + exits.degraded ? "bad" : undefined}
         />
         <Figure label="Untested" value={exits.unknown} />
       </div>
 
+      {/* Unreachable Accounts Queue Warning */}
       {waiting > 0 && (
-        <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-sm text-muted">
-          <Icon.Inventory size={13} {...ICON} className="shrink-0 text-faint" />
-          <span className="min-w-0 flex-1">
-            <span className="font-medium text-ink">{waiting}</span> account
-            {waiting === 1 ? " is" : "s are"} unreachable through a kookeey exit.
-          </span>
+        <div className="flex flex-col gap-2 border-b border-line bg-warn-soft/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 text-sm text-warn-ink">
+            <Icon.Inventory size={15} {...ICON} className="shrink-0 text-warn" />
+            <span>
+              <strong className="font-semibold">{waiting}</strong> account
+              {waiting === 1 ? " is" : "s are"} unreachable due to failed proxy dials.
+            </span>
+          </div>
           {provider?.connected && (
-            <button
-              type="button"
-              className="shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
-              disabled={reverify.isPending}
+            <Button
+              size="sm"
+              variant="primary"
+              loading={reverify.isPending}
               onClick={() => reverify.mutate()}
             >
-              Verify {waiting === 1 ? "it" : "them"} now
-            </button>
+              <Icon.Check size={11} {...ICON} />
+              Verify {waiting === 1 ? "it" : "all"} now
+            </Button>
           )}
         </div>
       )}
 
-      <div className="mt-auto flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2.5">
-        <Button size="sm" variant={provider?.source === "app" ? "default" : "primary"} onClick={onConnect}>
-          <Icon.Plus size={11} {...ICON} />
-          {provider?.source === "app"
-            ? "Replace…"
-            : provider?.source === "env"
-              ? "Connect here"
-              : "Connect proxy account"}
-        </Button>
+      {/* Action Footer */}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line bg-sunken px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={provider?.source === "app" ? "default" : "primary"}
+            onClick={onConnect}
+          >
+            <Icon.Plus size={11} {...ICON} />
+            {provider?.source === "app"
+              ? "Replace Credentials…"
+              : provider?.source === "env"
+                ? "Connect Dynamically"
+                : "Connect Proxy Account"}
+          </Button>
+
+          <Button
+            size="sm"
+            variant="default"
+            loading={check.isPending}
+            onClick={() => check.mutate()}
+          >
+            <Icon.Refresh size={11} {...ICON} />
+            Check all exits
+          </Button>
+        </div>
+
         {provider?.source === "app" && (
           <Button size="sm" variant="ghost" onClick={() => setDisconnecting(true)}>
+            <Icon.Delete size={11} {...ICON} />
             Disconnect
           </Button>
         )}
@@ -264,16 +342,16 @@ function ProviderCard({ onConnect }: { onConnect: () => void }) {
           icon={<Icon.Globe size={16} {...ICON} />}
           body={
             <>
-              The identity connected here is forgotten and its sealed copy deleted.
+              The proxy credentials stored in the vault will be removed.
               <span className="mt-2 block text-muted">
                 {provider?.env_too
-                  ? "Dials fall back to the identity in .env from the very next one."
-                  : "Nothing else carries one: kookeey exits will refuse every account until a proxy account is connected again."}
+                  ? "Proxy dials will fall back to the credentials in .env from the very next dial."
+                  : "Without connected proxy credentials, Telegram accounts requiring kookeey exits will fail to connect."}
               </span>
             </>
           }
           confirmLabel="Disconnect"
-          cancelLabel="Keep it"
+          cancelLabel="Keep connected"
           loading={disconnect.isPending}
           onConfirm={() => disconnect.mutate()}
           onCancel={() => setDisconnecting(false)}
@@ -283,23 +361,130 @@ function ProviderCard({ onConnect }: { onConnect: () => void }) {
   );
 }
 
-function Chip({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+/** Chip showing a credential piece with label, mono value, and copy action */
+function IdentityBadge({
+  icon,
+  label,
+  value,
+  hint,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line">
-      {icon}
-      {children}
-    </span>
+    <div className="group inline-flex items-center gap-1.5 rounded-md bg-sunken px-2.5 py-1 text-xs text-muted ring-1 ring-line">
+      <span className="text-faint">{icon}</span>
+      <span className="text-faint">{label}:</span>
+      <span className="font-mono font-medium text-ink">{value}</span>
+      {hint && <span className="text-2xs text-good font-medium">({hint})</span>}
+      <CopyButton value={value} size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity ml-0.5" />
+    </div>
   );
 }
 
-/* ====================================================================== every exit in service */
+/** 4-Stage Workflow Visualization Bar */
+function WorkflowPipeline({
+  provider,
+  exits,
+}: {
+  provider: ProxyProvider | undefined;
+  exits: { total: number; ok: number };
+}) {
+  const steps = [
+    {
+      num: "1",
+      title: "Developer Identity",
+      detail: provider?.developer_id ? `ID: ${provider.developer_id}` : "kookeey.net Account",
+      token: provider?.developer_token_hint ? "Token Active" : "Token Required",
+      active: Boolean(provider?.developer_id && provider?.developer_token_hint),
+      icon: <Icon.Badge size={12} {...ICON} />,
+    },
+    {
+      num: "2",
+      title: "Residential Security",
+      detail: provider?.security_name_hint ? `User: ${provider.security_name_hint}` : "Proxy Username",
+      token: provider?.connected ? "Pass Sealed" : "Pass Required",
+      active: Boolean(provider?.connected),
+      icon: <Icon.Secure size={12} {...ICON} />,
+    },
+    {
+      num: "3",
+      title: "SOCKS5 Gateway",
+      detail: provider?.gateway ?? "gate.kookeey.info:1000",
+      token: "Dynamic Pool",
+      active: Boolean(provider?.connected),
+      icon: <Icon.Globe size={12} {...ICON} />,
+    },
+    {
+      num: "4",
+      title: "Telegram Multi-Dial",
+      detail: `${exits.ok} of ${exits.total} exits live`,
+      token: exits.ok > 0 ? "DC Reached" : "Pending",
+      active: exits.ok > 0,
+      icon: <Icon.Zap size={12} {...ICON} />,
+    },
+  ];
 
-/** Every exit in service — the ones imported accounts dial through — and whether it answers. */
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+      {steps.map((step, idx) => (
+        <div
+          key={step.num}
+          className={cx(
+            "relative flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors",
+            step.active
+              ? "border-good/30 bg-good-soft/30 text-ink"
+              : "border-line bg-surface/60 text-muted",
+          )}
+        >
+          <span
+            className={cx(
+              "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+              step.active
+                ? "bg-good text-good-ink"
+                : "bg-sunken text-muted ring-1 ring-line",
+            )}
+          >
+            {step.active ? <Icon.Check size={12} {...ICON} /> : step.num}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-ink">{step.title}</p>
+            <p className="truncate font-mono text-2xs text-muted">{step.detail}</p>
+          </div>
+          <span
+            className={cx(
+              "shrink-0 rounded px-1.5 py-0.5 text-2xs font-medium",
+              step.active
+                ? "bg-good/15 text-good"
+                : "bg-sunken text-faint ring-1 ring-line",
+            )}
+          >
+            {step.token}
+          </span>
+          {idx < steps.length - 1 && (
+            <div className="hidden sm:block absolute -right-2 top-1/2 -translate-y-1/2 z-10 text-faint">
+              <Icon.ArrowRight size={10} {...ICON} />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ====================================================================== Every Exit in Service */
+
+/** Every exit in service — interactive data table with search, filter tabs, and health diagnostics. */
 export function ExitsPanel() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const rows = proxies.data ?? [];
+
+  const [filterTab, setFilterTab] = useState<"all" | "ok" | "failing" | "saved">("all");
+  const [searchTerm, setSearchTerm] = useState("");
 
   const check = useMutation({
     mutationFn: api.checkProxies,
@@ -308,28 +493,61 @@ export function ExitsPanel() {
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       const dead = checked.filter((row) => row.health === "dead").length;
-      if (dead) toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
-      else toast.success("Exits checked", `${checked.length} answered.`);
+      if (dead) {
+        toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
+      } else {
+        toast.success("Exits verified", `${checked.length} exits answered Telegram cleanly.`);
+      }
     },
     onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
   });
+
+  const okCount = rows.filter((r) => r.health === "ok").length;
+  const failingCount = rows.filter((r) => r.health === "dead" || r.health === "degraded").length;
+  const savedCount = rows.filter((r) => r.saved).length;
+
+  const filteredRows = useMemo(() => {
+    return rows.filter((row) => {
+      if (filterTab === "ok" && row.health !== "ok") return false;
+      if (filterTab === "failing" && row.health === "ok") return false;
+      if (filterTab === "saved" && !row.saved) return false;
+
+      if (searchTerm.trim()) {
+        const query = searchTerm.toLowerCase();
+        const endpoint = `${row.kind}://${row.host}:${row.port}`.toLowerCase();
+        const code = (row.last_code ?? "").toLowerCase();
+        const detail = (row.last_detail ?? "").toLowerCase();
+        return endpoint.includes(query) || code.includes(query) || detail.includes(query);
+      }
+      return true;
+    });
+  }, [rows, filterTab, searchTerm]);
 
   const single = rows.length === 1 && (rows[0]?.accounts ?? 0) > 1;
 
   const columns: Column<ProxyRow>[] = [
     {
       key: "exit",
-      header: "Exit",
+      header: "Exit Endpoint",
       filter: "text",
       value: (row) => `${row.kind}://${row.host}:${row.port}`,
       render: (row) => (
-        <span className="flex items-center gap-1.5">
-          <span className="font-mono text-sm">
-            {row.kind}://{row.host}:{row.port}
-            {row.has_credentials && <span className="ml-1.5 text-faint">(auth)</span>}
+        <span className="flex items-center gap-2 group">
+          <span className="rounded bg-sunken px-1.5 py-0.5 text-2xs font-mono uppercase font-semibold text-muted ring-1 ring-line">
+            {row.kind}
           </span>
+          <span className="font-mono text-sm font-medium text-ink">
+            {row.host}:{row.port}
+            {row.has_credentials && (
+              <span className="ml-1.5 text-xs font-normal text-faint">(auth)</span>
+            )}
+          </span>
+          <CopyButton
+            value={`${row.kind}://${row.host}:${row.port}`}
+            className="opacity-0 group-hover:opacity-100 transition-opacity"
+          />
           {row.saved && (
-            <Tooltip tip="A saved proxy: offered by name in Change proxy, and kept while it carries no account.">
+            <Tooltip tip="A saved proxy: offered by name in Change proxy, kept while it carries no account.">
               <span>
                 <Pill value="saved" kind="plain" tone="accent" />
               </span>
@@ -340,21 +558,28 @@ export function ExitsPanel() {
     },
     {
       key: "health",
-      header: "Health",
-      width: "210px",
+      header: "Health & Diagnostics",
+      width: "240px",
       filter: "select",
       value: (row) => row.health,
       render: (row) => (
-        <Tooltip tip={row.last_detail ?? undefined}>
-          <span className="flex items-center gap-1.5">
-            <Pill value={row.health} kind="plain" dot tone={HEALTH_TONE[row.health] ?? "neutral"} />
-            {/* Why, not just whether. A lapsed subscription and a vanished host both read
-                "dead", and they need completely different fixes. */}
+        <Tooltip tip={row.last_detail ?? (row.health === "ok" ? "Connected to Telegram DC" : undefined)}>
+          <span className="flex items-center gap-2">
+            <Pill
+              value={row.health === "ok" ? "answering" : row.health}
+              kind="plain"
+              dot
+              tone={HEALTH_TONE[row.health] ?? "neutral"}
+            />
             {row.last_code && row.last_code !== "reachable" && (
-              <span className="text-xs text-bad">{EXIT_REASON[row.last_code] ?? row.last_code}</span>
+              <span className="text-xs font-medium text-bad truncate max-w-[130px]">
+                {EXIT_REASON[row.last_code] ?? row.last_code}
+              </span>
             )}
             {row.fail_count > 0 && (
-              <span className="text-xs text-muted">{row.fail_count} fails</span>
+              <span className="rounded bg-bad-soft px-1.5 py-0.5 text-2xs font-mono font-medium text-bad">
+                {row.fail_count} fail{row.fail_count === 1 ? "" : "s"}
+              </span>
             )}
           </span>
         </Tooltip>
@@ -363,19 +588,24 @@ export function ExitsPanel() {
     {
       key: "accounts",
       header: "Accounts",
-      width: "84px",
+      width: "90px",
       align: "right",
       sortable: true,
       value: (row) => row.accounts,
+      render: (row) => (
+        <span className={cx("font-mono text-sm", row.accounts > 0 ? "font-semibold text-ink" : "text-faint")}>
+          {row.accounts}
+        </span>
+      ),
     },
     {
       key: "checked",
-      header: "Checked",
-      width: "110px",
+      header: "Last Checked",
+      width: "120px",
       sortable: true,
       value: (row) => row.last_check_at ?? "",
       render: (row) => (
-        <span className="text-muted">
+        <span className="text-xs text-muted">
           <RelativeTime value={row.last_check_at} />
         </span>
       ),
@@ -384,25 +614,82 @@ export function ExitsPanel() {
 
   return (
     <Panel
-      title="Every exit in service"
+      title="Every Exit in Service"
       icon={<Icon.Globe size={13} {...ICON} />}
       hint="every imported account dials Telegram through one of these"
       bodyClassName="p-0"
       actions={
-        <Button size="sm" loading={check.isPending} onClick={() => check.mutate()}>
-          <Icon.Refresh size={11} {...ICON} />
-          Check now
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" loading={check.isPending} onClick={() => check.mutate()}>
+            <Icon.Refresh size={11} {...ICON} />
+            Check now
+          </Button>
+        </div>
       }
       footer={
         single
-          ? "One exit serves every account: if it fails, every offer fails at once."
+          ? "One exit serves every account: if it fails, every telegram offer fails at once."
           : undefined
       }
     >
+      {/* Sub-header Filter & Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface/50 px-3.5 py-2">
+        <div className="flex items-center gap-1">
+          <FilterTabButton
+            active={filterTab === "all"}
+            label="All"
+            count={rows.length}
+            onClick={() => setFilterTab("all")}
+          />
+          <FilterTabButton
+            active={filterTab === "ok"}
+            label="Answering"
+            count={okCount}
+            tone="good"
+            onClick={() => setFilterTab("ok")}
+          />
+          <FilterTabButton
+            active={filterTab === "failing"}
+            label="Failing"
+            count={failingCount}
+            tone="bad"
+            onClick={() => setFilterTab("failing")}
+          />
+          {savedCount > 0 && (
+            <FilterTabButton
+              active={filterTab === "saved"}
+              label="Saved"
+              count={savedCount}
+              tone="accent"
+              onClick={() => setFilterTab("saved")}
+            />
+          )}
+        </div>
+
+        <div className="relative flex items-center">
+          <Icon.Search size={12} {...ICON} className="absolute left-2.5 text-faint" />
+          <input
+            type="text"
+            placeholder="Search host, port or error…"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="h-7 w-48 sm:w-64 rounded-md border border-line bg-surface pl-7 pr-7 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              className="absolute right-2 text-faint hover:text-ink"
+            >
+              <Icon.X size={10} {...ICON} />
+            </button>
+          )}
+        </div>
+      </div>
+
       <DataTable
         id="exits"
-        rows={rows}
+        rows={filteredRows}
         columns={columns}
         getKey={(row) => row.id}
         loading={proxies.isLoading}
@@ -410,15 +697,130 @@ export function ExitsPanel() {
         onRetry={() => proxies.refetch()}
         rowTone={(row) => (row.health === "dead" ? "bad" : undefined)}
         dense
+        searchable={false}
         empty={
           <EmptyState
-            title="No exits in service"
-            hint="Each imported account carries its own exit in its sidecar file; it appears here once the account is imported."
+            title={searchTerm || filterTab !== "all" ? "No matching exits" : "No exits in service"}
+            hint={
+              searchTerm || filterTab !== "all"
+                ? "Try adjusting your search query or filter tab."
+                : "Each imported account carries its own exit in its sidecar file; it appears here once the account is imported."
+            }
             icon={<Icon.Globe size={16} {...ICON} />}
             compact
           />
         }
       />
     </Panel>
+  );
+}
+
+function FilterTabButton({
+  active,
+  label,
+  count,
+  tone,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  tone?: "good" | "bad" | "accent";
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+        active
+          ? "bg-accent-soft text-accent ring-1 ring-accent-line"
+          : "text-muted hover:bg-sunken hover:text-ink",
+      )}
+    >
+      <span>{label}</span>
+      <span
+        className={cx(
+          "rounded-full px-1.5 py-0.2 text-2xs font-mono font-semibold",
+          active
+            ? "bg-accent text-surface"
+            : tone === "good" && count > 0
+              ? "bg-good-soft text-good"
+              : tone === "bad" && count > 0
+                ? "bg-bad-soft text-bad"
+                : "bg-sunken text-faint",
+        )}
+      >
+        {count}
+      </span>
+    </button>
+  );
+}
+
+/* ====================================================================== Workflow Guide */
+
+/** Explainer card documenting the dynamic proxy architecture and Telegram safety */
+function WorkflowGuide() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <section className="rounded-lg border border-line bg-surface/40 p-3.5 text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between font-medium text-muted hover:text-ink"
+      >
+        <span className="flex items-center gap-2">
+          <Icon.Help size={13} {...ICON} className="text-accent" />
+          <span>How Kookeey Dynamic Proxy Works with Telegram Automation</span>
+        </span>
+        <span className="text-faint">{open ? "Hide guide" : "Show guide"}</span>
+      </button>
+
+      {open && (
+        <div className="mt-3 space-y-2.5 border-t border-line pt-3 leading-relaxed text-muted">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-md border border-line bg-sunken/40 p-2.5">
+              <p className="font-semibold text-ink flex items-center gap-1.5">
+                <Icon.Badge size={12} {...ICON} className="text-accent" />
+                Developer Account
+              </p>
+              <p className="mt-1 text-faint">
+                Found under <strong className="text-ink">Account Setting</strong> on kookeey.net.
+                The Developer ID and Developer Token authenticate the API and sign proxy commands.
+              </p>
+            </div>
+
+            <div className="rounded-md border border-line bg-sunken/40 p-2.5">
+              <p className="font-semibold text-ink flex items-center gap-1.5">
+                <Icon.Secure size={12} {...ICON} className="text-good" />
+                Residential Security
+              </p>
+              <p className="mt-1 text-faint">
+                Found under <strong className="text-ink">Residential → Proxy Generator → Security</strong>.
+                The Security Name and Security Pass provide the credentials for the SOCKS5 gateway.
+              </p>
+            </div>
+
+            <div className="rounded-md border border-line bg-sunken/40 p-2.5">
+              <p className="font-semibold text-ink flex items-center gap-1.5">
+                <Icon.Globe size={12} {...ICON} className="text-accent" />
+                Per-Session Isolation
+              </p>
+              <p className="mt-1 text-faint">
+                Dials connect to <strong className="text-ink">gate.kookeey.info:1000</strong>. Each imported
+                Telegram account rotates to a dedicated residential IP, preventing bans and rate limits.
+              </p>
+            </div>
+          </div>
+
+          <p className="text-2xs text-faint">
+            Note: All credentials (developer token, proxy password) are sealed using AES-256-GCM in the app vault.
+            They are never logged or exposed in plaintext.
+          </p>
+        </div>
+      )}
+    </section>
   );
 }

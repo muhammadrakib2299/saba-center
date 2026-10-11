@@ -9,6 +9,35 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-11 — Buyers Page Redesign & Guided Add-Buyer Workflow
+
+`[x]` **Redesigned Buyers Page (`/buyers`)**:
+   - Modernized visual hierarchy with 4-metric statistics summary (Active Buyers, Live Runs Enabled, Auto-Settlement Active, Peer-Pinned Buyers).
+   - Card redesign separating connection status, operational switches (`live_runs_enabled`, `supports_automated_settlement`), 4-metric performance figures, and quick actions.
+   - Isolated technical prose, regex rules, live marker tester, and peer guards inside a collapsible Technical Details drawer to eliminate visual noise.
+   - Fixed running "Read the restMarkers" / text clipping issue.
+   - Pristine Dark and Light mode support with WCAG AA compliance.
+
+`[x]` **Guided Multi-Step "+ Add Buyer" Wizard**:
+   - 4-step wizard: Template Selection, Identity & Bot Handle, Transport & Policy, Review & Confirmation.
+   - Built-in presets for user bots: `@TgCheetahAPI_bot`, `@ELITETGBOT`, `@SuperReceiverBot`, plus standard architectures (`tglion`, `tg_get2`, `botstar`, `mini_app`, `custom`).
+   - Creation safety enforced: new buyers are strictly initialized with `live_runs_enabled=False` and `supports_automated_settlement=False`.
+
+`[x]` **API & Backend Services**:
+   - `GET /buyers/templates` for discovery of integration templates and presets.
+   - `POST /buyers` creating buyer profile, default regex markers, channels, and audit entry.
+   - `DELETE /buyers/{key}` ledger-protected deletion (refuses deletion if sales/offers exist; deactivation recommended).
+   - `GET /buyers/{key}/health` real-time MTProto peer pinning and reachable seller account diagnostic.
+   - `PATCH /buyers/{key}` updated to accept all configuration fields.
+
+`[x]` **Test Gates & Verification**:
+   - `tests/test_buyers_guided.py`: 5 tests passed (100%). Full suite: 10 passed in 23.74s.
+   - `ruff check app/server tests/`: passed (0 errors).
+   - `npm.cmd run build`: `tsc -b && vite build` clean (0 errors).
+   - `npm.cmd test`: 16 tests passed (100%).
+
+---
+
 ## 2026-10-04 — NewOne had no *option* to sell, because the switch had no handle (§275)
 
 *Asked:* *"I tried to selling automatically to Newone but there have no option for selling

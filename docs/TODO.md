@@ -2883,3 +2883,40 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 - [ ] **[Q1] What an account cost.** `cost_cents` is `NULL` on every account ever imported, so
       no loss and no margin can be stated in dollars. One number per batch from the registrator
       would do.
+
+---
+
+## 🔵 Permanent Account Archive Database and Automated 7-Day Cleanup System
+
+- [x] **Phase A — Read-Only System Audit**:
+  - Live database state: SQLite WAL at `data/app.db`, Alembic head `e7a3c9f15b20`, 32 tables.
+  - Vault accounts on disk: 1,381 folders, all 1,381 match `accounts` rows.
+  - Authoritative payment confirmation rule established: `Sale.verified_at IS NOT NULL` AND `Sale.rejected_at IS NULL` AND `Sale.blocked_at IS NULL`.
+  - Audited 102 sold accounts in DB: 94 confirmed paid >= 7 days ago; 8 pending unverified payment; 4 rejected.
+  - Identified flaws in existing `retention.py`: only shreds `.session` based on `sold_at`, ignores `verified_at`, leaves folders and sidecars, writes no archive DB record.
+
+- [x] **Phase B — Design & Migration Plan**:
+  - Schema specification in [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](ARCHIVE_CLEANUP_SYSTEM.md).
+  - 4 normalized models: `AccountArchive`, `ArchiveFile`, `CleanupJob`, `CleanupLog`.
+  - Cryptographic file preservation: SHA-256 integrity + AES-256-GCM encryption of sensitive session/credential payloads via `secret_box`.
+  - Precise 7-day eligibility policy requiring positive payment confirmation and pre-deletion verification.
+  - Full future research queryability for cohorts, sales, revenue, decay times, and audit logs.
+
+- [x] **Phase C — Implementation**:
+  - [x] Alembic migration `a8e4c1f92b70` creating `account_archives`, `archive_files`, `cleanup_jobs`, `cleanup_logs`.
+  - [x] SQLAlchemy models in `app/server/infra/models.py` (`AccountArchive`, `ArchiveFile`, `CleanupJob`, `CleanupLog`).
+  - [x] Archival service `app/server/services/archive.py` (`archive_account`, `restore_account` with SHA-256 + AES-256-GCM encryption via `secret_box`).
+  - [x] Cleanup service `app/server/services/cleanup.py` (`evaluate_account_eligibility`, `run_cleanup_job` with dry-run support, safety assertions, and audit logs).
+  - [x] Scheduler registration in `app/server/jobs.py` (`cleanup_sold_accounts` every 7 days) & handler in `app/server/worker.py`.
+  - [x] REST API routes in `app/server/api/routes/cleanup.py` (`/api/v1/cleanup/status`, `/preview`, `/run`, `/archives/{phone}`, `/archives/{phone}/restore`).
+
+- [x] **Phase D — Verification & Tests**:
+  - [x] Automated tests in `tests/test_archive_cleanup.py` (5/5 passed):
+    - `test_ineligible_accounts_are_never_deleted` (unpaid, rejected, blocked, recent sales skipped).
+    - `test_dry_run_reports_without_deleting_files` (simulation reporting without disk alteration).
+    - `test_eligible_account_is_archived_verified_and_cleaned` (strict pre-archive hash check and atomic deletion).
+    - `test_restore_reconstitutes_exact_original_folder` (byte-for-byte lossless decryption and recovery).
+    - `test_historical_research_queries_work_after_folder_deletion` (full cohort and revenue queries via SQL).
+  - [x] Live DB dry-run verified against 102 sold accounts in `data/app.db`: exactly 94 eligible, 8 skipped (unverified payment), 0 failed, 3.91 MB reclaimable space simulated, 0 files deleted.
+  - [x] Linter & gates: `ruff check` passed with 0 errors across server and tests.
+

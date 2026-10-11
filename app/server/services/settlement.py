@@ -28,7 +28,7 @@ import hmac
 import json
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -271,6 +271,124 @@ def _journal(offer: Offer, step: str) -> None:
     offer.error_detail = f"settlement:{step}"
 
 
+@dataclass(frozen=True, slots=True)
+class SignOutEligibility:
+    eligible: bool
+    reason: str
+    code: str = "settlement.eligible"
+    price_cents: int = 0
+    verification_deadline_at: datetime | None = None
+
+
+def check_sign_out_eligibility(
+    session: Session,
+    offer: Offer,
+    buyer: Buyer | None = None,
+) -> SignOutEligibility:
+    """Centralized safety check: an account may ONLY be signed out after explicit buyer
+    acceptance, valid payment amount, and valid payment/verification timeframe have been
+    verified.
+
+    Every other outcome keeps the Telegram account logged in.
+    """
+    if buyer is None:
+        buyer = session.get(Buyer, offer.buyer_id)
+    buyer_name = buyer.display_name if buyer else "The buyer"
+
+    # 1. Conflicting / non-acceptance verdicts
+    if offer.verdict is Verdict.DUPLICATE:
+        return SignOutEligibility(
+            False,
+            f"{buyer_name} reported this number as duplicate. A duplicate response must never "
+            "trigger an account logout or sign-out operation.",
+            code="settlement.duplicate_rejection",
+        )
+    if offer.verdict is Verdict.REJECTED:
+        return SignOutEligibility(
+            False,
+            "The buyer refused this number. Nothing is signed out on a refusal.",
+            code="settlement.refused_by_buyer",
+        )
+    if offer.verdict in (Verdict.COUNTRY_FULL, Verdict.NEEDS_2FA, Verdict.FAILED):
+        return SignOutEligibility(
+            False,
+            f"Offer ended with {offer.verdict.value}. Nothing is signed out on this outcome.",
+            code="settlement.wrong_verdict",
+        )
+    if offer.dry_run:
+        return SignOutEligibility(
+            False,
+            "This offer was made in a dry run. Nothing may be signed out.",
+            code="settlement.dry_run",
+        )
+
+    # 2. Explicit buyer acceptance
+    on_handover = offer.handover_ack_at is not None
+    is_sold = offer.verdict is Verdict.SOLD
+    is_manual = offer.source == "manual"
+    if not is_sold and not on_handover and not is_manual:
+        return SignOutEligibility(
+            False,
+            f"Only an explicit buyer acceptance or sold verdict may settle; "
+            f"this is {offer.verdict} with no acknowledgement.",
+            code="settlement.wrong_verdict",
+        )
+
+    # 3. Standing buyer requirement & automated settlement support
+    if on_handover and not is_sold and not is_manual and buyer and not buyer.requires_sign_out:
+        return SignOutEligibility(
+            False,
+            f"{buyer_name} acknowledged this number, but is not marked as requiring a sign-out. "
+            "Nothing may be destroyed on a receipt alone.",
+            code="settlement.sign_out_not_required",
+        )
+    if buyer and not buyer.supports_automated_settlement and offer.source != "manual":
+        return SignOutEligibility(
+            False,
+            f"{buyer_name} is set to settle by hand, so a run may not sign this account out. "
+            "Let runs settle it from the Buyers page.",
+            code="buyer.settlement_not_automated",
+        )
+
+    # 4. Expected payment amount must be positive
+    price_cents = (
+        offer.price_cents
+        if (offer.price_cents is not None and offer.price_cents > 0)
+        else (
+            offer.quoted_price_cents
+            if (offer.quoted_price_cents is not None and offer.quoted_price_cents > 0)
+            else 0
+        )
+    )
+    if price_cents <= 0:
+        return SignOutEligibility(
+            False,
+            f"Missing required payment amount: buyer acceptance did not provide a valid payment "
+            f"amount for {offer.account_phone}.",
+            code="settlement.missing_payment_amount",
+        )
+
+    # 5. Payment or verification timeframe must be present
+    deadline = offer.verification_deadline_at
+    if deadline is None and buyer and buyer.verification_seconds and buyer.verification_seconds > 0:
+        deadline = utcnow() + timedelta(seconds=buyer.verification_seconds)
+    if deadline is None:
+        return SignOutEligibility(
+            False,
+            f"Missing required payment/verification timeframe: no timeframe or deadline provided "
+            f"by buyer or record for {offer.account_phone}.",
+            code="settlement.missing_timeframe",
+        )
+
+    return SignOutEligibility(
+        True,
+        "All acceptance and payment requirements verified",
+        code="settlement.eligible",
+        price_cents=price_cents,
+        verification_deadline_at=deadline,
+    )
+
+
 async def settle(
     offer_id: int, *, actor: str = "worker", lease_owner: str | None = None
 ) -> SettlementResult:
@@ -291,40 +409,6 @@ async def settle(
         offer = session.get(Offer, offer_id)
         if offer is None:
             raise SettlementRefused(f"No offer {offer_id}.")
-        # Two doors, and only two.
-        #
-        # A **sold** or **duplicate** verdict is the money-confirmed one, unchanged.
-        #
-        # A **handover acknowledgement** is the other, and it exists because the first one
-        # is unreachable for a buyer that will not credit while our session is live. TG GET
-        # says so in as many words — "you have an active session you haven't logged out
-        # from" — and TG-Lion's credit is eighteen hours out. Waiting for money that is
-        # gated on the sign-out is a deadlock, so the sign-out goes first.
-        #
-        # What makes that safe to do without a verdict is *what sets the flag*: the buyer's
-        # own message naming this number back to us, parsed as a fact, never a marker. And
-        # the buyer must be one the operator has marked `requires_sign_out` — the door does
-        # not open on evidence alone, it opens on evidence plus a standing instruction.
-        on_handover = offer.handover_ack_at is not None
-        if offer.verdict not in DESTRUCTIVE_VERDICTS and not on_handover:
-            raise SettlementRefused(
-                f"Only a sold or duplicate verdict, or an acknowledged handover, may "
-                f"settle; this is {offer.verdict} with no acknowledgement.",
-                code="settlement.wrong_verdict",
-            )
-        if offer.verdict is Verdict.REJECTED:
-            # The buyer took the number and handed it back — "rejected due to spam!" over
-            # its own receipt (**D62**). The acknowledgement is still on the row, and it must
-            # not open the door: nothing is destroyed on a refusal, however it arrived.
-            raise SettlementRefused(
-                "The buyer refused this number. Nothing is signed out on a refusal.",
-                code="settlement.refused_by_buyer",
-            )
-        if offer.dry_run:
-            raise SettlementRefused(
-                "This offer was made in a dry run. Nothing may be signed out.",
-                code="settlement.dry_run",
-            )
         if offer.signed_out:
             return SettlementResult(
                 offer.account_phone, True, None, offer.price_cents or 0, "already_settled"
@@ -338,21 +422,20 @@ async def settle(
             )
 
         buyer = session.get(Buyer, offer.buyer_id)
-        assert buyer is not None
-        # A manual sale *is* the D20 path: the operator completed it in the buyer's own
-        # app and is now asking for the sign-out deliberately, behind the same token.
-        # The automation ban protects against a script driving an unobserved API, not
-        # against a person who has already been paid.
-        if not buyer.supports_automated_settlement and offer.source != "manual":
-            # The third reader of this flag, and the last one still naming a release. The
-            # other two were rewritten in §275 when the flag became a switch the operator
-            # holds (**D93**); this one is the deepest — it refuses at the one-way door — so
-            # it is the one most worth being able to act on.
-            raise SettlementRefused(
-                f"{buyer.display_name} is set to settle by hand, so a run may not sign this "
-                "account out. Let runs settle it from the Buyers page.",
-                code="buyer.settlement_not_automated",
+        if buyer is None:
+            raise SettlementRefused(f"No buyer found for offer {offer_id}.")
+
+        # Check centralized sign-out eligibility
+        eligibility = check_sign_out_eligibility(session, offer, buyer)
+        if not eligibility.eligible:
+            log.warning(
+                "settlement.ineligible_for_signout",
+                offer_id=offer_id,
+                phone=offer.account_phone,
+                reason=eligibility.reason,
+                code=eligibility.code,
             )
+            raise SettlementRefused(eligibility.reason, code=eligibility.code)
 
         run = session.get(SellRun, offer.run_id) if offer.run_id else None
         if run is None or not run.confirm_token_hash:
@@ -360,8 +443,6 @@ async def settle(
                 "This run carries no confirmation token; nothing may be destroyed.",
                 code="run.confirm_token_invalid",
             )
-        # `account_set_hash(...)` used to be the left half of this condition; it returns a
-        # sha256 digest, which is always truthy, so half the guard was decoration.
         if offer.account_phone not in (run.params.get("phones") or []):
             raise SettlementRefused(
                 "This account is not in the run's confirmed set.",
@@ -372,53 +453,13 @@ async def settle(
         if account is None:
             raise SettlementRefused("The account is no longer in inventory.")
 
-        # Belt and braces on the reply itself. `classify` already refuses to judge a message
-        # that names a different account, but this is the last gate before a credential is
-        # destroyed and it costs one query: if the evidence on file is demonstrably about
-        # someone else's number, do not open the door on the strength of it.
         _refuse_on_a_reply_about_someone_else(session, offer)
 
-        if (
-            on_handover
-            and offer.verdict not in DESTRUCTIVE_VERDICTS
-            and not buyer.requires_sign_out
-        ):
-            # The evidence is there but the standing instruction is not. Nothing is
-            # destroyed on a receipt alone for a buyer that has never asked for one.
-            raise SettlementRefused(
-                f"{buyer.display_name} acknowledged this number, but is not marked as "
-                "requiring a sign-out. Nothing may be destroyed on a receipt alone.",
-                code="settlement.sign_out_not_required",
-            )
-
-        if offer.verdict is Verdict.DUPLICATE and not buyer.signout_on_duplicate:
-            # **B8** is a per-buyer switch and it was stored but never read: every buyer
-            # destroyed on a duplicate regardless of how it was configured.
-            raise SettlementRefused(
-                f"{buyer.display_name} is not set to sign out on a duplicate. The number is "
-                "spent for this buyer, but the account is untouched.",
-                code="settlement.duplicate_not_signed_out",
-            )
-
         phone = offer.account_phone
-        price_source = offer.price_source or "bot_field"
-        if offer.verdict is Verdict.SOLD:
-            price_cents = offer.price_cents
-            if price_cents is None:
-                # A sold verdict whose reply carried no readable amount. Booking a silent
-                # zero makes it indistinguishable from a duplicate, which is the one case
-                # that is *meant* to be zero (**B8**). Record it as unpriced instead, so
-                # reconciliation and the Sales screen can both see there is a figure missing.
-                price_cents = 0
-                price_source = "none"
-                log.warning("settlement.sold_without_a_price", offer_id=offer_id, phone=phone)
-        elif on_handover and offer.verdict not in DESTRUCTIVE_VERDICTS:
-            # The price the buyer itself quoted when it took the number. Not money yet —
-            # the sale stays pending until the credit lands and reconciliation finalises it
-            # — but booking zero would make every handed-over account read as given away.
-            price_cents = offer.quoted_price_cents or 0
-        else:
-            price_cents = 0
+        price_cents = eligibility.price_cents
+        price_source = offer.price_source or ("manual" if offer.source == "manual" else "bot_field")
+        if offer.verification_deadline_at is None and eligibility.verification_deadline_at is not None:
+            offer.verification_deadline_at = eligibility.verification_deadline_at
         country = account.country_iso
 
         # Hold the account, the way every other dialler in the app does before it connects.

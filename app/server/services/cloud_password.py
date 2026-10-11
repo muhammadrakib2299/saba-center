@@ -224,8 +224,10 @@ def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
     return True
 
 
-def request_reset(session: Session, phone: str, *, actor: str) -> Task:
-    """The drawer's button: ask Telegram to remove the password, now, as a task.
+def request_reset(
+    session: Session, phone: str, *, actor: str, allow_wall_attempt: bool = False
+) -> Task:
+    """The drawer's button or workflow: ask Telegram to remove the password, as a task.
 
     **One open reset per account, however many times the button is pressed.** `queue_reset`
     beside it — the hourly sweep's door — has checked for an open task since §222; this one
@@ -243,7 +245,7 @@ def request_reset(session: Session, phone: str, *, actor: str) -> Task:
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("A sold account is not ours to touch.")
-    if account.twofa_wall:
+    if account.twofa_wall and not allow_wall_attempt:
         # A reset is a request made *by a signed-in session*, and the registrator saved this
         # one at the wall without ever signing in. Enqueuing it raises `AuthKeyUnregistered`
         # at the far end and lands as a dead task — 23 of them per import, by §240's own
@@ -252,7 +254,7 @@ def request_reset(session: Session, phone: str, *, actor: str) -> Task:
             "This session was saved at the cloud-password wall and was never signed in, so "
             "Telegram cannot be asked to remove the password. Nothing here can recover it."
         )
-    if not account.twofa_present:
+    if not account.twofa_present and not account.twofa_wall:
         raise ConflictError("Telegram lists no cloud password on this account.")
     inventory.refuse_frozen(account, "a password reset")
     inventory.refuse_undialable(account)

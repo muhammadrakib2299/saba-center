@@ -55,8 +55,9 @@ import { useToast } from "../../components/toast";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
 import {
   Button,
-  CountryCell,
+  ConfirmDialog,
   Field,
+  Flag,
   Modal,
   cx,
   money,
@@ -184,6 +185,36 @@ export function SellSelectionModal({
       toast.error("Could not start", problemOf(error)?.detail ?? (error as ApiError).message),
   });
 
+  const [haltRunId, setHaltRunId] = useState<number | null>(null);
+
+  const activeRunsQuery = useQuery({
+    queryKey: ["runs", "board"],
+    queryFn: () => api.runsBoard(10),
+    refetchInterval: 3000,
+  });
+
+  const liveRunsList = useMemo(
+    () => (activeRunsQuery.data ?? []).filter((r) => ["queued", "running", "stopping", "paused"].includes(r.state)),
+    [activeRunsQuery.data],
+  );
+
+  const emergencyStop = useMutation({
+    mutationFn: (id: number) => api.emergencyStopRun(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      queryClient.invalidateQueries({ queryKey: ["live-runs"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      setHaltRunId(null);
+      toast.info("Emergency Stop Executed", "Active selling workflow was halted immediately.");
+    },
+    onError: (error) => toast.error("Could not halt workflow", problemOf(error)?.detail),
+  });
+
+  const selectedBuyerObj = useMemo(
+    () => (buyers.data ?? []).find((b) => b.key === buyer),
+    [buyers.data, buyer],
+  );
+
   const data = preview.data;
   const blockers = data?.blockers ?? [];
   const liveBlockers = data?.live_blockers ?? [];
@@ -229,133 +260,217 @@ export function SellSelectionModal({
   return (
     <>
       <Modal
-        width="md"
-        title="Start selling these accounts"
-        subtitle="Each one is offered to the buyer in turn. Nothing else is touched."
+        width="lg"
+        title="Automated Selling Workflow"
+        subtitle="Offer selected stock to buyer bots with automatic code relay and settlement verification."
         icon={<Icon.Sell size={16} {...ICON} />}
         onClose={onClose}
         footer={
-          <>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button
-              variant="danger"
-              loading={start.isPending}
-              disabled={!armed || !canSubmit || start.isPending}
-              title={
-                !canSubmit
-                  ? "Inventory is loading, stale, or inconsistent. Wait for a reconciled snapshot before starting a run."
-                  : ready
-                  ? armed
-                    ? `Sell ${count} account(s) to ${buyerName}.`
-                    : "Tick the box above to confirm."
-                  : liveBlockers[0] ?? blockers[0] ?? "Working out what can be sold"
-              }
-              onClick={() => start.mutate()}
-            >
-              {ready ? `Start selling ${count}` : "Start selling"}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <Field label="Sell to" hint="Only buyers that are active and have a pinned peer id.">
-            <select
-              className={selectClass}
-              value={buyer}
-              onChange={(event) => setBuyer(event.target.value)}
-              disabled={sellable.length === 0}
-            >
-              {sellable.length === 0 && <option value="">no buyer is configured to run</option>}
-              {sellable.map((row) => (
-                <option key={row.key} value={row.key}>
-                  {row.display_name}
-                  {row.live_runs_enabled ? "" : " — live runs are off"}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          {/* Which account speaks. Drawn only when there is more than one to speak with —
-              a single-account machine has no choice to make and the row would be furniture.
-              Every connected account is listed, including the ones that cannot sell right
-              now, each with its reason: a picker that silently omits the account the operator
-              is looking for gives the one answer a screen must never give. */}
-          {(data?.sellers?.length ?? 0) > 1 && (
-            <Field
-              label="Sell through"
-              hint="The connected account that talks to the buyer. Its Telegram sends the number and reads the reply."
-            >
-              <select
-                className={selectClass}
-                value={sellerPhone}
-                onChange={(event) => setSellerPhone(event.target.value)}
-              >
-                {/* The first option is what happens if nothing is chosen, and it now has a
-                    reason rather than an accident behind it: the default set on Profile leads
-                    `sellers_for`, and only falls through to the next account when it cannot
-                    sell. Before there was a default this said "whichever is free" about an
-                    ordering by `created_at` that nobody had picked. */}
-                <option value="">
-                  {data?.seller_label || data?.seller_phone
-                    ? `${
-                        data.sellers?.some((row) => row.is_default) ? "Default" : "Whichever is free"
-                      } — ${data.seller_label ?? data.seller_phone}`
-                    : "Whichever is free"}
-                </option>
-                {data?.sellers?.map((row) => (
-                  <option key={row.phone} value={row.phone} disabled={!row.eligible}>
-                    {row.label || row.username || row.phone_masked}
-                    {row.is_default ? " · default" : ""}
-                    {row.eligible ? "" : ` — ${row.reason ?? "cannot sell now"}`}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-
-          {/* ---- what is actually going ------------------------------------ */}
-          <div className="rounded-[6px] border border-line bg-sunken px-3 py-2.5">
-            <div className="flex items-baseline justify-between">
-              <span className="text-base text-muted">
-                <span className="font-mono text-lg font-medium text-ink">
-                  {data?.count ?? phones.length}
-                </span>{" "}
-                number{(data?.count ?? phones.length) === 1 ? "" : "s"}
-              </span>
-              {data && (
-                <span className="text-base text-muted">
-                  worth{" "}
-                  <span className="font-mono font-medium text-good">
-                    {money(data.expected_revenue_cents)}
-                  </span>{" "}
-                  at today&apos;s prices
-                </span>
+          <div className="flex w-full items-center justify-between gap-2">
+            <div>
+              {liveRunsList.length > 0 && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={emergencyStop.isPending}
+                  onClick={() => setHaltRunId(liveRunsList[0].id)}
+                  title="Immediately abort the currently active selling run"
+                >
+                  <Icon.Alert size={12} {...ICON} />
+                  Emergency Stop Run #{liveRunsList[0].id}
+                </Button>
               )}
             </div>
+            <div className="flex items-center gap-2">
+              <Button onClick={onClose}>Cancel</Button>
+              <Button
+                variant="danger"
+                loading={start.isPending}
+                disabled={!armed || !canSubmit || start.isPending}
+                title={
+                  !canSubmit
+                    ? "Inventory is loading, stale, or inconsistent. Wait for a reconciled snapshot before starting a run."
+                    : ready
+                    ? armed
+                      ? `Sell ${count} account(s) to ${buyerName}.`
+                      : "Tick the box above to confirm."
+                    : liveBlockers[0] ?? blockers[0] ?? "Working out what can be sold"
+                }
+                onClick={() => start.mutate()}
+              >
+                {ready ? `Start Selling ${count}` : "Start selling"}
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {/* Active Workflows Emergency Alert */}
+          {liveRunsList.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-[10px] border border-bad/30 bg-bad/10 p-3 shadow-sm">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bad text-bad-ink text-xs font-bold animate-pulse">
+                  <Icon.Zap size={14} {...ICON} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-bad uppercase tracking-wider">
+                    {liveRunsList.length} Active Selling Workflow{liveRunsList.length > 1 ? "s" : ""} Running
+                  </p>
+                  <p className="text-xs text-ink/80 truncate">
+                    Run #{liveRunsList[0].id} · {liveRunsList[0].buyer} · {liveRunsList[0].done}/{liveRunsList[0].candidate_count} accounts processed
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="danger"
+                loading={emergencyStop.isPending}
+                onClick={() => setHaltRunId(liveRunsList[0].id)}
+              >
+                <Icon.Alert size={12} {...ICON} />
+                Emergency Stop Run #{liveRunsList[0].id}
+              </Button>
+            </div>
+          )}
 
+          {/* Configuration Routing Card */}
+          <div className="rounded-[10px] border border-line bg-surface p-3.5 space-y-3 shadow-sm">
+            <h4 className="text-2xs font-semibold uppercase tracking-wider text-faint">
+              Workflow Routing & Destination
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Field label="Target Buyer Bot" hint="Active Telegram buyer peer">
+                  <select
+                    className={selectClass}
+                    value={buyer}
+                    onChange={(event) => setBuyer(event.target.value)}
+                    disabled={sellable.length === 0}
+                  >
+                    {sellable.length === 0 && <option value="">No buyer is configured to run</option>}
+                    {sellable.map((row) => (
+                      <option key={row.key} value={row.key}>
+                        {row.display_name}
+                        {row.live_runs_enabled ? "" : " — live runs off"}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {selectedBuyerObj && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-2xs">
+                    <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.supports_automated_settlement ? "bg-good/15 text-good" : "bg-sunken text-muted")}>
+                      {selectedBuyerObj.supports_automated_settlement ? (
+                        <>
+                          <Icon.Zap size={11} {...ICON} className="text-good shrink-0" />
+                          Auto-Settlement
+                        </>
+                      ) : (
+                        <>
+                          <Icon.SellByHand size={11} {...ICON} className="text-muted shrink-0" />
+                          Manual Settlement
+                        </>
+                      )}
+                    </span>
+                    <span className={cx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.live_runs_enabled ? "bg-good/15 text-good" : "bg-bad/15 text-bad")}>
+                      <span className={cx("inline-block size-1.5 rounded-full shrink-0", selectedBuyerObj.live_runs_enabled ? "bg-good" : "bg-bad")} />
+                      {selectedBuyerObj.live_runs_enabled ? "Live Selling Active" : "Live Runs Disabled"}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <Field
+                  label="Selling Telegram Sender"
+                  hint={
+                    (data?.sellers?.length ?? 0) > 1
+                      ? "Connected account that handles OTP and chat"
+                      : "Default connected session talks to buyer"
+                  }
+                >
+                  <select
+                    className={selectClass}
+                    value={sellerPhone}
+                    onChange={(event) => setSellerPhone(event.target.value)}
+                    disabled={(data?.sellers?.length ?? 0) <= 1}
+                  >
+                    <option value="">
+                      {data?.seller_label || data?.seller_phone
+                        ? `${
+                            data.sellers?.some((row) => row.is_default) ? "Default" : "Whichever is free"
+                          } — ${data.seller_label ?? data.seller_phone}`
+                        : "Whichever is free"}
+                    </option>
+                    {data?.sellers?.map((row) => (
+                      <option key={row.phone} value={row.phone} disabled={!row.eligible}>
+                        {row.label || row.username || row.phone_masked}
+                        {row.is_default ? " · default" : ""}
+                        {row.eligible ? "" : ` — ${row.reason ?? "busy/cooling down"}`}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            </div>
+          </div>
+
+          {/* Valuation & Accounts Card */}
+          <div className="rounded-[10px] border border-line bg-sunken p-3.5 space-y-3">
+            <h4 className="text-2xs font-semibold uppercase tracking-wider text-faint">
+              Valuation & Stock Scope
+            </h4>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
+                <span className="block text-2xs uppercase tracking-wider text-faint">Accounts</span>
+                <span className="mt-1 block font-mono text-xl font-bold text-ink">
+                  {data?.count ?? phones.length}
+                </span>
+              </div>
+              <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
+                <span className="block text-2xs uppercase tracking-wider text-faint">Est. Revenue</span>
+                <span className="mt-1 block font-mono text-xl font-bold text-good">
+                  {money(data?.expected_revenue_cents ?? 0)}
+                </span>
+              </div>
+              <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
+                <span className="block text-2xs uppercase tracking-wider text-faint">Avg / Acc</span>
+                <span className="mt-1 block font-mono text-xl font-bold text-ink">
+                  {data && data.count ? money(Math.round(data.expected_revenue_cents / data.count)) : "$0.00"}
+                </span>
+              </div>
+            </div>
+
+            {/* Country distribution */}
             {perCountry.length > 0 && (
-              <ul className="mt-2 space-y-1 border-t border-line pt-2">
-                {perCountry.map(([iso, count]) => (
-                  <li key={iso} className="flex items-center justify-between text-sm">
-                    <CountryCell iso={iso} name={countryName(iso)} />
-                    <span className="font-mono tabular-nums text-muted">{count}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="space-y-1.5 border-t border-line pt-2.5">
+                <span className="text-2xs font-medium text-muted">Country Breakdown</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {perCountry.map(([iso, c]) => (
+                    <span
+                      key={iso}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink shadow-2xs"
+                    >
+                      <Flag iso={iso} />
+                      <span>{countryName(iso)}</span>
+                      <span className="font-mono text-muted tabular-nums font-semibold">({c})</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
             )}
 
-            {/* Named, not counted. "3 of 5 will be skipped" was the sentence; which three and
-                why is the information — and the token covers only the rest. */}
+            {/* Skipped accounts */}
             {skipped.length > 0 && (
-              <div className="mt-2 border-t border-line pt-2">
-                <p className="text-sm text-warn">
-                  {skipped.length} of the {phones.length} you ticked will not go:
+              <div className="border-t border-line pt-2.5">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-warn">
+                  <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
+                  {skipped.length} of {phones.length} accounts will be skipped:
                 </p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-1.5 max-h-24 overflow-y-auto space-y-1 text-xs">
                   {skipped.map((entry) => (
                     <li
                       key={entry.phone_masked}
-                      className="flex items-baseline justify-between gap-3 text-sm"
+                      className="flex items-baseline justify-between gap-3 text-2xs"
                     >
                       <span className="font-mono text-muted">{entry.phone_masked}</span>
                       <span className="truncate text-faint">{entry.reason}</span>
@@ -365,34 +480,23 @@ export function SellSelectionModal({
               </div>
             )}
 
-            {/* The way back from "already offered".
-                **B6** blocks a second offer of one number to one buyer, and reserves the
-                deliberate re-offer to the operator — who had no way to make it: `retry_tried`
-                was on `RunRequest`, in `preflight` and in `eligible`, and nothing in the
-                browser sent it. Nor would sending it have been enough: `RunPreviewRequest`
-                did not carry the flag at all, so the token would have been minted over the
-                un-retried set and the run would have refused it as a different one (**B15**).
-                It sits here because this is where the numbers it recovers are already named,
-                and it is a checkbox rather than a mode: it changes what the preview counts,
-                and the preview is what mints the token. */}
+            {/* Retry previously offered numbers */}
             {(recoverable > 0 || retryTried) && (
-              <div className="mt-2 border-t border-line pt-2">
-                <label htmlFor={retryId} className="flex items-start gap-2 text-sm">
+              <div className="border-t border-line pt-2.5">
+                <label htmlFor={retryId} className="flex items-start gap-2 text-xs">
                   <input
                     id={retryId}
                     type="checkbox"
-                    className="mt-[2px]"
+                    className="mt-[2px] h-3.5 w-3.5 accent-accent"
                     checked={retryTried}
                     onChange={(event) => setRetryTried(event.target.checked)}
                   />
                   <span>
-                    <span className="text-ink">
-                      Offer {recoverable === 1 ? "the one" : `the ${recoverable}`}{" "}
-                      {data?.display_name ?? "this buyer"} has already seen
+                    <span className="font-medium text-ink">
+                      Re-offer {recoverable === 1 ? "1 account" : `${recoverable} accounts`} previously offered to {data?.display_name ?? "this buyer"}
                     </span>
-                    <span className="block text-faint">
-                      A repeat costs a login code and can hand over an account that is already
-                      gone. Worth it for a number whose first offer achieved nothing.
+                    <span className="block text-2xs text-faint">
+                      Resets prior offer state. Useful for numbers where the buyer previously did not conclude purchase.
                     </span>
                   </span>
                 </label>
@@ -400,58 +504,50 @@ export function SellSelectionModal({
             )}
           </div>
 
-          {/* ---- why nothing can run --------------------------------------- */}
+          {/* Blockers */}
           {blockers.length > 0 && (
-            <div className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2.5">
-              <p className="text-sm font-medium text-bad">Nothing can run yet</p>
-              <ul className="mt-1 space-y-0.5">
+            <div className="rounded-[8px] border border-bad-line bg-bad-soft p-3">
+              <p className="text-xs font-bold text-bad uppercase tracking-wider">Blocked from running</p>
+              <ul className="mt-1 space-y-0.5 text-xs text-bad">
                 {blockers.map((reason) => (
-                  <li key={reason} className="text-sm text-bad">
-                    · {reason}
-                  </li>
+                  <li key={reason}>• {reason}</li>
                 ))}
               </ul>
             </div>
           )}
 
-          {/* ---- what still stands between a rehearsal and a sale ------------ */}
+          {/* Live Blockers */}
           {blockers.length === 0 && liveBlockers.length > 0 && (
-            <div className="rounded-[6px] border border-line bg-warn-soft px-3 py-2.5">
-              <p className="text-sm font-medium text-warn">Before this can run:</p>
-              <ul className="mt-1 space-y-0.5">
+            <div className="rounded-[8px] border border-line bg-warn-soft p-3">
+              <p className="text-xs font-bold text-warn uppercase tracking-wider">Required before start</p>
+              <ul className="mt-1 space-y-0.5 text-xs text-warn">
                 {liveBlockers.map((reason) => (
-                  <li key={reason} className="text-sm text-warn">
-                    · {reason}
-                  </li>
+                  <li key={reason}>• {reason}</li>
                 ))}
               </ul>
             </div>
           )}
 
           {data?.warnings?.length ? (
-            <ul className="space-y-0.5">
+            <ul className="space-y-0.5 text-xs text-muted">
               {data.warnings.map((warning) => (
-                <li key={warning} className="text-sm text-muted">
-                  · {warning}
+                <li key={warning} className="flex items-start gap-1.5">
+                  <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn mt-0.5" />
+                  <span>{warning}</span>
                 </li>
               ))}
             </ul>
           ) : null}
 
-          {/* ---- the consequence and the deliberate act, in one place ----------
-              The consequence is said once, on the tick that accepts it — not in a paragraph
-              above a second control. Space ticks it, Enter then starts: two keys from the
-              keyboard, two clicks from the mouse. Until the run can go at all, the sentence
-              stands alone and faint, so what a tick would mean is readable before it is
-              offered. */}
+          {/* Confirmation Guard */}
           {ready ? (
             <label
               htmlFor={confirmId}
               className={cx(
-                "flex cursor-pointer items-start gap-2.5 rounded-[8px] border px-3 py-2.5 transition-colors",
+                "flex cursor-pointer items-start gap-2.5 rounded-[10px] border p-3 transition-colors",
                 confirmed
                   ? "border-bad bg-bad-soft"
-                  : "border-bad-line bg-bad-soft/50 hover:bg-bad-soft",
+                  : "border-bad-line bg-bad-soft/40 hover:bg-bad-soft/70",
               )}
             >
               <input
@@ -464,32 +560,48 @@ export function SellSelectionModal({
                 onKeyDown={(event) => {
                   if (event.key !== "Enter") return;
                   event.preventDefault();
-                  // Space ticks it, Enter then starts — never both from one key. Enter used to
-                  // tick an unticked box too, so a double press, or one Enter held long enough
-                  // to repeat, ticked *and* started an irreversible run. A repeat is never a
-                  // second decision.
                   if (event.repeat || !armed || start.isPending) return;
                   start.mutate();
                 }}
               />
-              <span className="text-sm leading-snug">
-                <span className="font-medium text-ink">
-                  Sell {count} account{count === 1 ? "" : "s"} to {buyerName}
+              <span className="text-xs leading-snug">
+                <span className="font-bold text-ink block text-sm">
+                  Confirm Selling {count} account{count === 1 ? "" : "s"} to {buyerName}
                 </span>
-                <span className="mt-0.5 block text-muted">
-                  Each is signed out on the buyer&apos;s receipt — its session file is deleted,
-                  and that cannot be undone. Stop after any account from the console.
+                <span className="mt-1 block text-muted">
+                  Each account will be automatically offered, OTP codes transferred, and session files permanently deleted upon buyer confirmation receipt.
                 </span>
               </span>
             </label>
           ) : (
-            <p className="text-sm leading-relaxed text-faint">
-              Each account {data?.display_name ?? "the buyer"} takes is signed out on its
-              receipt — its session file is deleted, and that cannot be undone.
+            <p className="text-xs leading-relaxed text-faint">
+              Each account taken by {data?.display_name ?? "the buyer"} is signed out and archived upon valid receipt confirmation.
             </p>
           )}
         </div>
       </Modal>
+
+      {/* Emergency Stop Confirmation Dialog */}
+      {haltRunId !== null && (
+        <ConfirmDialog
+          title={`Emergency Stop Workflow #${haltRunId}`}
+          tone="danger"
+          confirmLabel="Halt Immediately"
+          loading={emergencyStop.isPending}
+          onConfirm={() => emergencyStop.mutate(haltRunId)}
+          onCancel={() => setHaltRunId(null)}
+          body={
+            <div className="space-y-2 text-sm">
+              <p className="font-medium text-ink">
+                Are you sure you want to emergency stop this active selling run?
+              </p>
+              <p className="text-xs text-muted leading-relaxed">
+                The selling workflow will abort immediately. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
+              </p>
+            </div>
+          }
+        />
+      )}
     </>
   );
 }

@@ -1166,154 +1166,116 @@ export function InventoryPage() {
     },
     {
       key: "availability",
-      header: "Status",
-      // Not filterable here on purpose: the quick tabs above are the one control for this
-      // axis. It used to carry a `multi` dropdown of the same seven states the tabs show —
-      // the same states under two controls, one naming them `unverified`/`quarantined` and
-      // the other `Unverified`/`Set aside`. The column still sorts.
-      //
-      // No `title` either: a heading menu that offers nothing but *Hide column* should not
-      // also open a paragraph explaining a filter that is not there.
-      width: "112px",
+      header: "Status & Readiness",
+      title: "Current lifecycle status and whether this account is ready to sell or blocked.",
+      width: "172px",
       sortable: true,
       serverSort: true,
-      value: (row) => row.availability,
-      render: (row) => (
-        <span className="inline-flex flex-col items-start gap-0.5">
-          {/* Green is a promise. A `sellable` account whose exit is down cannot be sold, and
-              painting it the same green as one that can put a reassuring pill directly
-              beside an amber "blocked" — the screen contradicting itself in two adjacent
-              columns. The state is still `sellable`; it just stops claiming to be good until
-              readiness agrees. */}
-          {/* A set-aside account reads its fate — `frozen`, `dead` — rather than the bare
-              "set aside", so the Status column matches the tab it was found under. */}
-          <Pill
-            value={row.disposition ?? row.availability}
-            dot
-            tone={row.availability === "sellable" && !row.ready ? "neutral" : undefined}
-            title={
-              row.availability === "sellable" && !row.ready && row.blocker
-                ? `sellable, but not right now — ${BLOCKER_SENTENCE[row.blocker] ?? row.blocker}`
-                : row.disposition
-                  ? "set aside by hand"
-                  : undefined
-            }
-          />
-          {row.clearing ? (
-            /* A clear in flight, said on the row (§237): minutes of work per number, two at a
-               time, and until now nothing on the list moved while it ran — the toast had gone
-               and the username it empties is not a column. */
-            <Tooltip tip={
-                row.clearing === "running"
-                  ? "Clear all data is running on this account now — photos, name, contacts, chats, at Telegram. When it is done the note says what went and the chats are read back."
-                  : "Clear all data is queued for this account; the worker takes two at a time."
-              }>
-              <span
-                className="text-2xs text-accent"
-              >
-                {row.clearing === "running" ? "clearing…" : "clear queued"}
-              </span>
-            </Tooltip>
-          ) : row.waiting_until ? (
-            <Tooltip tip={`${
-                row.waiting_kind === "twofa_reset"
-                  ? "The cloud-password reset completes"
-                  : row.waiting_kind === "sessions"
-                    ? "The other devices can be signed out"
-                    : "Comes back on its own"
-              } at ${new Date(row.waiting_until).toLocaleString()}`}>
-              <span
-                className="max-w-[110px] truncate text-2xs text-faint"
-              >
-                until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
-              </span>
-            </Tooltip>
-          ) : (
-            row.held_reason && <span className="max-w-[110px] truncate text-2xs text-faint">{row.held_reason}</span>
-          )}
-          {/* Why *this* row waits: a cloud-password-wall session was saved at the wall and never
-              signed in (§240), so no reset can free it — a reset needs a signed-in session it
-              never had. It used to land dead; since todo.md §2–§3 it waits in 2FA Waiting, and
-              this says why it will not move on its own like the others there. */}
-          {row.twofa_wall && (
-            <Tooltip tip="Saved at the cloud-password wall — the registrator never signed in. It waits in 2FA Waiting: a password reset needs a signed-in session, so only its password can open it. Not a fault of the number; the session was captured before sign-in.">
-              <span className="text-2xs font-medium text-warn">never signed in</span>
-            </Tooltip>
-          )}
-        </span>
-      ),
-    },
-    {
-      key: "ready",
-      header: "Ready",
-      title: "Could this account go out today, and if not, what is in the way?",
-      width: "132px",
-      /* Filtered in the browser, like *Worth*. The server narrows on `ready=true` — the tab
-         above the table — but it has never been asked *which check is in the way*, and that
-         is the question this column is here to answer. It rides in the URL as `col.ready`,
-         so a link to "the shared ones" survives a reload like every other filter. */
       filter: "multi",
+      filterLabel: "Readiness",
+      filterKey: "ready",
       options: readyOptions,
-      value: readyKey,
-      render: (row) =>
-        /* A row mid-workflow says when it lands, not "—". The reset is Telegram's own
-           seven-day timer: nobody can shorten it, nothing needs doing, and the hourly sweep
-           asks again on the day and puts the number back in Active Stock by itself. So the
-           useful sentence is the clock, and `info` is already this column's colour for one —
-           the same blue *shared* earns for the same reason. */
-        waitingOn(row) ? (
+      value: (row) => row.availability,
+      filterValue: (row) => [readyKey(row)].filter(Boolean),
+      render: (row) => {
+        const isSellable = row.availability === "sellable";
+        const waitingTarget = waitingOn(row);
+
+        const readinessPill = waitingTarget ? (
           <Pill
-            value={`in ${countdown(waitingOn(row) as string)}`}
+            value={`in ${countdown(waitingTarget)}`}
             title={`${
               row.waiting_kind === "twofa_reset"
                 ? "Telegram is removing the cloud password."
                 : row.waiting_kind === "sessions"
                   ? "Telegram will let the other devices be signed out."
                   : "This row comes back on its own."
-            } It becomes sellable on ${new Date(waitingOn(row) as string).toLocaleString()}, and the hourly sweep does it — there is nothing to click.`}
+            } It becomes sellable on ${new Date(waitingTarget).toLocaleString()}, and the hourly sweep does it — there is nothing to click.`}
             kind="plain"
             size="sm"
             tone="info"
           />
-        ) : row.availability !== "sellable" ? (
-          <span className="text-xs text-faint">—</span>
-        ) : row.ready ? (
-          <Pill value="ready" kind="plain" size="sm" tone="good" />
-        ) : (
-          /* The reason, not the word "blocked". Every row on the operator's screen said
-             `blocked` and the one thing they needed — *why* — was hidden in a tooltip, so
-             seven identical amber pills conveyed nothing. */
-          /* Short in the pill, the whole sentence on hover: a 132px column at 9.5px takes
-             about twenty characters, and "someone else is still signed in" is not twenty. */
-          /* This column owns the blocker, so it is the one that says when it lifts.
-             *Status* used to carry a second line reading `shared · from 12:24 AM Se…` — the
-             same fact as this column's own *shared* pill one cell to the right, in a 130px box
-             that truncated it mid-month. One column, one statement, and the clock it turns on
-             is on this pill's own hover. */
-          /* *Shared* is blue, every other blocker amber.
-             They are not the same kind of news. A missing cloud password, a dead exit, a
-             country nobody could read — each is a fault somebody has to go and fix. *Shared*
-             is a clock: the hourly sweep signs the other device out as soon as Telegram's
-             one-day rule allows and the row goes ready on its own, so drawing it in the same
-             amber as the six real faults asked the operator to act on the one thing here
-             that needs no action. */
-          <Pill
-            value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
-            title={[
-              row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
-              row.sessions_endable_at
-                ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
-                : row.blocker === "other_sessions"
-                  ? "Telegram allows the reset now. The hourly sweep signs the other device out and this row becomes ready on its own."
-                  : undefined,
-            ]
-              .filter(Boolean)
-              .join("\n") || undefined}
-            kind="plain"
-            size="sm"
-            tone={row.blocker === "other_sessions" ? "info" : "warn"}
-          />
-        ),
+        ) : isSellable ? (
+          row.ready ? (
+            <Pill value="ready" kind="plain" size="sm" tone="good" />
+          ) : (
+            <Pill
+              value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
+              title={[
+                row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
+                row.sessions_endable_at
+                  ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
+                  : row.blocker === "other_sessions"
+                    ? "Telegram allows the reset now. The hourly sweep signs the other device out and this row becomes ready on its own."
+                    : undefined,
+              ]
+                .filter(Boolean)
+                .join("\n") || undefined}
+              kind="plain"
+              size="sm"
+              tone={row.blocker === "other_sessions" ? "info" : "warn"}
+            />
+          )
+        ) : null;
+
+        return (
+          <span className="inline-flex flex-col items-start gap-1">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <Pill
+                value={row.disposition ?? row.availability}
+                dot
+                tone={isSellable && !row.ready ? "neutral" : undefined}
+                title={
+                  isSellable && !row.ready && row.blocker
+                    ? `sellable, but not right now — ${BLOCKER_SENTENCE[row.blocker] ?? row.blocker}`
+                    : row.disposition
+                      ? "set aside by hand"
+                      : undefined
+                }
+              />
+              {readinessPill}
+            </span>
+
+            {row.clearing ? (
+              <Tooltip
+                tip={
+                  row.clearing === "running"
+                    ? "Clear all data is running on this account now — photos, name, contacts, chats, at Telegram. When it is done the note says what went and the chats are read back."
+                    : "Clear all data is queued for this account; the worker takes two at a time."
+                }
+              >
+                <span className="text-2xs text-accent">
+                  {row.clearing === "running" ? "clearing…" : "clear queued"}
+                </span>
+              </Tooltip>
+            ) : row.waiting_until ? (
+              <Tooltip
+                tip={`${
+                  row.waiting_kind === "twofa_reset"
+                    ? "The cloud-password reset completes"
+                    : row.waiting_kind === "sessions"
+                      ? "The other devices can be signed out"
+                      : "Comes back on its own"
+                } at ${new Date(row.waiting_until).toLocaleString()}`}
+              >
+                <span className="max-w-[140px] truncate text-2xs text-faint">
+                  until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                </span>
+              </Tooltip>
+            ) : (
+              row.held_reason && (
+                <span className="max-w-[140px] truncate text-2xs text-faint">{row.held_reason}</span>
+              )
+            )}
+
+            {row.twofa_wall && (
+              <Tooltip tip="Saved at the cloud-password wall — the registrator never signed in. It waits in 2FA Waiting: a password reset needs a signed-in session, so only its password can open it. Not a fault of the number; the session was captured before sign-in.">
+                <span className="text-2xs font-medium text-warn">never signed in</span>
+              </Tooltip>
+            )}
+          </span>
+        );
+      },
     },
     {
       key: "health",

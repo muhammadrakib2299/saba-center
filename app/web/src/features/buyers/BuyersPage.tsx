@@ -53,6 +53,22 @@ import { Tooltip } from "../../components/tooltip";
 
 const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa", "country_full"];
 
+/**
+ * Invalidate all queries across the application that depend on buyer configuration,
+ * including the Prices Matrix, Sell Overview calculations, Dashboard valuations,
+ * and Run candidate options.
+ */
+export function invalidateBuyerEcosystem(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["buyers"] });
+  queryClient.invalidateQueries({ queryKey: ["prices"] });
+  queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
+  queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  queryClient.invalidateQueries({ queryKey: ["sales-summary"] });
+  queryClient.invalidateQueries({ queryKey: ["runs"] });
+  queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+  queryClient.invalidateQueries({ queryKey: ["notifications"] });
+}
+
 export function BuyersPage() {
   useTicker(60_000);
   const queryClient = useQueryClient();
@@ -244,7 +260,7 @@ export function BuyersPage() {
         <AddBuyerModal
           onClose={() => setAddModalOpen(false)}
           onCreated={() => {
-            queryClient.invalidateQueries({ queryKey: ["buyers"] });
+            invalidateBuyerEcosystem(queryClient);
             setAddModalOpen(false);
           }}
         />
@@ -256,7 +272,7 @@ export function BuyersPage() {
           buyer={editBuyer}
           onClose={() => setEditBuyer(null)}
           onSaved={() => {
-            queryClient.invalidateQueries({ queryKey: ["buyers"] });
+            invalidateBuyerEcosystem(queryClient);
             setEditBuyer(null);
           }}
         />
@@ -278,7 +294,7 @@ export function BuyersPage() {
           buyer={deleteBuyerCandidate}
           onClose={() => setDeleteBuyerCandidate(null)}
           onDeleted={() => {
-            queryClient.invalidateQueries({ queryKey: ["buyers"] });
+            invalidateBuyerEcosystem(queryClient);
             setDeleteBuyerCandidate(null);
           }}
         />
@@ -320,7 +336,7 @@ function BuyerCard({
   const toggleActive = useMutation({
     mutationFn: () => api.patchBuyer(buyer.key, { active: !buyer.active }),
     onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      invalidateBuyerEcosystem(queryClient);
       toast.success(
         updated.active ? "Buyer Activated" : "Buyer Deactivated",
         `${updated.display_name} is now ${updated.active ? "active for operations" : "paused"}.`,
@@ -1374,7 +1390,7 @@ function DeleteBuyerDialog({
   const deactivateMutation = useMutation({
     mutationFn: () => api.patchBuyer(buyer.key, { active: false }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      invalidateBuyerEcosystem(queryClient);
       toast.success("Buyer Deactivated", `${buyer.display_name} is now inactive.`);
       onClose();
     },
@@ -1696,8 +1712,7 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
   const set = useMutation({
     mutationFn: (enabled: boolean) => api.patchBuyer(buyer.key, { live_runs_enabled: enabled }),
     onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["buyers"] });
-      queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+      invalidateBuyerEcosystem(queryClient);
       toast.success(
         updated.live_runs_enabled ? "Live selling turned ON" : "Live selling turned off",
         updated.live_runs_enabled
@@ -1775,8 +1790,7 @@ function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
     mutationFn: (enabled: boolean) =>
       api.patchBuyer(buyer.key, { supports_automated_settlement: enabled }),
     onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["buyers"] });
-      queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+      invalidateBuyerEcosystem(queryClient);
       toast.success(
         updated.supports_automated_settlement ? "Settles automatically" : "Settles by hand",
         updated.supports_automated_settlement

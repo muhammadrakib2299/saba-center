@@ -133,6 +133,7 @@ export function PricesPage() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["prices"] });
     queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     queryClient.invalidateQueries({ queryKey: ["notifications"] });
   };
 

@@ -22761,3 +22761,37 @@ stale build at the next start.
 
 **Left open.** The app must be restarted for any of it to take effect. No identity has yet been
 connected through the new flow against the real gateway from here; the tests stub the network.
+
+---
+
+## 278 · 2026-10-11 — Live database audit, account reconciliation, and 2FA figure verification
+
+**Asked**: Start with DB inspect only. Perform a strictly read-only audit of the live `data/app.db` and the application code defining account statuses and readiness. Confirm exact DB file, schema, integrity, and current database version. Reconcile account counts using actual SQL queries and service definitions, explaining overlapping categories clearly. Investigate the 208, 213, and 18 account figures related to 2FA (identifying which are authenticated, password-wall blocked, quarantined, or awaiting reset, without exposing credentials). Update `SESSION.md` and `todo.md` and commit locally on `dev` before moving to Inventory UI.
+
+### 1. Database File, Schema, Integrity & Version
+* **Database File**: `d:\Saba Center\SB Projects\Saba Master TG-Sell\TG_Sell_Automation\data\app.db` (23.68 MB; WAL mode `app.db-wal` 4.48 MB, `app.db-shm` 32 KB). Opened strictly read-only via SQLite URI `file:data/app.db?mode=ro`.
+* **Integrity**: `PRAGMA integrity_check` -> `ok`, `PRAGMA quick_check` -> `ok`, `PRAGMA foreign_key_check` -> 0 violations.
+* **Version**: Schema version `217`, user version `0`. Alembic migration head `e7a3c9f15b20` (`proxies.saved_at`). 32 total tables in SQLite schema.
+
+### 2. Reconciliation of Account Counts & Status Taxonomy
+* **Total Accounts in DB**: Exactly **1,574** rows (`deleted_at` is `NULL` on all 1,574 rows).
+* **Availability Breakdown**:
+  * `quarantined`: **1,259** (1,243 `disposition = dead`, 16 `disposition = frozen`).
+  * `locked_2fa`: **213** (all carry `twofa_wall = 1` and `twofa_password_enc IS NULL`).
+  * `sold`: **102** (settled sales ledger).
+  * `sellable`: **0**, `unverified`: **0**, `held`: **0**, `offered`: **0**.
+* **Liveness Breakdown**:
+  * `dead`: **1,308** (revoked keys, `AUTH_KEY_UNREGISTERED`, or unauthenticated sessions).
+  * `unknown`: **238** (195 unverified 2FA wall accounts from Import #48 + 43 legacy quarantined accounts).
+  * `alive`: **28** (18 verified wall accounts alive on MTProto but stopped at password step + 7 quarantined frozen + 3 sold).
+* **Taxonomy Alignment**:
+  * `Availability` (commercial sales gate: `sellable`, `locked_2fa`, `sold`, `quarantined`) is orthogonal to `Liveness` (session connectivity: `alive`, `dead`, `unknown`).
+  * `AccountDisposition` is only populated when `availability = quarantined`, detailing whether stock was quarantined as `dead`, `frozen`, or generic `NULL`.
+  * The **2FA Waiting** tab in UI queries `availability = 'locked_2fa' OR disposition = 'waiting'`, matching exactly the **213** accounts.
+
+### 3. Resolution of the 208, 213, and 18 Figures
+* **The 213 Figure**: The full set of accounts in `availability = 'locked_2fa'`. All 213 are cloud-password wall sessions (`twofa_wall = 1`, `twofa_password_enc IS NULL`). None have a stored password.
+* **The 18 Figure**: Exactly 18 accounts in `locked_2fa` that were verified against Telegram MTProto (`last_verified_at IS NOT NULL`, `twofa_present = 1`, `liveness = 'alive'`, `verify_result = 'needs_2fa'`). 14 originate from Import #47 and 4 from Import #44. They connected successfully to Telegram but were halted at the cloud-password step. Because Telegram's SRP-6a exchange cannot proceed without a password, and Telegram's `account.resetPassword` requires an authenticated session, these accounts are blocked at the wall.
+* **The 195 Figure**: The 195 accounts in `locked_2fa` that have never been dialed (`last_verified_at IS NULL`, `twofa_present = 0`, `liveness = 'unknown'`), imported in Import #48 from `2Fa Accounts`.
+* **The 208 / 209 Figure**: The source folder `2Fa Accounts` contained 209 session pairs. Import #48 imported 195 new accounts and skipped 14 duplicates from Import #47 (195 + 14 = 209). 208 was recorded in §14 as the net count of wall accounts. Adding the 4 from Import #44 brings the live inventory count to exactly **213**.
+* **Reset Status**: Only 3 accounts in the entire DB ever had `waiting_kind = 'twofa_reset'` (from Sept 2026); all 3 are now in quarantine as `dead`. Zero accounts currently have an active reset countdown. Zero accounts hold a stored 2FA password.

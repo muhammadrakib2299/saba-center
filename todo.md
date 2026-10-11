@@ -366,3 +366,32 @@ not start any reset timer, make no live login/reset calls without approval**, an
 - `[!]` **Live visual check**: the live app was restarted by the operator at 20:10, *before*
   these step-1 edits, so 8765 does not show them yet — restart it again (Ctrl+C, `start.bat`)
   to see the wall accounts read their reason + next action.
+
+---
+
+# todo — Live database audit and 2FA reconciliation, 2026-10-11
+
+Asked: perform a strictly read-only audit of the live `data/app.db` and the application code that
+defines account statuses and readiness; confirm file, schema, integrity, and version; reconcile
+account counts and explain overlapping categories; investigate the 208, 213, and 18 figures related
+to 2FA; update `SESSION.md` and `todo.md` and commit locally on `dev` before moving to Inventory UI.
+
+## 15. The read-only audit & reconciliation
+
+- `[x]` **Read-only DB inspection**:
+  - File: `data/app.db` (23.68 MB), WAL mode (`app.db-wal` 4.48 MB, `app.db-shm` 32 KB).
+  - Schema integrity: `integrity_check` ok, `quick_check` ok, `foreign_key_check` zero violations.
+  - Current migration head: `e7a3c9f15b20` (Schema version 217, user version 0). 32 tables.
+- `[x]` **Account count reconciliation (1,574 accounts, 0 soft-deleted)**:
+  - `quarantined`: **1,259** (1,243 `dead` disposition + 16 `frozen` disposition).
+  - `locked_2fa`: **213** (all `twofa_wall=1`, no stored password).
+  - `sold`: **102** (settled sales ledger).
+  - `sellable`: **0**, `unverified`: **0**, `held`: **0**, `offered`: **0**.
+  - Liveness: 1,308 dead, 238 unknown (195 unverified 2FA wall + 43 quarantined), 28 alive.
+- `[x]` **The 208, 213, and 18 figures resolved**:
+  - **213**: Total accounts in `availability = 'locked_2fa'`. All 213 carry `twofa_wall = 1` and `twofa_password_enc IS NULL`.
+  - **18**: The 18 verified alive wall accounts (`twofa_present = 1`, `liveness = 'alive'`, `verify_result = 'needs_2fa'`) from Import #47 (14) and Import #44 (4). They connected to Telegram MTProto and stopped at the cloud password step.
+  - **195**: The 195 unverified wall accounts (`twofa_present = 0`, `liveness = 'unknown'`, `last_verified_at IS NULL`) imported in Import #48 from `2Fa Accounts`.
+  - **208 / 209**: Original folder pair count of `2Fa Accounts` was 209 (195 imported in Import #48 + 14 duplicates from Import #47 = 209). 208 was the previously referenced net wall figure in §14. Adding the 4 from Import #44 yields the live 213 total.
+  - Zero active accounts currently hold an active reset timer (`waiting_kind = 'twofa_reset'` is 3, all expired/dead in quarantine).
+  - Zero accounts hold a stored 2FA password (`twofa_password_enc IS NOT NULL` is 0).

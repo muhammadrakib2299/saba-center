@@ -22949,3 +22949,51 @@ connected through the new flow against the real gateway from here; the tests stu
 * Frontend build: `npm.cmd run build` (`tsc -b && vite build`) passed with 0 errors in 16.7s.
 * Backend checks: `.venv\Scripts\python.exe -m ruff check app/server` passed with 0 errors.
 
+---
+
+## 282 · 2026-10-11 — Permanent Account Archive Database and Automated 7-Day Cleanup System (Phase A Audit & Phase B Design)
+
+**Asked**:
+1. Audit existing database schema, account storage, import workflow, selling workflow, payment/settlement workflow, and current cleanup logic.
+2. Design a Permanent Account Archive Database that permanently preserves complete historical records of every account even after its folder in `data/vault/accounts/` is deleted (account identity, original files metadata, SHA-256 checksums, encrypted session/credential payloads for recovery, creation/import history, lifecycle transitions, research notes/diagnostics, selling history, buyer/payment details, audit trails).
+3. Design an Automated 7-Day Cleanup System that runs every 7 days and targets **only** accounts positively sold and confirmed as paid.
+4. Establish authoritative payment-confirmation rules from code and live records (distinguishing sold vs. verified paid vs. unconfirmed/disputed/rejected).
+5. Ensure future research queries (import cohorts, sales by buyer/country/price, revenue, decay time, file recovery, cleanup decisions) remain fully queryable.
+6. Strictly adhere to read-only audit and written proposal first without modifying live account files or database records.
+
+### 1. Phase A: Read-Only System Audit Findings
+* **Database & Schema**: SQLite WAL mode at `data/app.db`. Alembic migration head `e7a3c9f15b20` (`proxies.saved_at`), 32 tables. Foreign key integrity clean.
+* **Vault Storage (`data/vault/accounts/`)**:
+  * 1,381 physical folders on disk; all 1,381 match active `Account` rows (0 orphaned directories).
+  * 193 accounts in DB lack folders: all 193 are legacy quarantined dead accounts whose folders were cleared or quarantined in earlier operations.
+  * Every folder contains `sidecar.json` (1,381) and `credential.enc` (1,381); 1,334 contain `account.session`.
+* **Authoritative Payment Confirmation Rule**:
+  * An account is NOT confirmed paid just because `sold_at` exists or `Offer.state == 'settled'`. TG-Lion has per-country wait periods (e.g. 18 hours), and NewOne/hand-sales quote prices that remain pending until credit arrives.
+  * The **authoritative payment confirmation rule** is: `Sale.verified_at IS NOT NULL` AND `Sale.rejected_at IS NULL` AND `Sale.blocked_at IS NULL`.
+* **Live Audit of the 102 Sold Accounts in DB**:
+  * **94 accounts**: Confirmed paid (`verified_at IS NOT NULL`, `rejected_at IS NULL`, `blocked_at IS NULL`) and verified >= 7 days ago.
+  * **8 accounts**: Unconfirmed/pending payment (`verified_at IS NULL`).
+  * **4 accounts**: Rejected/refunded (`rejected_at IS NOT NULL`).
+  * *Critical Finding*: Deleting folders simply because `availability == 'sold'` would have deleted 8 unconfirmed and 4 rejected accounts! The 7-day cleanup rule must strictly enforce positive payment verification.
+* **Existing Retention Flaws (`retention.py` `purge_due()`)**:
+  * Checks only `Sale.sold_at < cutoff` (ignoring `verified_at`).
+  * Shreds only `.session` copies, leaving folders, `sidecar.json`, and `credential.enc` behind.
+  * Writes no permanent archive database row for historical cohort or financial research.
+
+### 2. Phase B: Architecture & Design Proposal
+* **Document**: Comprehensive design documented in [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](docs/ARCHIVE_CLEANUP_SYSTEM.md).
+* **Archive Schema (`account_archives`, `archive_files`, `cleanup_jobs`, `cleanup_logs`)**:
+  * `AccountArchive`: Denormalized & structured permanent record preserving identity, verbatim sidecar JSON, device fingerprints, registration timestamps, batch/run import provenance, full lifecycle history from `AccountEvent`, diagnostic observations, sale details, and payment verification timestamps.
+  * `ArchiveFile`: File-level inventory recording `filename`, size, and SHA-256 hash. Sensitive files (`account.session`, `credential.enc`) are sealed with AES-256-GCM via `secret_box` to enable full offline recovery without exposing plaintext credentials in logs, UI, or exports.
+  * `CleanupJob` & `CleanupLog`: Job-level metrics and per-account decision logs recording exact eligibility evaluations and deleted file lists.
+* **Eligibility Policy & Guardrails**:
+  1. `Account.availability == 'sold'`
+  2. `Sale.account_phone == phone`
+  3. Authoritative payment verified: `Sale.verified_at IS NOT NULL` AND `Sale.rejected_at IS NULL` AND `Sale.blocked_at IS NULL`
+  4. Retention elapsed: `Sale.verified_at <= now - 7 days` AND `Sale.sold_at <= now - 7 days`
+  5. Pre-deletion archive committed to SQLite and SHA-256 hashes verified against disk
+  6. Path validation ensures strict deletion of `data/vault/accounts/<phone>` only
+  7. Full dry-run mode reporting eligible accounts without altering disk or DB.
+* **Future Research**: All 10 requested research categories supported via native SQL on `account_archives`.
+
+

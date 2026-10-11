@@ -2883,3 +2883,37 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 - [ ] **[Q1] What an account cost.** `cost_cents` is `NULL` on every account ever imported, so
       no loss and no margin can be stated in dollars. One number per batch from the registrator
       would do.
+
+---
+
+## 🔵 Permanent Account Archive Database and Automated 7-Day Cleanup System
+
+- [x] **Phase A — Read-Only System Audit**:
+  - Live database state: SQLite WAL at `data/app.db`, Alembic head `e7a3c9f15b20`, 32 tables.
+  - Vault accounts on disk: 1,381 folders, all 1,381 match `accounts` rows.
+  - Authoritative payment confirmation rule established: `Sale.verified_at IS NOT NULL` AND `Sale.rejected_at IS NULL` AND `Sale.blocked_at IS NULL`.
+  - Audited 102 sold accounts in DB: 94 confirmed paid >= 7 days ago; 8 pending unverified payment; 4 rejected.
+  - Identified flaws in existing `retention.py`: only shreds `.session` based on `sold_at`, ignores `verified_at`, leaves folders and sidecars, writes no archive DB record.
+
+- [x] **Phase B — Design & Migration Plan**:
+  - Schema specification in [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](ARCHIVE_CLEANUP_SYSTEM.md).
+  - 4 normalized models: `AccountArchive`, `ArchiveFile`, `CleanupJob`, `CleanupLog`.
+  - Cryptographic file preservation: SHA-256 integrity + AES-256-GCM encryption of sensitive session/credential payloads via `secret_box`.
+  - Precise 7-day eligibility policy requiring positive payment confirmation and pre-deletion verification.
+  - Full future research queryability for cohorts, sales, revenue, decay times, and audit logs.
+
+- [ ] **Phase C — Implementation (Pending Operator Approval)**:
+  - [ ] Alembic migration creating `account_archives`, `archive_files`, `cleanup_jobs`, `cleanup_logs`.
+  - [ ] SQLAlchemy models in `app/server/infra/models.py`.
+  - [ ] Archival service `app/server/services/archive.py` (archive, hash verification, restore).
+  - [ ] Cleanup service `app/server/services/cleanup.py` (eligibility checks, dry-run, safe deletion).
+  - [ ] Scheduler registration in `app/server/jobs.py` & `app/server/worker.py` (7-day periodic job).
+  - [ ] REST API routes for cleanup status, dry-run preview, and archive research inspection.
+
+- [ ] **Phase D — Verification & Tests**:
+  - [ ] Automated tests: unpaid sales skipped, rejected sales skipped, sales < 7 days skipped.
+  - [ ] Automated tests: verified sales >= 7 days archived, verified, and cleaned.
+  - [ ] Automated tests: corrupted/missing files handled without crashing or deleting unrelated data.
+  - [ ] Automated tests: dry-run accuracy and restore roundtrip verification.
+  - [ ] Linter & CI checks pass clean.
+

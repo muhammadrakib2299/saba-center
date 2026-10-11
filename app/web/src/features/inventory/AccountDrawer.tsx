@@ -377,7 +377,7 @@ export function AccountDrawer({
             <div className="rounded-[10px] border border-info/40 bg-info/10 p-3.5 space-y-2 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 font-semibold text-info text-sm">
-                  <span className="text-base">🧊</span>
+                  <Icon.Frozen size={16} {...ICON} className="shrink-0" />
                   Frozen Disposition Flagged
                 </span>
                 <Button
@@ -1299,8 +1299,8 @@ function ReadinessChecks({
   const passed = checks.filter((check) => check.ok);
   const row = (check: { key: string; label: string; ok: boolean; detail: string }) => (
     <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-sm">
-      <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
-        {check.ok ? "✓" : "✗"}
+      <span className={cx("shrink-0 inline-flex items-center mt-0.5", check.ok ? "text-good" : "text-bad")}>
+        {check.ok ? <Icon.Check size={13} {...ICON} /> : <Icon.Fail size={13} {...ICON} />}
       </span>
       <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
       <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
@@ -1323,7 +1323,7 @@ function ReadinessChecks({
             onClick={() => setShowPassed((value) => !value)}
             className="mt-0.5 flex w-full items-baseline gap-2 py-[3px] text-left text-sm text-faint hover:text-ink"
           >
-            <span className="shrink-0 font-semibold text-good">✓</span>
+            <span className="shrink-0 inline-flex items-center text-good mt-0.5"><Icon.Check size={13} {...ICON} /></span>
             <span>
               {passed.length} check{passed.length === 1 ? "" : "s"} passed
               {failed.length === 0 ? " — nothing is in the way" : ""}

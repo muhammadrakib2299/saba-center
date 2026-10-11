@@ -443,7 +443,7 @@ function WorkflowPipeline({
             className={cx(
               "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
               step.active
-                ? "bg-good text-surface"
+                ? "bg-good text-good-ink"
                 : "bg-sunken text-muted ring-1 ring-line",
             )}
           >

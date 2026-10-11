@@ -89,6 +89,42 @@
   --color-rail-muted: var(--c-rail-muted);
   --color-rail-accent: var(--c-rail-accent);
 
+  /* Semantic design system aliases */
+  --color-background: var(--c-app);
+  --color-foreground: var(--c-ink);
+  --color-surface-elevated: var(--c-raised);
+  --color-surface-muted: var(--c-sunken);
+  --color-card: var(--c-surface);
+  --color-card-foreground: var(--c-ink);
+  --color-popover: var(--c-raised);
+  --color-popover-foreground: var(--c-ink);
+  --color-overlay: var(--scrim);
+  --color-border: var(--c-line);
+  --color-border-strong: var(--c-line-strong);
+  --color-input: var(--c-line);
+  --color-ring: var(--c-accent);
+  --color-primary: var(--c-accent);
+  --color-primary-foreground: var(--c-accent-ink);
+  --color-secondary: var(--c-sunken);
+  --color-secondary-foreground: var(--c-ink);
+  --color-muted-foreground: var(--c-muted);
+  --color-accent-foreground: var(--c-accent-ink);
+  --color-destructive: var(--c-bad);
+  --color-destructive-foreground: var(--c-bad-ink);
+  --color-destructive-soft: var(--c-bad-soft);
+  --color-destructive-line: var(--color-bad-line);
+  --color-success: var(--c-good);
+  --color-success-foreground: var(--c-good-ink);
+  --color-success-soft: var(--c-good-soft);
+  --color-warning: var(--c-warn);
+  --color-warning-foreground: var(--c-warn-ink);
+  --color-warning-soft: var(--c-warn-soft);
+  --color-sidebar-background: var(--c-rail);
+  --color-sidebar-foreground: var(--c-rail-ink);
+  --color-sidebar-muted: var(--c-rail-muted);
+  --color-sidebar-accent: var(--c-rail-accent);
+  --color-sidebar-line: var(--c-rail-line);
+
   --radius-control: 6px;
   --radius-panel: 10px;
 
@@ -154,7 +190,7 @@
 
   --c-ink: #17211b;
   --c-muted: #46574c;
-  --c-faint: #5c6a62;
+  --c-faint: #54635a;
   --c-inverse: #f8faf6;
 
   --c-accent: #2554a8;
@@ -233,9 +269,9 @@
   --c-rail-muted: #7e9084;
   --c-rail-accent: #a3c0f7;
 
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45);
-  --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
-  --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --scrim: rgba(3, 6, 4, 0.66);
 
   color-scheme: dark;
@@ -283,9 +319,9 @@
     --c-rail-muted: #7e9084;
     --c-rail-accent: #a3c0f7;
 
-    --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45);
-    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
-    --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
+    --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --scrim: rgba(3, 6, 4, 0.66);
 
     color-scheme: dark;

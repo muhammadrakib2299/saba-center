@@ -24,7 +24,7 @@
  * *pending* — and the Facts under the list keep all four.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type LiveOffer, type LiveRun } from "../../api/client";
@@ -168,30 +168,30 @@ type StickerTone = ChatTone;
 function sticker(
   offer: LiveOffer,
   running: boolean,
-): { emoji: string; word: string; tone: StickerTone; busy?: boolean } {
-  if (offer.verdict === "rejected") return { emoji: "🚫", word: "Refused", tone: "bad" };
-  if (offer.sale?.verified_at) return { emoji: "🎉", word: "Paid", tone: "good" };
-  if (offer.sale?.blocked_at) return { emoji: "⛔", word: "Blocked", tone: "bad" };
-  if (offer.sale || offer.verdict === "sold") return { emoji: "💰", word: "Sold", tone: "good" };
-  if (offer.verdict === "duplicate") return { emoji: "🙅", word: "Duplicate", tone: "neutral" };
+): { icon: ReactNode; word: string; tone: StickerTone; busy?: boolean } {
+  if (offer.verdict === "rejected") return { icon: <Icon.Blocked size={12} {...ICON} />, word: "Refused", tone: "bad" };
+  if (offer.sale?.verified_at) return { icon: <Icon.Ok size={12} {...ICON} />, word: "Paid", tone: "good" };
+  if (offer.sale?.blocked_at) return { icon: <Icon.Alert size={12} {...ICON} />, word: "Blocked", tone: "bad" };
+  if (offer.sale || offer.verdict === "sold") return { icon: <Icon.Sparkles size={12} {...ICON} />, word: "Sold", tone: "good" };
+  if (offer.verdict === "duplicate") return { icon: <Icon.Copy size={12} {...ICON} />, word: "Duplicate", tone: "neutral" };
   // A connection that never completed is not a refusal: the buyer said nothing at all.
-  if (offer.verdict === "failed") return { emoji: "💥", word: "Failed", tone: "bad" };
-  if (offer.verdict === "blocked") return { emoji: "⛔", word: "Blocked", tone: "bad" };
-  if (offer.verdict === "country_full") return { emoji: "🚧", word: "Full", tone: "warn" };
-  if (offer.verdict === "needs_2fa") return { emoji: "🔐", word: "2FA", tone: "warn" };
-  if (offer.verdict === "rehearsed") return { emoji: "🧪", word: "Rehearsed", tone: "neutral" };
-  if (offer.verdict === "skipped_already_tried") return { emoji: "⏭️", word: "Skipped", tone: "neutral" };
-  if (offer.stage === "done") return { emoji: "🤷", word: "No sale", tone: "neutral" };
+  if (offer.verdict === "failed") return { icon: <Icon.Fail size={12} {...ICON} />, word: "Failed", tone: "bad" };
+  if (offer.verdict === "blocked") return { icon: <Icon.Alert size={12} {...ICON} />, word: "Blocked", tone: "bad" };
+  if (offer.verdict === "country_full") return { icon: <Icon.Globe size={12} {...ICON} />, word: "Full", tone: "warn" };
+  if (offer.verdict === "needs_2fa") return { icon: <Icon.Password size={12} {...ICON} />, word: "2FA", tone: "warn" };
+  if (offer.verdict === "rehearsed") return { icon: <Icon.Lab size={12} {...ICON} />, word: "Rehearsed", tone: "neutral" };
+  if (offer.verdict === "skipped_already_tried") return { icon: <Icon.Pending size={12} {...ICON} />, word: "Skipped", tone: "neutral" };
+  if (offer.stage === "done") return { icon: <Icon.Minus size={12} {...ICON} />, word: "No sale", tone: "neutral" };
   // A run that has ended is talking to nobody. An account it left part-way — a stop, a crash, a
   // power cut, which recovery closes as *stopped* without touching the stage — is where the run
   // ended, and it read *Buyer's turn* and pulsed as if the chat were still going (§271).
   if (!running)
     return !offer.stage || offer.stage === "queued"
-      ? { emoji: "⏹️", word: "Not reached", tone: "neutral" }
-      : { emoji: "⏹️", word: "Stopped here", tone: "neutral" };
-  if (!offer.stage || offer.stage === "queued") return { emoji: "🕐", word: "Queued", tone: "neutral" };
-  if (WAITING.has(offer.stage)) return { emoji: "⏳", word: "Buyer's turn", tone: "warn", busy: true };
-  return { emoji: "💬", word: "Talking", tone: "info", busy: true };
+      ? { icon: <Icon.Clock size={12} {...ICON} />, word: "Not reached", tone: "neutral" }
+      : { icon: <Icon.Minus size={12} {...ICON} />, word: "Stopped here", tone: "neutral" };
+  if (!offer.stage || offer.stage === "queued") return { icon: <Icon.Clock size={12} {...ICON} />, word: "Queued", tone: "neutral" };
+  if (WAITING.has(offer.stage)) return { icon: <Icon.Hourglass size={12} {...ICON} />, word: "Buyer's turn", tone: "warn", busy: true };
+  return { icon: <Icon.MessageSquare size={12} {...ICON} />, word: "Talking", tone: "info", busy: true };
 }
 
 // `info` is the theme's own info ink, the violet the Status stamps and the tab counts use; this
@@ -452,26 +452,34 @@ export function RunConsole({
     >
       <div className="space-y-3">
         {run?.dry_run && (
-          <p className="rounded-[8px] border border-line bg-sunken px-3 py-2 text-sm text-muted">
-            🧪 A rehearsal — the buyer is greeted, and the number and the login code are never sent.
+          <p className="flex items-center gap-1.5 rounded-[8px] border border-line bg-sunken px-3 py-2 text-sm text-muted">
+            <Icon.Lab size={14} {...ICON} className="shrink-0 text-accent" />
+            <span>A rehearsal — the buyer is greeted, and the number and the login code are never sent.</span>
           </p>
         )}
         {run?.state === "failed" && (
-          <p className="rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
-            💥 <span className="font-semibold">The run failed.</span>{" "}
-            {run.error ?? "Every account below says where it got to; nothing was handed over after the error."}
+          <p className="flex items-start gap-1.5 rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
+            <Icon.Fail size={14} {...ICON} className="shrink-0 text-bad mt-0.5" />
+            <span>
+              <span className="font-semibold">The run failed.</span>{" "}
+              {run.error ?? "Every account below says where it got to; nothing was handed over after the error."}
+            </span>
           </p>
         )}
         {run?.stop_reason === "emergency_stopped" && (
-          <p className="rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
-            🛑 <span className="font-semibold">Emergency Stopped:</span> Workflow was halted immediately by operator request.
+          <p className="flex items-center gap-1.5 rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
+            <Icon.Alert size={14} {...ICON} className="shrink-0 text-bad" />
+            <span>
+              <span className="font-semibold">Emergency Stopped:</span> Workflow was halted immediately by operator request.
+            </span>
           </p>
         )}
         {/* Ticked, but never taken — otherwise the strip shows three stops for five numbers. */}
         {(run?.skipped?.length ?? 0) > 0 && (
           <details className="rounded-[8px] border border-line bg-sunken px-3 py-2 text-sm">
-            <summary className="cursor-pointer text-muted">
-              ⏭️ {plural(run!.skipped.length, "ticked account")} not offered
+            <summary className="flex cursor-pointer items-center gap-1.5 text-muted">
+              <Icon.Pending size={13} {...ICON} className="shrink-0 text-faint" />
+              <span>{plural(run!.skipped.length, "ticked account")} not offered</span>
             </summary>
             <ul className="mt-1.5 space-y-0.5">
               {run!.skipped.map((entry) => (
@@ -611,10 +619,16 @@ function Journey({
         )}
         <span
           aria-hidden
-          className={cx("journey-plane absolute top-1/2 text-[18px] leading-none", !running && "journey-landed")}
+          className={cx("journey-plane absolute top-1/2 -translate-y-1/2 flex items-center justify-center leading-none", !running && "journey-landed")}
           style={{ left: `calc(12px + (100% - 24px) * ${Math.min(1, Math.max(0, at))})` }}
         >
-          {running ? "✈️" : failed ? "💥" : "🏁"}
+          {running ? (
+            <Icon.Sell size={16} {...ICON} className="text-accent -rotate-45" />
+          ) : failed ? (
+            <Icon.Fail size={16} {...ICON} className="text-bad" />
+          ) : (
+            <Icon.Ok size={16} {...ICON} className="text-good" />
+          )}
         </span>
       </div>
       <span className="shrink-0 tabular-nums text-sm text-muted">
@@ -646,22 +660,22 @@ function Tally({
   money_cents: number;
   confirmed: number;
 }) {
-  const chips: { key: string; emoji: string; text: string; tone: StickerTone }[] = [];
+  const chips: { key: string; icon: ReactNode; text: string; tone: StickerTone }[] = [];
   if (tally.sold)
     chips.push({
       key: "sold",
-      emoji: "🎉",
+      icon: <Icon.Sparkles size={13} {...ICON} />,
       text: `${tally.sold} sold · ${money(money_cents)} ${
         confirmed >= tally.sold ? "confirmed" : confirmed === 0 ? "pending" : `· ${confirmed} confirmed`
       }`,
       tone: "good",
     });
-  if (tally.duplicate) chips.push({ key: "dup", emoji: "🙅", text: `${tally.duplicate} already had`, tone: "neutral" });
-  if (tally.refused) chips.push({ key: "ref", emoji: "🚫", text: `${tally.refused} refused`, tone: "bad" });
-  if (tally.failed) chips.push({ key: "fail", emoji: "💥", text: `${tally.failed} failed`, tone: "bad" });
+  if (tally.duplicate) chips.push({ key: "dup", icon: <Icon.Copy size={13} {...ICON} />, text: `${tally.duplicate} already had`, tone: "neutral" });
+  if (tally.refused) chips.push({ key: "ref", icon: <Icon.Blocked size={13} {...ICON} />, text: `${tally.refused} refused`, tone: "bad" });
+  if (tally.failed) chips.push({ key: "fail", icon: <Icon.Fail size={13} {...ICON} />, text: `${tally.failed} failed`, tone: "bad" });
   if (tally.rehearsed)
-    chips.push({ key: "reh", emoji: "🧪", text: `${tally.rehearsed} rehearsed`, tone: "neutral" });
-  if (tally.nothing) chips.push({ key: "none", emoji: "🤷", text: `${tally.nothing} no sale`, tone: "neutral" });
+    chips.push({ key: "reh", icon: <Icon.Lab size={13} {...ICON} />, text: `${tally.rehearsed} rehearsed`, tone: "neutral" });
+  if (tally.nothing) chips.push({ key: "none", icon: <Icon.Minus size={13} {...ICON} />, text: `${tally.nothing} no sale`, tone: "neutral" });
   if (chips.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -671,7 +685,7 @@ function Tally({
           key={`${chip.key}:${chip.text}`}
           className={cx("sticker-pop inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium", TONE_SOFT[chip.tone])}
         >
-          <span aria-hidden>{chip.emoji}</span>
+          <span aria-hidden className="inline-flex shrink-0 items-center">{chip.icon}</span>
           {chip.text}
         </span>
       ))}
@@ -726,7 +740,7 @@ function AccountList({
                 key={look.word}
                 className={cx("sticker-pop inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold", TONE_SOFT[look.tone])}
               >
-                <span aria-hidden>{look.emoji}</span>
+                <span aria-hidden className="inline-flex shrink-0 items-center">{look.icon}</span>
                 {look.word}
               </span>
             </button>
@@ -763,11 +777,11 @@ function Facts({ offer }: { offer: LiveOffer }) {
     onError: (error) => toast.error("Could not mark it", problemOf(error)?.detail),
   });
 
-  const facts: [string, string, string][] = [
-    ["📤", "Account", dim.account],
-    ["🗣️", "Buyer", dim.buyer],
-    ["🔎", "Verification", dim.verification],
-    ["💵", "Money", dim.revenue],
+  const facts: [ReactNode, string, string][] = [
+    [<Icon.Inventory size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Account", dim.account],
+    [<Icon.Buyers size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Buyer", dim.buyer],
+    [<Icon.Verify size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Verification", dim.verification],
+    [<Icon.Money size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Money", dim.revenue],
   ];
   const settlement = offer.detail?.startsWith("settlement:")
     ? (SETTLEMENT_STEP[offer.detail.slice("settlement:".length)] ?? "Going through the one-way door.")
@@ -788,10 +802,10 @@ function Facts({ offer }: { offer: LiveOffer }) {
         )}
       </header>
       <dl className="grid grid-cols-2 gap-1.5">
-        {facts.map(([emoji, name, value]) => (
+        {facts.map(([icon, name, value]) => (
           <div key={name} className="rounded-[8px] bg-sunken px-2.5 py-1.5">
-            <dt className="text-2xs uppercase tracking-wide text-faint">
-              <span aria-hidden className="mr-1">{emoji}</span>
+            <dt className="flex items-center text-2xs uppercase tracking-wide text-faint">
+              <span aria-hidden>{icon}</span>
               {name}
             </dt>
             <dd className="mt-0.5 truncate text-sm font-medium text-ink" title={value}>
@@ -878,8 +892,8 @@ function Phone({
         <StatusBar />
         <div className="phone-head">
           <Icon.ChevronLeft size={16} {...ICON} className="shrink-0 text-accent" />
-          <span className="phone-avatar" aria-hidden>
-            🤖
+          <span className="phone-avatar flex items-center justify-center" aria-hidden>
+            <Icon.Buyers size={16} {...ICON} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-semibold text-ink">{buyer}</span>
@@ -920,9 +934,15 @@ function Phone({
           }}
         >
           {!offer ? (
-            <p className="chat-note">🕐 Waiting for the run to reach an account</p>
+            <p className="chat-note flex items-center justify-center gap-1.5">
+              <Icon.Clock size={13} {...ICON} className="shrink-0 text-faint" />
+              Waiting for the run to reach an account
+            </p>
           ) : lines.length === 0 ? (
-            <p className="chat-note">✉️ Nothing sent yet</p>
+            <p className="chat-note flex items-center justify-center gap-1.5">
+              <Icon.Email size={13} {...ICON} className="shrink-0 text-faint" />
+              Nothing sent yet
+            </p>
           ) : (
             lines.map((line, index) => (
               <Bubble
@@ -946,7 +966,7 @@ function Phone({
 
         <div className="phone-input" aria-hidden>
           <span className="min-w-0 flex-1 truncate rounded-full bg-sunken px-3 py-1.5 text-xs text-faint">
-            {running ? "🤖 Selling on its own…" : "Message"}
+            {running ? "Selling on its own…" : "Message"}
           </span>
           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-ink">
             <Icon.Sell size={13} {...ICON} />
@@ -1042,14 +1062,14 @@ function BubbleBody({ line }: { line: ChatLine }) {
     case "number":
       return (
         <span className="flex items-center gap-1.5">
-          <span aria-hidden>📱</span>
+          <span aria-hidden className="inline-flex shrink-0 text-faint"><Icon.Mobile size={13} {...ICON} /></span>
           <span className="font-mono text-md font-semibold tracking-wide">{line.text}</span>
         </span>
       );
     case "code":
       return (
         <span className="flex items-center gap-1.5">
-          <span aria-hidden>🔑</span>
+          <span aria-hidden className="inline-flex shrink-0 text-faint"><Icon.Otp size={13} {...ICON} /></span>
           <span className="code-dots" aria-label="the login code, never shown">
             ● ● ● ● ●
           </span>
@@ -1058,14 +1078,22 @@ function BubbleBody({ line }: { line: ChatLine }) {
     case "receipt":
       return (
         <span className="block">
-          <span className="flex items-center gap-1.5 font-semibold">
-            <span aria-hidden>✅</span>
+          <span className="flex items-center gap-1.5 font-semibold text-good">
+            <span aria-hidden className="inline-flex shrink-0"><Icon.Ok size={14} {...ICON} /></span>
             {line.text}
           </span>
           {(line.price || line.confirmsIn) && (
             <span className="mt-1 flex flex-wrap gap-1">
-              {line.price && <span className="chat-chip">💵 {line.price}</span>}
-              {line.confirmsIn && <span className="chat-chip">⏳ confirms in {line.confirmsIn}</span>}
+              {line.price && (
+                <span className="chat-chip inline-flex items-center gap-1">
+                  <Icon.Money size={11} {...ICON} /> {line.price}
+                </span>
+              )}
+              {line.confirmsIn && (
+                <span className="chat-chip inline-flex items-center gap-1">
+                  <Icon.Clock size={11} {...ICON} /> confirms in {line.confirmsIn}
+                </span>
+              )}
             </span>
           )}
         </span>
@@ -1112,7 +1140,9 @@ function Confetti() {
           />
         );
       })}
-      <span className="cheer">🎉 Sold!</span>
+      <span className="cheer inline-flex items-center gap-1.5">
+        <Icon.Sparkles size={16} {...ICON} /> Sold!
+      </span>
     </div>
   );
 }

@@ -23039,4 +23039,36 @@ connected through the new flow against the real gateway from here; the tests stu
     * Audit log: 102 individual records added to `cleanup_logs`.
 * **Linting**: `ruff check app/server tests/` passed cleanly with 0 errors.
 
+---
+
+## 2026-10-11 · Comprehensive UI/UX Audit and Dark/Light Theme Refinement
+
+### 1. Goal
+Execute a deep UI/UX audit and professional visual refinement across the entire application frontend (`app/web/`), ensuring WCAG AA contrast compliance, seamless token architecture, and consistent Lucide React icons in both Light and Dark modes.
+
+### 2. Discovered Defects & Fixes
+* **Critical Dark Mode Contrast Defect (`SellSelection.tsx:312`)**:
+  * Inverted emergency alert badge used `bg-bad text-white`. In Dark Mode (`--c-bad: #f27c84`), this yielded a failing 1.8:1 contrast.
+  * Fixed to `bg-bad text-bad-ink` (`>10:1` contrast in both light and dark modes).
+* **Semantic Token Defect (`Proxies.tsx:446`)**:
+  * Active pipeline step indicator used `bg-good text-surface`.
+  * Fixed to `bg-good text-good-ink`.
+* **Light Mode Faint Ink Borderline Contrast (`styles.css:193`)**:
+  * Light mode `--c-faint: #5c6a62` on `--c-app: #e3eae0` sat at 4.63:1.
+  * Tuned to `#54635a` (lifting contrast to 5.17:1 across all light surfaces).
+* **Dark Mode Surface Elevation & Depth (`styles.css:272-274`)**:
+  * Enhanced dark mode shadows (`--shadow-panel`, `--shadow-pop`, `--shadow-float`) with subtle inset highlight rings (`inset 0 1px 0 rgba(255, 255, 255, 0.04-0.08)`), providing crisp card/dialog separation.
+* **Icon System Polish & Emoji Deprecation**:
+  * Replaced all ad-hoc emojis and text symbols (`⚡`, `✋`, `🟢`, `🔴`, `⚠️`, `🧊`, `✓`, `✗`, `🚫`, `🎉`, `⛔`, `💰`, `🙅`, `💥`, `🚧`, `🔐`, `🧪`, `⏭️`, `🤷`, `⏹️`, `🕐`, `⏳`, `💬`, `✈️`, `🏁`, `🤖`, `📱`, `🔑`, `✅`, `💵`) across `SellSelection.tsx`, `RunConsole.tsx`, `InventoryPage.tsx`, and `AccountDrawer.tsx` with standardized semantic Lucide React icons (`strokeWidth: 1.75`).
+  * Re-exported `Frozen` (`Snowflake`) and `Minus` from `icons.tsx`.
+* **Centralized Design Token Aliases (`styles.css`)**:
+  * Added standardized design system semantic token aliases in Tailwind v4 `@theme` (`--color-background`, `--color-foreground`, `--color-card`, `--color-popover`, `--color-border`, `--color-primary`, `--color-destructive`, etc.).
+
+### 3. Verification & Test Gates
+* **Frontend Build**: `npm run build` (`tsc -b && vite build`) passed cleanly in 14.31s with zero errors.
+* **Frontend Unit Tests**: `npm test` (`node --test inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
+* **Backend Lint**: `ruff check` passed with zero errors.
+* **Backend Tests**: `pytest tests/test_archive_cleanup.py -v` passed 5/5 tests (100%).
+
+
 

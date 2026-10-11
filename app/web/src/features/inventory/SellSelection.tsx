@@ -309,8 +309,8 @@ export function SellSelectionModal({
           {liveRunsList.length > 0 && (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-[10px] border border-bad/30 bg-bad/10 p-3 shadow-sm">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bad text-white text-xs font-bold animate-pulse">
-                  ⚡
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bad text-bad-ink text-xs font-bold animate-pulse">
+                  <Icon.Zap size={14} {...ICON} />
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-bad uppercase tracking-wider">
@@ -358,11 +358,22 @@ export function SellSelectionModal({
                 </Field>
                 {selectedBuyerObj && (
                   <div className="mt-2 flex flex-wrap gap-1.5 text-2xs">
-                    <span className={cx("rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.supports_automated_settlement ? "bg-good/15 text-good" : "bg-sunken text-muted")}>
-                      {selectedBuyerObj.supports_automated_settlement ? "⚡ Auto-Settlement" : "✋ Manual Settlement"}
+                    <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.supports_automated_settlement ? "bg-good/15 text-good" : "bg-sunken text-muted")}>
+                      {selectedBuyerObj.supports_automated_settlement ? (
+                        <>
+                          <Icon.Zap size={11} {...ICON} className="text-good shrink-0" />
+                          Auto-Settlement
+                        </>
+                      ) : (
+                        <>
+                          <Icon.SellByHand size={11} {...ICON} className="text-muted shrink-0" />
+                          Manual Settlement
+                        </>
+                      )}
                     </span>
-                    <span className={cx("rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.live_runs_enabled ? "bg-good/15 text-good" : "bg-bad/15 text-bad")}>
-                      {selectedBuyerObj.live_runs_enabled ? "🟢 Live Selling Active" : "🔴 Live Runs Disabled"}
+                    <span className={cx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.live_runs_enabled ? "bg-good/15 text-good" : "bg-bad/15 text-bad")}>
+                      <span className={cx("inline-block size-1.5 rounded-full shrink-0", selectedBuyerObj.live_runs_enabled ? "bg-good" : "bg-bad")} />
+                      {selectedBuyerObj.live_runs_enabled ? "Live Selling Active" : "Live Runs Disabled"}
                     </span>
                   </div>
                 )}
@@ -451,8 +462,9 @@ export function SellSelectionModal({
             {/* Skipped accounts */}
             {skipped.length > 0 && (
               <div className="border-t border-line pt-2.5">
-                <p className="text-xs font-semibold text-warn">
-                  ⚠️ {skipped.length} of {phones.length} accounts will be skipped:
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-warn">
+                  <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
+                  {skipped.length} of {phones.length} accounts will be skipped:
                 </p>
                 <ul className="mt-1.5 max-h-24 overflow-y-auto space-y-1 text-xs">
                   {skipped.map((entry) => (
@@ -519,7 +531,10 @@ export function SellSelectionModal({
           {data?.warnings?.length ? (
             <ul className="space-y-0.5 text-xs text-muted">
               {data.warnings.map((warning) => (
-                <li key={warning}>⚠️ {warning}</li>
+                <li key={warning} className="flex items-start gap-1.5">
+                  <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn mt-0.5" />
+                  <span>{warning}</span>
+                </li>
               ))}
             </ul>
           ) : null}

@@ -2052,7 +2052,7 @@ export function InventoryPage() {
       {activeDisposition.includes("frozen") && (
         <Banner
           tone="info"
-          icon={<span className="text-sm">🧊</span>}
+          icon={<Icon.Frozen size={16} {...ICON} />}
           action={
             <Button
               size="sm"

@@ -146,6 +146,7 @@ import {
   Mic,
   Paperclip,
   Reply,
+  Snowflake,
   Sticker,
 } from "lucide-react";
 
@@ -222,6 +223,7 @@ export {
   Upload,
   X,
   ClipboardCopy,
+  Minus,
   SlidersHorizontal,
 };
 export const Refresh = RefreshCw;
@@ -278,6 +280,7 @@ export const Insecure = ShieldAlert;
 export const Money = DollarSign;
 export const Up = TrendingUp;
 export const Down = TrendingDown;
+export const Frozen = Snowflake;
 export const Clock = Timer;
 export const Calendar = CalendarDays;
 

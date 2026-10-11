@@ -1757,30 +1757,51 @@ def _note_refusal(offer_id: int, code: str, detail: str) -> None:
         offer.error_detail = detail[:500]
 
 
-def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> SellRun:
-    """Ask a run to stop after the account it is on.
+def request_stop(
+    session: Session, run_id: int, *, actor: str = "operator", emergency: bool = False
+) -> SellRun:
+    """Ask a run to stop after the account it is on, or immediately halt on emergency.
 
     OPERATIONS §3's incident playbook opens with *"A live run is behaving strangely. Stop
     it."* — and there was nothing to stop it with: no endpoint, no flag, and `run_state`
     carrying `stopping`/`stopped` values that nothing ever set. The run reads this between
     accounts, so the current one finishes its settlement rather than being abandoned
-    half-way through the door.
+    half-way through the door. Emergency stop immediately marks the run stopped and cancels
+    uncontacted offers.
     """
     run = session.get(SellRun, run_id)
     if run is None:
         raise ConflictError(f"No run {run_id}.")
     if run.state in (RunState.COMPLETED, RunState.STOPPED, RunState.FAILED):
         return run
-    run.state = RunState.STOPPING
-    run.stop_reason = "stop_requested"
-    audit.record(
-        session,
-        action="run.stop_requested",
-        actor=actor,
-        entity_type="run",
-        entity_id=run_id,
-        after={"state": RunState.STOPPING.value},
-    )
+    if emergency:
+        run.state = RunState.STOPPED
+        run.stop_reason = "emergency_stopped"
+        for offer in run.offers:
+            if offer.stage in ("queued", "preflight", None):
+                offer.stage = "done"
+                offer.state = "aborted"
+                offer.verdict = "aborted"
+                offer.stop_reason = "emergency_stopped"
+        audit.record(
+            session,
+            action="run.emergency_stopped",
+            actor=actor,
+            entity_type="run",
+            entity_id=run_id,
+            after={"state": RunState.STOPPED.value},
+        )
+    else:
+        run.state = RunState.STOPPING
+        run.stop_reason = "stop_requested"
+        audit.record(
+            session,
+            action="run.stop_requested",
+            actor=actor,
+            entity_type="run",
+            entity_id=run_id,
+            after={"state": RunState.STOPPING.value},
+        )
     return run
 
 

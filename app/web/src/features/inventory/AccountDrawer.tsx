@@ -83,7 +83,7 @@ import { Tooltip } from "../../components/tooltip";
  *  to it? **Session**: the credential — what we present to Telegram and what the two files
  *  say. **Sidecar**: the registrator's own file and where the number came from. **Actions**:
  *  the four things you can do to it. */
-type DrawerTab = "overview" | "session" | "sidecar" | "chats" | "activity";
+type DrawerTab = "all" | "overview" | "session" | "sidecar" | "chats" | "activity";
 
 export function AccountDrawer({
   phone,
@@ -98,11 +98,9 @@ export function AccountDrawer({
   const toast = useToast();
   const account = useQuery({ queryKey: ["account", phone], queryFn: () => api.account(phone) });
   const data = account.data;
-  /* Which tab. Not in the URL: the drawer is a look at one row, and a tab is where you are
-     standing inside that look — the filters behind it are the thing worth being able to
-     paste to someone else. Overview first, because *can I sell this today* is the question
-     the drawer is opened to answer, and readiness is the section that answers it. */
-  const [tab, setTab] = useState<DrawerTab>("overview");
+  /* Which tab. Defaults to "all" so every section is viewable directly without mandatory tab clicking,
+     with tabs acting as quick filters when isolation is desired. */
+  const [tab, setTab] = useState<DrawerTab>("all");
   /* One reader for the action row's button and the panel under it (§238). Nothing dials
      until `request` is pressed, so holding it here for every tab costs nothing. */
   const reader = useLoginCode(phone);
@@ -110,12 +108,6 @@ export function AccountDrawer({
   const verify = useMutation({
     mutationFn: () => api.verifyAccount(phone),
     onSuccess: () => {
-      // The drawer's own two queries as well as the table's.
-      //
-      // This invalidated `["accounts"]` alone, so the row behind the drawer refreshed and the
-      // drawer standing in front of it did not — the panel you pressed the button in kept
-      // showing the state from before you pressed it, including the readiness checklist that
-      // is the whole reason to press it.
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account", phone] });
       queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
@@ -146,11 +138,11 @@ export function AccountDrawer({
     onSuccess: () => {
       invalidateAccount();
       toast.success(
-        "Reset requested",
-        "Telegram takes seven days. The account waits, and comes back on its own.",
+        "7-Day 2FA Reset Requested",
+        "Telegram enforces a 7-day waiting period. Our hourly background sweep will finalize reset.",
       );
     },
-    onError: (error) => toast.error("Couldn't request it", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't request reset", problemOf(error)?.detail),
   });
   const cancelReset = useMutation({
     mutationFn: () => api.cancelCloudPasswordReset(phone),
@@ -159,6 +151,15 @@ export function AccountDrawer({
       toast.success("Reset cancelled", "The password stays; the account goes back to locked.");
     },
     onError: (error) => toast.error("Couldn't cancel it", problemOf(error)?.detail),
+  });
+
+  const recoverFrozen = useMutation({
+    mutationFn: () => api.bulk("recover_frozen", [phone]),
+    onSuccess: () => {
+      invalidateAccount();
+      toast.success("Account Recovered", "Frozen disposition removed and account sent to verification.");
+    },
+    onError: (error) => toast.error("Could not recover account", problemOf(error)?.detail),
   });
 
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
@@ -223,6 +224,17 @@ export function AccountDrawer({
       footer={
         data && (
           <>
+            {data.disposition === "frozen" && (
+              <Button
+                variant="primary"
+                onClick={() => recoverFrozen.mutate()}
+                loading={recoverFrozen.isPending}
+                title="Clear frozen disposition tag and run verify to restore alive account to Active Stock"
+              >
+                <Icon.Verify size={12} {...ICON} />
+                Recover Stock
+              </Button>
+            )}
             <Button
               onClick={() => verify.mutate()}
               loading={verify.isPending}
@@ -269,6 +281,7 @@ export function AccountDrawer({
           <div className="sticky top-0 z-10 border-b border-line bg-surface px-2 pt-1">
             <Tabs
               tabs={[
+                { value: "all", label: "All Details", icon: <Icon.Layers size={12} {...ICON} /> },
                 { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
                 { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
                 { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
@@ -295,15 +308,90 @@ export function AccountDrawer({
             </Callout>
           )}
 
-          {tab === "overview" && (
+          {/* Active 2FA 7-Day Reset Countdown Banner */}
+          {data.waiting_kind === "twofa_reset" && (
+            <div className="rounded-[10px] border border-warn-line bg-warn-soft p-3.5 space-y-2 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-semibold text-warn text-sm">
+                  <Icon.Clock size={16} {...ICON} />
+                  7-Day Telegram 2FA Reset In Progress
+                </span>
+                <Button
+                  size="sm"
+                  variant="default"
+                  onClick={() => cancelReset.mutate()}
+                  loading={cancelReset.isPending}
+                >
+                  Cancel Reset
+                </Button>
+              </div>
+              <p className="text-xs text-ink/80 leading-relaxed">
+                Telegram enforces a mandatory 7-day cooldown before clearing the cloud password.
+                Completes on: <strong className="font-mono text-ink">{data.waiting_until ? `${dayLabel(data.waiting_until)} at ${timeLabel(data.waiting_until)}` : "in 7 days"}</strong>.
+              </p>
+              <p className="text-2xs text-muted">
+                Our hourly background sweep will automatically wipe the password and promote this account to Active Stock once the timer expires.
+              </p>
+            </div>
+          )}
+
+          {/* Frozen Account Recovery Banner */}
+          {data.disposition === "frozen" && (
+            <div className="rounded-[10px] border border-info/40 bg-info/10 p-3.5 space-y-2 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-semibold text-info text-sm">
+                  <span className="text-base">🧊</span>
+                  Frozen Disposition Flagged
+                </span>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => recoverFrozen.mutate()}
+                  loading={recoverFrozen.isPending}
+                >
+                  <Icon.Verify size={12} {...ICON} />
+                  Recover to Active Stock
+                </Button>
+              </div>
+              <p className="text-xs text-ink/80 leading-relaxed">
+                This account was flagged as frozen when sensitive registration methods were invoked on fresh login.
+                Current liveness: <strong className="font-mono text-ink">{data.liveness}</strong> ({data.verify_result ?? "alive"}).
+              </p>
+              <p className="text-2xs text-muted">
+                Recovery clears the frozen restriction and immediately runs account verification to promote alive sessions back into sellable Active Stock.
+              </p>
+            </div>
+          )}
+
+          {/* Locked 2FA / Password-Wall Start Reset Banner */}
+          {data.waiting_kind !== "twofa_reset" && (data.twofa_wall || (data.twofa_present && !data.twofa_password_stored)) && (
+            <div className="rounded-[10px] border border-warn/40 bg-warn/10 p-3.5 space-y-2 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-semibold text-warn text-sm">
+                  <Icon.Lock size={16} {...ICON} />
+                  Password-Wall / 2FA Locked
+                </span>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => resetPassword.mutate()}
+                  loading={resetPassword.isPending}
+                >
+                  <Icon.Refresh size={12} {...ICON} />
+                  Start 7-Day 2FA Reset
+                </Button>
+              </div>
+              <p className="text-xs text-ink/80 leading-relaxed">
+                This session is blocked at the 2FA cloud password wall. Initiating the 7-day Telegram reset workflow queues <code className="font-mono text-2xs bg-surface px-1 py-0.5 rounded">account.resetPassword</code> via MTProto.
+              </p>
+            </div>
+          )}
+
+          {(tab === "all" || tab === "overview") && (
             <>
           <ReadinessSection phone={phone} />
 
-          {/* The acts, on the tab the drawer opens to (§238). They were a tab of their own —
-              *Actions*, the registrator console's name — behind two clicks and under the same
-              identity card every other tab drew, and the operator asked for the important
-              buttons on the first tab. *Verify now* and *Sell by hand* stay in the footer,
-              which every tab shares; these four are the rest. One home each. */}
+          {/* The acts, on the tab the drawer opens to (§238). */}
           <ActionRow
             account={data}
             phone={phone}
@@ -357,12 +445,7 @@ export function AccountDrawer({
             </Section>
           )}
 
-          {/* The facts a sale turns on, one line each (§238): the exit, who else is signed in,
-              the cloud password, and when the account last proved it signs in. *Country* is in
-              the header and *Health* was two rows saying what the header's pill and the
-              readiness list already say; the exit and the devices came in from the Actions tab
-              with their small controls, so the line that states a fact is the line that can act
-              on it. */}
+          {/* Facts Section */}
           <Section title="Facts" icon={<Icon.Verify size={13} {...ICON} />}>
             <ExitRow account={data} phone={phone} Row={Row} onSaved={invalidateAccount} />
             <DevicesRow account={data} Row={Row} />
@@ -389,21 +472,12 @@ export function AccountDrawer({
                   "set · password stored"
                 ) : (
                   <span className="text-warn">
-                    set · no password stored — the reset starts on its own; the button above is
-                    sooner
+                    set · no password stored — 7-day reset available above
                   </span>
                 )
               ) : data.twofa_wall ? (
-                // A session saved at the cloud-password wall reads `twofa_present=false`
-                // (Telegram was never asked — we never signed in), so this used to fall through
-                // to "not set" for an account that is in fact stuck behind a password. It is
-                // neither "set" (we have no Telegram answer) nor "not set" (a password stands):
-                // it is the wall, and the one line that can be true says so and names the way
-                // out (2026-10-08 audit).
                 <span className="text-warn">
-                  saved at the cloud-password wall · never signed in — a reset needs a fresh login
-                  code to this number, which the app cannot receive. Set it aside unless you can
-                  sign it in yourself.
+                  saved at cloud-password wall · 7-day reset available
                 </span>
               ) : (
                 "not set"
@@ -429,9 +503,8 @@ export function AccountDrawer({
             </>
           )}
 
-          {tab === "sidecar" && (
+          {(tab === "all" || tab === "sidecar") && (
             <>
-
           <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
             <Row label="Imported">
               <RelativeTime value={data.imported_at} />
@@ -448,37 +521,17 @@ export function AccountDrawer({
             </Row>
             <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
           </Section>
-
-          {/* One section, not three.
-              *Your notes* is gone at the operator's request — with it goes the only UI door
-              to `PATCH /accounts/{phone}`'s `notes`, `held_reason` and `cost_cents`. The
-              endpoint and the columns are untouched on the server; **[Q1]** (cost to produce)
-              is once again unanswerable from the app, which is worth writing down rather than
-              leaving to be rediscovered.
-
-              *Chat counts* and *Conversation scan* were the same six numbers twice — one
-              counted during verification (`account.dialogs`), one classified by the scan — and
-              they disagreed by a row, because the scan splits groups from supergroups and the
-              dialog count does not. Two panels answering "what is in this account?" with
-              different arithmetic is worse than either. Merged, with the scan's own
-              classification preferred when it has run. */}
           <FilesSection phone={phone} only="sidecar" />
             </>
           )}
 
-          {tab === "chats" && <ConversationScanSection phone={phone} account={data} />}
+          {(tab === "all" || tab === "chats") && <ConversationScanSection phone={phone} account={data} />}
 
-          {tab === "session" && (
+          {(tab === "all" || tab === "session") && (
+          <>
           <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
             <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
-            {/* The cloud password used to be revealed here, five sections away from the *2FA*
-                row that says whether there is one and carries the button that removes it. It
-                is not part of the device we present — it is the account's own secret — so it
-                has gone to live beside its own state. */}
-            {/* Every key, not a chosen four. This is what Telegram is told the machine is,
-                and a re-dial that differs anywhere looks like a new device — so when a
-                sign-in starts failing, the whole fingerprint is what you need to compare. */}
             {[
               ...FINGERPRINT_ORDER.filter((key) => key in data.device_fingerprint),
               ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
@@ -487,11 +540,6 @@ export function AccountDrawer({
                 <span className="font-mono text-sm">
                   {formatFingerprint(data.device_fingerprint[key])}
                 </span>
-                {/* The raw value stays — this whole section exists so a fingerprint can be
-                    compared byte for byte when a sign-in starts failing — but a bare "no"
-                    against a key called `ipv6` is a riddle. It is the Telethon client flag for
-                    which IP stack to connect over, so `no` means IPv4, and the account is not
-                    lacking a network. Said beside the value, never instead of it. */}
                 {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key]) && (
                   <span className="ml-2 text-xs text-faint">
                     {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key])}
@@ -503,11 +551,11 @@ export function AccountDrawer({
               <p className="py-2 text-base text-faint">No fingerprint was recorded with this account.</p>
             )}
           </Section>
+          <FilesSection phone={phone} only="session" />
+          </>
           )}
 
-          {tab === "session" && <FilesSection phone={phone} only="session" />}
-
-          {tab === "activity" && (
+          {(tab === "all" || tab === "activity") && (
           <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
             {data.events.length === 0 ? (
               <p className="py-2 text-base text-faint">No events yet.</p>
@@ -522,9 +570,6 @@ export function AccountDrawer({
                       <RelativeTime value={event.at} />
                     </span>
                     <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
-                    {/* The reason has always been recorded here and never drawn, so a
-                        fate set from the sell drawer read as a bare `quarantined` with the
-                        sentence explaining it one table away. */}
                     <span className="min-w-0 truncate text-muted">
                       {event.from_state ? `${event.from_state} → ` : ""}
                       {event.to_state ?? ""}

@@ -895,7 +895,9 @@ def reset_cloud_password(
     """
     from ...services import cloud_password
 
-    return TaskOut.model_validate(cloud_password.request_reset(session, phone, actor=actor))
+    return TaskOut.model_validate(
+        cloud_password.request_reset(session, phone, actor=actor, allow_wall_attempt=True)
+    )
 
 
 @router.post(
@@ -1300,6 +1302,37 @@ def bulk(
 
     if payload.action in {"set_exit", "end_sessions", "scrub"}:
         return _console_actions(session, payload, actor=actor, principal=principal)
+
+    if payload.action == "reset_2fa":
+        from ...services import cloud_password
+
+        queued, skipped = [], []
+        for phone in payload.phones:
+            try:
+                cloud_password.request_reset(session, phone, actor=actor, allow_wall_attempt=True)
+                queued.append(phone)
+            except Exception as exc:
+                skipped.append({"phone": phone, "reason": str(exc)})
+        return {"action": "reset_2fa", "changed": len(queued), "skipped": skipped}
+
+    if payload.action == "recover_frozen":
+        queued, skipped = [], []
+        for phone in payload.phones:
+            try:
+                account = inventory.get_account(session, phone)
+                inventory.set_availability(
+                    session,
+                    account,
+                    Availability.UNVERIFIED,
+                    reason="frozen recovery: testing if Telegram freeze has lifted",
+                    disposition=None,
+                    actor=actor,
+                )
+                enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
+                queued.append(phone)
+            except Exception as exc:
+                skipped.append({"phone": phone, "reason": str(exc)})
+        return {"action": "recover_frozen", "changed": len(queued), "skipped": skipped}
 
     from ...domain.states import AccountDisposition
 

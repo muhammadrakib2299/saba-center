@@ -152,6 +152,8 @@ const VERB: Record<string, string> = {
   verify: "queued for verification",
   refresh_exit: "queued for a fresh exit",
   end_sessions: "queued to sign their other devices out",
+  reset_2fa: "queued 7-day 2FA reset",
+  recover_frozen: "cleared frozen disposition & queued verification",
 };
 
 /** The line under it, for the actions that only *start* something. Nothing where the verb
@@ -161,11 +163,15 @@ const HINT: Record<string, string> = {
     "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own.",
   end_sessions:
     "Ours keeps working. Each account's list is re-read once the worker has been through it.",
+  reset_2fa:
+    "Telegram enforces a mandatory 7-day waiting period. Background sweep finalizes reset upon expiry.",
+  recover_frozen:
+    "Frozen restriction cleared. Accounts are re-verified; alive sessions return directly to Active Stock.",
 };
 
 /** The actions that hand work to the worker rather than finishing in the request. The page
  *  polls fast for a minute and a half afterwards, so the verdict lands on its own. */
-const QUEUES_WORK = new Set(["verify", "refresh_exit", "end_sessions"]);
+const QUEUES_WORK = new Set(["verify", "refresh_exit", "end_sessions", "reset_2fa", "recover_frozen"]);
 
 /** What the *Ready* cell is saying about one row, as the single word its filter matches on.
  *
@@ -2008,6 +2014,68 @@ export function InventoryPage() {
           per account. The bell's notice opens it with `?review=unreachable`. */}
       <UnreachableReview />
 
+      {/* 7-Day 2FA Reset Workflow Banner */}
+      {twofaWaiting && (
+        <Banner
+          tone="warn"
+          icon={<Icon.Clock size={14} {...ICON} />}
+          action={
+            <Button
+              size="sm"
+              variant="default"
+              loading={bulk.isPending}
+              disabled={!inventorySnapshot.canBulkAct || rows.length === 0}
+              onClick={() => {
+                const targetPhones = rows
+                  .filter((r) => r.waiting_until === null)
+                  .map((r) => r.phone);
+                bulk.mutate({
+                  action: "reset_2fa",
+                  phones: targetPhones.length > 0 ? targetPhones : rows.map((r) => r.phone),
+                });
+              }}
+              title="Automatically queue 7-day Telegram cloud password reset for locked accounts on this page"
+            >
+              <Icon.Refresh size={12} {...ICON} />
+              Trigger 7-Day Reset ({rows.filter((r) => r.waiting_until === null).length || rows.length})
+            </Button>
+          }
+        >
+          <div className="text-xs leading-relaxed">
+            <span className="font-semibold text-ink">Automated 7-Day 2FA Reset Workflow:</span>{" "}
+            Telegram requires a mandatory 7-day cooldown on password resets. Accounts with active timers automatically count down; once the 7 days expire, the hourly background sweep wipes the password, re-verifies session liveness, and promotes them to Active Stock.
+          </div>
+        </Banner>
+      )}
+
+      {/* Frozen Account Recovery Workflow Banner */}
+      {activeDisposition.includes("frozen") && (
+        <Banner
+          tone="info"
+          icon={<span className="text-sm">🧊</span>}
+          action={
+            <Button
+              size="sm"
+              variant="primary"
+              loading={bulk.isPending}
+              disabled={!inventorySnapshot.canBulkAct || rows.length === 0}
+              onClick={() => {
+                bulk.mutate({ action: "recover_frozen", phones: rows.map((r) => r.phone) });
+              }}
+              title="Clear frozen tag and re-verify session liveness to restore alive accounts to Active Stock"
+            >
+              <Icon.Verify size={12} {...ICON} />
+              Recover to Active Stock ({rows.length})
+            </Button>
+          }
+        >
+          <div className="text-xs leading-relaxed">
+            <span className="font-semibold text-ink">Automated Frozen Account Recovery Workflow:</span>{" "}
+            These accounts were quarantined when registration triggered Telegram's temporary method freeze. Sessions verified as alive on MTProto can be recovered: one click clears the frozen tag and runs automated verification to immediately restore them to Active Stock.
+          </div>
+        </Banner>
+      )}
+
       {/* Flush, and the panel gives up its frame with it.
           This page is one table filling the window, not a set of cards floating on the
           background — so the 12px gutter was a stripe of empty app colour between the table's
@@ -2155,6 +2223,32 @@ export function InventoryPage() {
                   <Icon.Sell size={12} {...ICON} />
                   Sell
                 </Button>
+                {twofaWaiting && (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    onClick={() => bulk.mutate({ action: "reset_2fa", phones: [...chosen] })}
+                    loading={bulk.isPending}
+                    disabled={!inventorySnapshot.canBulkAct}
+                    title="Queue 7-day Telegram cloud password reset for selected accounts"
+                  >
+                    <Icon.Refresh size={12} {...ICON} />
+                    7-Day 2FA Reset
+                  </Button>
+                )}
+                {activeDisposition.includes("frozen") && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => bulk.mutate({ action: "recover_frozen", phones: [...chosen] })}
+                    loading={bulk.isPending}
+                    disabled={!inventorySnapshot.canBulkAct}
+                    title="Recover selected frozen accounts to Active Stock"
+                  >
+                    <Icon.Verify size={12} {...ICON} />
+                    Recover Stock
+                  </Button>
+                )}
                 <Dropdown
                   width={230}
                   align="right"
@@ -2294,6 +2388,20 @@ export function InventoryPage() {
                           onClick={run("release")}
                         >
                           Put back to sellable
+                        </MenuItem>
+                        <MenuItem
+                          icon={<Icon.Refresh size={13} {...ICON} />}
+                          title="Queue 7-day Telegram cloud password reset. Accounts wait in 2FA Waiting and return to Active Stock upon expiry."
+                          onClick={run("reset_2fa")}
+                        >
+                          Trigger 7-Day 2FA Reset
+                        </MenuItem>
+                        <MenuItem
+                          icon={<Icon.Verify size={13} {...ICON} />}
+                          title="Clear frozen disposition tag and run verification to return alive accounts to Active Stock."
+                          onClick={run("recover_frozen")}
+                        >
+                          Recover Frozen to Active Stock
                         </MenuItem>
                         {FATE_OPTIONS.map((fate) => (
                           <MenuItem

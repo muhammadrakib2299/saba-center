@@ -33,7 +33,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { stopReasonWords } from "../../components/readiness";
 import { useToast } from "../../components/toast";
-import { Button, Flag, Modal, cx, money, plural, problemOf, timeLabel } from "../../components/ui";
+import { Button, ConfirmDialog, Flag, Modal, cx, money, plural, problemOf, timeLabel } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 import { readMessage, type ChatLine, type ChatTone } from "./chat";
 
@@ -288,6 +288,20 @@ export function RunConsole({
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
 
+  const [confirmEmergencyStop, setConfirmEmergencyStop] = useState(false);
+
+  const emergencyStop = useMutation({
+    mutationFn: () => api.emergencyStopRun(runId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["live-run", runId] });
+      queryClient.invalidateQueries({ queryKey: ["live-runs"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory"] });
+      setConfirmEmergencyStop(false);
+      toast.info("Emergency Stop Triggered", "Run halted immediately. Uncontacted accounts released back to stock.");
+    },
+    onError: (error) => toast.error("Could not emergency stop", problemOf(error)?.detail),
+  });
+
   const running = LIVE_RUN_STATES.has(run?.state ?? "");
 
   /* What actually happened, counted from the sales rather than from `run.sold` — both chat
@@ -417,10 +431,21 @@ export function RunConsole({
           )}
           <Button onClick={onClose}>Close</Button>
           {running && (
-            <Button variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>
-              <Icon.Fail size={12} {...ICON} />
-              Stop after this account
-            </Button>
+            <>
+              <Button variant="default" loading={stop.isPending} onClick={() => stop.mutate()} title="Finish current account cleanly, then stop">
+                <Icon.Fail size={12} {...ICON} />
+                Stop gracefully
+              </Button>
+              <Button
+                variant="danger"
+                loading={emergencyStop.isPending}
+                onClick={() => setConfirmEmergencyStop(true)}
+                title="Immediately halt the run and release remaining accounts"
+              >
+                <Icon.Alert size={12} {...ICON} />
+                Emergency Stop
+              </Button>
+            </>
           )}
         </>
       }
@@ -435,6 +460,11 @@ export function RunConsole({
           <p className="rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
             💥 <span className="font-semibold">The run failed.</span>{" "}
             {run.error ?? "Every account below says where it got to; nothing was handed over after the error."}
+          </p>
+        )}
+        {run?.stop_reason === "emergency_stopped" && (
+          <p className="rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2 text-sm text-bad">
+            🛑 <span className="font-semibold">Emergency Stopped:</span> Workflow was halted immediately by operator request.
           </p>
         )}
         {/* Ticked, but never taken — otherwise the strip shows three stops for five numbers. */}
@@ -478,6 +508,27 @@ export function RunConsole({
           />
         </div>
       </div>
+
+      {confirmEmergencyStop && (
+        <ConfirmDialog
+          title="Emergency Stop Workflow"
+          tone="danger"
+          confirmLabel="Halt Immediately"
+          loading={emergencyStop.isPending}
+          onConfirm={() => emergencyStop.mutate()}
+          onCancel={() => setConfirmEmergencyStop(false)}
+          body={
+            <div className="space-y-2 text-sm">
+              <p className="font-medium text-ink">
+                Are you sure you want to trigger an immediate emergency halt?
+              </p>
+              <p className="text-xs text-muted leading-relaxed">
+                This will abort the selling loop immediately. Any accounts queued or not yet handed over to the buyer bot will be instantly unreserved and released back to active inventory.
+              </p>
+            </div>
+          }
+        />
+      )}
     </Modal>
   );
 }

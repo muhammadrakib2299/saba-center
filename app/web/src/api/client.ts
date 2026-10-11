@@ -769,6 +769,10 @@ export const api = {
   /** Stop a run after the account it is on. OPERATIONS §3's first instruction. */
   stopRun: (id: number) => request<RunRow>(`/sell/runs/${id}/stop`, { method: "POST" }),
 
+  /** Emergency halt: immediately stop the run and cancel remaining offers. */
+  emergencyStopRun: (id: number) =>
+    request<RunRow>(`/sell/runs/${id}/emergency-stop`, { method: "POST" }),
+
   /** Mark a reply as read, so the queue can go down as well as up. */
   reviewOffer: (id: number, note?: string) =>
     request<{ offer_id: number; reviewed_at: string }>(`/offers/${id}/review`, {
@@ -1284,6 +1288,8 @@ export type BulkActionKind =
   | "set_exit"
   | "end_sessions"
   | "scrub"
+  | "reset_2fa"
+  | "recover_frozen"
   | AccountFate;
 
 export type AccountQuery = {

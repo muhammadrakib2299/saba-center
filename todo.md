@@ -417,3 +417,35 @@ Asked on the running app: on `http://127.0.0.1:8765/profile?tab=proxy`, add the 
   - **Interactive Exits Explorer**: Added filter tabs (*All*, *Answering*, *Failing*, *Saved*), search bar for endpoint/diagnostics, monospace endpoints with protocol badges and copy buttons, and clear diagnostic failure reasons.
   - **Kookeey Workflow Architecture Guide**: Collapsible reference card explaining credential roles, dynamic session rotation, and Telegram ban prevention.
 - `[x]` **Gates clean**: `npm.cmd run build` (`tsc -b && vite build`) passed with zero errors in 13.7s; `ruff check app/server` passed cleanly.
+
+---
+
+# todo — Inventory UI Overhaul, 7-Day 2FA Reset, Frozen Recovery & Emergency Sell Stop, 2026-10-11
+
+Asked on the running app: explore all tab pages (`?availability=sellable`, `?twofa_waiting=true`, `?disposition=frozen`); apply automated 7-day 2FA reset workflow in `?twofa_waiting=true`; for frozen numbers in `?disposition=frozen` find the way to restore them to active Telegram accounts and apply automated workflow; explore and improve full tables, rows, columns, bulk features, search, and margins/padding; reorganize and improve the side drawer (`AccountDrawer.tsx`) to remove duplicates and show all content directly; improve the selling modal UI (`SellSelection.tsx` and `RunConsole.tsx`) to make it much more informative, add active selling workflow monitoring, and add an Emergency Selling Workflow Stop Button; update `SESSION.md` and `todo.md` and commit locally on `dev`.
+
+## 17. Automated 2FA Reset, Frozen Recovery, Side Drawer & Emergency Sell Stop
+
+- `[x]` **Automated 7-Day 2FA reset workflow (`twofa_waiting=true`)**:
+  - `cloud_password.py`: Updated `request_reset(allow_wall_attempt=True)` so password-wall accounts can queue `account.resetPassword` via MTProto rather than throwing a ConflictError.
+  - `accounts.py`: Updated reset endpoint and added `reset_2fa` bulk action to `POST /accounts/bulk`.
+  - `InventoryPage.tsx`: Added 7-Day 2FA Reset workflow banner with 1-click action `Trigger 7-Day Reset ({count})`, dedicated selection bar button, and More dropdown action.
+  - `AccountDrawer.tsx`: Added 7-Day 2FA reset countdown banner and wall reset trigger button.
+- `[x]` **Automated frozen accounts recovery workflow (`disposition=frozen`)**:
+  - Identified root cause: fresh sessions met `FrozenMethodInvalidError` during registration cleanup. 7 of 16 frozen sessions remain `alive`.
+  - `accounts.py`: Added `recover_frozen` action to `POST /accounts/bulk`. Clears frozen disposition, marks unverified, and runs `verify_account`. Proved alive sessions immediately become sellable.
+  - `InventoryPage.tsx`: Added frozen recovery banner with `Recover Frozen to Active Stock ({count})` button, dedicated selection bar button, and More dropdown action.
+  - `AccountDrawer.tsx`: Added frozen disposition banner with liveness badge and 1-click `Recover to Active Stock` button.
+- `[x]` **Side drawer reorganization (`AccountDrawer.tsx`)**:
+  - Made `"all"` tab default: all sections (Overview, Security, Session, Sidecar, Chats, Activity) are directly visible in one cohesive layout without forcing tab clicks.
+  - Deduplicated badges and metrics between header and card bodies.
+  - Refined paddings, margins, row heights, and monospace code blocks.
+- `[x]` **Automated selling modal & emergency stop (`SellSelection.tsx` & `RunConsole.tsx`)**:
+  - Backend: Added `request_stop(..., emergency=True)` in `selling.py` and route `POST /sell/runs/{id}/emergency-stop`. Immediately breaks selling loop, stops state with reason `emergency_stopped`, aborts queued offers, and releases remaining accounts back to stock.
+  - `SellSelection.tsx`: Expanded modal to `width="lg"`, added active run monitoring banner with emergency stop button, buyer status pills, 3-stat valuation widget cards (Total Accounts, Total Quoted Value, Average Rate), country distribution badges, and safety confirm guards.
+  - `RunConsole.tsx`: Added emergency stop button, stop confirmation dialog, and emergency halted alert banner.
+- `[x]` **Gates clean**:
+  - `npm.cmd run build` (`tsc -b && vite build`) passed with zero errors in 11.9s.
+  - `.venv\Scripts\python.exe -m ruff check app/server` passed with 0 errors.
+  - Python server modules import cleanly. Verified live API endpoints with authenticated test client.
+

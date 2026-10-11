@@ -1533,10 +1533,18 @@ async def run_offers(
                 # handed over five numbers and then signed out five times would leave every
                 # one of them live during the others' dialogues, which is the exact state
                 # both buyers refuse to pay under.
+                has_sale_reqs = (
+                    (result.price_cents is not None and result.price_cents > 0)
+                    and (
+                        (result.verification_seconds is not None and result.verification_seconds > 0)
+                        or (buyer.verification_seconds is not None and buyer.verification_seconds > 0)
+                    )
+                )
                 if (
                     not dry_run
                     and result.offer_id is not None
-                    and (result.verdict in DESTRUCTIVE_VERDICTS or result.handover_ack)
+                    and result.verdict is not Verdict.DUPLICATE
+                    and ((result.verdict in DESTRUCTIVE_VERDICTS and has_sale_reqs) or result.handover_ack)
                     and not result.spent_with_this_buyer
                 ):
                     from .settlement import SettlementRefused, settle
@@ -2738,7 +2746,6 @@ async def _offer_one(
         buyer_key = buyer.key
         buyer_display = buyer.display_name
         requires_sign_out = bool(buyer.requires_sign_out)
-        signs_out_on_duplicate = bool(buyer.signout_on_duplicate)
         account = get_account(session, phone)
         check = preflight(session, account, buyer, dry_run=dry_run, retry_tried=retry_tried)
         if check.ok and lease_owner is not None:
@@ -2937,11 +2944,21 @@ async def _offer_one(
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
         offer.error_detail = reason
+        price_cents = result.price_cents or (
+            handover.price_cents if handover else None
+        )
         window = result.verification_seconds or (
             handover.verification_seconds if handover else None
-        )
+        ) or (buyer.verification_seconds if buyer else None)
         if window:
             offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
+
+        is_accepted = (
+            (handover is not None and handover.kind is EventKind.RECEIVED and handover.phone == phone)
+            or result.verdict is Verdict.SOLD
+        )
+        has_price = price_cents is not None and price_cents > 0
+        has_timeframe = window is not None and window > 0
 
         # The live writer has been keeping this row current; finish it with the reply the
         # verdict was read from rather than inserting a second one.
@@ -2949,49 +2966,67 @@ async def _offer_one(
         offer.stage = OfferStage.DONE
         offer.stage_at = utcnow()
 
-        # A buyer that will not credit while our session is live is owed the sign-out from
-        # the moment it acknowledges the number, not from the moment it pays — for TG GET
-        # those are the same event only if we sign out first, and for TG-Lion the credit is
-        # eighteen hours away. Recording the acknowledgement is what lets settlement happen
-        # without a `sold` verdict; it is the buyer's own message, not a marker's opinion.
-        # A refusal *after* the acknowledgement: the buyer had the number and handed it back
-        # — TG GET's "rejected due to spam!" edited over its own receipt (**D62**). Nothing is
-        # owed on a refusal; signing out would destroy an account the buyer has already
-        # declined, so the door stays shut and the account is set aside instead.
-        refused_after_ack = handover is not None and result.verdict is Verdict.REJECTED
-        owed_sign_out = handover is not None and requires_sign_out and not refused_after_ack
+        refused_after_ack = (
+            handover is not None and result.verdict in (Verdict.REJECTED, Verdict.DUPLICATE)
+        )
+        # Owed sign-out ONLY after verifying all required conditions:
+        # 1. Explicit buyer acceptance
+        # 2. Standing sign-out requirement
+        # 3. No conflicting refusal or duplicate
+        # 4. Valid expected payment amount
+        # 5. Valid payment or verification timeframe
+        owed_sign_out = (
+            is_accepted
+            and requires_sign_out
+            and not refused_after_ack
+            and result.verdict not in (
+                Verdict.REJECTED,
+                Verdict.DUPLICATE,
+                Verdict.COUNTRY_FULL,
+                Verdict.NEEDS_2FA,
+                Verdict.FAILED,
+                Verdict.UNKNOWN,
+            )
+            and has_price
+            and has_timeframe
+        )
         if owed_sign_out:
             offer.handover_ack_at = utcnow()
+        else:
+            offer.handover_ack_at = None
 
-        # A duplicate at a buyer that will not sign out on one is finished where it stands.
-        #
-        # `settle` refuses it — *"is not set to sign out on a duplicate. The number is spent
-        # for this buyer, but the account is untouched"* (**B8**) — and that answer does not
-        # depend on anything the door can see, so asking produced a `run.settlement_refused`
-        # in the log and left the offer in `needs_attention` with `settlement.pending` on it.
-        # A row in the review queue, per number, about an account nobody handed over and
-        # nobody can act on. There is no decision here to hold open.
-        spent_with_this_buyer = (
-            result.verdict is Verdict.DUPLICATE and not signs_out_on_duplicate and not owed_sign_out
-        )
+        spent_with_this_buyer = result.verdict is Verdict.DUPLICATE
 
-        # P2 stops here. Nothing below the door. `settlement.pending` is what the row says
-        # until the door either opens (settle clears it) or refuses (the run writes why).
+        if is_accepted and not has_price:
+            reason = f"Buyer accepted but payment amount is missing; sign-out skipped for {phone}"
+            offer.error_detail = reason
+            log.warning("offer.signout_skipped_missing_price", phone=phone, buyer=buyer_key)
+        elif is_accepted and not has_timeframe:
+            reason = f"Buyer accepted but verification timeframe is missing; sign-out skipped for {phone}"
+            offer.error_detail = reason
+            log.warning("offer.signout_skipped_missing_timeframe", phone=phone, buyer=buyer_key)
+
         if (result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out) and not spent_with_this_buyer:
-            offer.state = OfferState.NEEDS_ATTENTION
-            offer.error_code = "settlement.pending" if not dry_run else None
             if owed_sign_out and not dry_run:
-                # The buyer is holding it. Nobody else may be offered it, and if the door
-                # refuses below, it must stay that way rather than falling back to sellable.
+                offer.state = OfferState.NEEDS_ATTENTION
+                offer.error_code = "settlement.pending"
                 account.availability = Availability.HELD
                 account.held_reason = (
                     f"{buyer_display} acknowledged this number and is holding it; awaiting sign-out"
                 )
+            elif result.verdict in DESTRUCTIVE_VERDICTS and has_price and has_timeframe and not dry_run:
+                offer.state = OfferState.NEEDS_ATTENTION
+                offer.error_code = "settlement.pending"
+                account.availability = Availability.SELLABLE
             else:
+                offer.state = OfferState.SETTLED
+                offer.settled_at = utcnow()
                 account.availability = Availability.SELLABLE
         else:
             offer.state = OfferState.SETTLED
             offer.settled_at = utcnow()
+            if result.verdict is Verdict.DUPLICATE:
+                offer.error_detail = reason or "Buyer reported this number as already submitted"
             # Back to the pool by default, and `outcomes` below moves it from here if the
             # buyer's reply says it belongs somewhere else. The `needs_2fa` case used to be
             # spelled out here and is now one row of that table — a marker naming the verdict
@@ -3042,10 +3077,20 @@ async def _offer_one(
             from . import outcomes
 
             said = parse_event(reply)
-            if said is not None and said.kind is EventKind.DUPLICATE:
+            if (
+                result.verdict is Verdict.DUPLICATE
+                or (said is not None and said.kind is EventKind.DUPLICATE)
+            ):
                 # *Number already exists* files the number as Duplicate at once (§239); the
                 # words name which buyers have not seen it, so a release is an informed click.
                 landing = outcomes.duplicate_outcome(session, account, buyer_id=buyer_id)
+                if said is None:
+                    said = BuyerEvent(
+                        EventKind.DUPLICATE,
+                        phone=account.phone,
+                        detail=reason,
+                        raw=reply[:200],
+                    )
             else:
                 landing = outcomes.outcome_for(said)
             if landing is None and code_never_came:
@@ -3158,7 +3203,6 @@ async def _offer_one_miniapp(
         buyer_key = buyer.key
         buyer_display = buyer.display_name
         requires_sign_out = bool(buyer.requires_sign_out)
-        signs_out_on_duplicate = bool(buyer.signout_on_duplicate)
         account = get_account(session, phone)
         check = preflight(session, account, buyer, dry_run=dry_run, retry_tried=retry_tried)
         if check.ok and lease_owner is not None:
@@ -3344,56 +3388,87 @@ async def _offer_one_miniapp(
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
         offer.error_detail = reason
+        price_cents = result.price_cents or (
+            handover.price_cents if handover else None
+        )
         window = result.verification_seconds or (
             handover.verification_seconds if handover else None
-        )
+        ) or (buyer.verification_seconds if buyer else None)
         if window:
             offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
+
+        is_accepted = (
+            (handover is not None and handover.kind in (EventKind.RECEIVED, EventKind.SOLD))
+            or result.verdict is Verdict.SOLD
+        )
+        has_price = price_cents is not None and price_cents > 0
+        has_timeframe = window is not None and window > 0
+
         _upsert_transcript(session, offer.id, transcript, reply[:4000])
         offer.stage = OfferStage.DONE
         offer.stage_at = utcnow()
 
-        # A buyer that has the account and will not credit while our session is live is
-        # owed the sign-out from the moment it acknowledges — for NewOne the
-        # acknowledgement is the successful sign-in, which `run_exchange` reports as a
-        # RECEIVED hand-over event with the quote in it.
         refused_after_ack = (
             handover is not None
-            and handover.kind is EventKind.REJECTED
-            and result.verdict is Verdict.REJECTED
+            and (
+                handover.kind in (EventKind.REJECTED, EventKind.DUPLICATE)
+                or result.verdict in (Verdict.REJECTED, Verdict.DUPLICATE)
+            )
         )
-        # The exchange's own word counts here as well as the buyer's column. A chat offer
-        # infers the hand-over from a parsed reply, so the standing instruction on the row is
-        # all it has; a mini-app sign-in is the hand-over itself, and `run_exchange` says so
-        # (`sign_out_required`) from the one place that watched it happen. Reading only the
-        # column left a signed-in account back in sellable stock whenever the row's flag was
-        # off — and **B6** is per buyer, so nothing stopped the next run handing the same
-        # number to a different one.
         owed_sign_out = (
-            handover is not None
+            is_accepted
             and (requires_sign_out or exchange.sign_out_required)
             and not refused_after_ack
+            and result.verdict not in (
+                Verdict.REJECTED,
+                Verdict.DUPLICATE,
+                Verdict.COUNTRY_FULL,
+                Verdict.NEEDS_2FA,
+                Verdict.FAILED,
+                Verdict.UNKNOWN,
+            )
+            and has_price
+            and has_timeframe
         )
         if owed_sign_out:
             offer.handover_ack_at = utcnow()
+        else:
+            offer.handover_ack_at = None
 
-        spent_with_this_buyer = (
-            result.verdict is Verdict.DUPLICATE and not signs_out_on_duplicate and not owed_sign_out
-        )
+        spent_with_this_buyer = result.verdict is Verdict.DUPLICATE
+
+        if is_accepted and not has_price:
+            reason = f"Buyer accepted but payment amount is missing; sign-out skipped for {phone}"
+            offer.error_detail = reason
+            log.warning("offer.signout_skipped_missing_price", phone=phone, buyer=buyer_key)
+        elif is_accepted and not has_timeframe:
+            reason = f"Buyer accepted but verification timeframe is missing; sign-out skipped for {phone}"
+            offer.error_detail = reason
+            log.warning("offer.signout_skipped_missing_timeframe", phone=phone, buyer=buyer_key)
 
         if (result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out) and not spent_with_this_buyer:
-            offer.state = OfferState.NEEDS_ATTENTION
-            offer.error_code = "settlement.pending" if not dry_run else None
             if owed_sign_out and not dry_run:
+                offer.state = OfferState.NEEDS_ATTENTION
+                offer.error_code = "settlement.pending"
                 account.availability = Availability.HELD
                 account.held_reason = (
                     f"{buyer_display} acknowledged this number and is holding it; awaiting sign-out"
                 )
+            elif result.verdict in DESTRUCTIVE_VERDICTS and has_price and has_timeframe and not dry_run:
+                offer.state = OfferState.NEEDS_ATTENTION
+                offer.error_code = "settlement.pending"
+                account.availability = Availability.SELLABLE
             else:
+                offer.state = OfferState.SETTLED
+                offer.settled_at = utcnow()
                 account.availability = Availability.SELLABLE
         else:
             offer.state = OfferState.SETTLED
             offer.settled_at = utcnow()
+            if result.verdict is Verdict.DUPLICATE:
+                offer.error_detail = (
+                    exchange.result.reason or "Buyer reported this number as already submitted"
+                )
             account.availability = (
                 Availability.LOCKED_2FA
                 if result.verdict is Verdict.NEEDS_2FA

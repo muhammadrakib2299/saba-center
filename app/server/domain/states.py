@@ -195,7 +195,8 @@ class Verdict(StrEnum):
 
 
 #: The only verdicts that may reach the one-way door (**B7**).
-DESTRUCTIVE_VERDICTS = frozenset({Verdict.SOLD, Verdict.DUPLICATE})
+#: Duplicate responses are buyer rejections, NEVER destructive verdicts.
+DESTRUCTIVE_VERDICTS = frozenset({Verdict.SOLD})
 
 
 class OfferState(StrEnum):

@@ -51,7 +51,7 @@ class BuyerSeed:
     commands: dict
     active: bool
     requires_sign_out: bool = False
-    signout_on_duplicate: bool = True
+    signout_on_duplicate: bool = False
     """Whether a `duplicate` verdict may reach the one-way door (**B8**). True for the
     buyers whose duplicate wording has been observed to mean *we already hold this*;
     False where it only means *you have sent this before*, which is not a sale."""

@@ -587,7 +587,7 @@ class Buyer(Base):
     requires_2fa_password: Mapped[bool] = mapped_column(Boolean, default=False)
     requires_sign_out: Mapped[bool] = mapped_column(Boolean, default=False)
     """TG GET will not credit while our own session is live (**B7b**, **N16**)."""
-    signout_on_duplicate: Mapped[bool] = mapped_column(Boolean, default=True)
+    signout_on_duplicate: Mapped[bool] = mapped_column(Boolean, default=False)
     supports_automated_settlement: Mapped[bool] = mapped_column(Boolean, default=True)
     """0 for the mini-app buyer until its API is observed rather than guessed (**D20**)."""
 

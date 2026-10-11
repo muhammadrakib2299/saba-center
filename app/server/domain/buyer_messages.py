@@ -213,12 +213,20 @@ _TGLION_TWO_STEP = re.compile(r"send\s+password\s*\[?\s*two[\s-]*step", re.I)
 #: 👎 Number already exists                                  (TG-Lion, 40× in 90 days)
 #: ⚠️ ⚠️ Error, the sent number is already registered !⚠️      (TG GET, 67×)
 #: ⚠️ ⚠️ Error, the number is already registered.             (BOT - STAR, 30×)
+#: Number already sent / Number exists / Already sold / Already added / Duplicate number
 #:
-#: Three buyers, one sentence, and not one of them names the number — which is why the event
-#: carries no phone and is only ever read as the answer to the number just sent. The markers
-#: for these three wordings already exist per buyer (**D17**); this is the same fact read
-#: early enough to act on, and it is deliberately the *shared* half of all three sentences.
-_ALREADY_SENT = re.compile(r"number\s+already\s+exists|number\s+is\s+already\s+registered", re.I)
+#: Three buyers, multiple wordings. Keyed on explicit, robust patterns indicating the
+#: buyer has already received, registered, sold or processed the account.
+_ALREADY_SENT = re.compile(
+    r"\b(?:"
+    r"(?:(?:the\s+)?(?:sent\s+)?number\s+(?:is\s+)?already\s+(?:sent|registered|added|submitted|processed|sold))"
+    r"|(?:(?:the\s+)?(?:sent\s+)?number\s+(?:already\s+)?exists)"
+    r"|already\s+(?:sold|added|sent|registered|submitted|processed)"
+    r"|duplicate(?:\s+(?:number|account))?"
+    r"|(?:account|number)\s+already\s+in\s+(?:the\s+)?system"
+    r")\b",
+    re.I,
+)
 
 #: 📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) !
 #:      Account will be automatically verified after 3600 seconds •
@@ -473,8 +481,11 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
     # "already registered" is a refusal, not an acknowledgement — there is no price in it and
     # no account behind it.
     if _ALREADY_SENT.search(raw) is not None:
+        phone_match = re.search(r"\+?(?P<phone>\d{6,15})", raw)
+        phone = normalise_phone(phone_match.group("phone")) if phone_match else ""
         return BuyerEvent(
             EventKind.DUPLICATE,
+            phone=phone,
             detail="the buyer has this number already and will not take it again",
             raw=raw,
         )

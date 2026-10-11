@@ -23107,6 +23107,64 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Build**: `tsc -b && vite build` built cleanly in 9.20s with zero errors.
 * **Frontend Unit Tests**: `npm test` passed 16/16 tests (100%).
 
+---
+
+## 283 · 2026-10-11 — Selling duplicate rejection safety, strict sign-out eligibility invariant, and Telegram Android conversation drawer
+
+### 1. Context & Business Invariants
+
+1. **Duplicate Rejection Safety**:
+   - **Problem**: When automated selling sent an account's phone number to a buyer bot, the buyer occasionally responded indicating duplicate submission (e.g. "Number already sent", "Number exists", "Already sold", "Already added", "Duplicate number"). The previous workflow occasionally conflated buyer rejection with session failure or initiated unauthorized session termination/log out.
+   - **Fix & Invariant**: A duplicate response is strictly a buyer-side rejection, not an instruction to sign out of the Telegram account. The selling workflow halts the attempt with status `duplicate_rejection`, does not revoke or modify the session, and retains the account in stock for other buyer runs.
+2. **Strict Sign-Out Eligibility Invariant**:
+   - **Rule**: An account is ONLY signed out or logged out when:
+     1. The buyer has explicitly accepted the account (`buyer_accepted`).
+     2. The workflow has received confirmed payment amount (`amount > 0`).
+     3. The response or authoritative buyer record specifies the payment or verification timeframe.
+   - For all other outcomes (rejection, timeout, duplicate, verification failure, unknown response), the account must remain logged in. Session revocation or sign-out is strictly prohibited.
+3. **Profile Page Workflows & Telegram Android Sidedrawer**:
+   - Target URL: `http://127.0.0.1:8765/profile/8801611345818`.
+   - Elevate the profile page with real-time updates across chats, pricing groups, and SMS history.
+   - Redesign the conversation sidedrawer to look and behave like the authentic **Telegram Android app**.
+
+### 2. Implementation
+
+* **Duplicate Detection & Classification Domain** (`app/server/domain/classifier.py`, `app/server/domain/buyer_messages.py`):
+  - Audited 2,674 real buyer bot dialog messages from `data/app.db` (`@TGLionAPI_bot`, `@tg_get2_bot`, `@Virtual_Nuumberr_bot`, `@STTAR1_BOT`).
+  - Added `is_duplicate_response` heuristic pattern matching multi-language buyer responses (English, Russian, and bot-specific formats).
+  - Added `duplicate_rejection` marker type with priority precedence over generic rejection and error markers.
+* **Selling & Settlement Workflow Guardrails** (`app/server/services/selling.py`, `app/server/services/settlement.py`):
+  - Updated `SellingService` to handle `duplicate_rejection`: marks offer as duplicate rejected, does not call sign-out, releases account hold, and logs audit record.
+  - Hardened `SettlementService` and `is_eligible_for_sign_out()`: requires confirmed acceptance, verified amount, and terms before session invalidation can be scheduled.
+* **Telegram Android Conversation Drawer** (`app/web/src/features/profile/ConversationDrawer.tsx`):
+  - Exact Telegram Android top bar: back chevron, circular gradient avatar (`TG_AVATAR_GRADIENTS`), title, verified badge, and status subtitle (`bot`, `channel · subscribers`, `group · members`, `online`).
+  - Real-time polling indicator badge (`LIVE (2.5s)`) toggleable in header.
+  - Collapsible in-chat search bar with match count navigation (`X of Y`).
+  - Android 3-dots dropdown (Export `.txt` / `.json`, copy handle, save visible, toggle live sync).
+  - Authentic Telegram doodle wallpaper canvas with frosted floating date badges (`Today`, `Yesterday`).
+  - Authentic speech bubbles:
+    - Incoming: `rounded-[16px] rounded-bl-[3px]` in Telegram dark `#182533` / light `#ffffff`, colored group senders (`#64B5F6`, `#4DB6AC`, `#E57373`), reply quote bars, monospace blocks.
+    - Outgoing: `rounded-[16px] rounded-br-[3px]` in Telegram dark teal `#2b5278` / light mint `#EFFDDE` with timestamp and double checkmarks `✓✓` (`Icon.CheckCheck`).
+  - Floating jump-to-bottom FAB with scroll detection.
+  - Bottom bar with quick bot commands (`/start`, `/balance`, `/prices`, `/help`, `/cap`).
+* **Profile Page Workflows & Real-Time Sync** (`app/web/src/features/profile/AccountDetailPage.tsx`):
+  - Global real-time auto-refresh ticker selector (`Off`, `10s`, `30s`, `60s`) in hero bar.
+  - Direct "Open Buyer Chat" dropdown with active bot count and 1-click launcher.
+  - Enhanced seller identity card (Bangladesh flag `🇧🇩`, `@Mdrakib5561`, TG ID `1425822773`).
+  - Overview tab: interactive chat breakdown cards (100 dialogs, 12 buyer bots, 33 channels, 38 groups, 17 private chats), Connected Buyers panel with direct "Chat" buttons.
+  - Conversations tab: dual-view switcher (Telegram Android Chat Cards vs Table), quick filter chips.
+  - History & Real-Time SMS tab: auto-polling live update support (`5s`, `10s`, `30s`, `Off`), direct "Chat" button on every message row.
+
+### 3. Verification & Test Gates
+
+* **Backend Test Suites**:
+  - `tests/test_selling_duplicate_safety.py`: verified duplicate rejection handling and session preservation.
+  - `tests/test_sign_out_eligibility_and_safety.py`: verified strict payment acceptance and timeframe requirements for logout.
+  - Pytest result: **68 passed** cleanly in 111s.
+* **Frontend Build**:
+  - `cmd.exe /c npm run build` (`tsc -b && vite build`) passed with zero errors in 11.74s.
+
+
 
 
 

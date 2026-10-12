@@ -484,7 +484,7 @@ class ExitOut(BaseModel):
 class BulkAction(BaseModel):
     action: str = Field(
         pattern="^(hold|release|quarantine|verify|refresh_exit|set_exit|end_sessions|scrub"
-        "|frozen|banned|dead|deleted|waiting|duplicate)$"
+        "|frozen|banned|dead|deleted|waiting|duplicate|reset_2fa|recover_frozen)$"
     )
     """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
     ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
@@ -499,7 +499,15 @@ class BulkAction(BaseModel):
     once per phone — same guards, same audit line, same queued task — so a batch can refuse
     one number without abandoning the rest. The console's fourth button, *Sign out*, has no
     bulk form on purpose: here a sign-out **is** the sale, and settlement is the one door
-    (**B7**, **I3**)."""
+    (**B7**, **I3**).
+
+    ``reset_2fa`` · ``recover_frozen`` are the two recovery workflows, each the bulk form of a
+    screen's own button: queue ``account.resetPassword`` for the password-wall stock on the
+    *2FA waiting* tab, and put a frozen number back through verification to find out whether
+    Telegram's freeze has lifted. **Both were implemented and routed while this pattern still
+    listed neither**, so every press answered 422 and the two tabs' headline buttons did
+    nothing at all — a reminder that the validator is part of the feature, not paperwork
+    around it."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
     until: Utc | None = None

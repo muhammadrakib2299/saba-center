@@ -75,6 +75,11 @@ def test_env(monkeypatch):
 
     secret_box.unlock(b"12345678901234567890123456789012")
 
+    # See the note in test_sign_out_eligibility_and_safety: safe mode refuses ahead of the
+    # duplicate reasoning, so leaving it to the ambient `.env` meant these tests proved only
+    # that safe mode was on. Pinned off so they prove a duplicate never signs an account out.
+    monkeypatch.setattr("app.server.services.app_settings.safe_mode", lambda: False)
+
     yield {
         "temp_dir": temp_dir,
         "settings": settings,
@@ -182,7 +187,9 @@ def test_non_duplicate_buyer_responses_differentiation():
     ev_sold = parse_event(sold_text)
     assert ev_sold is not None and ev_sold.kind is EventKind.SOLD
 
-    sold_markers = [Marker(id=2, kind="sold", pattern=r"has been verified and .* has been added", is_regex=True)]
+    sold_markers = [
+        Marker(id=2, kind="sold", pattern=r"has been verified and .* has been added", is_regex=True)
+    ]
     cl_sold = classify(sold_text, sold_markers)
     assert cl_sold.verdict is Verdict.SOLD
     assert cl_sold.is_destructive
@@ -191,7 +198,9 @@ def test_non_duplicate_buyer_responses_differentiation():
     full_text = "This country is full"
     ev_full = parse_event(full_text)
     assert ev_full is not None and ev_full.kind is EventKind.FULL
-    cl_full = classify(full_text, [Marker(id=3, kind="country_full", pattern="this country is full")])
+    cl_full = classify(
+        full_text, [Marker(id=3, kind="country_full", pattern="this country is full")]
+    )
     assert cl_full.verdict is Verdict.COUNTRY_FULL
     assert not cl_full.is_destructive
 
@@ -207,7 +216,9 @@ def test_non_duplicate_buyer_responses_differentiation():
 
     # Incorrect code / failed
     code_err = "⚠️ Error, the entered code is incorrect"
-    cl_code_err = classify(code_err, [Marker(id=4, kind="failed", pattern="the entered code is incorrect")])
+    cl_code_err = classify(
+        code_err, [Marker(id=4, kind="failed", pattern="the entered code is incorrect")]
+    )
     assert cl_code_err.verdict is Verdict.FAILED
     assert not cl_code_err.is_destructive
 

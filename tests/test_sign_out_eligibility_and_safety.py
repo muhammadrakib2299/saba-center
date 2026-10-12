@@ -72,6 +72,13 @@ def test_env(monkeypatch):
 
     secret_box.unlock(b"12345678901234567890123456789012")
 
+    # Safe mode is the operator's blanket guard and it refuses *before* any of the eligibility
+    # reasoning below is reached. It is read from the live settings — the repo `.env` on this
+    # machine carries `TGSELL_SAFE_MODE=true` — so with it left alone every test here passed or
+    # failed on whether safe mode happened to be on, and the invariant they exist to prove was
+    # never actually exercised. Pinned off so these assert the sign-out rules themselves.
+    monkeypatch.setattr("app.server.services.app_settings.safe_mode", lambda: False)
+
     yield {
         "temp_dir": temp_dir,
         "settings": settings,
@@ -341,9 +348,7 @@ async def test_timeouts_and_unknown_responses_do_not_trigger_sign_out(test_env):
 # Scenario 6: Acceptance without a payment amount does not trigger sign-out
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing_price", [None, 0, -10])
-async def test_acceptance_without_payment_amount_does_not_trigger_sign_out(
-    test_env, missing_price
-):
+async def test_acceptance_without_payment_amount_does_not_trigger_sign_out(test_env, missing_price):
     session_factory = test_env["session_factory"]
     vault = test_env["vault"]
     gateway = test_env["gateway"]
@@ -653,4 +658,3 @@ def test_direct_check_sign_out_eligibility_logic(test_env):
         el = check_sign_out_eligibility(session, offer, buyer)
         assert el.eligible is False
         assert el.code == "settlement.missing_timeframe"
-

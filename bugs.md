@@ -31,6 +31,10 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
 | 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
 | 13 | High | Inventory: every poll takes the checkboxes and the selection bar away and unticks the Sell dialog; loading breaks the layout | `[x]` |
+| 14 | Critical | The 7-day cleanup permanently deletes sold accounts the archive never preserved, whenever the vault is locked | `[x]` |
+| 15 | High | Emergency Stop crashes with `AttributeError` and, once past that, the run never halts | `[x]` |
+| 16 | High | *Trigger 7-Day Reset* and *Recover Frozen* are refused 422 by the request schema; both buttons are dead | `[x]` |
+| 17 | Medium | The sign-out and duplicate safety suites assert nothing when safe mode is on — 19 of 78 fail here | `[x]` |
 
 **How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
 (one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
@@ -468,6 +472,162 @@ this checkout. One of its assertions pinned
 vanish. It now holds the selection bar's actions to a good snapshot instead, and a new case
 holds the selection itself in place. All 8 pass, and the two changed cases were watched fail
 against `0dab74f`'s page.
+
+---
+
+## 14. The 7-day cleanup permanently deletes sold accounts the archive never preserved — Critical
+
+**§14 onward were found on 2026-10-12**, reviewing everything merged since 2026-10-08 (PRs #30–#33:
+the permanent archive and 7-day cleanup, the Inventory overhaul, the buyers redesign, the duplicate
+and sign-out safety work). Same rule as above: each one was reproduced on a scratch data directory
+before it was written down. The live `data/` was opened by nothing here.
+
+**What you see.** Nothing, until the account is needed again. `cleanup_sold_accounts` reports a
+clean sweep — `cleaned=1 failed=0` — and the folder under `data/vault/accounts/<phone>` is gone.
+The permanent archive has a row for it, with a size and a SHA-256 for every file. Restoring it
+answers *"Plaintext storage not supported for account.session"*, and there is no second copy: the
+`.session` file holds the auth key, and the auth key **is** the account.
+
+**Evidence.** Scratch data directory, 2026-10-12, vault locked:
+
+```
+vault unlocked? -> False
+ArchiveFile rows in DB: 2
+  account.session    size=32   is_encrypted=False payload=None sha=269b563a69f7
+  sidecar.json       size=15   is_encrypted=False payload=None sha=c763f99e9a7e
+```
+
+`archive_account` returned without raising, and `cleanup.run_cleanup_job` reads a clean return as
+permission to `shutil.rmtree` the folder.
+
+**Cause.** Three things lining up. The payload is sealed with the vault key, and `archive.py` wrote
+`if secret_box.unlocked:` around the encryption — so a locked vault produced rows carrying a size
+and a checksum and **no content at all**. Its own step-9 verification could not catch it: it hashed
+the file on disk and compared it with the hash taken from that same file moments earlier, which is
+true of any file that has not changed while being read, archived or not. And `needs_vault=True` on
+the job only governs *scheduling* — `jobs.py` says so in its own docstring, "such a job then runs,
+correctly declines to do anything" — while the worker defers only on `LockedError`, which this path
+never raised. The scheduler fires at startup, which is the one moment the vault is guaranteed
+locked.
+
+**Fix.** A locked vault cannot preserve anything and must not pretend to: `archive_account` raises
+`LockedError` when there are files to seal and the box is shut, so the worker defers the task and
+retries once the passphrase is in. Step 9 now proves the round trip — decrypt what was stored and
+check it hashes to the file on disk — rather than comparing a file with itself. And `run_cleanup_job`
+asks the same question again from the other side, immediately before the irreversible step: every
+file still in the folder has a sealed row, with a payload, under the checksum it has right now
+(`_files_not_preserved`). A locked vault now lets the whole job out rather than marking every
+account failed and moving the 7-day clock on as though the sweep had happened.
+
+**Fixed in** `app/server/services/archive.py`, `app/server/services/cleanup.py`.
+
+**Tests.** `tests/test_archive_cleanup.py`: a locked vault raises and the credential is still on
+disk afterwards; an archive step that returns successfully while preserving nothing is refused and
+logged `failed_archive_incomplete`. Both were watched fail on the old code — the first deleted the
+folder. The full happy path was proved end to end on a scratch vault as well: archive, cleanup,
+delete, restore, and the restored `account.session` compares byte-for-byte with the original.
+
+---
+
+## 15. Emergency Stop crashes, and once past that the run never halts — High
+
+**What you see.** *Emergency stop* on a live run answers 500. The run carries on selling.
+
+**Evidence.** Scratch database, 2026-10-12:
+
+```
+--- calling request_stop(emergency=True) ---
+RESULT: AttributeError: 'SellRun' object has no attribute 'offers'
+```
+
+**Cause.** Four faults in one twenty-line branch, none of which the suite would have caught,
+because nothing exercised it:
+
+- `for offer in run.offers` — there is no `offers` relationship on `SellRun`. `models.py` declares
+  eleven relationships and this is not one of them. The endpoint raised before anything was stopped.
+- `offer.verdict = "aborted"` — `Verdict` has no such member, and the column is built with
+  `validate_strings=True`, so the flush would have raised next.
+- `offer.stop_reason = …` — `Offer` has no such column. A declarative class takes the attribute
+  silently and never writes it.
+- `run.state = RunState.STOPPED`, while `_stop_requested` — the flag the run loop reads between
+  accounts — tested `is RunState.STOPPING` only. So even with the three above fixed, the operator
+  would press the button, the row would read *stopped*, and every remaining account would still be
+  handed over. This is the one that matters: the other three fail loudly.
+
+**Fix.** The offers come from a query. The aborted ones take `Verdict.STOPPED` — which exists, and
+is not destructive — with `error_code`/`error_detail` carrying the reason, which is what the console
+already reads. `_stop_requested` recognises `stopped` as well as `stopping` and returns the *reason*
+rather than a bare flag, so the run also closes under the reason it was actually stopped for instead
+of having `emergency_stopped` overwritten with `stopped_by_operator`. Accounts whose turn had not
+come are handed back to stock.
+
+**What it deliberately does not do.** Stop mid-settlement. The loop still reads the flag between
+accounts, so the number currently in the door finishes going through it — OPERATIONS §3 promises
+exactly that, and abandoning an account half-way through a hand-over is worse than selling one more.
+An offer past pre-flight is left untouched for the same reason: its row is the only record that the
+number went over.
+
+**Fixed in** `app/server/services/selling.py`.
+
+**Tests.** `tests/test_emergency_stop.py`, four cases: the run stops and untouched stock is freed
+while a mid-handover offer is left alone; the loop's own flag answers with the reason; an ordinary
+stop still only *asks*; a second press is a no-op. All four were watched fail on the old code.
+
+---
+
+## 16. *Trigger 7-Day Reset* and *Recover Frozen* are refused before they are reached — High
+
+**What you see.** On Inventory's *2FA waiting* tab, *Trigger 7-Day Reset (n)* does nothing. On the
+*Frozen* tab, *Recover Frozen to Active Stock (n)* does nothing. Both answer 422.
+
+**Evidence.** `BulkAction` validated directly, 2026-10-12:
+
+```
+  release          ACCEPTED
+  verify           ACCEPTED
+  reset_2fa        REJECTED -> ValidationError
+  recover_frozen   REJECTED -> ValidationError
+```
+
+**Cause.** Both workflows were written end to end — a button on each tab, a `BulkActionKind` in
+`client.ts`, a branch in `routes/accounts.py` — and the `pattern` on `BulkAction.action` was left
+listing neither. FastAPI validates before the route body runs, so the implemented handlers were
+unreachable from the application that shipped them. The two features are the headline items of
+todo §17.
+
+**Fix.** Both added to the allowlist, which stays an allowlist — an unknown action is still refused.
+
+**Fixed in** `app/server/api/schemas.py`.
+
+**Tests.** `tests/test_bulk_action_contract.py` reads the `BulkActionKind` and `AccountFate` unions
+out of `client.ts` and asserts the API accepts every one of them. Restating the list in the test
+would have drifted the same way the pattern did, which is the whole bug; it is checked against the
+source the frontend actually compiles. Watched fail on the old pattern.
+
+---
+
+## 17. The sign-out and duplicate safety suites assert nothing when safe mode is on — Medium
+
+**What you see.** `pytest tests/` on this machine: **19 failed, 59 passed**, every failure reading
+`assert 'duplicate' in 'telegram.safe_mode'` or its like. The commit that added them records
+*"pytest passed 68/68 tests cleanly"*.
+
+**Evidence.** 2026-10-12, this checkout, with the repo `.env` as it stands (`TGSELL_SAFE_MODE=true`).
+
+**Cause.** `settle()` refuses on safe mode *before* it reaches the eligibility reasoning these
+suites exist to prove. Their `test_env` fixture isolates the database, the settings, the vault and
+the gateway, but `safety.active()` reads `app_settings.safe_mode()`, which falls through to the
+live `.env`. So the tests passed or failed on whether safe mode happened to be off on the machine
+running them, and where they passed, the invariant was never exercised.
+
+Production behaviour is not affected, and errs safe: safe mode refusing first is the more
+conservative outcome. It is the *proof* that was missing — and these are the suites standing behind
+"a duplicate never signs an account out".
+
+**Fix.** The fixtures pin safe mode off, so the tests assert the sign-out rules themselves. Safe
+mode is an orthogonal operator guard with its own coverage.
+
+**Fixed in** `tests/test_selling_duplicate_safety.py`, `tests/test_sign_out_eligibility_and_safety.py`.
 
 ---
 

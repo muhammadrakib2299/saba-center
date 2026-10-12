@@ -495,5 +495,55 @@ Asked:
   - Frontend build: `cmd.exe /c npm run build` (`tsc -b && vite build`) passed with zero errors in 11.74s.
   - Backend tests: pytest passed 68/68 tests cleanly in 111s.
 
+---
 
+# todo — Review of everything merged since 2026-10-08, 2026-10-12
 
+Asked: explore and analyse the session notes, `todo.md` and the git history, verify that all the
+changes and their logic actually work, and fix anything missed. Read first-hand, area by area —
+no sub-agents.
+
+## 19. The verification pass, and the four things it found
+
+The scope was PRs #30–#33: the permanent account archive and 7-day cleanup (§282), the Inventory
+overhaul with the 2FA reset / frozen recovery / emergency stop, the buyers redesign, the proxy
+developer token, and the duplicate-response and sign-out safety work. Everything was reproduced on
+a scratch `TGSELL_DATA_DIR`; the live `data/` was opened by nothing.
+
+- `[x]` **What holds up.** Read in full and found sound:
+  - `classifier.py` — `KIND_ORDER` evaluates `duplicate` first, so a duplicate line cannot be
+    swallowed by the failure words it also contains; `DESTRUCTIVE_VERDICTS` is `{SOLD}` alone.
+  - `settlement.check_sign_out_eligibility` — refuses duplicate, rejected, country-full, needs-2FA,
+    failed and dry runs; then requires explicit acceptance, a positive price and a timeframe. The
+    ordering is right and the run loop's own settle gate excludes `DUPLICATE` independently, so the
+    rule is enforced twice.
+  - `selling.run_offers` — the settle gate requires `has_sale_reqs` (a price **and** a deadline)
+    before a destructive verdict reaches the door.
+  - `cleanup.evaluate_account_eligibility` — sold, payment verified, not rejected, not blocked, and
+    the cooldown applied to `sold_at` **and** `verified_at`.
+  - `recover_frozen` clears the frozen disposition as claimed (`set_availability` nulls it for any
+    target that is not `quarantined`).
+  - `signout_on_duplicate` is a vestigial column: 0 in every seed and read by nothing.
+- `[x]` **bugs.md §14 — the 7-day cleanup destroys what it did not archive (Critical).** With the
+  vault locked, `archive_account` stored a size and a checksum and no payload, its own verification
+  passed by comparing a file with itself, and `run_cleanup_job` then deleted the folder. Reproduced
+  on a scratch vault. Now: `LockedError` so the worker defers, a decrypt-and-compare round trip in
+  the archive's verification, and a last check immediately before `rmtree` that every file on disk
+  has a sealed copy.
+- `[x]` **bugs.md §15 — Emergency Stop (High).** `run.offers` does not exist, so the endpoint
+  answered 500; `verdict = "aborted"` is not a `Verdict`; `Offer.stop_reason` is not a column; and
+  the loop's `_stop_requested` recognised only `stopping`, so a run marked `stopped` kept selling.
+  Reproduced. Fixed, and it still never stops mid-settlement.
+- `[x]` **bugs.md §16 — the two §17 recovery buttons were dead (High).** `reset_2fa` and
+  `recover_frozen` were implemented, routed and wired into `client.ts`, but never added to
+  `BulkAction.action`'s pattern, so FastAPI refused both with 422 before the handlers ran.
+- `[x]` **bugs.md §17 — the safety suites proved nothing here (Medium).** 19 of 78 failed on this
+  machine: safe mode refuses ahead of the eligibility logic, and the fixtures did not pin it. The
+  suites that stand behind "a duplicate never signs an account out" were passing on an accident of
+  the local `.env`.
+- `[x]` **CI was red at Format.** `ruff format --check app/ tests/` is a CI step and 10 files failed
+  it at `58f9966` — the Lint and Test steps would have passed. Formatted; `ruff check`,
+  `ruff format --check`, the secret scan, `npm test` and `npm run build` are all clean.
+- `[x]` **Gates.** `ruff check` clean · `ruff format --check` 120 files clean · secret scan clean ·
+  **pytest 86 passed** (78 before, plus 8 new regression tests) · frontend `npm test` 16/16 ·
+  `npm run build` clean.

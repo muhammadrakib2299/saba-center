@@ -1533,18 +1533,18 @@ async def run_offers(
                 # handed over five numbers and then signed out five times would leave every
                 # one of them live during the others' dialogues, which is the exact state
                 # both buyers refuse to pay under.
-                has_sale_reqs = (
-                    (result.price_cents is not None and result.price_cents > 0)
-                    and (
-                        (result.verification_seconds is not None and result.verification_seconds > 0)
-                        or (buyer.verification_seconds is not None and buyer.verification_seconds > 0)
-                    )
+                has_sale_reqs = (result.price_cents is not None and result.price_cents > 0) and (
+                    (result.verification_seconds is not None and result.verification_seconds > 0)
+                    or (buyer.verification_seconds is not None and buyer.verification_seconds > 0)
                 )
                 if (
                     not dry_run
                     and result.offer_id is not None
                     and result.verdict is not Verdict.DUPLICATE
-                    and ((result.verdict in DESTRUCTIVE_VERDICTS and has_sale_reqs) or result.handover_ack)
+                    and (
+                        (result.verdict in DESTRUCTIVE_VERDICTS and has_sale_reqs)
+                        or result.handover_ack
+                    )
                     and not result.spent_with_this_buyer
                 ):
                     from .settlement import SettlementRefused, settle
@@ -1676,9 +1676,10 @@ async def run_offers(
             # OPERATIONS §3 promises a run "finishes the current offer and halts, never
             # mid-settlement", and stopping halfway through the door is the one thing worse
             # than not stopping at all.
-            if _stop_requested(run_id):
-                outcome.stop_reason = "stopped_by_operator"
-                log.info("run.stopped", run_id=run_id, done=len(outcome.offers))
+            stop_reason = _stop_requested(run_id)
+            if stop_reason:
+                outcome.stop_reason = stop_reason
+                log.info("run.stopped", run_id=run_id, done=len(outcome.offers), reason=stop_reason)
                 break
         # The last account has nobody after it whose turn would read its refusal back, so
         # the run stays on the chat a little longer before it ends (**D62**).
@@ -1774,8 +1775,15 @@ def request_stop(
     it."* — and there was nothing to stop it with: no endpoint, no flag, and `run_state`
     carrying `stopping`/`stopped` values that nothing ever set. The run reads this between
     accounts, so the current one finishes its settlement rather than being abandoned
-    half-way through the door. Emergency stop immediately marks the run stopped and cancels
-    uncontacted offers.
+    half-way through the door. Emergency stop marks the run stopped at once and cancels the
+    offers that have not yet reached the buyer.
+
+    **An emergency stop still never lands mid-settlement.** The loop reads the flag between
+    accounts, so the number currently in the door finishes going through it; abandoning an
+    account half-way is the one outcome worse than selling one more (OPERATIONS §3). What
+    emergency adds over an ordinary stop is that the run is marked stopped immediately — so
+    a run whose process has already died does not sit in ``stopping`` for ever — and that
+    every offer still waiting its turn is aborted and its account handed back to stock.
     """
     run = session.get(SellRun, run_id)
     if run is None:
@@ -1785,19 +1793,42 @@ def request_stop(
     if emergency:
         run.state = RunState.STOPPED
         run.stop_reason = "emergency_stopped"
-        for offer in run.offers:
-            if offer.stage in ("queued", "preflight", None):
-                offer.stage = "done"
-                offer.state = "aborted"
-                offer.verdict = "aborted"
-                offer.stop_reason = "emergency_stopped"
+        # From a query, not from ``run.offers``: there is no such relationship on SellRun, and
+        # reaching for one raised `AttributeError` before anything was stopped at all — the
+        # endpoint answered 500 and the run carried on selling.
+        released: list[str] = []
+        for offer in session.scalars(select(Offer).where(Offer.run_id == run_id)):
+            if offer.state in TERMINAL_OFFER_STATES:
+                continue
+            # Only what has not yet been put in front of the buyer. An offer past pre-flight
+            # may already have handed the number over, and aborting its row would lose the
+            # one record that says so.
+            if offer.stage not in (OfferStage.QUEUED, OfferStage.PREFLIGHT, None):
+                continue
+            offer.state = OfferState.ABORTED
+            offer.stage = OfferStage.DONE
+            offer.stage_at = utcnow()
+            offer.settled_at = utcnow()
+            # `Verdict` has no ``aborted`` member and the column validates its strings, so the
+            # old value raised `LookupError` on flush. ``stopped`` is the verdict that means
+            # exactly this, and it is not destructive.
+            offer.verdict = Verdict.STOPPED
+            # `Offer` has no ``stop_reason`` column; assigning one wrote a transient attribute
+            # that never reached the database. These two are what the console already reads.
+            offer.error_code = "run.emergency_stopped"
+            offer.error_detail = "the operator stopped this run with the emergency stop"
+            account = session.scalar(select(Account).where(Account.phone == offer.account_phone))
+            if account is not None and account.availability is Availability.OFFERED:
+                account.availability = Availability.SELLABLE
+                account.updated_at = utcnow()
+                released.append(offer.account_phone)
         audit.record(
             session,
             action="run.emergency_stopped",
             actor=actor,
             entity_type="run",
             entity_id=run_id,
-            after={"state": RunState.STOPPED.value},
+            after={"state": RunState.STOPPED.value, "released": released},
         )
     else:
         run.state = RunState.STOPPING
@@ -2132,11 +2163,25 @@ async def _listen_after_the_last(
         await _read_back(seller_client, peer, **kwargs)
 
 
-def _stop_requested(run_id: int) -> bool:
-    """Read the stop flag in its own transaction — the run's own session is long gone."""
+def _stop_requested(run_id: int) -> str | None:
+    """The reason this run has been asked to stop, or ``None`` to carry on.
+
+    Read in its own transaction — the run's own session is long gone.
+
+    **`stopped` counts as well as `stopping`.** An emergency stop marks the run stopped at
+    once, and this only recognised `stopping`: the operator pressed the button, the row said
+    *stopped*, and the loop went on handing over every remaining account because the one
+    state that meant "halt now" was the one state it did not look for.
+
+    Returning the reason rather than a bare flag is what lets the run close under the reason
+    it was actually stopped for; the closing block overwrote `emergency_stopped` with
+    `stopped_by_operator` and the record of an emergency was lost.
+    """
     with session_scope() as session:
         run = session.get(SellRun, run_id)
-        return run is not None and run.state is RunState.STOPPING
+        if run is None or run.state not in (RunState.STOPPING, RunState.STOPPED):
+            return None
+        return run.stop_reason or "stopped_by_operator"
 
 
 async def _confirm_after_sign_out(
@@ -2944,19 +2989,18 @@ async def _offer_one(
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
         offer.error_detail = reason
-        price_cents = result.price_cents or (
-            handover.price_cents if handover else None
+        price_cents = result.price_cents or (handover.price_cents if handover else None)
+        window = (
+            result.verification_seconds
+            or (handover.verification_seconds if handover else None)
+            or (buyer.verification_seconds if buyer else None)
         )
-        window = result.verification_seconds or (
-            handover.verification_seconds if handover else None
-        ) or (buyer.verification_seconds if buyer else None)
         if window:
             offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
 
         is_accepted = (
-            (handover is not None and handover.kind is EventKind.RECEIVED and handover.phone == phone)
-            or result.verdict is Verdict.SOLD
-        )
+            handover is not None and handover.kind is EventKind.RECEIVED and handover.phone == phone
+        ) or result.verdict is Verdict.SOLD
         has_price = price_cents is not None and price_cents > 0
         has_timeframe = window is not None and window > 0
 
@@ -2966,8 +3010,9 @@ async def _offer_one(
         offer.stage = OfferStage.DONE
         offer.stage_at = utcnow()
 
-        refused_after_ack = (
-            handover is not None and result.verdict in (Verdict.REJECTED, Verdict.DUPLICATE)
+        refused_after_ack = handover is not None and result.verdict in (
+            Verdict.REJECTED,
+            Verdict.DUPLICATE,
         )
         # Owed sign-out ONLY after verifying all required conditions:
         # 1. Explicit buyer acceptance
@@ -2979,7 +3024,8 @@ async def _offer_one(
             is_accepted
             and requires_sign_out
             and not refused_after_ack
-            and result.verdict not in (
+            and result.verdict
+            not in (
                 Verdict.REJECTED,
                 Verdict.DUPLICATE,
                 Verdict.COUNTRY_FULL,
@@ -3014,7 +3060,12 @@ async def _offer_one(
                 account.held_reason = (
                     f"{buyer_display} acknowledged this number and is holding it; awaiting sign-out"
                 )
-            elif result.verdict in DESTRUCTIVE_VERDICTS and has_price and has_timeframe and not dry_run:
+            elif (
+                result.verdict in DESTRUCTIVE_VERDICTS
+                and has_price
+                and has_timeframe
+                and not dry_run
+            ):
                 offer.state = OfferState.NEEDS_ATTENTION
                 offer.error_code = "settlement.pending"
                 account.availability = Availability.SELLABLE
@@ -3077,9 +3128,8 @@ async def _offer_one(
             from . import outcomes
 
             said = parse_event(reply)
-            if (
-                result.verdict is Verdict.DUPLICATE
-                or (said is not None and said.kind is EventKind.DUPLICATE)
+            if result.verdict is Verdict.DUPLICATE or (
+                said is not None and said.kind is EventKind.DUPLICATE
             ):
                 # *Number already exists* files the number as Duplicate at once (§239); the
                 # words name which buyers have not seen it, so a release is an informed click.
@@ -3388,19 +3438,18 @@ async def _offer_one_miniapp(
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
         offer.error_detail = reason
-        price_cents = result.price_cents or (
-            handover.price_cents if handover else None
+        price_cents = result.price_cents or (handover.price_cents if handover else None)
+        window = (
+            result.verification_seconds
+            or (handover.verification_seconds if handover else None)
+            or (buyer.verification_seconds if buyer else None)
         )
-        window = result.verification_seconds or (
-            handover.verification_seconds if handover else None
-        ) or (buyer.verification_seconds if buyer else None)
         if window:
             offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
 
         is_accepted = (
-            (handover is not None and handover.kind in (EventKind.RECEIVED, EventKind.SOLD))
-            or result.verdict is Verdict.SOLD
-        )
+            handover is not None and handover.kind in (EventKind.RECEIVED, EventKind.SOLD)
+        ) or result.verdict is Verdict.SOLD
         has_price = price_cents is not None and price_cents > 0
         has_timeframe = window is not None and window > 0
 
@@ -3408,18 +3457,16 @@ async def _offer_one_miniapp(
         offer.stage = OfferStage.DONE
         offer.stage_at = utcnow()
 
-        refused_after_ack = (
-            handover is not None
-            and (
-                handover.kind in (EventKind.REJECTED, EventKind.DUPLICATE)
-                or result.verdict in (Verdict.REJECTED, Verdict.DUPLICATE)
-            )
+        refused_after_ack = handover is not None and (
+            handover.kind in (EventKind.REJECTED, EventKind.DUPLICATE)
+            or result.verdict in (Verdict.REJECTED, Verdict.DUPLICATE)
         )
         owed_sign_out = (
             is_accepted
             and (requires_sign_out or exchange.sign_out_required)
             and not refused_after_ack
-            and result.verdict not in (
+            and result.verdict
+            not in (
                 Verdict.REJECTED,
                 Verdict.DUPLICATE,
                 Verdict.COUNTRY_FULL,
@@ -3454,7 +3501,12 @@ async def _offer_one_miniapp(
                 account.held_reason = (
                     f"{buyer_display} acknowledged this number and is holding it; awaiting sign-out"
                 )
-            elif result.verdict in DESTRUCTIVE_VERDICTS and has_price and has_timeframe and not dry_run:
+            elif (
+                result.verdict in DESTRUCTIVE_VERDICTS
+                and has_price
+                and has_timeframe
+                and not dry_run
+            ):
                 offer.state = OfferState.NEEDS_ATTENTION
                 offer.error_code = "settlement.pending"
                 account.availability = Availability.SELLABLE

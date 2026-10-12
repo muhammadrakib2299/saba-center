@@ -111,6 +111,16 @@ class OfferOutcome:
     verdict: Verdict
     price_cents: int | None = None
     quoted_price_cents: int | None = None
+    verification_seconds: int | None = None
+    """How long the buyer said it would take to verify this number — off its own receipt
+    where it names one, otherwise the buyer's standing window.
+
+    `run_offers` reads it to decide whether a `sold` reply has a deadline behind it, and read
+    it before this field existed: `result.verification_seconds` on an `OfferOutcome` is an
+    `AttributeError`, raised the moment `result.price_cents` was positive — which is exactly
+    and only the `sold` case the check was written for. The run died there, before
+    `settle()`, so the account stayed signed in and every number after it in the batch went
+    unoffered."""
     detail: str = ""
     offer_id: int | None = None
     transcript: list[dict] = field(default_factory=list)
@@ -3024,6 +3034,29 @@ async def _offer_one(
             is_accepted
             and requires_sign_out
             and not refused_after_ack
+            # **`UNKNOWN` does not belong in this list, and listing it broke every sale.**
+            #
+            # A receipt is *always* `unknown`. The markers that read `sold` match the buyer's
+            # later credit — TG GET's "has been verified and … has been added", TG-LioN's
+            # "Congrats … Add" — and never the acknowledgement that arrives hours earlier:
+            #
+            #     - Account received
+            #     - Number • +5354852174 [ 🇨🇺 ]
+            #     - Price ( 0.40 )
+            #     ! Account will be automatically verified after 7200 seconds •
+            #
+            # `classify` reads that as *no marker matched*, which is correct and is the whole
+            # reason `handover_ack_at` exists as a **fact rather than a verdict** — see its own
+            # docstring on `Offer`: "no marker sets it, and no classification can". Excluding
+            # `unknown` therefore made `owed_sign_out` false for every receipt there is, so
+            # `settle()` was never called, the account was never signed out, and TG GET — which
+            # will not credit while our session is live (**B7b**, **N16**) — never paid.
+            # `check_sign_out_eligibility` was written for the opposite rule and admits exactly
+            # this case; the two halves disagreed and this is the half that was wrong.
+            #
+            # What actually holds the door is the four conditions around it: an explicit
+            # receipt naming *this* number, a standing sign-out requirement, no refusal after
+            # the acknowledgement, and a positive price with a real timeframe.
             and result.verdict
             not in (
                 Verdict.REJECTED,
@@ -3031,7 +3064,6 @@ async def _offer_one(
                 Verdict.COUNTRY_FULL,
                 Verdict.NEEDS_2FA,
                 Verdict.FAILED,
-                Verdict.UNKNOWN,
             )
             and has_price
             and has_timeframe
@@ -3212,6 +3244,9 @@ async def _offer_one(
         price_cents=result.price_cents,
         quoted_price_cents=result.quoted_price_cents
         or (handover.price_cents if handover else None),
+        # The window this offer was actually judged on — the same one that set
+        # `offer.verification_deadline_at` a few lines above.
+        verification_seconds=window,
         # The same sentence the row and `offer.error_detail` carry. It was `result.reason`
         # here and `reason` there, so a run whose number never got its code reported
         # *no marker matched* as its `stop_reason` while the row beside it said why (§241).
@@ -3465,6 +3500,29 @@ async def _offer_one_miniapp(
             is_accepted
             and (requires_sign_out or exchange.sign_out_required)
             and not refused_after_ack
+            # **`UNKNOWN` does not belong in this list, and listing it broke every sale.**
+            #
+            # A receipt is *always* `unknown`. The markers that read `sold` match the buyer's
+            # later credit — TG GET's "has been verified and … has been added", TG-LioN's
+            # "Congrats … Add" — and never the acknowledgement that arrives hours earlier:
+            #
+            #     - Account received
+            #     - Number • +5354852174 [ 🇨🇺 ]
+            #     - Price ( 0.40 )
+            #     ! Account will be automatically verified after 7200 seconds •
+            #
+            # `classify` reads that as *no marker matched*, which is correct and is the whole
+            # reason `handover_ack_at` exists as a **fact rather than a verdict** — see its own
+            # docstring on `Offer`: "no marker sets it, and no classification can". Excluding
+            # `unknown` therefore made `owed_sign_out` false for every receipt there is, so
+            # `settle()` was never called, the account was never signed out, and TG GET — which
+            # will not credit while our session is live (**B7b**, **N16**) — never paid.
+            # `check_sign_out_eligibility` was written for the opposite rule and admits exactly
+            # this case; the two halves disagreed and this is the half that was wrong.
+            #
+            # What actually holds the door is the four conditions around it: an explicit
+            # receipt naming *this* number, a standing sign-out requirement, no refusal after
+            # the acknowledgement, and a positive price with a real timeframe.
             and result.verdict
             not in (
                 Verdict.REJECTED,
@@ -3472,7 +3530,6 @@ async def _offer_one_miniapp(
                 Verdict.COUNTRY_FULL,
                 Verdict.NEEDS_2FA,
                 Verdict.FAILED,
-                Verdict.UNKNOWN,
             )
             and has_price
             and has_timeframe
@@ -3574,6 +3631,7 @@ async def _offer_one_miniapp(
         price_cents=result.price_cents,
         quoted_price_cents=result.quoted_price_cents
         or (handover.price_cents if handover else None),
+        verification_seconds=window,
         detail=reason,
         offer_id=offer_id,
         transcript=transcript,

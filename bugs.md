@@ -35,6 +35,8 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 15 | High | Emergency Stop crashes with `AttributeError` and, once past that, the run never halts | `[x]` |
 | 16 | High | *Trigger 7-Day Reset* and *Recover Frozen* are refused 422 by the request schema; both buttons are dead | `[x]` |
 | 17 | Medium | The sign-out and duplicate safety suites assert nothing when safe mode is on — 19 of 78 fail here | `[x]` |
+| 18 | Critical | `UNKNOWN` was added to the verdicts that forbid a sign-out, and a receipt is always `unknown` — so no automated sale could complete at all | `[x]` |
+| 19 | Critical | A `sold` reply raises `AttributeError` in the run loop, between the buyer's word and `settle()` | `[x]` |
 
 **How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
 (one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
@@ -628,6 +630,147 @@ conservative outcome. It is the *proof* that was missing — and these are the s
 mode is an orthogonal operator guard with its own coverage.
 
 **Fixed in** `tests/test_selling_duplicate_safety.py`, `tests/test_sign_out_eligibility_and_safety.py`.
+
+---
+
+## 18. `UNKNOWN` forbids a sign-out, and a receipt is always `unknown` — Critical
+
+**What you see.** The buyer takes the account, says so, and nothing else happens. Two hours later
+TG GET answers:
+
+```
+Cannot verify the account with number +5354852174, you have an active session
+you haven't logged out from. Please wait 24 hours to verify the number
+```
+
+No credit, and the account is still ours and still signed in.
+
+**Evidence.** The operator's own TG GET chat, read live on 2026-10-12: `+5354852174` and
+`+5351592101` sent at 11:41, both acknowledged at 11:41 with *"- Account received … Price ( 0.40 )
+! Account will be automatically verified after 7200 seconds"*, and both refused at 13:41 — exactly
+7200 seconds later — with the line above. Balance unchanged at `1.6$`, *Verified accounts: 84,
+Unverified accounts: 0*.
+
+**Cause.** `15834df` added `Verdict.UNKNOWN` to the list of verdicts that make `owed_sign_out`
+false in `_offer_one` and `_offer_one_miniapp`. **A receipt is always `unknown`.** The `sold`
+markers match the buyer's later *credit* — TG GET's *"has been verified and … has been added"*,
+TG-LioN's *"Congrats … Add"* — and never the acknowledgement that arrives hours before it.
+`classify` reads a receipt as *no marker matched*, which is correct, and is the whole reason
+`Offer.handover_ack_at` exists as a fact rather than a verdict: its own docstring says *"no marker
+sets it, and no classification can"*.
+
+So `owed_sign_out` was false for every receipt there is, `settle()` was never called, the account
+was never signed out — and both chat buyers refuse to credit while our session is live (**B7b**,
+**N16**). `settlement.check_sign_out_eligibility` was written for the opposite rule and admits
+exactly this case; the two halves of the same decision disagreed, and this was the half that was
+wrong.
+
+**Fix.** `UNKNOWN` comes out of both lists. What holds the door is the four conditions around it,
+unchanged: an explicit receipt naming **this** number, a standing sign-out requirement, no refusal
+after the acknowledgement, and a positive price with a real timeframe.
+
+**Reproduced with mocks.** `tests/test_run_offers_end_to_end.py`, in-memory Telegram, scratch
+`TGSELL_DATA_DIR`, no live account touched: seed one sellable number and one buyer with its own
+shipped markers, script the buyer to answer with the operator's verbatim receipt, and run
+`run_offers`. With `Verdict.UNKNOWN` put back in the list, **six** of that file's tests fail — every
+one that depends on a receipt reaching the door.
+
+**Fixed in** `app/server/services/selling.py` — `_offer_one` and `_offer_one_miniapp`, the
+`owed_sign_out` expression in each.
+
+**Pinned by** two files, and it takes both:
+
+* `tests/test_receipt_handover.py` — the operator's two real receipts parse into a price and a
+  window, they classify as `unknown`, and an offer in exactly that shape settles; a receipt naming
+  a different number still settles nothing.
+* `tests/test_run_offers_end_to_end.py` — the hand-over driven through the **run**, for each
+  buyer's wording, with the receipt's own window (7200 s / 64800 s) winning over the buyer's
+  standing one, the sale written *pending*, and the archive and purge recorded either side of the
+  sign-out.
+
+The second one is not a luxury. Putting the bug back leaves `test_receipt_handover.py` **green**:
+it exercises `check_sign_out_eligibility` and `settle`, which were always on the right side of this
+rule. Only a test that drives `_offer_one` sees the half that was wrong.
+
+---
+
+## 19. A `sold` reply kills the run before settlement — Critical
+
+**What you see.** The buyer pays, the run is marked **failed**, the account is never signed out,
+and every number left in the batch goes unoffered. `run.logs`:
+
+```
+run.failed  error="'OfferOutcome' object has no attribute 'verification_seconds'"  run_id=1
+run.finished  counts="{'sold': 1}"  earned_cents=45  state=failed
+```
+
+**Evidence.** Reproduced on 2026-10-12 by driving `run_offers` end to end against the in-memory
+Telegram, with TG-LioN's own two replies scripted: the receipt, then `Congrats +52… Add 0.45$`.
+
+**Cause.** The same commit as §18 added the settle gate's `has_sale_reqs`:
+
+```python
+has_sale_reqs = (result.price_cents is not None and result.price_cents > 0) and (
+    (result.verification_seconds is not None and result.verification_seconds > 0)
+    or (buyer.verification_seconds is not None and buyer.verification_seconds > 0)
+)
+```
+
+`result` is an `OfferOutcome`, which had no `verification_seconds` — the field of that name lives
+on `Classification`, which is a different object. `and` short-circuits, so the attribute was only
+ever reached when `price_cents` was positive, and `OfferOutcome.price_cents` is set **only on a
+`sold` verdict**: the one case the check exists for. The raise lands between the buyer's word and
+`settle()`, inside the per-account `try` whose only clause is `finally`, so it unwinds the whole
+loop. TG-LioN credits instantly on most countries, which makes this the common happy path.
+
+Nothing in the suite drove `run_offers`; every other test exercises the pieces around it.
+
+**Reproduced with mocks.** Same rig as §18, scripting TG-LioN's two replies — the receipt, then
+`Congrats +52… Add 0.45$`. With the fix taken back out, **four** tests fail and the log carries the
+`AttributeError` verbatim with `state=failed`.
+
+**Fix.** `OfferOutcome` carries the window it was judged on — the same one that set
+`offer.verification_deadline_at` — and both offer paths fill it in.
+
+**Fixed in** `app/server/services/selling.py` — the `OfferOutcome` dataclass and the return of
+`_offer_one` and `_offer_one_miniapp`.
+
+**Pinned by** `tests/test_run_offers_end_to_end.py`: the instant credit, the receipt whose credit
+lands hours later, and a two-number batch whose second number is only reached because the first
+one's sale did not take the loop down.
+
+---
+
+## How §18 and §19 were proved, and what is still unproven
+
+**The rig.** `tests/test_run_offers_end_to_end.py` drives the real `run_offers` against
+`FakeGateway` and a scratch data directory: a real buyer row with its own shipped markers, a real
+confirm token over the exact numbers, real pre-flight, real possession handling, real settlement,
+real reconciliation — and **safe mode on**, as it is in production, so what carries each sign-out
+is the run's own per-account defuse window (**D48**) rather than a setting the test turned off.
+`data/`, the live vault and the production `.env` were opened by nothing; no Telegram account was
+signed out, submitted or revoked.
+
+**Each fix was watched fail.** One fix taken back out at a time, nothing else changed: §18 → 6
+failures, §19 → 4 failures, each with the fix restored immediately afterwards.
+
+**The door was proved shut as well as open.** The same file asserts that a duplicate, a refusal, a
+two-step demand, a reply nobody can read, silence, a receipt with no price, a receipt with no
+window anywhere, and a persistence failure mid-settlement each leave the credential on disk, the
+offer `signed_out = False` and no `Sale` row — and that a stop between accounts leaves the next
+number unoffered while the one in the door finishes going through it.
+
+**Gates.** `pytest tests/` **110 passed** · `ruff check` clean · `ruff format --check` 122 files
+clean. No frontend file and no shared schema changed, so the frontend gates were not required.
+
+**What remains unproven.** The fixed code has not completed a **live** sale. Everything above is
+the in-memory Telegram, which ends an authorisation without touching the vault and never makes a
+buyer wait — so timing, flood waits, and the real `log_out` are outside what these tests can say.
+The first live run should be a single number, watched.
+
+**Also outstanding, and not fixed here.** The two numbers TG GET acknowledged on 2026-10-12 are not
+in inventory — they were handed over outside the app — so nothing in the app can sign them out.
+They are recoverable only by hand, before TG GET's 24-hour re-check.
 
 ---
 

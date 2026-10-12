@@ -31,6 +31,12 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
 | 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
 | 13 | High | Inventory: every poll takes the checkboxes and the selection bar away and unticks the Sell dialog; loading breaks the layout | `[x]` |
+| 14 | Critical | The 7-day cleanup permanently deletes sold accounts the archive never preserved, whenever the vault is locked | `[x]` |
+| 15 | High | Emergency Stop crashes with `AttributeError` and, once past that, the run never halts | `[x]` |
+| 16 | High | *Trigger 7-Day Reset* and *Recover Frozen* are refused 422 by the request schema; both buttons are dead | `[x]` |
+| 17 | Medium | The sign-out and duplicate safety suites assert nothing when safe mode is on — 19 of 78 fail here | `[x]` |
+| 18 | Critical | `UNKNOWN` was added to the verdicts that forbid a sign-out, and a receipt is always `unknown` — so no automated sale could complete at all | `[x]` |
+| 19 | Critical | A `sold` reply raises `AttributeError` in the run loop, between the buyer's word and `settle()` | `[x]` |
 
 **How the fixes were proved.** Each new test was watched **fail** with its fix taken back out
 (one fix at a time, at runtime, nothing edited on disk) and pass with it in. The reproductions
@@ -468,6 +474,303 @@ this checkout. One of its assertions pinned
 vanish. It now holds the selection bar's actions to a good snapshot instead, and a new case
 holds the selection itself in place. All 8 pass, and the two changed cases were watched fail
 against `0dab74f`'s page.
+
+---
+
+## 14. The 7-day cleanup permanently deletes sold accounts the archive never preserved — Critical
+
+**§14 onward were found on 2026-10-12**, reviewing everything merged since 2026-10-08 (PRs #30–#33:
+the permanent archive and 7-day cleanup, the Inventory overhaul, the buyers redesign, the duplicate
+and sign-out safety work). Same rule as above: each one was reproduced on a scratch data directory
+before it was written down. The live `data/` was opened by nothing here.
+
+**What you see.** Nothing, until the account is needed again. `cleanup_sold_accounts` reports a
+clean sweep — `cleaned=1 failed=0` — and the folder under `data/vault/accounts/<phone>` is gone.
+The permanent archive has a row for it, with a size and a SHA-256 for every file. Restoring it
+answers *"Plaintext storage not supported for account.session"*, and there is no second copy: the
+`.session` file holds the auth key, and the auth key **is** the account.
+
+**Evidence.** Scratch data directory, 2026-10-12, vault locked:
+
+```
+vault unlocked? -> False
+ArchiveFile rows in DB: 2
+  account.session    size=32   is_encrypted=False payload=None sha=269b563a69f7
+  sidecar.json       size=15   is_encrypted=False payload=None sha=c763f99e9a7e
+```
+
+`archive_account` returned without raising, and `cleanup.run_cleanup_job` reads a clean return as
+permission to `shutil.rmtree` the folder.
+
+**Cause.** Three things lining up. The payload is sealed with the vault key, and `archive.py` wrote
+`if secret_box.unlocked:` around the encryption — so a locked vault produced rows carrying a size
+and a checksum and **no content at all**. Its own step-9 verification could not catch it: it hashed
+the file on disk and compared it with the hash taken from that same file moments earlier, which is
+true of any file that has not changed while being read, archived or not. And `needs_vault=True` on
+the job only governs *scheduling* — `jobs.py` says so in its own docstring, "such a job then runs,
+correctly declines to do anything" — while the worker defers only on `LockedError`, which this path
+never raised. The scheduler fires at startup, which is the one moment the vault is guaranteed
+locked.
+
+**Fix.** A locked vault cannot preserve anything and must not pretend to: `archive_account` raises
+`LockedError` when there are files to seal and the box is shut, so the worker defers the task and
+retries once the passphrase is in. Step 9 now proves the round trip — decrypt what was stored and
+check it hashes to the file on disk — rather than comparing a file with itself. And `run_cleanup_job`
+asks the same question again from the other side, immediately before the irreversible step: every
+file still in the folder has a sealed row, with a payload, under the checksum it has right now
+(`_files_not_preserved`). A locked vault now lets the whole job out rather than marking every
+account failed and moving the 7-day clock on as though the sweep had happened.
+
+**Fixed in** `app/server/services/archive.py`, `app/server/services/cleanup.py`.
+
+**Tests.** `tests/test_archive_cleanup.py`: a locked vault raises and the credential is still on
+disk afterwards; an archive step that returns successfully while preserving nothing is refused and
+logged `failed_archive_incomplete`. Both were watched fail on the old code — the first deleted the
+folder. The full happy path was proved end to end on a scratch vault as well: archive, cleanup,
+delete, restore, and the restored `account.session` compares byte-for-byte with the original.
+
+---
+
+## 15. Emergency Stop crashes, and once past that the run never halts — High
+
+**What you see.** *Emergency stop* on a live run answers 500. The run carries on selling.
+
+**Evidence.** Scratch database, 2026-10-12:
+
+```
+--- calling request_stop(emergency=True) ---
+RESULT: AttributeError: 'SellRun' object has no attribute 'offers'
+```
+
+**Cause.** Four faults in one twenty-line branch, none of which the suite would have caught,
+because nothing exercised it:
+
+- `for offer in run.offers` — there is no `offers` relationship on `SellRun`. `models.py` declares
+  eleven relationships and this is not one of them. The endpoint raised before anything was stopped.
+- `offer.verdict = "aborted"` — `Verdict` has no such member, and the column is built with
+  `validate_strings=True`, so the flush would have raised next.
+- `offer.stop_reason = …` — `Offer` has no such column. A declarative class takes the attribute
+  silently and never writes it.
+- `run.state = RunState.STOPPED`, while `_stop_requested` — the flag the run loop reads between
+  accounts — tested `is RunState.STOPPING` only. So even with the three above fixed, the operator
+  would press the button, the row would read *stopped*, and every remaining account would still be
+  handed over. This is the one that matters: the other three fail loudly.
+
+**Fix.** The offers come from a query. The aborted ones take `Verdict.STOPPED` — which exists, and
+is not destructive — with `error_code`/`error_detail` carrying the reason, which is what the console
+already reads. `_stop_requested` recognises `stopped` as well as `stopping` and returns the *reason*
+rather than a bare flag, so the run also closes under the reason it was actually stopped for instead
+of having `emergency_stopped` overwritten with `stopped_by_operator`. Accounts whose turn had not
+come are handed back to stock.
+
+**What it deliberately does not do.** Stop mid-settlement. The loop still reads the flag between
+accounts, so the number currently in the door finishes going through it — OPERATIONS §3 promises
+exactly that, and abandoning an account half-way through a hand-over is worse than selling one more.
+An offer past pre-flight is left untouched for the same reason: its row is the only record that the
+number went over.
+
+**Fixed in** `app/server/services/selling.py`.
+
+**Tests.** `tests/test_emergency_stop.py`, four cases: the run stops and untouched stock is freed
+while a mid-handover offer is left alone; the loop's own flag answers with the reason; an ordinary
+stop still only *asks*; a second press is a no-op. All four were watched fail on the old code.
+
+---
+
+## 16. *Trigger 7-Day Reset* and *Recover Frozen* are refused before they are reached — High
+
+**What you see.** On Inventory's *2FA waiting* tab, *Trigger 7-Day Reset (n)* does nothing. On the
+*Frozen* tab, *Recover Frozen to Active Stock (n)* does nothing. Both answer 422.
+
+**Evidence.** `BulkAction` validated directly, 2026-10-12:
+
+```
+  release          ACCEPTED
+  verify           ACCEPTED
+  reset_2fa        REJECTED -> ValidationError
+  recover_frozen   REJECTED -> ValidationError
+```
+
+**Cause.** Both workflows were written end to end — a button on each tab, a `BulkActionKind` in
+`client.ts`, a branch in `routes/accounts.py` — and the `pattern` on `BulkAction.action` was left
+listing neither. FastAPI validates before the route body runs, so the implemented handlers were
+unreachable from the application that shipped them. The two features are the headline items of
+todo §17.
+
+**Fix.** Both added to the allowlist, which stays an allowlist — an unknown action is still refused.
+
+**Fixed in** `app/server/api/schemas.py`.
+
+**Tests.** `tests/test_bulk_action_contract.py` reads the `BulkActionKind` and `AccountFate` unions
+out of `client.ts` and asserts the API accepts every one of them. Restating the list in the test
+would have drifted the same way the pattern did, which is the whole bug; it is checked against the
+source the frontend actually compiles. Watched fail on the old pattern.
+
+---
+
+## 17. The sign-out and duplicate safety suites assert nothing when safe mode is on — Medium
+
+**What you see.** `pytest tests/` on this machine: **19 failed, 59 passed**, every failure reading
+`assert 'duplicate' in 'telegram.safe_mode'` or its like. The commit that added them records
+*"pytest passed 68/68 tests cleanly"*.
+
+**Evidence.** 2026-10-12, this checkout, with the repo `.env` as it stands (`TGSELL_SAFE_MODE=true`).
+
+**Cause.** `settle()` refuses on safe mode *before* it reaches the eligibility reasoning these
+suites exist to prove. Their `test_env` fixture isolates the database, the settings, the vault and
+the gateway, but `safety.active()` reads `app_settings.safe_mode()`, which falls through to the
+live `.env`. So the tests passed or failed on whether safe mode happened to be off on the machine
+running them, and where they passed, the invariant was never exercised.
+
+Production behaviour is not affected, and errs safe: safe mode refusing first is the more
+conservative outcome. It is the *proof* that was missing — and these are the suites standing behind
+"a duplicate never signs an account out".
+
+**Fix.** The fixtures pin safe mode off, so the tests assert the sign-out rules themselves. Safe
+mode is an orthogonal operator guard with its own coverage.
+
+**Fixed in** `tests/test_selling_duplicate_safety.py`, `tests/test_sign_out_eligibility_and_safety.py`.
+
+---
+
+## 18. `UNKNOWN` forbids a sign-out, and a receipt is always `unknown` — Critical
+
+**What you see.** The buyer takes the account, says so, and nothing else happens. Two hours later
+TG GET answers:
+
+```
+Cannot verify the account with number +5354852174, you have an active session
+you haven't logged out from. Please wait 24 hours to verify the number
+```
+
+No credit, and the account is still ours and still signed in.
+
+**Evidence.** The operator's own TG GET chat, read live on 2026-10-12: `+5354852174` and
+`+5351592101` sent at 11:41, both acknowledged at 11:41 with *"- Account received … Price ( 0.40 )
+! Account will be automatically verified after 7200 seconds"*, and both refused at 13:41 — exactly
+7200 seconds later — with the line above. Balance unchanged at `1.6$`, *Verified accounts: 84,
+Unverified accounts: 0*.
+
+**Cause.** `15834df` added `Verdict.UNKNOWN` to the list of verdicts that make `owed_sign_out`
+false in `_offer_one` and `_offer_one_miniapp`. **A receipt is always `unknown`.** The `sold`
+markers match the buyer's later *credit* — TG GET's *"has been verified and … has been added"*,
+TG-LioN's *"Congrats … Add"* — and never the acknowledgement that arrives hours before it.
+`classify` reads a receipt as *no marker matched*, which is correct, and is the whole reason
+`Offer.handover_ack_at` exists as a fact rather than a verdict: its own docstring says *"no marker
+sets it, and no classification can"*.
+
+So `owed_sign_out` was false for every receipt there is, `settle()` was never called, the account
+was never signed out — and both chat buyers refuse to credit while our session is live (**B7b**,
+**N16**). `settlement.check_sign_out_eligibility` was written for the opposite rule and admits
+exactly this case; the two halves of the same decision disagreed, and this was the half that was
+wrong.
+
+**Fix.** `UNKNOWN` comes out of both lists. What holds the door is the four conditions around it,
+unchanged: an explicit receipt naming **this** number, a standing sign-out requirement, no refusal
+after the acknowledgement, and a positive price with a real timeframe.
+
+**Reproduced with mocks.** `tests/test_run_offers_end_to_end.py`, in-memory Telegram, scratch
+`TGSELL_DATA_DIR`, no live account touched: seed one sellable number and one buyer with its own
+shipped markers, script the buyer to answer with the operator's verbatim receipt, and run
+`run_offers`. With `Verdict.UNKNOWN` put back in the list, **six** of that file's tests fail — every
+one that depends on a receipt reaching the door.
+
+**Fixed in** `app/server/services/selling.py` — `_offer_one` and `_offer_one_miniapp`, the
+`owed_sign_out` expression in each.
+
+**Pinned by** two files, and it takes both:
+
+* `tests/test_receipt_handover.py` — the operator's two real receipts parse into a price and a
+  window, they classify as `unknown`, and an offer in exactly that shape settles; a receipt naming
+  a different number still settles nothing.
+* `tests/test_run_offers_end_to_end.py` — the hand-over driven through the **run**, for each
+  buyer's wording, with the receipt's own window (7200 s / 64800 s) winning over the buyer's
+  standing one, the sale written *pending*, and the archive and purge recorded either side of the
+  sign-out.
+
+The second one is not a luxury. Putting the bug back leaves `test_receipt_handover.py` **green**:
+it exercises `check_sign_out_eligibility` and `settle`, which were always on the right side of this
+rule. Only a test that drives `_offer_one` sees the half that was wrong.
+
+---
+
+## 19. A `sold` reply kills the run before settlement — Critical
+
+**What you see.** The buyer pays, the run is marked **failed**, the account is never signed out,
+and every number left in the batch goes unoffered. `run.logs`:
+
+```
+run.failed  error="'OfferOutcome' object has no attribute 'verification_seconds'"  run_id=1
+run.finished  counts="{'sold': 1}"  earned_cents=45  state=failed
+```
+
+**Evidence.** Reproduced on 2026-10-12 by driving `run_offers` end to end against the in-memory
+Telegram, with TG-LioN's own two replies scripted: the receipt, then `Congrats +52… Add 0.45$`.
+
+**Cause.** The same commit as §18 added the settle gate's `has_sale_reqs`:
+
+```python
+has_sale_reqs = (result.price_cents is not None and result.price_cents > 0) and (
+    (result.verification_seconds is not None and result.verification_seconds > 0)
+    or (buyer.verification_seconds is not None and buyer.verification_seconds > 0)
+)
+```
+
+`result` is an `OfferOutcome`, which had no `verification_seconds` — the field of that name lives
+on `Classification`, which is a different object. `and` short-circuits, so the attribute was only
+ever reached when `price_cents` was positive, and `OfferOutcome.price_cents` is set **only on a
+`sold` verdict**: the one case the check exists for. The raise lands between the buyer's word and
+`settle()`, inside the per-account `try` whose only clause is `finally`, so it unwinds the whole
+loop. TG-LioN credits instantly on most countries, which makes this the common happy path.
+
+Nothing in the suite drove `run_offers`; every other test exercises the pieces around it.
+
+**Reproduced with mocks.** Same rig as §18, scripting TG-LioN's two replies — the receipt, then
+`Congrats +52… Add 0.45$`. With the fix taken back out, **four** tests fail and the log carries the
+`AttributeError` verbatim with `state=failed`.
+
+**Fix.** `OfferOutcome` carries the window it was judged on — the same one that set
+`offer.verification_deadline_at` — and both offer paths fill it in.
+
+**Fixed in** `app/server/services/selling.py` — the `OfferOutcome` dataclass and the return of
+`_offer_one` and `_offer_one_miniapp`.
+
+**Pinned by** `tests/test_run_offers_end_to_end.py`: the instant credit, the receipt whose credit
+lands hours later, and a two-number batch whose second number is only reached because the first
+one's sale did not take the loop down.
+
+---
+
+## How §18 and §19 were proved, and what is still unproven
+
+**The rig.** `tests/test_run_offers_end_to_end.py` drives the real `run_offers` against
+`FakeGateway` and a scratch data directory: a real buyer row with its own shipped markers, a real
+confirm token over the exact numbers, real pre-flight, real possession handling, real settlement,
+real reconciliation — and **safe mode on**, as it is in production, so what carries each sign-out
+is the run's own per-account defuse window (**D48**) rather than a setting the test turned off.
+`data/`, the live vault and the production `.env` were opened by nothing; no Telegram account was
+signed out, submitted or revoked.
+
+**Each fix was watched fail.** One fix taken back out at a time, nothing else changed: §18 → 6
+failures, §19 → 4 failures, each with the fix restored immediately afterwards.
+
+**The door was proved shut as well as open.** The same file asserts that a duplicate, a refusal, a
+two-step demand, a reply nobody can read, silence, a receipt with no price, a receipt with no
+window anywhere, and a persistence failure mid-settlement each leave the credential on disk, the
+offer `signed_out = False` and no `Sale` row — and that a stop between accounts leaves the next
+number unoffered while the one in the door finishes going through it.
+
+**Gates.** `pytest tests/` **110 passed** · `ruff check` clean · `ruff format --check` 122 files
+clean. No frontend file and no shared schema changed, so the frontend gates were not required.
+
+**What remains unproven.** The fixed code has not completed a **live** sale. Everything above is
+the in-memory Telegram, which ends an authorisation without touching the vault and never makes a
+buyer wait — so timing, flood waits, and the real `log_out` are outside what these tests can say.
+The first live run should be a single number, watched.
+
+**Also outstanding, and not fixed here.** The two numbers TG GET acknowledged on 2026-10-12 are not
+in inventory — they were handed over outside the app — so nothing in the app can sign them out.
+They are recoverable only by hand, before TG GET's 24-hour re-check.
 
 ---
 

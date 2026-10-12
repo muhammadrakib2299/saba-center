@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
-from ..domain.errors import AppError
+from ..domain.errors import AppError, LockedError
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
@@ -107,7 +107,9 @@ def archive_account(
                 "buyer_id": off.buyer_id,
                 "attempt_no": off.attempt_no,
                 "state": off.state.value if hasattr(off.state, "value") else str(off.state),
-                "verdict": off.verdict.value if off.verdict and hasattr(off.verdict, "value") else (str(off.verdict) if off.verdict else None),
+                "verdict": off.verdict.value
+                if off.verdict and hasattr(off.verdict, "value")
+                else (str(off.verdict) if off.verdict else None),
                 "quoted_price_cents": off.quoted_price_cents,
                 "price_cents": off.price_cents,
                 "price_source": off.price_source,
@@ -142,7 +144,9 @@ def archive_account(
     events = []
     if account:
         ev_rows = session.scalars(
-            select(AccountEvent).where(AccountEvent.account_id == account.id).order_by(AccountEvent.at)
+            select(AccountEvent)
+            .where(AccountEvent.account_id == account.id)
+            .order_by(AccountEvent.at)
         ).all()
         events = [
             {
@@ -162,18 +166,30 @@ def archive_account(
     if not device_fp and sidecar_data:
         device_fp = {
             k: sidecar_data.get(k)
-            for k in ("app_version", "device", "sdk", "system_lang_code", "lang_pack", "app_id", "app_hash")
+            for k in (
+                "app_version",
+                "device",
+                "sdk",
+                "system_lang_code",
+                "lang_pack",
+                "app_id",
+                "app_hash",
+            )
             if k in sidecar_data
         }
 
     # 6. Diagnostics
     diagnostics = {
         "verify_result": account.verify_result if account else None,
-        "last_verified_at": account.last_verified_at.isoformat() if account and account.last_verified_at else None,
+        "last_verified_at": account.last_verified_at.isoformat()
+        if account and account.last_verified_at
+        else None,
         "dialogs": account.dialogs if account else {},
         "other_sessions": account.other_sessions if account else None,
         "other_sessions_detail": account.other_sessions_detail if account else None,
-        "unreachable_since": account.unreachable_since.isoformat() if account and account.unreachable_since else None,
+        "unreachable_since": account.unreachable_since.isoformat()
+        if account and account.unreachable_since
+        else None,
         "unreachable_attempts": account.unreachable_attempts if account else 0,
         "held_reason": account.held_reason if account else None,
         "disposition": account.disposition.value if account and account.disposition else None,
@@ -191,9 +207,13 @@ def archive_account(
         archive = AccountArchive(
             phone=phone,
             telegram_user_id=account.telegram_user_id if account else sidecar_data.get("user_id"),
-            country_iso=account.country_iso if account else (sale.account_country_iso if sale else None),
+            country_iso=account.country_iso
+            if account
+            else (sale.account_country_iso if sale else None),
             dial_code=account.dial_code if account else None,
-            country_source=account.country_source.value if account and hasattr(account.country_source, "value") else (str(account.country_source) if account else None),
+            country_source=account.country_source.value
+            if account and hasattr(account.country_source, "value")
+            else (str(account.country_source) if account else None),
             first_name=account.first_name if account else (sidecar_data.get("first_name") or ""),
             last_name=account.last_name if account else (sidecar_data.get("last_name") or ""),
             username=account.username if account else (sidecar_data.get("username") or ""),
@@ -204,9 +224,13 @@ def archive_account(
             sidecar_metadata=sidecar_data,
             cost_cents=account.cost_cents if account else None,
             currency=sale.currency if sale else "USD",
-            import_id=account.import_id if account else (import_items[0].import_id if import_items else None),
+            import_id=account.import_id
+            if account
+            else (import_items[0].import_id if import_items else None),
             import_source_path=import_run.source_path if import_run else None,
-            imported_at=account.imported_at if account else (import_run.started_at if import_run else None),
+            imported_at=account.imported_at
+            if account
+            else (import_run.started_at if import_run else None),
             import_history=import_history,
             lifecycle_history=events,
             diagnostics=diagnostics,
@@ -231,7 +255,9 @@ def archive_account(
         session.flush()
     else:
         # Update mutable fields
-        archive.telegram_user_id = archive.telegram_user_id or (account.telegram_user_id if account else None)
+        archive.telegram_user_id = archive.telegram_user_id or (
+            account.telegram_user_id if account else None
+        )
         archive.device_fingerprint = device_fp or archive.device_fingerprint
         archive.sidecar_metadata = sidecar_data or archive.sidecar_metadata
         archive.import_history = import_history or archive.import_history
@@ -268,20 +294,36 @@ def archive_account(
                     if sp.is_file():
                         disk_files.append((f"sold/{sp.name}", sp))
 
+        # **A locked vault cannot preserve anything, and must not pretend to.**
+        #
+        # The payload is sealed with the vault key, so with the vault locked this wrote rows
+        # carrying a size and a checksum and *no content at all* — and step 9 below still
+        # passed, because it hashes the live file and compares it to the hash taken from that
+        # same live file a moment earlier. `cleanup.run_cleanup_job` reads a clean return as
+        # permission to `rmtree` the folder, and `restore_account` refuses a row with no
+        # payload outright: the session file — the account — would be gone for good.
+        #
+        # `LockedError` is what the worker defers on (it gives the attempt back and retries
+        # past human reaction time), so the scheduled 7-day cleanup now waits for the
+        # passphrase instead of destroying the stock it was asked to archive.
+        if disk_files and not secret_box.unlocked:
+            raise LockedError(
+                f"The vault is locked, so {phone}'s files cannot be sealed into the permanent "
+                "archive. Nothing was archived and nothing was deleted — unlock the vault and "
+                "run this again.",
+            )
+
         for rel_name, fpath in disk_files:
             content = fpath.read_bytes()
             size = len(content)
             digest = hashlib.sha256(content).hexdigest()
 
-            # Encrypt sensitive files using vault key
-            encrypted = None
-            if secret_box.unlocked:
-                encrypted = secret_box.encrypt(
-                    content,
-                    table="archive_files",
-                    column=rel_name.replace("/", "_"),
-                    row=phone,
-                )
+            encrypted = secret_box.encrypt(
+                content,
+                table="archive_files",
+                column=rel_name.replace("/", "_"),
+                row=phone,
+            )
 
             af = ArchiveFile(
                 archive_id=archive.id,
@@ -297,7 +339,12 @@ def archive_account(
 
         session.flush()
 
-        # 9. Verification check: Re-verify that all disk files match DB ArchiveFiles
+        # 9. Verification check: every disk file is preserved, sealed, and readable back.
+        #
+        # The checksum comparison alone proved only that the file had not changed while we
+        # read it — it said nothing about whether anything was actually *kept*. What makes
+        # the deletion downstream safe is the round trip: decrypt what was stored and check
+        # it hashes to the file on disk.
         for rel_name, fpath in disk_files:
             disk_sha = sha256_file(fpath)
             db_file = session.scalar(
@@ -309,6 +356,22 @@ def archive_account(
             if db_file is None or db_file.sha256_checksum != disk_sha:
                 raise ArchiveVerificationError(
                     f"Cryptographic checksum verification failed for {rel_name} on {phone}"
+                )
+            if not db_file.is_encrypted or not db_file.encrypted_payload:
+                raise ArchiveVerificationError(
+                    f"{rel_name} on {phone} was recorded without a sealed payload; "
+                    "the archive holds no copy of it."
+                )
+            restored = secret_box.decrypt(
+                db_file.encrypted_payload,
+                table="archive_files",
+                column=rel_name.replace("/", "_"),
+                row=phone,
+            )
+            if hashlib.sha256(restored).hexdigest() != disk_sha:
+                raise ArchiveVerificationError(
+                    f"The sealed copy of {rel_name} on {phone} does not read back as the "
+                    "original. Nothing may be deleted on this archive."
                 )
 
     log.info("archive.account_saved", phone=phone, archive_id=archive.id)

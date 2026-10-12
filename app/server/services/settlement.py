@@ -458,7 +458,10 @@ async def settle(
         phone = offer.account_phone
         price_cents = eligibility.price_cents
         price_source = offer.price_source or ("manual" if offer.source == "manual" else "bot_field")
-        if offer.verification_deadline_at is None and eligibility.verification_deadline_at is not None:
+        if (
+            offer.verification_deadline_at is None
+            and eligibility.verification_deadline_at is not None
+        ):
             offer.verification_deadline_at = eligibility.verification_deadline_at
         country = account.country_iso
 

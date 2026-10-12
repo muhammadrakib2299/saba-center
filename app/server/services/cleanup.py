@@ -20,17 +20,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
-from ..domain.errors import AppError
+from ..domain.errors import AppError, LockedError
 from ..domain.states import Availability
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
     Account,
+    ArchiveFile,
     CleanupJob,
     CleanupLog,
     Sale,
 )
-from ..infra.vault import Vault
+from ..infra.vault import Vault, sha256_file
 from . import archive as archive_service
 from . import audit
 
@@ -88,6 +89,33 @@ def evaluate_account_eligibility(
         return False, f"verified_too_recently:verified_at_{sale.verified_at.isoformat()}", sale
 
     return True, "eligible_sold_and_paid", sale
+
+
+def _files_not_preserved(session: Session, folder: Path, phone: str) -> list[str]:
+    """Which files in ``folder`` the permanent archive does **not** hold a sealed copy of.
+
+    Empty means every one of them is recoverable, so the folder may go. Anything in the list
+    is a file that deleting would lose for ever.
+    """
+    missing: list[str] = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(folder).as_posix()
+        row = session.scalar(
+            select(ArchiveFile).where(
+                ArchiveFile.phone == phone,
+                ArchiveFile.filename == rel,
+            )
+        )
+        if (
+            row is None
+            or not row.is_encrypted
+            or not row.encrypted_payload
+            or row.sha256_checksum != sha256_file(path)
+        ):
+            missing.append(rel)
+    return missing
 
 
 def _get_folder_size(path: Path) -> int:
@@ -209,6 +237,15 @@ def run_cleanup_job(
             archive = archive_service.archive_account(
                 session, phone, settings=settings, cleanup_job_id=job.id
             )
+        except LockedError:
+            # Not this account's fault and not something to record against it: the vault is
+            # shut for the whole job. Let it out so the worker defers the task and retries
+            # once the passphrase is in, rather than marking every account failed and moving
+            # the 7-day clock on as though the sweep had happened.
+            job.finished_at = utcnow()
+            session.flush()
+            log.warning("cleanup.vault_locked", job_id=job.id, phone=phone)
+            raise
         except Exception as exc:
             job.accounts_failed += 1
             log_item = CleanupLog(
@@ -246,6 +283,32 @@ def run_cleanup_job(
             )
             session.add(log_item)
             log.error("cleanup.path_security_violation", phone=phone, path=str(resolved_folder))
+            continue
+
+        # Step 2b: Prove the archive holds every file about to be destroyed.
+        #
+        # `archive_account` verifies its own work, and this asks the same question again from
+        # the other side, immediately before the irreversible step: every file still on disk
+        # has a row, sealed, with a payload, under the checksum it has right now. The cost is
+        # one query per file; what it buys is that no future change to the archive path can
+        # turn this into a delete-without-a-copy.
+        unpreserved = _files_not_preserved(session, folder, phone)
+        if unpreserved:
+            job.accounts_failed += 1
+            log_item = CleanupLog(
+                job_id=job.id,
+                phone=phone,
+                decision="failed_archive_incomplete",
+                reason=f"archive_missing_files:{','.join(unpreserved)[:400]}",
+                sale_id=sale.id if sale else None,
+                sold_at=sale.sold_at if sale else None,
+                payment_verified_at=sale.verified_at if sale else None,
+                archive_verified=False,
+                files_removed=[],
+                created_at=utcnow(),
+            )
+            session.add(log_item)
+            log.error("cleanup.archive_incomplete", phone=phone, missing=unpreserved)
             continue
 
         # Step 3: Delete folder safely

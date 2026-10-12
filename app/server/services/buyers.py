@@ -729,7 +729,12 @@ BUYER_TEMPLATES: dict[str, dict[str, Any]] = {
         "name": "TG GET Protocol",
         "description": "Interactive bot session with /start reset, OTP verification, and mandatory session sign-out after receipt.",
         "transport": "bot_chat",
-        "commands": {"start": "/start", "account": "/account", "prices": "/cap", "cancel": "/cancel"},
+        "commands": {
+            "start": "/start",
+            "account": "/account",
+            "prices": "/cap",
+            "cancel": "/cancel",
+        },
         "dialogue": [
             {"step": "send", "text": "/start"},
             {"step": "await", "kind": "prompt", "timeout_s": 60},
@@ -1009,7 +1014,9 @@ def check_buyer_health(session: Session, key: str) -> dict[str, Any]:
         reachable_accounts = list(
             session.scalars(
                 select(SellerAccount.phone)
-                .join(AccountConversation, AccountConversation.seller_account_id == SellerAccount.id)
+                .join(
+                    AccountConversation, AccountConversation.seller_account_id == SellerAccount.id
+                )
                 .where(
                     AccountConversation.external_conversation_id == buyer.peer_id,
                     SellerAccount.active.is_(True),
@@ -1023,7 +1030,9 @@ def check_buyer_health(session: Session, key: str) -> dict[str, Any]:
         select(func.max(BuyerMessage.sent_at)).where(BuyerMessage.buyer_id == buyer.id)
     )
     last_price_update_at = session.scalar(
-        select(func.max(BuyerCountryPrice.observed_at)).where(BuyerCountryPrice.buyer_id == buyer.id)
+        select(func.max(BuyerCountryPrice.observed_at)).where(
+            BuyerCountryPrice.buyer_id == buyer.id
+        )
     )
 
     peer_pinned = buyer.peer_id is not None
@@ -1057,4 +1066,3 @@ def check_buyer_health(session: Session, key: str) -> dict[str, Any]:
         "status": status,
         "message": message,
     }
-

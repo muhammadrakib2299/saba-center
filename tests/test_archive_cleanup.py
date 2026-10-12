@@ -14,11 +14,13 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from app.server.config import Settings
+from app.server.domain.errors import LockedError
 from app.server.domain.states import Availability, Liveness
 from app.server.infra.db import utcnow
 from app.server.infra.models import (
     Account,
     AccountArchive,
+    ArchiveFile,
     Base,
     Buyer,
     CleanupLog,
@@ -109,35 +111,86 @@ def test_ineligible_accounts_are_never_deleted(test_env):
         # 1. Unpaid sale (verified_at IS NULL)
         p1 = "1000000001"
         _seed_account_folder(vault, p1)
-        a1 = Account(phone=p1, availability=Availability.SOLD, liveness=Liveness.DEAD, vault_path=str(vault.account_dir(p1)))
-        s1 = Sale(buyer_id=buyer.id, account_phone=p1, price_cents=100, sold_at=ten_days_ago, verified_at=None)
+        a1 = Account(
+            phone=p1,
+            availability=Availability.SOLD,
+            liveness=Liveness.DEAD,
+            vault_path=str(vault.account_dir(p1)),
+        )
+        s1 = Sale(
+            buyer_id=buyer.id,
+            account_phone=p1,
+            price_cents=100,
+            sold_at=ten_days_ago,
+            verified_at=None,
+        )
         session.add_all([a1, s1])
 
         # 2. Rejected sale (rejected_at IS NOT NULL)
         p2 = "1000000002"
         _seed_account_folder(vault, p2)
-        a2 = Account(phone=p2, availability=Availability.SOLD, liveness=Liveness.DEAD, vault_path=str(vault.account_dir(p2)))
-        s2 = Sale(buyer_id=buyer.id, account_phone=p2, price_cents=100, sold_at=ten_days_ago, verified_at=ten_days_ago, rejected_at=now)
+        a2 = Account(
+            phone=p2,
+            availability=Availability.SOLD,
+            liveness=Liveness.DEAD,
+            vault_path=str(vault.account_dir(p2)),
+        )
+        s2 = Sale(
+            buyer_id=buyer.id,
+            account_phone=p2,
+            price_cents=100,
+            sold_at=ten_days_ago,
+            verified_at=ten_days_ago,
+            rejected_at=now,
+        )
         session.add_all([a2, s2])
 
         # 3. Blocked sale (blocked_at IS NOT NULL)
         p3 = "1000000003"
         _seed_account_folder(vault, p3)
-        a3 = Account(phone=p3, availability=Availability.SOLD, liveness=Liveness.DEAD, vault_path=str(vault.account_dir(p3)))
-        s3 = Sale(buyer_id=buyer.id, account_phone=p3, price_cents=100, sold_at=ten_days_ago, verified_at=ten_days_ago, blocked_at=now)
+        a3 = Account(
+            phone=p3,
+            availability=Availability.SOLD,
+            liveness=Liveness.DEAD,
+            vault_path=str(vault.account_dir(p3)),
+        )
+        s3 = Sale(
+            buyer_id=buyer.id,
+            account_phone=p3,
+            price_cents=100,
+            sold_at=ten_days_ago,
+            verified_at=ten_days_ago,
+            blocked_at=now,
+        )
         session.add_all([a3, s3])
 
         # 4. Sold too recently (verified 2 days ago < 7 days cooldown)
         p4 = "1000000004"
         _seed_account_folder(vault, p4)
-        a4 = Account(phone=p4, availability=Availability.SOLD, liveness=Liveness.DEAD, vault_path=str(vault.account_dir(p4)))
-        s4 = Sale(buyer_id=buyer.id, account_phone=p4, price_cents=100, sold_at=two_days_ago, verified_at=two_days_ago)
+        a4 = Account(
+            phone=p4,
+            availability=Availability.SOLD,
+            liveness=Liveness.DEAD,
+            vault_path=str(vault.account_dir(p4)),
+        )
+        s4 = Sale(
+            buyer_id=buyer.id,
+            account_phone=p4,
+            price_cents=100,
+            sold_at=two_days_ago,
+            verified_at=two_days_ago,
+        )
         session.add_all([a4, s4])
 
         # 5. Non-sold account (e.g. sellable Active Stock)
         p5 = "1000000005"
         _seed_account_folder(vault, p5)
-        a5 = Account(phone=p5, availability=Availability.SELLABLE, liveness=Liveness.ALIVE, vault_path=str(vault.account_dir(p5)))
+        a5 = Account(
+            phone=p5,
+            availability=Availability.SELLABLE,
+            liveness=Liveness.ALIVE,
+            vault_path=str(vault.account_dir(p5)),
+        )
         session.add(a5)
 
         session.commit()
@@ -178,8 +231,19 @@ def test_dry_run_reports_without_deleting_files(test_env):
 
         phone = "2000000001"
         folder = _seed_account_folder(vault, phone)
-        acc = Account(phone=phone, availability=Availability.SOLD, liveness=Liveness.DEAD, vault_path=str(folder))
-        sale = Sale(buyer_id=buyer.id, account_phone=phone, price_cents=150, sold_at=eight_days_ago, verified_at=eight_days_ago)
+        acc = Account(
+            phone=phone,
+            availability=Availability.SOLD,
+            liveness=Liveness.DEAD,
+            vault_path=str(folder),
+        )
+        sale = Sale(
+            buyer_id=buyer.id,
+            account_phone=phone,
+            price_cents=150,
+            sold_at=eight_days_ago,
+            verified_at=eight_days_ago,
+        )
         session.add_all([acc, sale])
         session.commit()
 
@@ -230,7 +294,9 @@ def test_eligible_account_is_archived_verified_and_cleaned(test_env):
             "app_version": "12.5.1",
             "reg_country": "gb",
         }
-        folder = _seed_account_folder(vault, phone, sidecar_data=sidecar, session_bytes=raw_session_bytes)
+        folder = _seed_account_folder(
+            vault, phone, sidecar_data=sidecar, session_bytes=raw_session_bytes
+        )
         expected_session_sha = hashlib.sha256(raw_session_bytes).hexdigest()
 
         acc = Account(
@@ -311,10 +377,23 @@ def test_restore_reconstitutes_exact_original_folder(test_env):
         phone = "4000000001"
         session_bytes = b"my-special-session-data-to-restore"
         sidecar_dict = {"phone": phone, "user_id": 776655, "device": "Samsung Galaxy S24"}
-        folder = _seed_account_folder(vault, phone, sidecar_data=sidecar_dict, session_bytes=session_bytes)
+        folder = _seed_account_folder(
+            vault, phone, sidecar_data=sidecar_dict, session_bytes=session_bytes
+        )
 
-        acc = Account(phone=phone, availability=Availability.SOLD, liveness=Liveness.DEAD, vault_path=str(folder))
-        sale = Sale(buyer_id=buyer.id, account_phone=phone, price_cents=200, sold_at=nine_days_ago, verified_at=nine_days_ago)
+        acc = Account(
+            phone=phone,
+            availability=Availability.SOLD,
+            liveness=Liveness.DEAD,
+            vault_path=str(folder),
+        )
+        sale = Sale(
+            buyer_id=buyer.id,
+            account_phone=phone,
+            price_cents=200,
+            sold_at=nine_days_ago,
+            verified_at=nine_days_ago,
+        )
         session.add_all([acc, sale])
         session.commit()
 
@@ -378,7 +457,13 @@ def test_historical_research_queries_work_after_folder_deletion(test_env):
         session.commit()
 
         # Archive and clean up folder
-        run_cleanup_job(session, dry_run=False, cooldown_days=7, settings=test_env["settings"], target_phones=[phone])
+        run_cleanup_job(
+            session,
+            dry_run=False,
+            cooldown_days=7,
+            settings=test_env["settings"],
+            target_phones=[phone],
+        )
         session.commit()
 
         # Query 1: Sales grouped by country and buyer
@@ -400,3 +485,140 @@ def test_historical_research_queries_work_after_folder_deletion(test_env):
         assert arch.sold_at is not None
         assert arch.payment_verified_at is not None
         assert arch.folder_cleaned_at is not None
+
+
+def test_locked_vault_never_deletes_an_unarchivable_folder(test_env):
+    """A locked vault cannot seal a payload, so nothing may be archived *or* deleted.
+
+    The regression this pins: `archive_account` used to skip encryption when the vault was
+    locked and still return successfully, writing `ArchiveFile` rows carrying a size and a
+    checksum and no content. Its own verification passed, because it hashed the file on disk
+    and compared it with the hash taken from that same file moments earlier. `run_cleanup_job`
+    read the clean return as permission to `rmtree` the folder, and `restore_account` refuses
+    a row with no payload — so the session file, which *is* the account, was gone for good.
+    """
+    session_factory = test_env["session_factory"]
+    vault = test_env["vault"]
+    now = utcnow()
+    long_ago = now - timedelta(days=30)
+
+    phone = "1000009999"
+    folder = _seed_account_folder(vault, phone)
+
+    with session_factory() as session:
+        buyer = Buyer(key="tglion", display_name="TG-Lion", bot_handle="tglion_bot")
+        session.add(buyer)
+        session.flush()
+        session.add(
+            Account(
+                phone=phone,
+                availability=Availability.SOLD,
+                liveness=Liveness.DEAD,
+                vault_path=str(folder),
+            )
+        )
+        session.add(
+            Sale(
+                buyer_id=buyer.id,
+                account_phone=phone,
+                price_cents=120,
+                sold_at=long_ago,
+                verified_at=long_ago,
+            )
+        )
+        session.commit()
+
+    secret_box.lock()
+    try:
+        with session_factory() as session, pytest.raises(LockedError):
+            run_cleanup_job(
+                session,
+                dry_run=False,
+                cooldown_days=7,
+                settings=test_env["settings"],
+                target_phones=[phone],
+            )
+    finally:
+        secret_box.unlock(b"12345678901234567890123456789012")
+
+    # The one thing that must be true: the credential is still on disk.
+    assert folder.is_dir()
+    assert (folder / "account.session").read_bytes() == b"test-session-database-content-123"
+
+    # And nothing was recorded as preserved when it was not.
+    with session_factory() as session:
+        files = session.scalars(select(ArchiveFile).where(ArchiveFile.phone == phone)).all()
+        assert [f for f in files if not f.encrypted_payload] == []
+
+
+def test_cleanup_refuses_to_delete_what_the_archive_did_not_preserve(test_env, monkeypatch):
+    """The guard immediately before the irreversible step, checked from the other side.
+
+    `run_cleanup_job` archives and then deletes, so in normal operation the archive is always
+    fresh. This pins the case that made the original bug catastrophic rather than merely
+    wrong: an archive step that returns successfully without preserving anything. The folder
+    must survive it, and the job must say so.
+    """
+    session_factory = test_env["session_factory"]
+    vault = test_env["vault"]
+    long_ago = utcnow() - timedelta(days=30)
+
+    phone = "1000008888"
+    folder = _seed_account_folder(vault, phone)
+
+    with session_factory() as session:
+        buyer = Buyer(key="tglion", display_name="TG-Lion", bot_handle="tglion_bot")
+        session.add(buyer)
+        session.flush()
+        session.add(
+            Account(
+                phone=phone,
+                availability=Availability.SOLD,
+                liveness=Liveness.DEAD,
+                vault_path=str(folder),
+            )
+        )
+        session.add(
+            Sale(
+                buyer_id=buyer.id,
+                account_phone=phone,
+                price_cents=120,
+                sold_at=long_ago,
+                verified_at=long_ago,
+            )
+        )
+        session.commit()
+
+    def _archive_nothing(session, phone, *, settings=None, cleanup_job_id=None):
+        """An archive that books the account and preserves not one byte of it."""
+        archive = AccountArchive(
+            phone=phone, cleanup_status="archived", created_at=utcnow(), updated_at=utcnow()
+        )
+        session.add(archive)
+        session.flush()
+        return archive
+
+    monkeypatch.setattr(
+        "app.server.services.cleanup.archive_service.archive_account", _archive_nothing
+    )
+
+    with session_factory() as session:
+        job = run_cleanup_job(
+            session,
+            dry_run=False,
+            cooldown_days=7,
+            settings=test_env["settings"],
+            target_phones=[phone],
+        )
+        session.commit()
+        assert job.accounts_failed == 1
+        assert job.accounts_cleaned == 0
+        decisions = [
+            log.decision
+            for log in session.scalars(select(CleanupLog).where(CleanupLog.job_id == job.id))
+        ]
+        assert "failed_archive_incomplete" in decisions
+
+    # The whole point: the credential is still there.
+    assert folder.is_dir()
+    assert (folder / "account.session").read_bytes() == b"test-session-database-content-123"

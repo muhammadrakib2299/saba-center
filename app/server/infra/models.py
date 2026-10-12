@@ -1543,7 +1543,9 @@ class AccountArchive(Base):
     cost_cents: Mapped[int | None] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
 
-    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id", ondelete="SET NULL"), index=True)
+    import_id: Mapped[int | None] = mapped_column(
+        ForeignKey("imports.id", ondelete="SET NULL"), index=True
+    )
     import_source_path: Mapped[str | None] = mapped_column(Text)
     imported_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     import_history: Mapped[list] = mapped_column(JSON, default=list)
@@ -1551,8 +1553,12 @@ class AccountArchive(Base):
     lifecycle_history: Mapped[list] = mapped_column(JSON, default=list)
     diagnostics: Mapped[dict] = mapped_column(JSON, default=dict)
 
-    sale_id: Mapped[int | None] = mapped_column(ForeignKey("sales.id", ondelete="SET NULL"), index=True)
-    buyer_id: Mapped[int | None] = mapped_column(ForeignKey("buyers.id", ondelete="SET NULL"), index=True)
+    sale_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sales.id", ondelete="SET NULL"), index=True
+    )
+    buyer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("buyers.id", ondelete="SET NULL"), index=True
+    )
     buyer_name: Mapped[str | None] = mapped_column(String(120))
     price_cents: Mapped[int | None] = mapped_column(Integer)
     quoted_price_cents: Mapped[int | None] = mapped_column(Integer)
@@ -1640,4 +1646,3 @@ class CleanupLog(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
 
     job: Mapped[CleanupJob] = relationship(back_populates="logs")
-

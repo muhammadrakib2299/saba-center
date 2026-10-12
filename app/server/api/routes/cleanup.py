@@ -26,9 +26,16 @@ router = APIRouter(tags=["cleanup"])
 
 
 class CleanupRunIn(BaseModel):
-    dry_run: bool = Field(default=True, description="When true, simulates cleanup without deleting files or modifying disk.")
-    cooldown_days: int = Field(default=7, ge=1, le=365, description="Retention cooldown in days since verified payment.")
-    target_phones: list[str] | None = Field(default=None, description="Optional specific list of phone numbers to evaluate.")
+    dry_run: bool = Field(
+        default=True,
+        description="When true, simulates cleanup without deleting files or modifying disk.",
+    )
+    cooldown_days: int = Field(
+        default=7, ge=1, le=365, description="Retention cooldown in days since verified payment."
+    )
+    target_phones: list[str] | None = Field(
+        default=None, description="Optional specific list of phone numbers to evaluate."
+    )
 
 
 class CleanupRunOut(BaseModel):
@@ -212,7 +219,9 @@ def get_cleanup_job_logs(
             reason=log_entry.reason,
             sale_id=log_entry.sale_id,
             sold_at=log_entry.sold_at.isoformat() if log_entry.sold_at else None,
-            payment_verified_at=log_entry.payment_verified_at.isoformat() if log_entry.payment_verified_at else None,
+            payment_verified_at=log_entry.payment_verified_at.isoformat()
+            if log_entry.payment_verified_at
+            else None,
             archive_verified=log_entry.archive_verified,
             files_removed=log_entry.files_removed or [],
             created_at=log_entry.created_at.isoformat(),
@@ -266,12 +275,16 @@ def get_account_archive(
         price_source=archive.price_source,
         raw_price_line=archive.raw_price_line,
         sold_at=archive.sold_at.isoformat() if archive.sold_at else None,
-        payment_verified_at=archive.payment_verified_at.isoformat() if archive.payment_verified_at else None,
+        payment_verified_at=archive.payment_verified_at.isoformat()
+        if archive.payment_verified_at
+        else None,
         sale_adjustments_cents=archive.sale_adjustments_cents,
         net_proceeds_cents=archive.net_proceeds_cents,
         offers_summary=archive.offers_summary or [],
         cleanup_status=archive.cleanup_status,
-        folder_cleaned_at=archive.folder_cleaned_at.isoformat() if archive.folder_cleaned_at else None,
+        folder_cleaned_at=archive.folder_cleaned_at.isoformat()
+        if archive.folder_cleaned_at
+        else None,
         cleanup_job_id=archive.cleanup_job_id,
         created_at=archive.created_at.isoformat(),
         updated_at=archive.updated_at.isoformat(),

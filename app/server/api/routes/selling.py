@@ -986,7 +986,6 @@ def emergency_stop_run(
     return _run_out(run, keys, booked_by_run(session, [run.id]), _sellers_map(session))
 
 
-
 @router.post(
     "/offers/{offer_id}/review",
     response_model=dict,

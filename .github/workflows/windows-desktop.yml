@@ -1,0 +1,108 @@
+name: Windows desktop installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      - name: Set installer version
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME -replace "^v", ""
+          } else {
+            $version = node -p "require('./package.json').version"
+          }
+          if ($version -notmatch "^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$") {
+            throw "Invalid installer version: $version"
+          }
+          npm version $version --no-git-tag-version --allow-same-version
+          "version=$version" >> $env:GITHUB_OUTPUT
+        id: version
+
+      - name: Install web dependencies
+        working-directory: app/web
+        run: npm ci
+
+      - name: Build web interface
+        working-directory: app/web
+        run: npm run build
+
+      - name: Install Python packaging dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Package local backend
+        run: >
+          python -m PyInstaller --noconfirm --clean --onedir
+          --name tgsell-backend --console
+          --add-data "alembic.ini;."
+          --add-data "app/server/migrations;app/server/migrations"
+          --add-data "app/web/dist;app/web/dist"
+          --collect-submodules app.server
+          --collect-all alembic
+          --collect-all cryptography
+          --collect-all argon2
+          --collect-all telethon
+          --collect-all cryptg
+          desktop_backend.py
+
+      - name: Stage backend for installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/resources/backend | Out-Null
+          Copy-Item dist/tgsell-backend/* desktop/resources/backend -Recurse -Force
+
+      - name: Install desktop wrapper dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Check desktop launcher syntax
+        working-directory: desktop
+        run: node --check main.cjs
+
+      - name: Build Windows installer
+        working-directory: desktop
+        run: npm run package
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TG-Sell-Setup-${{ steps.version.outputs.version }}
+          path: release/TG-Sell-Setup-${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${{ github.ref_name }}"
+          "release/TG-Sell-Setup-${{ steps.version.outputs.version }}.exe"
+          --title "TG Sell Automations ${{ steps.version.outputs.version }}"
+          --generate-notes

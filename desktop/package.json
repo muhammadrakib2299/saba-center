@@ -1,0 +1,54 @@
+{
+  "name": "tg-sell-automations-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows desktop installer for TG Sell Automations",
+  "main": "main.cjs",
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "start": "electron .",
+    "package": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.tgsell.automations",
+    "productName": "TG Sell Automations",
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "TG-Sell-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^44.7.0",
+    "electron-builder": "^26.5.0"
+  },
+  "allowScripts": {
+    "electron@44.7.0": true
+  }
+}

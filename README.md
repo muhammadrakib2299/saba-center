@@ -395,6 +395,15 @@ five-digit **screen PIN**. From then on a sign-in is: your password, the vault k
 vault is shut, then the PIN at the lock screen. Restarting applies any pending database
 migrations at startup.
 
+### Windows desktop installer
+
+The installer build runs on GitHub Actions. Download its artifact from the
+[Windows desktop installer workflow](.github/workflows/windows-desktop.yml), or publish a
+version tag to attach the installer to a GitHub Release. The installed app does not require a
+source checkout, Python, or Node.js. Its private working data stays under
+`%LOCALAPPDATA%\TG Sell Automations\data\`, separate from the installed program. See the
+[desktop build guide](docs/DESKTOP_BUILD.md) for exact steps and backup notes.
+
 Lost the vault key? `python scripts/check_vault_key.py` tries a candidate against the stored
 key in a process of its own — it spends none of the five attempts the sign-in screen allows and
 writes nothing down.

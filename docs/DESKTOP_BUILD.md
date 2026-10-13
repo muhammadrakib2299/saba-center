@@ -1,0 +1,79 @@
+# Windows desktop installer
+
+The desktop installer is built from the repository by GitHub Actions. A user who downloads
+the installer does not need a source checkout, Python, or Node.js.
+
+## What the installer contains
+
+- An Electron window that hosts the existing React interface.
+- The FastAPI backend, Python runtime, database migrations, and built interface, bundled as a
+  local Windows backend executable.
+- An NSIS installer that creates Start-menu and optional desktop shortcuts.
+
+The backend listens only on `127.0.0.1` on an available local port. It is started with the
+desktop window and stopped when the app exits. It does not run as a public website or accept
+remote network connections.
+
+## User data location
+
+The app stores its database, Telegram account files, vault, backups, and logs under:
+
+```text
+%LOCALAPPDATA%\TG Sell Automations\data\
+```
+
+This is deliberately separate from the installed program and is not removed by the
+uninstaller. Settings can be supplied in:
+
+```text
+%LOCALAPPDATA%\TG Sell Automations\.env
+```
+
+Back up that data directory securely. It can contain sensitive account and credential data;
+do not put it in a shared folder or cloud-synced location.
+
+## Build an installer from GitHub
+
+1. Push the desktop packaging changes to GitHub.
+2. Open **Actions → Windows desktop installer → Run workflow** and select the branch to build.
+3. When the run succeeds, open its **Artifacts** section and download
+   `TG-Sell-Setup-0.1.0`. The artifact is retained for 30 days.
+4. Run `TG-Sell-Setup-0.1.0.exe` on Windows.
+
+To publish a durable download, create and push a semantic version tag after the packaging
+changes are on the desired release branch:
+
+```text
+v0.1.0
+```
+
+Pushing a `v*` tag runs the same Windows build and attaches the installer to a GitHub Release.
+The tag supplies the installer version; the workflow-dispatch build uses the desktop package
+version in `desktop/package.json`.
+
+## Build locally (optional)
+
+On Windows with Python 3.12 and Node.js 22 installed:
+
+```powershell
+npm ci --prefix app/web
+npm run build --prefix app/web
+python -m pip install -r requirements-build.txt
+python -m PyInstaller --noconfirm --clean --onedir --name tgsell-backend --console `
+  --add-data "alembic.ini;." `
+  --add-data "app/server/migrations;app/server/migrations" `
+  --add-data "app/web/dist;app/web/dist" `
+  --collect-submodules app.server `
+  --collect-all alembic `
+  --collect-all cryptography `
+  --collect-all argon2 `
+  --collect-all telethon `
+  --collect-all cryptg `
+  desktop_backend.py
+New-Item -ItemType Directory -Force desktop/resources/backend
+Copy-Item dist/tgsell-backend/* desktop/resources/backend -Recurse -Force
+npm ci --prefix desktop
+npm run package --prefix desktop
+```
+
+The installer is written to `release/TG-Sell-Setup-0.1.0.exe`.

@@ -29,7 +29,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 
 import { api } from "../../api/client";
 import type { SiteSetting } from "../../api/client";
@@ -387,7 +386,7 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
   };
 
   return (
-    <div className="flex items-start gap-3 py-2.5">
+    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3 py-2.5">
       <div className="min-w-0 flex-1">
         <p className="text-base font-medium text-ink">{setting.label}</p>
         <p className="mt-0.5 text-sm leading-relaxed text-muted">{setting.description}</p>
@@ -397,7 +396,7 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
       </div>
 
       <form
-        className="flex shrink-0 items-center gap-1.5"
+        className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto"
         onSubmit={(event) => {
           event.preventDefault();
           commit();
@@ -657,7 +656,6 @@ function SecuritySection({
   historyDays: SiteSetting | undefined;
   loading: boolean;
 }) {
-  const navigate = useNavigate();
   return (
     <section>
       <SectionTitle
@@ -672,20 +670,6 @@ function SecuritySection({
           <SettingNumber setting={lockFor} loading={loading} />
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
-          <Divider />
-          <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
-            <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-            Two-factor authentication is per person now, and lives on each person's own account
-            page.{" "}
-            <button
-              type="button"
-              className="press font-medium text-accent hover:underline"
-              onClick={() => navigate("/account?tab=security")}
-            >
-              Open yours
-            </button>
-            .
-          </p>
         </Panel>
         <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />}>
           <SettingNumber setting={ttl} loading={loading} />

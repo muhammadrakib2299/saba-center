@@ -88,23 +88,25 @@ export function LanesTab() {
             : `${busy} of ${data.lanes.length} lanes working${waiting ? `, ${waiting} ${plural(waiting, "task")} waiting for a slot` : ""}.`
         }
       >
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
-              <th className="px-3 py-1.5 text-left font-medium">Lane</th>
-              <th className="w-[132px] px-2 py-1.5 text-left font-medium">In flight</th>
-              <th className="w-[64px] px-2 py-1.5 text-right font-medium">Queued</th>
-              <th className="w-[56px] px-2 py-1.5 text-right font-medium">Later</th>
-              <th className="w-[64px] px-2 py-1.5 text-right font-medium">Done/h</th>
-              <th className="w-[60px] px-3 py-1.5 text-right font-medium">Width</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.lanes.map((row) => (
-              <LaneLine key={row.name} row={row} />
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto scroll-x">
+          <table className="w-full min-w-[500px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
+                <th className="px-3 py-1.5 text-left font-medium">Lane</th>
+                <th className="w-[132px] px-2 py-1.5 text-left font-medium">In flight</th>
+                <th className="w-[64px] px-2 py-1.5 text-right font-medium">Queued</th>
+                <th className="w-[56px] px-2 py-1.5 text-right font-medium">Later</th>
+                <th className="w-[64px] px-2 py-1.5 text-right font-medium">Done/h</th>
+                <th className="w-[60px] px-3 py-1.5 text-right font-medium">Width</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.lanes.map((row) => (
+                <LaneLine key={row.name} row={row} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Panel>
 
       <Panel

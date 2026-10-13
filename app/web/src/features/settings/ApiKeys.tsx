@@ -108,66 +108,68 @@ export function ApiKeysTab() {
             action={<Button onClick={() => setCreating(true)}>New key</Button>}
           />
         ) : (
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
-                <th className="px-3 py-1.5 text-left font-medium">Key</th>
-                <th className="px-2 py-1.5 text-left font-medium">Can do</th>
-                <th className="w-[70px] px-2 py-1.5 text-right font-medium">Calls</th>
-                <th className="w-[110px] px-2 py-1.5 text-right font-medium">Last used</th>
-                <th className="w-[80px] px-3 py-1.5 text-right font-medium" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-b border-line/60 align-top last:border-0">
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-medium text-ink">{row.name}</span>
-                      <Pill kind="plain" value={row.state} tone={STATE_TONE[row.state]} size="sm" />
-                    </div>
-                    <div className="mt-0.5 font-mono text-xs text-faint">
-                      tgs_{row.prefix}_…
-                    </div>
-                    {row.expires_at && row.state === "live" && (
-                      <div className="mt-0.5 text-xs text-muted">
-                        expires <RelativeTime value={row.expires_at} />
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-2 py-2">
-                    {row.scopes.length === 0 ? (
-                      <span className="text-muted">
-                        read only — prices, inventory, sales, the live feed
-                      </span>
-                    ) : (
-                      <span className="font-mono text-xs text-muted">
-                        {row.scopes.join(" · ")}
-                      </span>
-                    )}
-                  </td>
-                  <td
-                    className={cx(
-                      "px-2 py-2 text-right font-mono text-sm",
-                      row.calls ? "text-ink" : "text-faint",
-                    )}
-                  >
-                    {row.calls}
-                  </td>
-                  <td className="px-2 py-2 text-right text-xs text-muted">
-                    {row.last_used_at ? <RelativeTime value={row.last_used_at} /> : "never"}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {row.state === "live" && (
-                      <Button size="sm" variant="ghost" onClick={() => setRevoking(row)}>
-                        Revoke
-                      </Button>
-                    )}
-                  </td>
+          <div className="overflow-x-auto scroll-x">
+            <table className="w-full min-w-[500px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
+                  <th className="px-3 py-1.5 text-left font-medium">Key</th>
+                  <th className="px-2 py-1.5 text-left font-medium">Can do</th>
+                  <th className="w-[70px] px-2 py-1.5 text-right font-medium">Calls</th>
+                  <th className="w-[110px] px-2 py-1.5 text-right font-medium">Last used</th>
+                  <th className="w-[80px] px-3 py-1.5 text-right font-medium" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className="border-b border-line/60 align-top last:border-0">
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-ink">{row.name}</span>
+                        <Pill kind="plain" value={row.state} tone={STATE_TONE[row.state]} size="sm" />
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs text-faint">
+                        tgs_{row.prefix}_…
+                      </div>
+                      {row.expires_at && row.state === "live" && (
+                        <div className="mt-0.5 text-xs text-muted">
+                          expires <RelativeTime value={row.expires_at} />
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-2 py-2">
+                      {row.scopes.length === 0 ? (
+                        <span className="text-muted">
+                          read only — prices, inventory, sales, the live feed
+                        </span>
+                      ) : (
+                        <span className="font-mono text-xs text-muted">
+                          {row.scopes.join(" · ")}
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      className={cx(
+                        "px-2 py-2 text-right font-mono text-sm",
+                        row.calls ? "text-ink" : "text-faint",
+                      )}
+                    >
+                      {row.calls}
+                    </td>
+                    <td className="px-2 py-2 text-right text-xs text-muted">
+                      {row.last_used_at ? <RelativeTime value={row.last_used_at} /> : "never"}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {row.state === "live" && (
+                        <Button size="sm" variant="ghost" onClick={() => setRevoking(row)}>
+                          Revoke
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Panel>
 

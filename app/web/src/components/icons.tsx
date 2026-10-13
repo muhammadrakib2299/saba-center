@@ -99,6 +99,7 @@ import {
   LockOpen,
   LogOut,
   Megaphone,
+  Menu,
   MessageSquare,
   Minus,
   Monitor,
@@ -149,6 +150,8 @@ import {
   Reply,
   Snowflake,
   Sticker,
+  Smile,
+  PhoneCall,
 } from "lucide-react";
 
 /* --------------------------------------------------------------- navigation */
@@ -195,7 +198,7 @@ export const Profile = CircleUserRound;
 
 export const CollapseSidebar = PanelLeftClose;
 export const ExpandSidebar = PanelLeftOpen;
-export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen };
+export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen, Menu };
 /** The open padlock, for a vault that is currently unlocked. */
 export const Unlock = LockOpen;
 export const Vault = KeyRound;
@@ -237,6 +240,7 @@ export const Link = Link2;
 export const Columns = Columns3;
 export const Density = Rows3;
 export const Export = FileSpreadsheet;
+export const Report = ScrollText;
 export const Scan = ScanSearch;
 export const SellByHand = HandCoins;
 export const Otp = KeyRound;
@@ -278,6 +282,7 @@ export {
   Banknote,
 };
 export const Secure = ShieldCheck;
+export const Shield = ShieldCheck;
 export const Insecure = ShieldAlert;
 export const Money = DollarSign;
 export const Up = TrendingUp;
@@ -325,4 +330,4 @@ export const Voice = Mic;
 export const Video = Film;
 export const Location = MapPin;
 export const Document = FileText;
-export { Sticker, Contact, Reply, Archive };
+export { Sticker, Contact, Reply, Archive, Send, Smile, PhoneCall, Paperclip, Mic };

@@ -211,7 +211,7 @@ function SourceStep({
         <FinishedStrip run={run} onOpenAccounts={onOpenAccounts} onOpenTwofaWaiting={onOpenTwofaWaiting} />
       )}
       <div className="flex flex-wrap items-end gap-2.5">
-        <div className="min-w-[300px] flex-1">
+        <div className="w-full min-w-0 flex-1 sm:min-w-[280px]">
           <Field label="Folder" hint="A folder of .session and .json pairs, e.g. D:\Deliveries\Batch08">
             <input
               className={cx(inputClass, "font-mono text-sm")}
@@ -233,6 +233,7 @@ function SourceStep({
           loading={run.prescan.isPending}
           disabled={!ready}
           onClick={() => run.prescan.mutate(run.path)}
+          className="w-full sm:w-auto"
         >
           <Icon.Scan size={12} {...ICON} />
           Pre-scan folder
@@ -241,6 +242,7 @@ function SourceStep({
           disabled={!ready}
           loading={run.start.isPending}
           onClick={() => run.start.mutate()}
+          className="w-full sm:w-auto"
           title="You can import without pre-scanning; the same checks run either way. The pre-scan only lets you see them first."
         >
           <Icon.Imports size={12} {...ICON} />

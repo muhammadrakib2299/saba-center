@@ -904,6 +904,40 @@ class TelethonSellerSession:
         sent = await self._client.send_message(peer.peer_id, text)
         return _to_message(sent, peer.peer_id, outgoing=True)
 
+    async def send_chat_message(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        text: str = "",
+        file_bytes: bytes | None = None,
+        file_name: str | None = None,
+        handle: str = "",
+        reply_to: int | None = None,
+    ) -> ChatMessage:
+        import io
+
+        peer = PinnedPeer(peer_id=peer_id, handle=handle, kind=kind)
+        entity = await self._resolved(peer)
+        if entity is None:
+            entity = (await self._by_handle(peer)) or peer.peer_id
+        if file_bytes:
+            file_obj = io.BytesIO(file_bytes)
+            file_obj.name = file_name or "attachment"
+            sent = await self._client.send_file(
+                entity,
+                file_obj,
+                caption=text or None,
+                reply_to=reply_to,
+            )
+        else:
+            sent = await self._client.send_message(
+                entity,
+                text,
+                reply_to=reply_to,
+            )
+        return _to_chat_message(sent)
+
     async def _resolved(self, peer: PinnedPeer):
         """What Telethon should be asked for, given what the caller actually knows.
 

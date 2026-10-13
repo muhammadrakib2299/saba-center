@@ -128,7 +128,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
-      { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
+      { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a" },
     ],
   },
 ];
@@ -202,6 +202,12 @@ function Shell() {
   });
   const cramped = useCramped();
   const railCollapsed = collapsed || cramped;
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
@@ -449,6 +455,11 @@ function Shell() {
 
   const tools = useMemo(
     () => ({
+      mobileNav: {
+        open: mobileNavOpen,
+        toggle: () => setMobileNavOpen((prev) => !prev),
+        close: () => setMobileNavOpen(false),
+      },
       lead: onDashboard ? (
         <Tooltip tip="Search or jump anywhere (Ctrl+K)">
           <button
@@ -487,6 +498,8 @@ function Shell() {
           collapsed={railCollapsed}
           onToggle={toggle}
           canToggle={!cramped}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
           onLockScreen={lockNow}
           lockingScreen={lockScreen.isPending}
           canLockVault={can("vault.lock")}
@@ -690,6 +703,8 @@ function Sidebar({
   collapsed,
   onToggle,
   canToggle = true,
+  mobileOpen = false,
+  onCloseMobile,
   onLockScreen,
   lockingScreen,
   canLockVault,
@@ -703,6 +718,8 @@ function Sidebar({
   onToggle: () => void;
   /** False while the window is too narrow to expand into — the control would do nothing. */
   canToggle?: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
   /** Covers this screen at once, or offers to set the PIN first (**D80**). No confirmation:
    *  a lock you have to agree to is a lock nobody uses. */
   onLockScreen: () => void;
@@ -737,72 +754,105 @@ function Sidebar({
   };
 
   return (
-    <nav
-      data-tour="nav"
-      // The rail's edge is drawn by `.rail-edge` rather than a border, so the open page's
-      // tab can lie over it and read as attached to the page (styles.css).
-      className={cx(
-        "rail-edge flex shrink-0 flex-col bg-rail text-rail-ink transition-[width] duration-150",
-        collapsed ? "w-[60px]" : "w-[216px]",
+    <>
+      {/* Mobile backdrop scrim */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs transition-opacity md:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
       )}
-    >
-      {/* The brand block is the same height as a page's topbar, so the two form one band. */}
-      <div
+      <nav
+        data-tour="nav"
+        // The rail's edge is drawn by `.rail-edge` rather than a border, so the open page's
+        // tab can lie over it and read as attached to the page (styles.css).
         className={cx(
-          "flex h-[56px] shrink-0 items-center border-b border-rail-line",
-          collapsed ? "justify-center px-2" : "justify-between pl-3.5 pr-2",
+          "rail-edge flex shrink-0 flex-col bg-rail text-rail-ink transition-all duration-200 z-50",
+          /* On mobile: off-canvas drawer that slides out */
+          "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-[240px] max-md:shadow-2xl",
+          mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full",
+          /* On md+: desktop sidebar */
+          "md:static md:translate-x-0",
+          collapsed ? "md:w-[60px]" : "md:w-[216px]",
         )}
       >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <BrandMark />
-          {!collapsed && canToggle && (
-            <div className="min-w-0">
-              <p className="truncate text-base font-semibold leading-tight text-rail-ink">TG Sell</p>
-              <p className="truncate font-mono text-2xs uppercase leading-tight tracking-[0.1em] text-rail-muted">
-                Automations
-              </p>
-            </div>
+        {/* The brand block is the same height as a page's topbar, so the two form one band. */}
+        <div
+          className={cx(
+            "flex h-[56px] shrink-0 items-center border-b border-rail-line",
+            collapsed
+              ? "justify-between md:justify-center px-3.5 md:px-2"
+              : "justify-between pl-3.5 pr-2",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark />
+            {(!collapsed || mobileOpen) && (
+              <div className="min-w-0">
+                <p className="truncate text-base font-semibold leading-tight text-rail-ink">TG Sell</p>
+                <p className="truncate font-mono text-2xs uppercase leading-tight tracking-[0.1em] text-rail-muted">
+                  Automations
+                </p>
+              </div>
+            )}
+          </div>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="press inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink md:hidden"
+              aria-label="Close navigation menu"
+            >
+              <Icon.X size={16} {...ICON} />
+            </button>
           )}
         </div>
-      </div>
 
-      <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
-        {groups.map((group, index) => (
-          <div key={group.label} className={index > 0 ? "mt-4" : undefined}>
-            {collapsed ? (
-              index > 0 && <div className="mx-2 mb-2 border-t border-rail-line" />
-            ) : (
-              <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted">
-                {group.label}
-              </p>
-            )}
-            <ul className="space-y-[2px]">
-              {group.items.map((item) => (
-                <NavRow
-                  key={item.to}
-                  item={item}
-                  collapsed={collapsed}
-                  badge={item.badge ? badges[item.badge] : 0}
-                  badgeTitle={item.badge ? badgeTitles[item.badge] : undefined}
-                />
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+        <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2.5 md:px-2" : "px-2.5")}>
+          {groups.map((group, index) => (
+            <div key={group.label} className={index > 0 ? "mt-4" : undefined}>
+              {collapsed ? (
+                <>
+                  <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted md:hidden">
+                    {group.label}
+                  </p>
+                  {index > 0 && <div className="mx-2 mb-2 hidden md:block border-t border-rail-line" />}
+                </>
+              ) : (
+                <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted">
+                  {group.label}
+                </p>
+              )}
+              <ul className="space-y-[2px]">
+                {group.items.map((item) => (
+                  <NavRow
+                    key={item.to}
+                    item={item}
+                    collapsed={collapsed}
+                    badge={item.badge ? badges[item.badge] : 0}
+                    badgeTitle={item.badge ? badgeTitles[item.badge] : undefined}
+                    onNavigate={onCloseMobile}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
 
-      <RailFoot
-        collapsed={collapsed}
-        onToggle={canToggle ? onToggle : undefined}
-        onLockScreen={onLockScreen}
-        lockingScreen={lockingScreen}
-        canLockVault={canLockVault}
-        onLockVault={onLockVault}
-        user={user}
-        onSignOut={onSignOut}
-        signingOut={signingOut}
-      />
-    </nav>
+        <RailFoot
+          collapsed={collapsed}
+          onToggle={canToggle ? onToggle : undefined}
+          onLockScreen={onLockScreen}
+          lockingScreen={lockingScreen}
+          canLockVault={canLockVault}
+          onLockVault={onLockVault}
+          user={user}
+          onSignOut={onSignOut}
+          signingOut={signingOut}
+        />
+      </nav>
+    </>
   );
 }
 
@@ -922,12 +972,14 @@ function NavRow({
   collapsed,
   badge,
   badgeTitle,
+  onNavigate,
 }: {
   item: NavItem;
   collapsed: boolean;
   badge: number;
   /** What the number is a count of. Without it an amber 1 is just an amber 1. */
   badgeTitle?: string;
+  onNavigate?: () => void;
 }) {
   // The list has 10px of padding on its right (8px collapsed); the tab extends through it
   // to the rail's edge. That is inside the scroll region's padding box, so it is not clipped.
@@ -939,6 +991,7 @@ function NavRow({
       <Tooltip tip={collapsed ? item.label : undefined} describes={false}>
         <NavLink
           to={item.to}
+          onClick={onNavigate}
           aria-label={collapsed ? item.label : undefined}
           data-tour={`nav-${item.to.slice(1)}`}
           style={({ isActive }) =>
@@ -947,7 +1000,7 @@ function NavRow({
           className={({ isActive }) =>
             cx(
               "press relative flex h-[34px] items-center gap-2.5 text-base font-medium",
-              collapsed ? "justify-center px-0" : "px-2.5",
+              collapsed ? "justify-start px-2.5 md:justify-center md:px-0" : "px-2.5",
               isActive
                 ? "tab"
                 : "rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
@@ -961,7 +1014,9 @@ function NavRow({
                 {...ICON}
                 className={cx("shrink-0", isActive ? "text-accent" : "")}
               />
-              {!collapsed && <span className="truncate">{item.label}</span>}
+              <span className={cx("truncate", collapsed ? "inline md:hidden" : "inline")}>
+                {item.label}
+              </span>
               {!collapsed && badge > 0 && (
                 <Tooltip tip={badgeTitle || undefined}>
                   <span
@@ -977,15 +1032,29 @@ function NavRow({
                 </Tooltip>
               )}
               {collapsed && badge > 0 && (
-                <Tooltip tip={badgeTitle || undefined}>
-                  <span
-                    className={cx(
-                      "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-accent ring-2",
-                      isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
-                    )}
-                    aria-hidden="true"
-                  />
-                </Tooltip>
+                <>
+                  <Tooltip tip={badgeTitle || undefined}>
+                    <span
+                      className={cx(
+                        "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-xs font-semibold tabular-nums md:hidden",
+                        isActive
+                          ? "bg-sunken text-muted ring-1 ring-line"
+                          : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
+                      )}
+                    >
+                      {badge > 99 ? "99+" : badge}
+                    </span>
+                  </Tooltip>
+                  <Tooltip tip={badgeTitle || undefined}>
+                    <span
+                      className={cx(
+                        "absolute right-[7px] top-[6px] hidden md:block h-[7px] w-[7px] rounded-full bg-accent ring-2",
+                        isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
+                      )}
+                      aria-hidden="true"
+                    />
+                  </Tooltip>
+                </>
               )}
             </>
           )}

@@ -238,6 +238,16 @@ export function ExitRow({
     onError: (error) => toast.error("Couldn't clear the exit", problemOf(error)?.detail),
   });
 
+  const provider =
+    account.proxy?.provider ||
+    (account.proxy?.host?.includes("nodemaven")
+      ? "nodemaven"
+      : account.proxy?.host?.includes("kookeey")
+        ? "kookeey"
+        : account.proxy?.host?.includes("oxylabs")
+          ? "oxylabs"
+          : undefined);
+
   return (
     <>
       <Row label="Exit">
@@ -246,6 +256,20 @@ export function ExitRow({
             <span className="font-mono text-sm">
               {account.proxy.kind} {account.proxy.host}:{account.proxy.port}
             </span>
+            {provider && provider !== "none" && (
+              <span
+                className={cx(
+                  "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+                  provider === "nodemaven"
+                    ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                    : provider === "kookeey"
+                      ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                      : "bg-sunken text-muted border border-line",
+                )}
+              >
+                {provider}
+              </span>
+            )}
             <span
               className={cx("text-xs", account.proxy.health === "ok" ? "text-good" : "text-warn")}
             >
@@ -575,12 +599,21 @@ function SavedExitPicker({
           onChange={(event) => onPick(event.target.value ? Number(event.target.value) : null)}
         >
           <option value="">Pick one…</option>
-          {saved.map((row) => (
-            <option key={row.id} value={row.id}>
-              {`${row.kind}://${row.host}:${row.port}${row.has_credentials ? " (auth)" : ""} · ${row.health}`}
-              {row.accounts ? ` · ${row.accounts} account${row.accounts === 1 ? "" : "s"}` : ""}
-            </option>
-          ))}
+          {saved.map((row) => {
+            const providerTag = row.provider
+              ? ` [${row.provider.toUpperCase()}]`
+              : row.host.includes("nodemaven")
+                ? " [NODEMAVEN]"
+                : row.host.includes("kookeey")
+                  ? " [KOOKEEY]"
+                  : "";
+            return (
+              <option key={row.id} value={row.id}>
+                {`${row.kind}://${row.host}:${row.port}${row.has_credentials ? " (auth)" : ""}${providerTag} · ${row.health}`}
+                {row.accounts ? ` · ${row.accounts} account${row.accounts === 1 ? "" : "s"}` : ""}
+              </option>
+            );
+          })}
         </select>
       </Field>
       {pressedEmpty && <p className="text-sm text-bad">Pick one of the saved proxies first.</p>}

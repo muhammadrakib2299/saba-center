@@ -355,8 +355,7 @@ export function DashboardPage() {
 
           {/* ------------------------------------------------ the two columns */}
           <div
-            className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr]"
-            style={{ minHeight: 480 }}
+            className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr] lg:min-h-[480px]"
           >
             {/* left */}
             <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">

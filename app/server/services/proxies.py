@@ -525,41 +525,55 @@ def decrypt_password(proxy: Proxy) -> str | None:
 #: per-account password. The real password is the operator's master password followed by
 #: the template's suffix (``-CC-xxxxxxxx``), verified against the live exit on 2026-08-27.
 _KOOKEEY_PASSWORD_TEMPLATE = "KOOKEEY_AUTHPWD"
+_NODEMAVEN_PASSWORD_TEMPLATE = "NODEMAVEN_PROXYPWD"
 
 
 def resolve_password(raw: str | None) -> str | None:
     """Turn a sidecar password into the password the exit actually expects.
 
-    Only the one provider template above is recognised; anything else is returned
-    untouched. When a template is present but no master password is configured, the raw
-    value is returned so the failure stays visible (the probe reports ``auth_failed``)
-    rather than silently dialling with a placeholder.
+    Supports both Kookeey template and NodeMaven shared proxy passwords.
     """
-    if not raw or not raw.startswith(_KOOKEEY_PASSWORD_TEMPLATE + "-"):
+    if not raw:
         return raw
-    # The identity connected on Connects → Proxy outranks `.env`'s (todo.md §7).
-    from .proxy_provider import connected_pass
+    if raw.startswith(_KOOKEEY_PASSWORD_TEMPLATE + "-"):
+        # The identity connected on Connects → Proxy outranks `.env`'s (todo.md §7).
+        from .proxy_provider import connected_pass
 
-    master = connected_pass() or get_settings().kookeey_master_password
-    if not master:
-        return raw
-    return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
+        master = connected_pass() or get_settings().kookeey_master_password
+        if not master:
+            return raw
+        return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
+
+    if raw.startswith(_NODEMAVEN_PASSWORD_TEMPLATE):
+        from .proxy_provider import connected_nodemaven_pass
+
+        nodemaven_pass = connected_nodemaven_pass()
+        if not nodemaven_pass:
+            return raw
+        return nodemaven_pass
+
+    return raw
 
 
-#: kookeey's gateway hostname carries the provider's name. Used to scope the username
-#: rewrite below to kookeey exits only — no other provider composes a username this way.
+#: Host markers for known proxy providers.
 _KOOKEEY_HOST_MARKER = "kookeey"
+_NODEMAVEN_HOST_MARKER = "nodemaven"
+_OXYLABS_HOST_MARKER = "oxylabs"
 
 
 def is_kookeey(host: str | None) -> bool:
     return _KOOKEEY_HOST_MARKER in (host or "").lower()
 
 
-#: What the app calls an exit it does not recognise. Not an error — an account on another
-#: provider dials perfectly well — but it is second class, and the reason is worth naming:
-#: the credential templating (`resolve_password`, `resolve_username`) and the whole
-#: *fresh exit* recovery path (`fresh_exit_candidates`, `reproxy_and_verify`) are composed
-#: from kookeey's own password grammar and do nothing for anything else.
+def is_nodemaven(host: str | None) -> bool:
+    return _NODEMAVEN_HOST_MARKER in (host or "").lower()
+
+
+def is_oxylabs(host: str | None) -> bool:
+    return _OXYLABS_HOST_MARKER in (host or "").lower()
+
+
+#: What the app calls an exit it does not recognise.
 OTHER_PROVIDER = "other"
 NO_PROVIDER = "none"
 
@@ -567,13 +581,18 @@ NO_PROVIDER = "none"
 def provider_of(host: str | None) -> str:
     """Which provider an exit belongs to, by hostname.
 
-    Inferred, not stored: there is no `provider` column, and every one of the 70 pool rows on
-    this machine is kookeey. Stated as a function so the inference lives in one place and a
-    second provider is a change here rather than a hunt for `is_kookeey` call sites.
+    Recognizes Kookeey, NodeMaven, and Oxylabs gateways.
     """
     if not host:
         return NO_PROVIDER
-    return "kookeey" if is_kookeey(host) else OTHER_PROVIDER
+    h = host.lower()
+    if is_kookeey(h):
+        return "kookeey"
+    if is_nodemaven(h):
+        return "nodemaven"
+    if is_oxylabs(h):
+        return "oxylabs"
+    return OTHER_PROVIDER
 
 
 def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:

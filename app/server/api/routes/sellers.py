@@ -7,12 +7,12 @@ to accept it.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import ConflictError, NotFoundError
+from ...domain.errors import ConflictError, NotFoundError, ValidationError
 from ...domain.phones import mask
 from ...domain.states import SellerRole
 from ...infra.db import utcnow
@@ -39,6 +39,7 @@ from ..schemas import (
     AddBuyerFromDialogRequest,
     BuyerChannelPostOut,
     BuyerMessageOut,
+    ChatMessageOut,
     ConversationReadOut,
     ConversationScanCancelOut,
     ConversationScanOut,
@@ -756,6 +757,63 @@ async def read_seller_conversation(
         phone, conversation_id, limit=limit, before_id=before, query=q
     )
     return ConversationReadOut(**result)
+
+
+@router.post("/{phone}/conversations/{conversation_id}/messages", response_model=ChatMessageOut)
+async def send_seller_conversation_message(
+    phone: str,
+    conversation_id: int,
+    request: Request,
+    _: str = Depends(require_operator),
+) -> ChatMessageOut:
+    """Send text, reply, or upload an image/video/document into a Telegram chat live through this account."""
+    content_type = request.headers.get("content-type", "")
+    text = ""
+    reply_to = None
+    file_bytes = None
+    file_name = None
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        text = str(form.get("text") or "")
+        reply_to_raw = form.get("reply_to")
+        if reply_to_raw:
+            try:
+                reply_to = int(reply_to_raw)
+            except ValueError:
+                pass
+        upload = form.get("file")
+        if upload and hasattr(upload, "read"):
+            file_bytes = await upload.read()
+            file_name = getattr(upload, "filename", "attachment")
+    else:
+        body = await request.json()
+        text = str(body.get("text") or "")
+        reply_to = body.get("reply_to")
+
+    if not text and not file_bytes:
+        raise ValidationError("Message text or a file is required.")
+
+    message = await sellers_service.send_conversation_message(
+        phone,
+        conversation_id,
+        text=text,
+        file_bytes=file_bytes,
+        file_name=file_name,
+        reply_to=reply_to,
+    )
+    return ChatMessageOut(
+        id=message.id,
+        at=message.at,
+        outgoing=message.outgoing,
+        sender=message.sender,
+        text=message.text,
+        media=message.media,
+        media_label=message.media_label,
+        service=message.service,
+        reply_to=message.reply_to,
+        edited=message.edited,
+    )
 
 
 # -- one chat's history, as a file ---------------------------------------------------

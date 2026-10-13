@@ -915,7 +915,7 @@ export function SalesPage() {
               error={sales.error}
               onRetry={() => sales.refetch()}
               skeleton={<SkeletonChart height={100} />}
-              className="h-[244px]"
+              className="min-h-[220px] lg:h-[244px]"
               fill
               bodyClassName="p-3"
             >
@@ -936,7 +936,7 @@ export function SalesPage() {
                  the middle of a row, which reads as a rendering fault rather than as a list
                  that continues. Both panels are one band now, and the chart took the extra
                  height rather than leaving it empty. */
-              className="h-[244px]"
+              className="min-h-[220px] lg:h-[244px]"
               fill
             >
               {(summary.data?.per_buyer.length ?? 0) === 0 ? (

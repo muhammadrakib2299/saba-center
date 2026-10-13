@@ -16,7 +16,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -38,10 +38,13 @@ import {
   Row,
   SearchInput,
   Segmented,
+  Tabs,
   selectClass,
   useTicker,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { ExitsPanel } from "../profile/Proxies";
+import { AuditReportsTab } from "./AuditReportsTab";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -194,10 +197,9 @@ function toneFor(action: string): { tone: "good" | "warn" | "bad" | "info" | "ne
 export function ActivityPage() {
   useTicker(30_000);
 
-  // *Exits* was this page's second tab until it moved to Connects → Proxy (todo.md §5). An
-  // old `?tab=exits` follows it: redirected below, once every hook has run.
-  const [search] = useSearchParams();
-  const movedToProxy = search.get("tab") === "exits";
+  const [search, setSearch] = useSearchParams();
+  const tabParam = search.get("tab");
+  const tab = tabParam === "reports" ? "reports" : tabParam === "exits" ? "exits" : "audit";
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -366,139 +368,200 @@ export function ActivityPage() {
     },
   ];
 
-  if (movedToProxy) return <Navigate to="/profile?tab=proxy" replace />;
-
   return (
     <Page>
       <PageHeader
-        title="Activity log"
+        title={
+          tab === "reports"
+            ? "Audit Reports & Analytics"
+            : tab === "exits"
+              ? "Proxy Exits History"
+              : "Audits & Logs"
+        }
         actions={
-          <Button onClick={() => events.refetch()} loading={events.isFetching}>
-            <Icon.Refresh size={12} {...ICON} />
-            Refresh
-          </Button>
+          tab === "audit" ? (
+            <Button onClick={() => events.refetch()} loading={events.isFetching}>
+              <Icon.Refresh size={12} {...ICON} />
+              Refresh
+            </Button>
+          ) : undefined
         }
         tools={
-          <>
-            <SearchInput
-              className="w-56"
-              value={q}
-              onChange={(value) => {
-                setQ(value);
-                setPage(1);
-              }}
-              placeholder="Action, subject, actor or note"
-            />
-            <Segmented
-              value={days}
-              onChange={(value) => {
-                setDays(value);
-                setPage(1);
-              }}
-              options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
-            />
-            {/* Boxed rather than given a width class: `selectClass` already carries
-                `w-full`, and two width utilities on one element is a coin toss. */}
-            <div className="w-[136px]">
-              <select
-                aria-label="What the events are about"
-                value={filters.entity_type ?? ""}
-                onChange={(event) => {
-                  setFilters({ ...filters, entity_type: event.target.value });
+          tab === "audit" ? (
+            <>
+              <SearchInput
+                className="w-full sm:w-56"
+                value={q}
+                onChange={(value) => {
+                  setQ(value);
                   setPage(1);
                 }}
-                className={selectClass}
-              >
-                <option value="">Every entity</option>
-                {/* Every entity_type the backend actually writes. `task` and `offer` were missing,
-                    so those rows could not be filtered to at all. */}
-                {[
-                  "account",
-                  "buyer",
-                  "seller",
-                  "vault",
-                  "import",
-                  "task",
-                  "run",
-                  "offer",
-                  "sale",
-                  "proxy",
-                ].map(
-                  (entity) => (
+                placeholder="Action, subject, actor or note"
+              />
+              <Segmented
+                value={days}
+                onChange={(value) => {
+                  setDays(value);
+                  setPage(1);
+                }}
+                options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
+              />
+              {/* Boxed rather than given a width class: `selectClass` already carries
+                  `w-full`, and two width utilities on one element is a coin toss. */}
+              <div className="w-full sm:w-[136px]">
+                <select
+                  aria-label="What the events are about"
+                  value={filters.entity_type ?? ""}
+                  onChange={(event) => {
+                    setFilters({ ...filters, entity_type: event.target.value });
+                    setPage(1);
+                  }}
+                  className={selectClass}
+                >
+                  <option value="">Every entity</option>
+                  {/* Every entity_type the backend actually writes. */}
+                  {[
+                    "account",
+                    "buyer",
+                    "seller",
+                    "vault",
+                    "import",
+                    "task",
+                    "run",
+                    "offer",
+                    "sale",
+                    "proxy",
+                  ].map((entity) => (
                     <option key={entity} value={entity}>
                       {entity}
                     </option>
-                  ),
-                )}
-              </select>
-            </div>
-            {(q || filters.action || filters.actor || filters.entity_type) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setQ("");
-                  setFilters({});
-                  setPage(1);
-                }}
-              >
-                <Icon.X size={11} {...ICON} />
-                Clear
-              </Button>
-            )}
-            <span className="ml-auto text-xs text-faint">
-              Append-only · written with the change it describes
-            </span>
-          </>
+                  ))}
+                </select>
+              </div>
+              {(q || filters.action || filters.actor || filters.entity_type) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setQ("");
+                    setFilters({});
+                    setPage(1);
+                  }}
+                >
+                  <Icon.X size={11} {...ICON} />
+                  Clear
+                </Button>
+              )}
+              <span className="ml-auto text-xs text-faint">
+                Append-only · written with the change it describes
+              </span>
+            </>
+          ) : undefined
         }
       />
 
       <PageFill>
         <Panel fill bodyClassName="p-0">
-          <DataTable
-            id="activity"
-            rows={rows}
-            columns={columns}
-            getKey={(row) => row.id}
-            slStart={(page - 1) * pageSize}
-            searchable={false}
-            loading={events.isLoading}
-            error={events.error}
-            onRetry={() => events.refetch()}
-            onRowClick={setOpen}
-            activeKey={open?.id}
-            filters={filters}
-            onFiltersChange={(next) => {
-              setFilters(next);
-              setPage(1);
+          <Tabs
+            value={tab}
+            onChange={(next) => {
+              const nextParams = new URLSearchParams(search);
+              if (next === "audit") {
+                nextParams.delete("tab");
+              } else {
+                nextParams.set("tab", next);
+              }
+              setSearch(nextParams);
             }}
-            dense
-            empty={
-              <EmptyState
-                title={q ? "Nothing matches that" : "No activity in this window"}
-                hint={
-                  q
-                    ? "Try a shorter term, or widen the date range."
-                    : "Widen the range to see older events."
-                }
-                icon={<Icon.History size={16} {...ICON} />}
-              />
-            }
-            footer={
-              <Pagination
-                page={page}
-                pages={pages}
-                total={total}
-                pageSize={pageSize}
-                onPageSize={(next) => {
-                  setPageSize(next);
+            tabs={[
+              {
+                value: "audit",
+                label: "Audit Log",
+                icon: <Icon.ActivityLog size={12} {...ICON} />,
+              },
+              {
+                value: "reports",
+                label: "Audit Reports",
+                icon: <Icon.Report size={12} {...ICON} />,
+              },
+              {
+                value: "exits",
+                label: "Proxy Exits History",
+                icon: <Icon.Globe size={12} {...ICON} />,
+              },
+            ]}
+          />
+
+          {tab === "reports" ? (
+            <div className="scroll-area min-h-0 flex-1">
+              <AuditReportsTab
+                actionLabels={ACTION_WORDS}
+                onNavigateToAuditLog={(filter) => {
+                  const nextParams = new URLSearchParams(search);
+                  nextParams.delete("tab");
+                  setSearch(nextParams);
+                  if (filter?.action) {
+                    const action = filter.action;
+                    setFilters((prev) => ({ ...prev, action }));
+                  }
+                  if (filter?.entity) {
+                    const entity = filter.entity;
+                    setFilters((prev) => ({ ...prev, entity_type: entity }));
+                  }
                   setPage(1);
                 }}
-                onPage={setPage}
-                unit="event"
               />
-            }
-          />
+            </div>
+          ) : tab === "exits" ? (
+            <div className="scroll-area min-h-0 flex-1 p-3">
+              <ExitsPanel />
+            </div>
+          ) : (
+            <DataTable
+              id="activity"
+              rows={rows}
+              columns={columns}
+              getKey={(row) => row.id}
+              slStart={(page - 1) * pageSize}
+              searchable={false}
+              loading={events.isLoading}
+              error={events.error}
+              onRetry={() => events.refetch()}
+              onRowClick={setOpen}
+              activeKey={open?.id}
+              filters={filters}
+              onFiltersChange={(next) => {
+                setFilters(next);
+                setPage(1);
+              }}
+              dense
+              empty={
+                <EmptyState
+                  title={q ? "Nothing matches that" : "No activity in this window"}
+                  hint={
+                    q
+                      ? "Try a shorter term, or widen the date range."
+                      : "Widen the range to see older events."
+                  }
+                  icon={<Icon.History size={16} {...ICON} />}
+                />
+              }
+              footer={
+                <Pagination
+                  page={page}
+                  pages={pages}
+                  total={total}
+                  pageSize={pageSize}
+                  onPageSize={(next) => {
+                    setPageSize(next);
+                    setPage(1);
+                  }}
+                  onPage={setPage}
+                  unit="event"
+                />
+              }
+            />
+          )}
         </Panel>
       </PageFill>
 

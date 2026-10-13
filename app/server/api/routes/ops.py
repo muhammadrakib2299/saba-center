@@ -20,6 +20,7 @@ from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission, still_signed_in
 from ..schemas import (
     AuditOut,
+    NodeMavenIn,
     NoticeOut,
     OnboardingOut,
     Page,
@@ -173,6 +174,47 @@ def disconnect_proxy_provider(
 ) -> ProviderOut:
     """Forget the identity connected here; `.env`'s, if any, is what dials use next."""
     return ProviderOut(**proxy_provider.disconnect(session, actor=actor))
+
+
+@router.post(
+    "/proxy-provider/nodemaven/test",
+    response_model=ProxyTestOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def test_nodemaven_provider(
+    payload: NodeMavenIn,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ProxyTestOut:
+    """Verify NodeMaven token and credentials against API."""
+    result = proxy_provider.try_nodemaven(session, **payload.model_dump())
+    return ProxyTestOut(ok=result.ok, code=result.code, detail=result.detail, ms=result.ms)
+
+
+@router.post(
+    "/proxy-provider/nodemaven",
+    response_model=ProviderOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def connect_nodemaven_provider(
+    payload: NodeMavenIn,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ProviderOut:
+    """Connect and seal NodeMaven credentials in vault."""
+    return ProviderOut(**proxy_provider.connect_nodemaven(session, **payload.model_dump(), actor=actor))
+
+
+@router.delete(
+    "/proxy-provider/nodemaven",
+    response_model=ProviderOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def disconnect_nodemaven_provider(
+    session: Session = Depends(db_session), actor: str = Depends(require_operator)
+) -> ProviderOut:
+    """Disconnect NodeMaven provider."""
+    return ProviderOut(**proxy_provider.disconnect_nodemaven(session, actor=actor))
 
 
 @router.post(

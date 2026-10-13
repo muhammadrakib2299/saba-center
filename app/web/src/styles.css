@@ -179,51 +179,53 @@
    on a panel) so the three inks stay three distinct steps. Text is never dimmed with opacity —
    that takes it off this table. */
 
-/* --- light: the green ledger sheet (default, and what "system" resolves to by day) --- */
-:root {
-  --c-app: #e3eae0;
-  --c-surface: #f2f5f0;
-  --c-raised: #f8faf6;
-  --c-sunken: #e9efe6;
-  --c-line: #cbd6c8;
-  --c-line-strong: #aebfab;
+/* --- light: modern high-clarity studio palette (default, and what "system" resolves to by day) --- */
+:root,
+:root[data-theme="light"] {
+  --c-app: #f8fafc;
+  --c-surface: #ffffff;
+  --c-raised: #ffffff;
+  --c-sunken: #f1f5f9;
+  --c-line: #e2e8f0;
+  --c-line-strong: #cbd5e1;
 
-  --c-ink: #17211b;
-  --c-muted: #46574c;
-  --c-faint: #54635a;
-  --c-inverse: #f8faf6;
+  --c-ink: #0f172a;
+  --c-muted: #475569;
+  --c-faint: #64748b;
+  --c-inverse: #ffffff;
 
-  --c-accent: #2554a8;
-  --c-accent-hover: #1e4791;
-  --c-accent-soft: #d9e3f3;
-  --c-accent-line: #a9bedf;
+  --c-accent: #2563eb;
+  --c-accent-hover: #1d4ed8;
+  --c-accent-soft: #eff6ff;
+  --c-accent-line: #bfdbfe;
   --c-accent-ink: #ffffff;
 
-  --c-good: #1b6e37;
-  --c-good-soft: #d4e9d1;
+  --c-good: #16a34a;
+  --c-good-soft: #ecfdf5;
   --c-good-ink: #ffffff;
-  --c-warn: #8f5304;
-  --c-warn-soft: #f6e8c4;
+  --c-warn: #d97706;
+  --c-warn-soft: #fffbeb;
   --c-warn-ink: #ffffff;
-  --c-bad: #b8232f;
-  --c-bad-soft: #f4d3d2;
+  --c-bad: #dc2626;
+  --c-bad-soft: #fef2f2;
   --c-bad-ink: #ffffff;
-  --c-info: #5b4bb8;
-  --c-info-soft: #e0dcf4;
-  --c-neutral: #566459;
-  --c-neutral-soft: #e1e8de;
+  --c-info: #6366f1;
+  --c-info-soft: #eef2ff;
+  --c-neutral: #64748b;
+  --c-neutral-soft: #f1f5f9;
 
-  --c-rail: #101914;
-  --c-rail-raised: #1b2620;
-  --c-rail-line: #26332c;
-  --c-rail-ink: #e6ece4;
-  --c-rail-muted: #8a9c90;
-  --c-rail-accent: #a9c4f2;
+  /* Sleek modern light rail in light theme */
+  --c-rail: #f1f5f9;
+  --c-rail-raised: #e2e8f0;
+  --c-rail-line: #e2e8f0;
+  --c-rail-ink: #0f172a;
+  --c-rail-muted: #64748b;
+  --c-rail-accent: #2563eb;
 
-  --shadow-panel: 0 1px 2px rgba(16, 26, 20, 0.06), 0 0 0 1px rgba(16, 26, 20, 0.02);
-  --shadow-pop: 0 12px 32px rgba(16, 26, 20, 0.16), 0 2px 6px rgba(16, 26, 20, 0.07);
-  --shadow-float: 0 18px 48px rgba(16, 26, 20, 0.24), 0 2px 8px rgba(16, 26, 20, 0.1);
-  --scrim: rgba(10, 16, 12, 0.5);
+  --shadow-panel: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.05);
+  --shadow-pop: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+  --shadow-float: 0 20px 35px -10px rgba(15, 23, 42, 0.12), 0 10px 15px -5px rgba(15, 23, 42, 0.06);
+  --scrim: rgba(15, 23, 42, 0.45);
 
   color-scheme: light;
 }
@@ -578,9 +580,9 @@
     background: transparent;
   }
 
-  /* A strip that scrolls only when it has to, and never shows a bar for it. */
   .scroll-x {
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
   .scroll-x::-webkit-scrollbar {
@@ -621,6 +623,18 @@
   *::-webkit-scrollbar-corner {
     background: transparent;
   }
+
+  /* Responsive compact scrollbars on mobile and touch devices */
+  @media (max-width: 640px) {
+    *::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    *::-webkit-scrollbar-thumb {
+      border: 1px solid transparent;
+      min-height: 28px;
+    }
+  }
   /* Chrome on Windows draws up/down arrow BUTTONS at the ends of every scrollbar unless
      told not to. Against our thin custom thumb they read as a broken control — the ▲/▼ that
      made the sidebar look like it was clipping content. Zero them everywhere. */
@@ -636,14 +650,7 @@
      less room, which keeps a ten-column table's headings on one line without dropping
      to a smaller size. */
   .thead th {
-    background-color: var(--c-surface);
-    /* `--c-ink`, not `--c-muted`.
-       Every heading now reads at the weight the operator noticed on *Registered & imported*
-       — which had it only because it happened to be the sorted column and was picking up the
-       accent. The rest sat a step down in grey, so the row read as two classes of heading
-       when they are all the same thing: the name of a column. The accent is still what marks
-       a column as sorted or filtered, and it now has to earn that against ink rather than
-       against grey, which is what makes it a signal instead of the default. */
+    background-color: var(--c-sunken);
     color: var(--c-ink);
     font-size: var(--text-sm);
     font-weight: 600;
@@ -651,6 +658,7 @@
     letter-spacing: 0;
     text-transform: none;
     white-space: nowrap;
+    border-bottom: 1px solid var(--c-line);
   }
 
   /* A hovered row gets a wash *and* a hairline on its leading edge: at this

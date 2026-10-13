@@ -848,13 +848,13 @@ function ChatBreakdown({ seller, onOpen }: { seller: SellerRow; onOpen: (type?: 
               type="button"
               onClick={() => onOpen(fact.type)}
               className={cx(
-                "press group flex items-center gap-3 bg-surface px-4 py-3 text-left transition-colors hover:bg-sunken",
+                "press group flex items-center gap-2 sm:gap-3 bg-surface px-2.5 sm:px-4 py-2 sm:py-3 text-left transition-colors hover:bg-sunken",
                 fact.highlight ? "border-b-2 border-accent" : "",
               )}
             >
               <span
                 className={cx(
-                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                  "flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
                   fact.highlight
                     ? "bg-accent/15 text-accent"
                     : "bg-sunken text-muted group-hover:text-accent",
@@ -863,10 +863,10 @@ function ChatBreakdown({ seller, onOpen }: { seller: SellerRow; onOpen: (type?: 
                 {fact.icon}
               </span>
               <span className="min-w-0">
-                <span className="block font-mono text-lg font-bold leading-none tabular-nums text-ink">
+                <span className="block font-mono text-base sm:text-lg font-bold leading-none tabular-nums text-ink">
                   {fact.value.toLocaleString()}
                 </span>
-                <span className="mt-1 block text-2xs font-semibold uppercase tracking-wider text-muted">
+                <span className="mt-1 block text-3xs sm:text-2xs font-semibold uppercase tracking-wider text-muted truncate">
                   {fact.label}
                 </span>
               </span>
@@ -1186,7 +1186,7 @@ function ConversationsTab({
     >
       {/* Search & Filter Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <SearchInput
             value={q}
             onChange={(next) => {
@@ -1194,14 +1194,16 @@ function ConversationsTab({
               setPage(1);
             }}
             placeholder="Search chats by name or handle..."
-            className="w-64"
+            className="w-full sm:w-64"
           />
-          <Segmented
-            value={type}
-            onChange={setType}
-            options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-            size="sm"
-          />
+          <div className="overflow-x-auto scroll-x max-w-full">
+            <Segmented
+              value={type}
+              onChange={setType}
+              options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+              size="sm"
+            />
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {scan.data?.finished_at && !running && (

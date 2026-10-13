@@ -153,38 +153,74 @@ const PROVIDER_INDEX: Record<ProviderPhase, number> = { account: 0, tested: 1, e
  */
 export function ConnectProviderModal({
   provider,
+  initialVendor = "kookeey",
   onClose,
 }: {
   provider: ProxyProvider | undefined;
+  initialVendor?: "kookeey" | "nodemaven";
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const [vendor, setVendor] = useState<"kookeey" | "nodemaven">(initialVendor);
   const [phase, setPhase] = useState<ProviderPhase>("account");
+
+  // Kookeey state
   const [name, setName] = useState("");
   const [pass, setPass] = useState("");
   const [developer, setDeveloper] = useState(provider?.developer_id ?? "");
   const [developerToken, setDeveloperToken] = useState("");
+
+  // NodeMaven state
+  const [nmKey, setNmKey] = useState("");
+  const [nmUser, setNmUser] = useState("");
+  const [nmPass, setNmPass] = useState("");
+  const [nmHost, setNmHost] = useState("gate.nodemaven.com");
+  const [nmPort, setNmPort] = useState(1080);
+  const [nmScheme, setNmScheme] = useState("socks5");
+  const [nmType, setNmType] = useState("residential");
+  const [nmFilter, setNmFilter] = useState("medium");
+
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<ProxyRow[]>([]);
 
-  // Opened before the card has loaded (`?provider=1` straight from the palette), the box would
-  // stay empty though the imported exits already know the id. Filled once, never over typing.
   useEffect(() => {
     if (provider?.developer_id) setDeveloper((typed) => typed || provider.developer_id || "");
   }, [provider?.developer_id]);
 
-  const identity = (): ProviderInput => ({
+  const kookeeyIdentity = (): ProviderInput => ({
     security_name: name.trim(),
     security_pass: pass.trim(),
     developer_id: developer.trim() || null,
     developer_token: developerToken.trim() || null,
   });
-  const ready = name.trim().length > 0 && pass.trim().length > 0;
-  const through = provider?.gateway ?? "the kookeey gateway";
+
+  const ready =
+    vendor === "kookeey"
+      ? name.trim().length > 0 && pass.trim().length > 0
+      : nmKey.trim().length > 0;
+
+  const through =
+    vendor === "kookeey"
+      ? provider?.gateway ?? "gate.kookeey.info:1000"
+      : `${nmHost || "gate.nodemaven.com"}:${nmPort || 1080}`;
 
   const test = useMutation({
-    mutationFn: () => api.testProxyProvider(identity()),
+    mutationFn: () => {
+      if (vendor === "nodemaven") {
+        return api.testNodeMavenProvider({
+          api_key: nmKey.trim(),
+          proxy_username: nmUser.trim() || null,
+          proxy_password: nmPass.trim() || null,
+          gateway_host: nmHost.trim() || "gate.nodemaven.com",
+          gateway_port: Number(nmPort) || 1080,
+          gateway_scheme: nmScheme,
+          ip_type: nmType,
+          filter: nmFilter,
+        });
+      }
+      return api.testProxyProvider(kookeeyIdentity());
+    },
     onSuccess: (result) => {
       setError(null);
       setAnswer(result);
@@ -194,12 +230,28 @@ export function ConnectProviderModal({
   });
 
   const connect = useMutation({
-    mutationFn: () => api.connectProxyProvider(identity()),
+    mutationFn: () => {
+      if (vendor === "nodemaven") {
+        return api.connectNodeMavenProvider({
+          api_key: nmKey.trim(),
+          proxy_username: nmUser.trim() || null,
+          proxy_password: nmPass.trim() || null,
+          gateway_host: nmHost.trim() || "gate.nodemaven.com",
+          gateway_port: Number(nmPort) || 1080,
+          gateway_scheme: nmScheme,
+          ip_type: nmType,
+          filter: nmFilter,
+        });
+      }
+      return api.connectProxyProvider(kookeeyIdentity());
+    },
     onSuccess: () => {
       setError(null);
-      setPass(""); // kept and sealed now: it has no business staying in this page's memory
+      setPass("");
       setDeveloperToken("");
+      setNmPass("");
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
+      queryClient.invalidateQueries({ queryKey: ["proxies"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setPhase("exits");
     },
@@ -211,25 +263,35 @@ export function ConnectProviderModal({
 
   const titles: Record<ProviderPhase, { title: string; subtitle: string; icon: ReactNode }> = {
     account: {
-      title: provider?.source === "app" ? "Replace the proxy account" : "Connect the proxy account",
-      subtitle: "kookeey's security identity — every imported account's exit is built from it.",
-      icon: <Icon.Globe size={17} />,
+      title:
+        vendor === "nodemaven"
+          ? "Connect NodeMaven Proxy"
+          : provider?.source === "app"
+            ? "Replace Kookeey Account"
+            : "Connect Kookeey Account",
+      subtitle:
+        vendor === "nodemaven"
+          ? "NodeMaven residential dynamic proxy integration & gateway credentials."
+          : "kookeey's security identity — every imported account's exit is built from it.",
+      icon: vendor === "nodemaven" ? <Icon.Shield size={17} /> : <Icon.Globe size={17} />,
     },
     tested: {
       title: answer?.ok ? "The gateway let it through" : "The gateway turned it away",
       subtitle: answer?.ok
         ? "Connect it to use it from the very next dial."
-        : "Nothing was kept. Check the two values on kookeey's Security page.",
+        : vendor === "nodemaven"
+          ? "Check your API key and proxy user credentials in the NodeMaven dashboard."
+          : "Nothing was kept. Check the two values on kookeey's Security page.",
       icon: answer?.ok ? <Icon.Check size={17} /> : <Icon.Alert size={17} />,
     },
     exits: {
       title: "Checking the exits",
-      subtitle: "Every exit in service, dialled with the identity you just connected.",
+      subtitle: `Every exit in service, dialled with the ${vendor === "nodemaven" ? "NodeMaven" : "Kookeey"} identity.`,
       icon: <Icon.Refresh size={17} />,
     },
     done: {
-      title: "Proxy account connected",
-      subtitle: "In use from the very next dial — no file to edit, no restart.",
+      title: `${vendor === "nodemaven" ? "NodeMaven" : "Kookeey"} proxy connected`,
+      subtitle: "In use from the very next dial — sealed in vault, no file to edit.",
       icon: <Icon.Check size={17} />,
     },
   };
@@ -272,8 +334,6 @@ export function ConnectProviderModal({
             </Button>
           )
         ) : phase === "exits" ? (
-          // No cancel: the check is already running server-side, and closing would only hide
-          // its answer — the same call the Telegram flow makes about its first sync.
           <Button variant="primary" disabled loading>
             Checking
           </Button>
@@ -295,97 +355,247 @@ export function ConnectProviderModal({
             if (ready && !test.isPending) test.mutate();
           }}
         >
-          <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
-              <Icon.Badge size={12} {...ICON} />
-              <span>Developer Account (kookeey.net)</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field
-                label="Developer ID"
-                hint={
-                  provider?.developer_id
-                    ? "kookeey.net → Account Setting → Developer ID"
-                    : "Number every proxy username starts with"
-                }
-              >
-                <input
-                  className={cx(inputClass, "h-[38px] font-mono")}
-                  value={developer}
-                  placeholder="8851089"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  onChange={(event) => setDeveloper(event.target.value)}
-                />
-              </Field>
-              <Field
-                label="Developer Token"
-                hint="kookeey.net → Account Setting → Developer Token"
-              >
-                <SecretInput
-                  autoComplete="new-password"
-                  capsHint
-                  className="h-[38px] font-mono text-xs"
-                  placeholder="MzUwNTAyc2lz..."
-                  value={developerToken}
-                  onChange={setDeveloperToken}
-                />
-              </Field>
-            </div>
+          {/* Provider Vendor Switcher Tabs */}
+          <div className="flex rounded-lg bg-sunken p-1 ring-1 ring-line">
+            <button
+              type="button"
+              onClick={() => setVendor("kookeey")}
+              className={cx(
+                "flex flex-1 items-center justify-center gap-2 rounded-md py-1.5 text-xs font-semibold transition-all",
+                vendor === "kookeey"
+                  ? "bg-surface text-ink shadow-xs ring-1 ring-line"
+                  : "text-muted hover:text-ink",
+              )}
+            >
+              <Icon.Globe size={13} {...ICON} />
+              Kookeey Residential
+            </button>
+            <button
+              type="button"
+              onClick={() => setVendor("nodemaven")}
+              className={cx(
+                "flex flex-1 items-center justify-center gap-2 rounded-md py-1.5 text-xs font-semibold transition-all",
+                vendor === "nodemaven"
+                  ? "bg-surface text-ink shadow-xs ring-1 ring-line"
+                  : "text-muted hover:text-ink",
+              )}
+            >
+              <Icon.Shield size={13} {...ICON} />
+              NodeMaven Residential
+            </button>
           </div>
 
-          <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
-              <Icon.Globe size={12} {...ICON} />
-              <span>Proxy Credentials (Residential Security)</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field
-                label="Proxy Username (Security name)"
-                hint="kookeey.net → Residential → Proxy Generator → Security"
-              >
-                <input
-                  autoFocus
-                  className={cx(inputClass, "h-[38px] font-mono")}
-                  value={name}
-                  placeholder="45cd91858"
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </Field>
-              <Field
-                label="Proxy Password (Security pass)"
-                hint="Residential → Proxy Generator → Security"
-              >
-                <SecretInput
-                  autoComplete="new-password"
-                  capsHint
-                  className="h-[38px] font-mono"
-                  placeholder="d74832cc10ic"
-                  value={pass}
-                  onChange={setPass}
-                />
-              </Field>
-            </div>
-          </div>
+          {vendor === "kookeey" ? (
+            <>
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Badge size={12} {...ICON} />
+                  <span>Developer Account (kookeey.net)</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field
+                    label="Developer ID"
+                    hint={
+                      provider?.developer_id
+                        ? "kookeey.net → Account Setting → Developer ID"
+                        : "Number every proxy username starts with"
+                    }
+                  >
+                    <input
+                      className={cx(inputClass, "h-[38px] font-mono")}
+                      value={developer}
+                      placeholder="8851089"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      onChange={(event) => setDeveloper(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="Developer Token"
+                    hint="kookeey.net → Account Setting → Developer Token"
+                  >
+                    <SecretInput
+                      autoComplete="new-password"
+                      capsHint
+                      className="h-[38px] font-mono text-xs"
+                      placeholder="MzUwNTAyc2lz..."
+                      value={developerToken}
+                      onChange={setDeveloperToken}
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Globe size={12} {...ICON} />
+                  <span>Proxy Credentials (Residential Security)</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field
+                    label="Proxy Username (Security name)"
+                    hint="kookeey.net → Residential → Proxy Generator → Security"
+                  >
+                    <input
+                      autoFocus
+                      className={cx(inputClass, "h-[38px] font-mono")}
+                      value={name}
+                      placeholder="45cd91858"
+                      spellCheck={false}
+                      autoComplete="off"
+                      onChange={(event) => setName(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="Proxy Password (Security pass)"
+                    hint="Residential → Proxy Generator → Security"
+                  >
+                    <SecretInput
+                      autoComplete="new-password"
+                      capsHint
+                      className="h-[38px] font-mono"
+                      placeholder="d74832cc10ic"
+                      value={pass}
+                      onChange={setPass}
+                    />
+                  </Field>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* NodeMaven API Configuration */}
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Badge size={12} {...ICON} />
+                  <span>NodeMaven REST API Token</span>
+                </div>
+                <Field
+                  label="NodeMaven API Key (Bearer Token)"
+                  hint="nodemaven.com → Dashboard → Profile → API Key"
+                >
+                  <SecretInput
+                    autoFocus
+                    autoComplete="new-password"
+                    capsHint
+                    className="h-[38px] font-mono text-xs"
+                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                    value={nmKey}
+                    onChange={setNmKey}
+                  />
+                </Field>
+              </div>
+
+              {/* NodeMaven Proxy Credentials */}
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Secure size={12} {...ICON} />
+                  <span>Proxy Dial Credentials</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field
+                    label="Proxy Username"
+                    hint="nodemaven.com → Dashboard → Proxy Users (e.g. user123)"
+                  >
+                    <input
+                      className={cx(inputClass, "h-[38px] font-mono")}
+                      value={nmUser}
+                      placeholder="user123"
+                      spellCheck={false}
+                      autoComplete="off"
+                      onChange={(event) => setNmUser(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="Proxy Password"
+                    hint="nodemaven.com → Dashboard → Proxy Users"
+                  >
+                    <SecretInput
+                      autoComplete="new-password"
+                      capsHint
+                      className="h-[38px] font-mono"
+                      placeholder="••••••••••••"
+                      value={nmPass}
+                      onChange={setNmPass}
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              {/* NodeMaven Gateway Configuration */}
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Globe size={12} {...ICON} />
+                  <span>Gateway & Traffic Routing</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Field label="Gateway Host" hint="Default GeoDNS">
+                    <input
+                      className={cx(inputClass, "h-[38px] font-mono text-xs")}
+                      value={nmHost}
+                      placeholder="gate.nodemaven.com"
+                      onChange={(event) => setNmHost(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Port" hint="SOCKS5: 1080 · HTTP: 8080">
+                    <input
+                      className={cx(inputClass, "h-[38px] font-mono text-xs")}
+                      type="number"
+                      value={nmPort}
+                      onChange={(event) => setNmPort(Number(event.target.value))}
+                    />
+                  </Field>
+                  <Field label="Protocol" hint="Recommended: SOCKS5">
+                    <select
+                      className={cx(inputClass, "h-[38px] font-mono text-xs")}
+                      value={nmScheme}
+                      onChange={(event) => setNmScheme(event.target.value)}
+                    >
+                      <option value="socks5">SOCKS5</option>
+                      <option value="http">HTTP</option>
+                    </select>
+                  </Field>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <Field label="IP Type" hint="Residential or Mobile">
+                    <select
+                      className={cx(inputClass, "h-[38px] text-xs")}
+                      value={nmType}
+                      onChange={(event) => setNmType(event.target.value)}
+                    >
+                      <option value="residential">Residential</option>
+                      <option value="mobile">Mobile</option>
+                    </select>
+                  </Field>
+                  <Field label="Quality Filter" hint="Quality filtering strength">
+                    <select
+                      className={cx(inputClass, "h-[38px] text-xs")}
+                      value={nmFilter}
+                      onChange={(event) => setNmFilter(event.target.value)}
+                    >
+                      <option value="medium">Medium (Balanced)</option>
+                      <option value="high">High (Cleanest IPs)</option>
+                      <option value="low">Low (Maximum Pool)</option>
+                    </select>
+                  </Field>
+                </div>
+              </div>
+            </>
+          )}
 
           <Notes
             items={[
               {
                 icon: <Icon.Secure size={13} {...ICON} />,
-                text: "Sealed in the vault the moment it is kept. Developer Token and Password are never shown again.",
+                text: "Sealed in hardware-grade vault at rest. Plaintext secrets are never stored or logged.",
               },
               {
                 icon: <Icon.Refresh size={13} {...ICON} />,
-                text:
-                  provider?.source === "env"
-                    ? "It replaces the identity read from .env at startup, dynamically from the very next dial."
-                    : "Used dynamically from the very next dial — no file to edit, no restart required.",
+                text: "Used dynamically from the very next dial — no server restart required.",
               },
               {
                 icon: <Icon.Info size={13} {...ICON} />,
-                text: "Your own Telegram accounts connect direct — only imported accounts' exits use this identity.",
+                text: "Your own operator Telegram accounts connect directly; only imported account exits use dynamic residential identities.",
               },
             ]}
           />
@@ -403,7 +613,7 @@ export function ConnectProviderModal({
         />
       )}
 
-      {phase === "done" && <ProviderConnected rows={checked} />}
+      {phase === "done" && <ProviderConnected rows={checked} vendor={vendor} />}
     </Modal>
   );
 }
@@ -432,15 +642,26 @@ function ExitCheck({ onFinished }: { onFinished: (rows: ProxyRow[]) => void }) {
 }
 
 /** The last step: how the exits answered, and the accounts they had left unreachable. */
-function ProviderConnected({ rows }: { rows: ProxyRow[] }) {
+function ProviderConnected({
+  rows,
+  vendor = "kookeey",
+}: {
+  rows: ProxyRow[];
+  vendor?: "kookeey" | "nodemaven";
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
   const [queued, setQueued] = useState<number | null>(null);
 
-  const kookeey = rows.filter((row) => row.host.toLowerCase().includes("kookeey"));
-  const answering = kookeey.filter((row) => row.health === "ok").length;
+  const matched = rows.filter((row) =>
+    vendor === "nodemaven"
+      ? row.host.toLowerCase().includes("nodemaven")
+      : row.host.toLowerCase().includes("kookeey"),
+  );
+  const answering = matched.filter((row) => row.health === "ok").length;
   const waiting = provider.data?.unreachable_accounts ?? 0;
+  const vendorLabel = vendor === "nodemaven" ? "NodeMaven" : "Kookeey";
 
   const reverify = useMutation({
     mutationFn: api.reverifyProxyProvider,
@@ -455,24 +676,24 @@ function ProviderConnected({ rows }: { rows: ProxyRow[] }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[6px] bg-line ring-1 ring-line">
-        <Figure label="kookeey exits" value={kookeey.length} />
+        <Figure label={`${vendorLabel} exits`} value={matched.length} />
         <Figure label="Answering" value={answering} tone={answering ? "good" : undefined} />
         <Figure
           label="Failing"
-          value={kookeey.length - answering}
-          tone={kookeey.length - answering ? "bad" : undefined}
+          value={matched.length - answering}
+          tone={matched.length - answering ? "bad" : undefined}
         />
       </div>
 
-      {kookeey.length === 0 ? (
+      {matched.length === 0 ? (
         <p className="text-sm text-muted">
-          No kookeey exit is in service yet. Imported accounts will use this identity from their
-          first dial.
+          No {vendorLabel} exit is in service yet. Imported accounts will use this identity from
+          their first dial.
         </p>
-      ) : answering < kookeey.length ? (
+      ) : answering < matched.length ? (
         <p className="text-sm text-muted">
-          An exit still failing was imported with an older identity, or its own line is wrong.
-          The Proxies list below says which, and why.
+          An exit still failing was imported with an older identity, or its own line is wrong. The
+          Proxies list below says which, and why.
         </p>
       ) : null}
 

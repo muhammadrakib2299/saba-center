@@ -778,18 +778,20 @@ export function DataTable<T>({
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
       {/* ------------------------------------------------------------ toolbar */}
       {hasToolbar && (
-        <div className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
+        <div className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-2.5 sm:px-3 py-1.5">
           {searchable && (
             <SearchInput
               value={typed}
               onChange={onTypeSearch}
               placeholder={searchPlaceholder}
-              className="w-[220px]"
+              className="w-full sm:w-[220px] flex-1 sm:flex-initial min-w-[140px]"
               shortcut="/"
             />
           )}
           {quick && (
-            <Segmented value={quick.value} onChange={quick.onChange} options={quick.options} size="sm" />
+            <div className="overflow-x-auto scroll-x max-w-full">
+              <Segmented value={quick.value} onChange={quick.onChange} options={quick.options} size="sm" />
+            </div>
           )}
           {toolbarLeft}
 
@@ -827,7 +829,7 @@ export function DataTable<T>({
 
           {chips.length > 0 && <FilterChips chips={chips} onClear={clearEverything} />}
 
-          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 flex-wrap justify-end">
             {title && <span className="text-sm tabular-nums text-muted">{title}</span>}
             {toolbar}
             {/* Beside the count it changes, and left of *View* so the glyph stays the last
@@ -1281,7 +1283,7 @@ export function DataTable<T>({
       {selectable && someSelected && (
         <div
           ref={barRef}
-          className="float slide-up absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 px-2.5 py-2"
+          className="float slide-up absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 sm:gap-2 px-2.5 py-2 max-w-[calc(100%-24px)] flex-wrap justify-center sm:justify-start"
           style={{ bottom: barBottom }}
         >
           <span className="flex items-center gap-1.5 pl-1 pr-2 text-sm font-semibold text-ink">

@@ -1878,6 +1878,7 @@ export function InventoryPage() {
             {unreachable !== undefined && unreachable > 0 && (
               <Button
                 variant="primary"
+                size="sm"
                 onClick={() => freshExitAll.mutate()}
                 loading={freshExitAll.isPending}
                 disabled={!inventorySnapshot.canBulkAct}
@@ -3116,18 +3117,46 @@ function stampTime(value: string): string {
 function HealthCell({ row }: { row: AccountSummary }) {
   const proxy = row.proxy_health;
   const proxyTone = proxy === "ok" ? "bg-good" : proxy === "dead" ? "bg-bad" : proxy === "degraded" ? "bg-warn" : "bg-line-strong";
-  /* One line: the state, when it was proved, and the exit as a dot.
-     It was two, and the second was `● exit ok` — five characters and a colour, given a line
-     of its own in every row of the table. The dot already carries the whole answer (green,
-     amber, red, grey) and the word is on the hover, so the exit rides beside the rest
-     instead of underneath it. */
+  const provider =
+    row.proxy_provider ||
+    (row.proxy_host?.includes("nodemaven")
+      ? "nodemaven"
+      : row.proxy_host?.includes("kookeey")
+        ? "kookeey"
+        : row.proxy_host?.includes("oxylabs")
+          ? "oxylabs"
+          : undefined);
+  const tip = [
+    proxy ? `Exit: ${proxy}` : "No exit attached",
+    row.proxy_host ? `Host: ${row.proxy_host}` : undefined,
+    provider && provider !== "none" ? `Provider: ${provider}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <span className="inline-flex items-center gap-1.5">
       <Pill value={row.liveness} kind="liveness" size="sm" />
-      <Tooltip tip={proxy ? `Its exit is ${proxy}` : "No exit attached"}>
-        <span
-          className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
-        />
+      <Tooltip tip={tip}>
+        <span className="inline-flex items-center gap-1">
+          <span
+            className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
+          />
+          {provider && provider !== "none" && (
+            <span
+              className={cx(
+                "rounded px-1 text-[9px] font-semibold uppercase tracking-wider",
+                provider === "nodemaven"
+                  ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                  : provider === "kookeey"
+                    ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                    : "bg-sunken text-muted border border-line",
+              )}
+            >
+              {provider}
+            </span>
+          )}
+        </span>
       </Tooltip>
       <span className="truncate text-sm text-muted">
         {row.verify_result === "unreachable" ? (

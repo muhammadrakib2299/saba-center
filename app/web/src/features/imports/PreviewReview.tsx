@@ -249,7 +249,7 @@ export function PreviewReview({
       {/* Shrinks before the panel around it does. A fixed 280px on a short laptop screen put a
           scrollbar inside a scrollbar, and nesting two is how a list becomes unusable. */}
       <div className="scroll-area max-h-[min(280px,32vh)] rounded-[7px] border border-line">
-        <table className="w-full border-collapse">
+        <table className="w-full min-w-[620px] border-collapse">
           <thead className="thead sticky top-0 z-10">
             <tr>
               <th className="border-b border-line px-3 py-1.5 text-left">File</th>

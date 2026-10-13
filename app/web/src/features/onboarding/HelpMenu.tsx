@@ -286,7 +286,7 @@ const SHORTCUTS: { keys: string[]; what: string }[] = [
   { keys: ["Space", "↵"], what: "In the sell dialog: tick the confirmation, then start" },
   { keys: ["?"], what: "This list" },
   { keys: ["g", "then d i p m b"], what: "Go to Dashboard, Inventory, Prices, Sales, Buyers" },
-  { keys: ["g", "then t u o , a"], what: "Go to Imports, Connects, Users, Settings, Activity log" },
+  { keys: ["g", "then t u o , a"], what: "Go to Imports, Connects, Users, Settings, Audits & Logs" },
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {

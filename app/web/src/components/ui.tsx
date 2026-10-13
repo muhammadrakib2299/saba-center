@@ -63,7 +63,15 @@ export function Page({ children }: { children: ReactNode }) {
  * than after them. `trail` sits on the right with the state of the machine — safe mode,
  * help, the bell — which is what you glance at, not what you reach for.
  */
-export type HeaderTools = { lead?: ReactNode; trail?: ReactNode };
+export type HeaderTools = {
+  lead?: ReactNode;
+  trail?: ReactNode;
+  mobileNav?: {
+    open: boolean;
+    toggle: () => void;
+    close: () => void;
+  };
+};
 
 export const HeaderToolsContext = createContext<HeaderTools>({});
 
@@ -100,8 +108,18 @@ export function PageHeader({
   const global = useContext(HeaderToolsContext);
   return (
     <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
-      <div className="flex h-[56px] items-center justify-between gap-4 px-4">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-2.5 px-3 sm:px-4 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          {global.mobileNav && (
+            <button
+              type="button"
+              onClick={global.mobileNav.toggle}
+              className="press inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[6px] text-muted hover:bg-sunken hover:text-ink md:hidden"
+              aria-label="Toggle navigation menu"
+            >
+              <Icon.Menu size={18} {...ICON} />
+            </button>
+          )}
           {/* The title, drawn.
               It was `sr-only` from 2026-09-02: the rail names the page two hundred pixels to
               the left, so a heading repeating that word earned nothing. What changed is that
@@ -109,30 +127,30 @@ export function PageHeader({
               floating alone at the left edge of an unlabelled bar has nothing to be *beside*.
               The title is what makes the row read as this page's own, so it is back.
               It stays the document's `h1` either way: a screen reader has no rail to look at. */}
-          <h1 className="shrink-0 text-base font-semibold tracking-[-0.01em] text-ink">
+          <h1 className="shrink-0 text-sm sm:text-base font-semibold tracking-[-0.01em] text-ink">
             {title}
           </h1>
           {/* Only the connected-account page draws anything here now: a breadcrumb. */}
           {subtitle && (
             <div className="min-w-0">
-              <p className="truncate text-base leading-tight text-muted">{subtitle}</p>
+              <p className="truncate text-xs sm:text-base leading-tight text-muted">{subtitle}</p>
             </div>
           )}
           {lead}
           {global.lead}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 flex-wrap justify-end">
           {actions}
           {global.trail && (
             <>
-              {actions && <span className="mx-1.5 h-5 w-px bg-line" />}
+              {actions && <span className="mx-1 sm:mx-1.5 h-4 sm:h-5 w-px bg-line" />}
               {global.trail}
             </>
           )}
         </div>
       </div>
       {tools && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken px-4 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken px-3 sm:px-4 py-1.5 overflow-x-auto scroll-x">
           {tools}
         </div>
       )}
@@ -143,7 +161,7 @@ export function PageHeader({
 /** A scrolling region. Use when content genuinely grows; prefer `PageFill`. */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cx("scroll-area min-h-0 flex-1 bg-app p-3", className)}>{children}</div>
+    <div className={cx("scroll-area min-h-0 flex-1 bg-app p-2 sm:p-3 md:p-3.5", className)}>{children}</div>
   );
 }
 
@@ -175,7 +193,7 @@ export function PageFill({
     <div
       className={cx(
         "min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app",
-        flush ? "p-0" : "p-3",
+        flush ? "p-0" : "p-2 sm:p-3 md:p-3.5",
         className,
       )}
     >
@@ -259,8 +277,8 @@ export function Panel({
       )}
     >
       {(title || actions) && (
-        <div className="flex h-[38px] shrink-0 items-center justify-between gap-3 border-b border-line px-3">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-h-[38px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-line px-2.5 sm:px-3 py-1 flex-wrap">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             {icon && <span className="shrink-0 text-faint">{icon}</span>}
             {/* The heading gives way *last*.
                 Both this and the hint are `truncate`, so both shrink — and flexbox shares
@@ -272,7 +290,7 @@ export function Panel({
                 thing that can give, so it still truncates rather than overflowing. */}
             {title && (
               <Tooltip tip={typeof title === "string" ? title : undefined} whenClipped>
-                <h2 className="shrink-[0.001] truncate text-base font-semibold text-ink">{title}</h2>
+                <h2 className="shrink-[0.001] truncate text-sm sm:text-base font-semibold text-ink">{title}</h2>
               </Tooltip>
             )}
             {state.busy && !state.loading && (
@@ -332,11 +350,11 @@ export function Grid({
     1: "grid-cols-1",
     2: "grid-cols-1 md:grid-cols-2",
     3: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
-    4: "grid-cols-2 lg:grid-cols-4",
-    5: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5",
-    6: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
+    4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+    5: "grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-5",
+    6: "grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
   } as const;
-  return <div className={cx("grid gap-3", map[cols], className)}>{children}</div>;
+  return <div className={cx("grid gap-2 sm:gap-3", map[cols], className)}>{children}</div>;
 }
 
 /** Two columns that each fill the height and scroll on their own. */
@@ -516,7 +534,7 @@ export function Stat({
         <div className="mt-2 h-6 w-20 rounded shimmer" />
       ) : (
         <div className="mt-1.5 flex items-baseline gap-1.5">
-          <p className={cx("font-mono text-3xl font-medium leading-none tabular-nums", toneText)}>
+          <p className={cx("font-mono text-2xl sm:text-3xl font-medium leading-none tabular-nums", toneText)}>
             {value}
           </p>
           {delta && delta.value !== 0 && (
@@ -583,7 +601,7 @@ export function Stat({
      twenty pixels below the three carrying a breakdown, and the five figures in the
      Dashboard's headline row were on three different baselines. An explicit flex column
      is the one display in which a button lays its children out normally. */
-  const base = "panel flex flex-col px-3.5 py-3 text-left";
+  const base = "panel flex flex-col p-2.5 sm:px-3.5 sm:py-3 text-left";
   if (onClick) {
     const button = (
       <button
@@ -646,14 +664,14 @@ export function Banner({
   return (
     <div
       className={cx(
-        "flex h-[30px] shrink-0 items-center gap-2 border-b border-line px-4 text-sm",
+        "flex min-h-[30px] shrink-0 items-center gap-2 border-b border-line px-3 sm:px-4 py-1 text-xs sm:text-sm flex-wrap",
         styles,
       )}
       role="status"
     >
       {icon && <span className="shrink-0">{icon}</span>}
-      <span className="min-w-0 flex-1 truncate font-medium">{children}</span>
-      {action}
+      <span className="min-w-0 flex-1 font-medium">{children}</span>
+      {action && <div className="shrink-0 flex items-center gap-1.5">{action}</div>}
       {onDismiss && (
         <button
           type="button"
@@ -1515,10 +1533,11 @@ export function SkeletonRows({ rows = 10, cols = 5 }: { rows?: number; cols?: nu
 }
 
 export function SkeletonTiles({ count = 4 }: { count?: number }) {
+  const cols = (count <= 2 ? count : count <= 4 ? count : 5) as 1 | 2 | 3 | 4 | 5;
   return (
-    <Grid cols={4}>
+    <Grid cols={cols}>
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="panel px-3.5 py-3">
+        <div key={index} className="panel p-2.5 sm:px-3.5 sm:py-3">
           <div className="h-2 w-14 rounded shimmer" />
           <div className="mt-3 h-5 w-16 rounded shimmer" />
           <div className="mt-2 h-2 w-20 rounded shimmer" />
@@ -2736,7 +2755,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="scrim-in fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="scrim-in fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
       style={{ background: "var(--scrim)" }}
       onClick={onClose}
     >
@@ -2747,9 +2766,9 @@ export function Modal({
         aria-label={title}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className={cx("float dialog-in flex max-h-[88vh] w-full flex-col overflow-hidden", max)}
+        className={cx("float dialog-in flex max-h-[94vh] sm:max-h-[88vh] w-full flex-col overflow-hidden mx-auto", max)}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3.5">
+        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-line px-3.5 py-3 sm:px-4 sm:py-3.5">
           <div className="flex min-w-0 items-start gap-3">
             {icon && (
               <span
@@ -2842,7 +2861,7 @@ export function Drawer({
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         className={cx(
-          "drawer-in flex h-full w-full flex-col border-l border-line bg-surface shadow-2xl",
+          "drawer-in flex h-full w-full max-w-full sm:max-w-xl flex-col border-l border-line bg-surface shadow-2xl",
           width,
         )}
       >

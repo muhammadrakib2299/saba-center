@@ -1878,6 +1878,7 @@ export function InventoryPage() {
             {unreachable !== undefined && unreachable > 0 && (
               <Button
                 variant="primary"
+                size="sm"
                 onClick={() => freshExitAll.mutate()}
                 loading={freshExitAll.isPending}
                 disabled={!inventorySnapshot.canBulkAct}

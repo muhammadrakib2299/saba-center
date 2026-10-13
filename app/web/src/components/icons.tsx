@@ -99,6 +99,7 @@ import {
   LockOpen,
   LogOut,
   Megaphone,
+  Menu,
   MessageSquare,
   Minus,
   Monitor,
@@ -197,7 +198,7 @@ export const Profile = CircleUserRound;
 
 export const CollapseSidebar = PanelLeftClose;
 export const ExpandSidebar = PanelLeftOpen;
-export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen };
+export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen, Menu };
 /** The open padlock, for a vault that is currently unlocked. */
 export const Unlock = LockOpen;
 export const Vault = KeyRound;
@@ -239,6 +240,7 @@ export const Link = Link2;
 export const Columns = Columns3;
 export const Density = Rows3;
 export const Export = FileSpreadsheet;
+export const Report = ScrollText;
 export const Scan = ScanSearch;
 export const SellByHand = HandCoins;
 export const Otp = KeyRound;

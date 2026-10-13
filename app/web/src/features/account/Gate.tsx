@@ -148,7 +148,7 @@ function GateFrame({
   const showSteps = (steps?.length ?? 0) > 1;
   return (
     <div className="h-full overflow-y-auto bg-app">
-      <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
+      <div className="flex min-h-full items-center justify-center p-3 sm:p-6">
         {/* A floor under the card, not a fixed height. The code step is one field and a
             button: at the full width and its own natural height it drew a letterbox, and the
             widest screen here — the owner's six fields — is taller than the floor anyway, so
@@ -159,7 +159,7 @@ function GateFrame({
                 recognisably the front of this app rather than a generic form. The hairline
                 earns its place at night, where the rail and the page are two dark greens a
                 few points apart. */}
-            <aside className="flex flex-col gap-5 border-b border-rail-line bg-rail p-6 md:border-b-0 md:border-r md:p-7">
+            <aside className="flex flex-col gap-5 border-b border-rail-line bg-rail p-5 sm:p-6 md:border-b-0 md:border-r md:p-7">
               <div className="flex items-center gap-3">
                 <BrandMark size={36} />
                 <div className="min-w-0">
@@ -194,7 +194,7 @@ function GateFrame({
               </div>
             </aside>
 
-            <section className="flex flex-col justify-center p-6 sm:p-8">
+            <section className="flex flex-col justify-center p-5 sm:p-8">
               {showSteps && (
                 <div className="mb-5 md:hidden">
                   <StepDots steps={steps!} current={current} />

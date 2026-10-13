@@ -44,6 +44,7 @@ import {
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 import { ExitsPanel } from "../profile/Proxies";
+import { AuditReportsTab } from "./AuditReportsTab";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -197,7 +198,8 @@ export function ActivityPage() {
   useTicker(30_000);
 
   const [search, setSearch] = useSearchParams();
-  const tab = search.get("tab") === "exits" ? "exits" : "audit";
+  const tabParam = search.get("tab");
+  const tab = tabParam === "reports" ? "reports" : tabParam === "exits" ? "exits" : "audit";
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -369,7 +371,13 @@ export function ActivityPage() {
   return (
     <Page>
       <PageHeader
-        title={tab === "exits" ? "Proxy Exits History" : "Activity log"}
+        title={
+          tab === "reports"
+            ? "Audit Reports & Analytics"
+            : tab === "exits"
+              ? "Proxy Exits History"
+              : "Audits & Logs"
+        }
         actions={
           tab === "audit" ? (
             <Button onClick={() => events.refetch()} loading={events.isFetching}>
@@ -382,7 +390,7 @@ export function ActivityPage() {
           tab === "audit" ? (
             <>
               <SearchInput
-                className="w-56"
+                className="w-full sm:w-56"
                 value={q}
                 onChange={(value) => {
                   setQ(value);
@@ -400,7 +408,7 @@ export function ActivityPage() {
               />
               {/* Boxed rather than given a width class: `selectClass` already carries
                   `w-full`, and two width utilities on one element is a coin toss. */}
-              <div className="w-[136px]">
+              <div className="w-full sm:w-[136px]">
                 <select
                   aria-label="What the events are about"
                   value={filters.entity_type ?? ""}
@@ -456,12 +464,25 @@ export function ActivityPage() {
         <Panel fill bodyClassName="p-0">
           <Tabs
             value={tab}
-            onChange={(next) => setSearch(next === "exits" ? { tab: "exits" } : {})}
+            onChange={(next) => {
+              const nextParams = new URLSearchParams(search);
+              if (next === "audit") {
+                nextParams.delete("tab");
+              } else {
+                nextParams.set("tab", next);
+              }
+              setSearch(nextParams);
+            }}
             tabs={[
               {
                 value: "audit",
-                label: "Activity Log",
+                label: "Audit Log",
                 icon: <Icon.ActivityLog size={12} {...ICON} />,
+              },
+              {
+                value: "reports",
+                label: "Audit Reports",
+                icon: <Icon.Report size={12} {...ICON} />,
               },
               {
                 value: "exits",
@@ -471,7 +492,27 @@ export function ActivityPage() {
             ]}
           />
 
-          {tab === "exits" ? (
+          {tab === "reports" ? (
+            <div className="scroll-area min-h-0 flex-1">
+              <AuditReportsTab
+                actionLabels={ACTION_WORDS}
+                onNavigateToAuditLog={(filter) => {
+                  const nextParams = new URLSearchParams(search);
+                  nextParams.delete("tab");
+                  setSearch(nextParams);
+                  if (filter?.action) {
+                    const action = filter.action;
+                    setFilters((prev) => ({ ...prev, action }));
+                  }
+                  if (filter?.entity) {
+                    const entity = filter.entity;
+                    setFilters((prev) => ({ ...prev, entity_type: entity }));
+                  }
+                  setPage(1);
+                }}
+              />
+            </div>
+          ) : tab === "exits" ? (
             <div className="scroll-area min-h-0 flex-1 p-3">
               <ExitsPanel />
             </div>

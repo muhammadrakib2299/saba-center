@@ -440,7 +440,7 @@ function BuyerCard({
     >
       <div className="flex flex-col gap-3">
         {/* Metric dashboard cards */}
-        <div className="grid grid-cols-4 gap-2 rounded-lg bg-sunken/40 p-2.5 border border-line">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-sunken/40 p-2.5 border border-line">
           <div>
             <div className="text-2xs text-faint uppercase tracking-wider font-medium">Sales</div>
             <div className="mt-0.5 font-semibold text-sm text-ink tabular-nums">

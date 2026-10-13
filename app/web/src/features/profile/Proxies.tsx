@@ -576,7 +576,7 @@ function WorkflowPipeline({
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+    <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:grid-cols-4">
       {steps.map((step, idx) => (
         <div
           key={step.num}
@@ -1007,7 +1007,7 @@ export function ExitsPanel({
           )}
 
           {/* Filter dropdowns pill */}
-          <div className="ml-2 flex items-center gap-1 border-l border-line pl-2">
+          <div className="flex flex-wrap items-center gap-1 sm:ml-2 sm:border-l sm:border-line sm:pl-2">
             <select
               value={providerFilter}
               onChange={(e) => setProviderFilter(e.target.value as any)}
@@ -1052,14 +1052,14 @@ export function ExitsPanel({
           </div>
         </div>
 
-        <div className="relative flex items-center">
+        <div className="relative flex items-center w-full sm:w-auto">
           <Icon.Search size={12} {...ICON} className="absolute left-2.5 text-faint" />
           <input
             type="text"
             placeholder="Search host, port, protocol or error…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="h-7 w-48 sm:w-64 rounded-md border border-line bg-surface pl-7 pr-7 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none shadow-xs"
+            className="h-7 w-full sm:w-64 rounded-md border border-line bg-surface pl-7 pr-7 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none shadow-xs"
           />
           {searchTerm && (
             <button

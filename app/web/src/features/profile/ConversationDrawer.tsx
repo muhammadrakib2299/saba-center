@@ -399,7 +399,7 @@ export function ConversationDrawer({
                 type="button"
                 onClick={() => toast.info("Telegram Voice Call", `Direct dial to ${title} requires an active audio session.`)}
                 title="Voice call"
-                className="press flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white"
+                className="press hidden sm:flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white"
               >
                 <Icon.PhoneCall size={16} {...ICON} />
               </button>
@@ -411,7 +411,7 @@ export function ConversationDrawer({
                 type="button"
                 onClick={() => toast.info("Telegram Video Call", `Video call capability is available directly on ${title}.`)}
                 title="Video call"
-                className="press flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white"
+                className="press hidden sm:flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition hover:bg-white/10 hover:text-white"
               >
                 <Icon.Video size={16} {...ICON} />
               </button>

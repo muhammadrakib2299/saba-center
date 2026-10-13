@@ -167,7 +167,7 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
   });
 
   return (
-    <div className="flex flex-wrap items-start gap-5 px-5 pb-4 pt-5">
+    <div className="flex flex-wrap items-start gap-4 sm:gap-5 px-3.5 sm:px-5 pb-3 sm:pb-4 pt-4 sm:pt-5">
       <div className="flex flex-col items-center gap-1.5">
         <Avatar user={user} src={api.myAvatarUrl(user.avatar_at)} size={76} />
         <input
@@ -769,7 +769,7 @@ function ActivityTab() {
           </p>
         </Panel>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
           <Stat
             label="Signed in"
             value={stats?.total_success ?? 0}

@@ -293,7 +293,7 @@ export function ProfilePage() {
                         the cards live in a box 216px narrower — the rail — so the decision was made
                         on the wrong number, and a plain `2xl:grid-cols-3` put three 420px cards on a
                         1536px screen and squeezed all of them. `auto-fill` asks the container. */}
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,440px),1fr))] gap-3">
                       {rows.map((seller) => (
                         <AccountCard
                           key={seller.phone}

@@ -386,7 +386,7 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
   };
 
   return (
-    <div className="flex items-start gap-3 py-2.5">
+    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3 py-2.5">
       <div className="min-w-0 flex-1">
         <p className="text-base font-medium text-ink">{setting.label}</p>
         <p className="mt-0.5 text-sm leading-relaxed text-muted">{setting.description}</p>
@@ -396,7 +396,7 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
       </div>
 
       <form
-        className="flex shrink-0 items-center gap-1.5"
+        className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto"
         onSubmit={(event) => {
           event.preventDefault();
           commit();

@@ -228,7 +228,7 @@ function PeopleTab() {
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <SearchInput
-          className="w-60"
+          className="w-full sm:w-60"
           value={q}
           onChange={(value) => {
             setQ(value);

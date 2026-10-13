@@ -36,7 +36,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     credentials: "same-origin",
     headers: {
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
       ...(mutating ? { "X-Requested-With": "tg-sell" } : {}),
       ...(init.headers ?? {}),
     },
@@ -634,6 +634,34 @@ export const api = {
     request<ConversationRead>(
       `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages${qs(params)}`,
     ),
+  /** Send a live message, reply, or upload an image/video/document to this Telegram chat. */
+  sendSellerConversationMessage: (
+    phone: string,
+    conversationId: number,
+    payload: { text?: string; file?: File | Blob; fileName?: string; reply_to?: number },
+  ) => {
+    if (payload.file) {
+      const form = new FormData();
+      if (payload.text) form.append("text", payload.text);
+      if (payload.reply_to) form.append("reply_to", String(payload.reply_to));
+      form.append(
+        "file",
+        payload.file,
+        payload.fileName || (payload.file instanceof File ? payload.file.name : "attachment"),
+      );
+      return request<ChatMessage>(
+        `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages`,
+        { method: "POST", body: form },
+      );
+    }
+    return request<ChatMessage>(
+      `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages`,
+      {
+        method: "POST",
+        body: JSON.stringify({ text: payload.text, reply_to: payload.reply_to }),
+      },
+    );
+  },
   /** Every conversation of the latest scan as a file — `xlsx` (a workbook, a sheet per kind),
    *  `csv` (UTF-8 with a BOM) or `json` (typed). Metadata only, like the table. A URL: the
    *  browser saves the file itself, with the server's filename. */
@@ -879,6 +907,13 @@ export const api = {
   connectProxyProvider: (identity: ProviderInput) =>
     request<ProxyProvider>("/proxy-provider", { method: "POST", body: JSON.stringify(identity) }),
   disconnectProxyProvider: () => request<ProxyProvider>("/proxy-provider", { method: "DELETE" }),
+  /** NodeMaven provider integration */
+  testNodeMavenProvider: (data: NodeMavenInput) =>
+    request<ProxyTest>("/proxy-provider/nodemaven/test", { method: "POST", body: JSON.stringify(data) }),
+  connectNodeMavenProvider: (data: NodeMavenInput) =>
+    request<ProxyProvider>("/proxy-provider/nodemaven", { method: "POST", body: JSON.stringify(data) }),
+  disconnectNodeMavenProvider: () =>
+    request<ProxyProvider>("/proxy-provider/nodemaven", { method: "DELETE" }),
   /** Verify every account a kookeey exit left unreachable — the step after connecting. */
   reverifyProxyProvider: () =>
     request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
@@ -1356,6 +1391,8 @@ export type AccountSummary = {
   twofa_wall: boolean;
   proxy_id: number | null;
   proxy_health: string | null;
+  proxy_host?: string | null;
+  proxy_provider?: string | null;
   import_id: number | null;
   imported_at: string;
   register_time: string | null;
@@ -1519,7 +1556,7 @@ export type AccountDetail = AccountSummary & {
   cost_cents: number | null;
   notes: string | null;
   vault_path: string;
-  proxy: { id: number; kind: string; host: string; port: number; has_credentials: boolean; health: string } | null;
+  proxy: { id: number; kind: string; host: string; port: number; has_credentials: boolean; health: string; provider?: string } | null;
   /** The other devices at the last check, as the account's own Devices screen would list them. */
   other_sessions_detail: OtherDevice[];
   events: AccountEvent[];
@@ -1699,6 +1736,7 @@ export type ImportPreviewItem = {
   proxy_label: string | null;
   proxy_code: ProxyCode | null;
   proxy_detail: string | null;
+  proxy_provider?: string | null;
   /** The sidecar's word on a cloud password: `held` (it carries the password — verified and
    *  sellable as it is), `protected` (a password stands and was not handed over) or `wall`
    *  (the registrator saved the session at the password wall and never signed in, §240) —
@@ -2811,6 +2849,7 @@ export type ProxyRow = {
   host: string;
   port: number;
   has_credentials: boolean;
+  provider?: string | null;
   health: string;
   /** Why, not just whether — an expired subscription and a vanished host differ. */
   last_code: ProxyCode | null;
@@ -2847,6 +2886,36 @@ export type ProviderInput = {
   developer_token?: string | null;
 };
 
+export type NodeMavenInput = {
+  api_key: string;
+  proxy_username?: string | null;
+  proxy_password?: string | null;
+  gateway_host?: string;
+  gateway_port?: number;
+  gateway_scheme?: string;
+  ip_type?: string;
+  filter?: string;
+};
+
+export type ProviderSummaryItem = {
+  id: string;
+  name: string;
+  provider: string;
+  connected: boolean;
+  source: "app" | "env" | "pool" | null;
+  locked: boolean;
+  gateway: string;
+  security_name_hint?: string | null;
+  developer_id?: string | null;
+  developer_token_hint?: string | null;
+  api_key_hint?: string | null;
+  proxy_username_hint?: string | null;
+  connected_at?: string | null;
+  connected_by?: string | null;
+  exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
+  unreachable_accounts: number;
+};
+
 export type ProxyProvider = {
   provider: string;
   /** Both halves are available to the next dial. */
@@ -2867,6 +2936,7 @@ export type ProxyProvider = {
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
   /** Accounts whose last verdict through a kookeey exit was *unreachable*. */
   unreachable_accounts: number;
+  providers?: ProviderSummaryItem[];
 };
 
 export type JobRow = {

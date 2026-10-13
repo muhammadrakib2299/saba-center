@@ -34,15 +34,40 @@ import { Tooltip } from "../../components/tooltip";
 function ExitCell({ item }: { item: ImportPreviewItem }) {
   if (!item.proxy_code) return <span className="text-xs text-faint">—</span>;
   const ok = item.proxy_code === "reachable";
+  const provider =
+    item.proxy_provider ||
+    (item.proxy_label?.includes("nodemaven")
+      ? "nodemaven"
+      : item.proxy_label?.includes("kookeey")
+        ? "kookeey"
+        : item.proxy_label?.includes("oxylabs")
+          ? "oxylabs"
+          : undefined);
   return (
     <Tooltip tip={item.proxy_detail ?? undefined}>
       <span className="flex flex-col gap-0.5">
-        <Pill
-          size="sm"
-          kind="plain"
-          tone={ok ? "good" : "bad"}
-          value={EXIT_LABEL[item.proxy_code] ?? item.proxy_code}
-        />
+        <span className="inline-flex items-center gap-1.5">
+          <Pill
+            size="sm"
+            kind="plain"
+            tone={ok ? "good" : "bad"}
+            value={EXIT_LABEL[item.proxy_code] ?? item.proxy_code}
+          />
+          {provider && provider !== "none" && (
+            <span
+              className={cx(
+                "rounded px-1 text-[9px] font-semibold uppercase tracking-wider",
+                provider === "nodemaven"
+                  ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                  : provider === "kookeey"
+                    ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                    : "bg-sunken text-muted border border-line",
+              )}
+            >
+              {provider}
+            </span>
+          )}
+        </span>
         {item.proxy_label && (
           <span className="font-mono text-xs text-faint">{item.proxy_label}</span>
         )}

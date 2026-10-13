@@ -134,6 +134,15 @@ def _proxy_health(session: Session) -> dict[int, str]:
     return {row.id: row.health for row in session.scalars(select(Proxy))}
 
 
+def _proxy_info(session: Session) -> dict[int, tuple[str, str, str]]:
+    """One query, not one per row: (health, host, provider) for every proxy."""
+    from ...services import proxies
+    return {
+        row.id: (row.health, row.host, proxies.provider_of(row.host))
+        for row in session.scalars(select(Proxy))
+    }
+
+
 def _filter(
     availability: list[str] | None,
     liveness: list[str] | None,
@@ -207,7 +216,7 @@ def list_accounts(
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
-    health = _proxy_health(session)
+    proxy_info = _proxy_info(session)
     # One source of truth for "ready to sell": the readiness service, evaluated once for
     # the whole page (one price index, one capacity pass — never one query per row).
     ready_map = readiness.evaluate(session, rows)
@@ -227,7 +236,9 @@ def list_accounts(
             AccountSummary.from_account(
                 a,
                 stale_before=cutoff,
-                proxy_health=health.get(a.proxy_id) if a.proxy_id else None,
+                proxy_health=proxy_info[a.proxy_id][0] if a.proxy_id and a.proxy_id in proxy_info else None,
+                proxy_host=proxy_info[a.proxy_id][1] if a.proxy_id and a.proxy_id in proxy_info else None,
+                proxy_provider=proxy_info[a.proxy_id][2] if a.proxy_id and a.proxy_id in proxy_info else None,
                 ready=ready_map[a.id][0],
                 blocker=ready_map[a.id][1],
                 hand_sale_offer_id=reserved.get(a.phone),
@@ -513,7 +524,7 @@ def get_account(
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     row = session.get(Proxy, account.proxy_id) if account.proxy_id else None
     held = manual_sales.open_reservation(session, account)
-    from ...services import scrubbing
+    from ...services import proxies, scrubbing
 
     # The drawer never carried the sale: the list joined it (§147) and the detail did not, so
     # opening a sold row showed a buyer-less, price-less account (§171).
@@ -521,6 +532,8 @@ def get_account(
         account,
         stale_before=cutoff,
         proxy_health=row.health if row is not None else None,
+        proxy_host=row.host if row is not None else None,
+        proxy_provider=proxies.provider_of(row.host) if row is not None else None,
         hand_sale_offer_id=held.id if held is not None else None,
         sale=_sales_for(session, [account], any_state=True).get(account.phone),
         clearing=scrubbing.open_clears_for(session, [account]).get(account.phone),
@@ -533,6 +546,7 @@ def get_account(
             port=row.port,
             has_credentials=bool(row.username or row.password_enc),
             health=row.health,
+            provider=proxies.provider_of(row.host),
         )
         if row is not None
         else None
@@ -810,6 +824,7 @@ def set_exit(
             port=row.port,
             has_credentials=bool(row.username or row.password_enc),
             health=row.health,
+            provider=proxies.provider_of(row.host),
         ),
         verify_task_id=task.id if task is not None else None,
         detail=(

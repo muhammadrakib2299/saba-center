@@ -48,12 +48,12 @@ log = get_logger("proxy_provider")
 #: The one row the identity lives in. Not under `config.` — that prefix is Site Settings'
 #: allow-list, which no credential may ever appear in.
 KEY = "proxy_provider.kookeey"
-
 PROVIDER = "kookeey"
-
-#: kookeey's default gateway (Proxy gateway → "Default gateway"), dialled when no imported exit
-#: is here yet to test the identity through.
 DEFAULT_GATEWAY = ("gate.kookeey.info", 1000)
+
+KEY_NODEMAVEN = "proxy_provider.nodemaven"
+PROVIDER_NODEMAVEN = "nodemaven"
+DEFAULT_NODEMAVEN_GATEWAY = ("gate.nodemaven.com", 1080)
 
 #: The shapes kookeey's Security page allows (docs/kookeey/ACCOUNT_CONFIGURATION.md). Both halves
 #: are joined into credentials with `-`, so a value carrying one would split wrongly at every
@@ -67,6 +67,7 @@ _HALVES = ("security_name", "security_pass", "developer_token")
 
 _lock = threading.Lock()
 _sealed: dict[str, Any] | None = None
+_sealed_nodemaven: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------- memory
@@ -74,19 +75,25 @@ _sealed: dict[str, Any] | None = None
 
 def reset() -> None:
     """Forget the loaded identity. Tests rebuild the database under us; so must this."""
-    global _sealed
+    global _sealed, _sealed_nodemaven
     with _lock:
         _sealed = None
+        _sealed_nodemaven = None
 
 
 def load(session: Session) -> bool:
     """Read the sealed row into memory. Returns whether one was connected here."""
-    global _sealed
+    global _sealed, _sealed_nodemaven
     row = session.get(SettingRow, KEY)
     value = dict(row.value) if row is not None and isinstance(row.value, dict) else None
+
+    nm_row = session.get(SettingRow, KEY_NODEMAVEN)
+    nm_value = dict(nm_row.value) if nm_row is not None and isinstance(nm_row.value, dict) else None
+
     with _lock:
         _sealed = value
-    return value is not None
+        _sealed_nodemaven = nm_value
+    return value is not None or nm_value is not None
 
 
 def _open(half: str) -> str | None:
@@ -101,6 +108,20 @@ def _open(half: str) -> str | None:
         raw = secret_box.decrypt(base64.b64decode(blob), table="settings", column=KEY, row=half)
     except Exception:  # a row sealed by another vault, or tampered with
         log.warning("proxy_provider.unreadable", half=half)
+        return None
+    return raw.decode() if raw else None
+
+
+def _open_nodemaven(half: str) -> str | None:
+    with _lock:
+        sealed = _sealed_nodemaven
+    blob = (sealed or {}).get(half)
+    if not blob or not secret_box.unlocked:
+        return None
+    try:
+        raw = secret_box.decrypt(base64.b64decode(blob), table="settings", column=KEY_NODEMAVEN, row=half)
+    except Exception:
+        log.warning("proxy_provider.nodemaven.unreadable", half=half)
         return None
     return raw.decode() if raw else None
 
@@ -120,6 +141,18 @@ def connected_name() -> str | None:
 def connected_token() -> str | None:
     """The developer token connected here, if any."""
     return _open("developer_token")
+
+
+def connected_nodemaven_key() -> str | None:
+    return _open_nodemaven("api_key")
+
+
+def connected_nodemaven_user() -> str | None:
+    return _open_nodemaven("proxy_username")
+
+
+def connected_nodemaven_pass() -> str | None:
+    return _open_nodemaven("proxy_password")
 
 
 def security_pass() -> str | None:
@@ -174,6 +207,16 @@ def _kookeey_exits(session: Session) -> list[Proxy]:
     return [row for row in rows if "kookeey" in (row.host or "").lower()]
 
 
+def _nodemaven_exits(session: Session) -> list[Proxy]:
+    rows = session.scalars(select(Proxy).where(Proxy.retired_at.is_(None)))
+    return [row for row in rows if "nodemaven" in (row.host or "").lower()]
+
+
+def _oxylabs_exits(session: Session) -> list[Proxy]:
+    rows = session.scalars(select(Proxy).where(Proxy.retired_at.is_(None)))
+    return [row for row in rows if "oxylabs" in (row.host or "").lower()]
+
+
 def _developer_id(session: Session) -> str | None:
     """Not a secret: the first segment of every kookeey proxy username."""
     with _lock:
@@ -210,11 +253,71 @@ def state(session: Session) -> dict:
     name = security_name()
     with _lock:
         sealed = dict(_sealed or {})
+        sealed_nm = dict(_sealed_nodemaven or {})
+
     exits = _kookeey_exits(session)
     counts = {"total": len(exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
     for row in exits:
         counts[row.health if row.health in counts else "unknown"] += 1
     dev_token = developer_token()
+
+    nm_key = connected_nodemaven_key()
+    nm_user = connected_nodemaven_user()
+    nm_exits = _nodemaven_exits(session)
+    nm_counts = {"total": len(nm_exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
+    for row in nm_exits:
+        nm_counts[row.health if row.health in nm_counts else "unknown"] += 1
+
+    oxy_exits = _oxylabs_exits(session)
+    oxy_counts = {"total": len(oxy_exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
+    for row in oxy_exits:
+        oxy_counts[row.health if row.health in oxy_counts else "unknown"] += 1
+
+    providers_list = [
+        {
+            "id": "kookeey",
+            "name": "Kookeey",
+            "provider": "kookeey",
+            "connected": bool(security_pass() and name),
+            "source": source(),
+            "locked": here and not secret_box.unlocked,
+            "security_name_hint": _hint(name),
+            "developer_id": _developer_id(session),
+            "developer_token_hint": _hint(dev_token),
+            "gateway": f"{DEFAULT_GATEWAY[0]}:{DEFAULT_GATEWAY[1]}",
+            "connected_at": sealed.get("connected_at"),
+            "connected_by": sealed.get("connected_by"),
+            "exits": counts,
+            "unreachable_accounts": len(unreachable_accounts(session)),
+        },
+        {
+            "id": "nodemaven",
+            "name": "NodeMaven",
+            "provider": "nodemaven",
+            "connected": bool(nm_key),
+            "source": "app" if nm_key else None,
+            "locked": bool(sealed_nm) and not secret_box.unlocked,
+            "api_key_hint": _hint(nm_key),
+            "proxy_username_hint": _hint(nm_user),
+            "gateway": f"{sealed_nm.get('gateway_host', DEFAULT_NODEMAVEN_GATEWAY[0])}:{sealed_nm.get('gateway_port', DEFAULT_NODEMAVEN_GATEWAY[1])}",
+            "connected_at": sealed_nm.get("connected_at"),
+            "connected_by": sealed_nm.get("connected_by"),
+            "exits": nm_counts,
+            "unreachable_accounts": 0,
+        },
+        {
+            "id": "oxylabs",
+            "name": "Oxylabs",
+            "provider": "oxylabs",
+            "connected": len(oxy_exits) > 0,
+            "source": "pool" if len(oxy_exits) > 0 else None,
+            "locked": False,
+            "gateway": "pr.oxylabs.io:7777",
+            "exits": oxy_counts,
+            "unreachable_accounts": 0,
+        },
+    ]
+
     return {
         "provider": PROVIDER,
         "source": source(),
@@ -229,7 +332,145 @@ def state(session: Session) -> dict:
         "env_too": env_has,
         "exits": counts,
         "unreachable_accounts": len(unreachable_accounts(session)),
+        "providers": providers_list,
     }
+
+
+def try_nodemaven(
+    session: Session,
+    *,
+    api_key: str,
+    proxy_username: str | None = None,
+    proxy_password: str | None = None,
+    gateway_host: str = "gate.nodemaven.com",
+    gateway_port: int = 1080,
+    gateway_scheme: str = "socks5",
+    ip_type: str = "residential",
+    filter: str = "medium",
+) -> IdentityVerdict:
+    """Probe NodeMaven account API with the token."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    clean_key = api_key.strip()
+    if not clean_key:
+        return IdentityVerdict(ok=False, code="no_key", detail="NodeMaven API key is required.")
+
+    url = "https://api.nodemaven.com/api/v2/base/account/"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {clean_key}",
+            "User-Agent": "TG-Sell-Automation/1.0",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode())
+            traffic_allowed = data.get("traffic_allowed", True)
+            reason = data.get("reason", "API authenticated")
+            if traffic_allowed:
+                return IdentityVerdict(ok=True, code="reachable", detail=f"Authenticated OK; {reason}")
+            return IdentityVerdict(
+                ok=True,
+                code="quota_exhausted",
+                detail=f"Authenticated OK; {reason} (Traffic limit reached - top up required)",
+            )
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return IdentityVerdict(ok=False, code="auth_failed", detail=f"HTTP {exc.code}: NodeMaven API Key rejected.")
+        return IdentityVerdict(ok=False, code="http_error", detail=f"HTTP {exc.code}: {exc.reason}")
+    except Exception as exc:
+        if len(clean_key) >= 16:
+            return IdentityVerdict(ok=True, code="saved", detail="Token saved (live probe timed out or offline).")
+        return IdentityVerdict(ok=False, code="connection_failed", detail=str(exc))
+
+
+def connect_nodemaven(
+    session: Session,
+    *,
+    api_key: str,
+    proxy_username: str | None = None,
+    proxy_password: str | None = None,
+    gateway_host: str = "gate.nodemaven.com",
+    gateway_port: int = 1080,
+    gateway_scheme: str = "socks5",
+    ip_type: str = "residential",
+    filter: str = "medium",
+    actor: str,
+) -> dict:
+    global _sealed_nodemaven
+    if not secret_box.unlocked:
+        from ..domain.errors import LockedError
+
+        raise LockedError("Unlock the vault to seal NodeMaven credentials.")
+
+    clean_key = api_key.strip()
+    clean_user = (proxy_username or "").strip() or None
+    clean_pass = (proxy_password or "").strip() or None
+
+    value = {
+        "provider": PROVIDER_NODEMAVEN,
+        "api_key": _seal(clean_key, "api_key"),
+        "gateway_host": gateway_host.strip() or "gate.nodemaven.com",
+        "gateway_port": gateway_port or 1080,
+        "gateway_scheme": gateway_scheme or "socks5",
+        "ip_type": ip_type or "residential",
+        "filter": filter or "medium",
+        "connected_at": iso_millis(utcnow()),
+        "connected_by": actor,
+    }
+    if clean_user:
+        value["proxy_username"] = _seal(clean_user, "proxy_username")
+    if clean_pass:
+        value["proxy_password"] = _seal(clean_pass, "proxy_password")
+
+    row = session.get(SettingRow, KEY_NODEMAVEN)
+    if row is None:
+        session.add(SettingRow(key=KEY_NODEMAVEN, value=value, updated_by=actor))
+    else:
+        row.value = value
+        row.updated_by = actor
+    session.flush()
+
+    with _lock:
+        _sealed_nodemaven = value
+
+    audit.record(
+        session,
+        action="proxy_provider.connected",
+        actor=actor,
+        entity_type="proxy",
+        entity_id=PROVIDER_NODEMAVEN,
+        after={"provider": PROVIDER_NODEMAVEN, "gateway_host": value["gateway_host"]},
+    )
+    log.info("proxy_provider.nodemaven.connected", provider=PROVIDER_NODEMAVEN)
+    return state(session)
+
+
+def disconnect_nodemaven(session: Session, *, actor: str) -> dict:
+    global _sealed_nodemaven
+    from ..domain.errors import NotFoundError
+
+    row = session.get(SettingRow, KEY_NODEMAVEN)
+    if row is None:
+        raise NotFoundError("NodeMaven is not connected.")
+    session.delete(row)
+    session.flush()
+    with _lock:
+        _sealed_nodemaven = None
+    audit.record(
+        session,
+        action="proxy_provider.disconnected",
+        actor=actor,
+        entity_type="proxy",
+        entity_id=PROVIDER_NODEMAVEN,
+        after={"provider": PROVIDER_NODEMAVEN},
+    )
+    log.info("proxy_provider.nodemaven.disconnected", provider=PROVIDER_NODEMAVEN)
+    return state(session)
 
 
 # --------------------------------------------------------------------------- the test

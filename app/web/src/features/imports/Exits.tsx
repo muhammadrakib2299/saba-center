@@ -75,6 +75,30 @@ export function Exits({ rows }: { rows: ImportExit[] }) {
               )}
             />
             <span className="font-mono text-muted">{group.label}</span>
+            {(() => {
+              const p = group.label.includes("nodemaven")
+                ? "NodeMaven"
+                : group.label.includes("kookeey")
+                  ? "Kookeey"
+                  : group.label.includes("oxylabs")
+                    ? "Oxylabs"
+                    : null;
+              if (!p) return null;
+              return (
+                <span
+                  className={cx(
+                    "rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase",
+                    p === "NodeMaven"
+                      ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                      : p === "Kookeey"
+                        ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                        : "bg-sunken text-muted border border-line",
+                  )}
+                >
+                  {p}
+                </span>
+              );
+            })()}
             <span className="text-faint">
               {group.accounts} account{group.accounts === 1 ? "" : "s"}
               {group.credentials > 1 && ` · ${group.credentials} credentials`}
@@ -107,13 +131,9 @@ export function Exits({ rows }: { rows: ImportExit[] }) {
           </div>
           {group.reason && <p className="mt-1 text-xs text-muted">{group.reason}</p>}
           {group.authFailed && (
-            /* One cause, and it has now produced two total outages: the provider's
-               account-wide security identity changed and .env still holds the old one.
-               Saying so here saves the hour it took to find the first time. */
             <p className="mt-1 text-xs text-warn">
-              Rejected credentials are an identity change, not a broken exit — update the security
-              name and pass in <span className="font-mono">.env</span>, then re-associate the
-              accounts. See <span className="font-mono">docs/kookeey/SECURITY.md</span>.
+              Rejected credentials are an identity change, not a broken exit — update provider
+              credentials under <span className="font-mono">Profile → Proxy</span>, then re-associate the accounts.
             </p>
           )}
         </div>

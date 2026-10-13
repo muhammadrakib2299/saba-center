@@ -99,6 +99,8 @@ class AccountSummary(BaseModel):
     reads this first and says the sentence instead of drawing the button."""
     proxy_id: int | None
     proxy_health: str | None = None
+    proxy_host: str | None = None
+    proxy_provider: str | None = None
     """ok · degraded · dead · unknown, from the last exit check. The exit is half the
     account's health: a dead proxy makes a live account unreachable."""
     import_id: int | None
@@ -220,6 +222,8 @@ class AccountSummary(BaseModel):
         *,
         stale_before: datetime,
         proxy_health: str | None = None,
+        proxy_host: str | None = None,
+        proxy_provider: str | None = None,
         ready: bool = False,
         blocker: str | None = None,
         hand_sale_offer_id: int | None = None,
@@ -271,6 +275,8 @@ class AccountSummary(BaseModel):
             twofa_wall=bool(account.twofa_wall),
             proxy_id=account.proxy_id,
             proxy_health=proxy_health,
+            proxy_host=proxy_host,
+            proxy_provider=proxy_provider,
             import_id=account.import_id,
             imported_at=account.imported_at,
             register_time=account.register_time,
@@ -314,6 +320,7 @@ class ProxyOut(BaseModel):
     port: int
     has_credentials: bool
     health: str
+    provider: str | None = None
 
 
 def _endable_at(account: Any):
@@ -2301,6 +2308,19 @@ class ProviderIn(BaseModel):
     """Secret: Kookeey Developer Token for API authentication."""
 
 
+class NodeMavenIn(BaseModel):
+    """NodeMaven proxy provider credentials and settings."""
+
+    api_key: str = Field(min_length=1, max_length=256)
+    proxy_username: str | None = Field(default=None, max_length=128)
+    proxy_password: str | None = Field(default=None, max_length=128)
+    gateway_host: str = Field(default="gate.nodemaven.com", max_length=128)
+    gateway_port: int = Field(default=1080)
+    gateway_scheme: str = Field(default="socks5", max_length=16)
+    ip_type: str = Field(default="residential", max_length=32)
+    filter: str = Field(default="medium", max_length=32)
+
+
 class ProviderExitsOut(BaseModel):
     total: int
     ok: int
@@ -2330,6 +2350,8 @@ class ProviderOut(BaseModel):
     exits: ProviderExitsOut
     unreachable_accounts: int = 0
     """Accounts whose last verdict through a kookeey exit was *unreachable*."""
+    providers: list[dict] = Field(default_factory=list)
+    """List of all supported & configured providers (Kookeey, NodeMaven, etc.)."""
 
 
 class ProviderReverifyOut(BaseModel):

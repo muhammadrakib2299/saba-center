@@ -149,6 +149,8 @@ import {
   Reply,
   Snowflake,
   Sticker,
+  Smile,
+  PhoneCall,
 } from "lucide-react";
 
 /* --------------------------------------------------------------- navigation */
@@ -278,6 +280,7 @@ export {
   Banknote,
 };
 export const Secure = ShieldCheck;
+export const Shield = ShieldCheck;
 export const Insecure = ShieldAlert;
 export const Money = DollarSign;
 export const Up = TrendingUp;
@@ -325,4 +328,4 @@ export const Voice = Mic;
 export const Video = Film;
 export const Location = MapPin;
 export const Document = FileText;
-export { Sticker, Contact, Reply, Archive };
+export { Sticker, Contact, Reply, Archive, Send, Smile, PhoneCall, Paperclip, Mic };

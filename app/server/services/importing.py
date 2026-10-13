@@ -408,10 +408,9 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
     )
     if foreign:
         report.warnings.append(
-            f"{len(foreign)} exit(s) are not on the configured provider ({', '.join(foreign[:3])}"
+            f"{len(foreign)} exit(s) are not on a supported provider ({', '.join(foreign[:3])}"
             + (" …" if len(foreign) > 3 else "")
-            + "). They import and dial normally, but *Fresh exit* cannot rescue them and their "
-            "credentials are not templated — kookeey's password grammar is what both are built on"
+            + "). They import and dial normally, but automatic credential templating is only available for supported providers (Kookeey, NodeMaven)."
         )
 
 

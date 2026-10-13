@@ -58,7 +58,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
-import { ProxySummary, ProxyTab, useDeadExits } from "./Proxies";
+import { ProxyTab, useDeadExits } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
 
@@ -103,7 +103,7 @@ export function ProfilePage() {
   const deadExits = useDeadExits();
   // The Proxy tab's connect flow (todo.md §7), a modal like *Connect an account*. `?provider=1`
   // opens it, for the palette and the getting-started checklist.
-  const [connectingProvider, setConnectingProvider] = useState(false);
+  const [connectingProvider, setConnectingProvider] = useState<boolean | "kookeey" | "nodemaven">(false);
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
   useEffect(() => {
     if (params.get("provider") !== "1") return;
@@ -135,17 +135,6 @@ export function ProfilePage() {
 
   const rows = sellers.data ?? [];
   const connected = rows.filter((row) => row.authorized).length;
-  const attention = rows.filter((row) => row.sync_health === "failing").length;
-  const reading = rows.filter(
-    (row) => row.state === "connected" && (row.role === "prices" || row.role === "both"),
-  ).length;
-  const conversations = rows.reduce((total, row) => total + row.conversations, 0);
-  const lastSync =
-    rows
-      .map((row) => row.last_check_at)
-      .filter((value): value is string => !!value)
-      .sort()
-      .at(-1) ?? null;
 
   const disconnect = useMutation({
     mutationFn: (phone: string) => api.sellerDisconnect(phone),
@@ -193,22 +182,20 @@ export function ProfilePage() {
         title="Connects"
         actions={
           tab === "proxy" ? (
-            <>
-              <ProxySummary />
-              {/* The tab's one action, as *Connect an account* is the other tab's. Once the
-                  account is connected here it becomes the quieter *Replace*. */}
-              {provider.data?.source === "app" ? (
-                <Button onClick={() => setConnectingProvider(true)}>
-                  <Icon.Globe size={12} {...ICON} />
-                  Replace proxy account
-                </Button>
-              ) : (
-                <Button variant="primary" onClick={() => setConnectingProvider(true)}>
-                  <Icon.Plus size={12} {...ICON} />
-                  Connect proxy account
-                </Button>
-              )}
-            </>
+            <Tooltip
+              tip={
+                provider.data?.source === "app"
+                  ? "Configure proxy providers (Kookeey, NodeMaven)"
+                  : "Connect proxy provider"
+              }
+            >
+              <IconButton
+                label="Proxy Providers"
+                onClick={() => setConnectingProvider(true)}
+              >
+                <Icon.Globe size={15} {...ICON} />
+              </IconButton>
+            </Tooltip>
           ) : (
             <>
               {/* The four figures that were a 75px tile row above the cards. Every one of them
@@ -216,35 +203,24 @@ export function ProfilePage() {
                   countable cards, "Last checked" over a per-card *Checked* line — or was a sum
                   of them. §1.1 wants density over decoration and §121 put facts where they are
                   used; this is the compact form of both, and it costs no vertical space. */}
-              {rows.length > 0 && (
-                <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
-                  <span className={cx("font-medium", connected ? "text-good" : "text-muted")}>
-                    {connected} connected
-                  </span>
-                  <span className="text-faint">·</span>
-                  <span className={reading ? undefined : "text-warn"}>{reading} reading prices</span>
-                  <span className="text-faint">·</span>
-                  <span>{conversations.toLocaleString()} conversations</span>
-                  {lastSync && (
-                    <>
-                      <span className="text-faint">·</span>
-                      <span className={attention ? "text-bad" : undefined}>
-                        checked <RelativeTime value={lastSync} />
-                      </span>
-                    </>
-                  )}
-                </span>
-              )}
               {connected > 0 && (
-                <Button onClick={() => syncAll.mutate()} loading={syncAll.isPending}>
-                  <Icon.Refresh size={12} {...ICON} />
-                  Sync all
-                </Button>
+                <Tooltip tip="Sync all accounts">
+                  <IconButton
+                    label="Sync all accounts"
+                    onClick={() => syncAll.mutate()}
+                    disabled={syncAll.isPending}
+                    className={syncAll.isPending ? "animate-spin" : undefined}
+                  >
+                    <Icon.Refresh size={14} {...ICON} />
+                  </IconButton>
+                </Tooltip>
               )}
-              <Button variant="primary" onClick={() => setConnecting({})}>
-                <Icon.Plus size={12} {...ICON} />
-                Connect an account
-              </Button>
+              <Tooltip tip="Connect a Telegram account">
+                <Button variant="primary" onClick={() => setConnecting({})}>
+                  <Icon.Plus size={13} {...ICON} />
+                  <span>Connect</span>
+                </Button>
+              </Tooltip>
             </>
           )
         }
@@ -271,7 +247,7 @@ export function ProfilePage() {
           />
           <div className="scroll-area min-h-0 flex-1 p-3">
             {tab === "proxy" ? (
-              <ProxyTab onConnectProvider={() => setConnectingProvider(true)} />
+              <ProxyTab onConnectProvider={(vendor) => setConnectingProvider(vendor ?? true)} />
             ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
                  table pages; Profile capped at 1200px and the account page it opens at 1100px,
@@ -334,13 +310,6 @@ export function ProfilePage() {
                         />
                       ))}
                     </div>
-
-                    <p className="px-1 pb-2 text-xs leading-relaxed text-faint">
-                      Disconnecting forgets an account here and keeps its record for a reconnect. Deleting
-                      removes the account with everything recorded through it — scans, conversations, buyer
-                      history, books. Neither signs it out of Telegram — that is reserved for Inventory,
-                      where signing out is what completes a sale.
-                    </p>
                   </>
                 )}
               </div>
@@ -353,8 +322,12 @@ export function ProfilePage() {
         <ConnectAccountModal initialPhone={connecting.phone} onClose={() => setConnecting(null)} />
       )}
 
-      {connectingProvider && (
-        <ConnectProviderModal provider={provider.data} onClose={() => setConnectingProvider(false)} />
+      {Boolean(connectingProvider) && (
+        <ConnectProviderModal
+          provider={provider.data}
+          initialVendor={typeof connectingProvider === "string" ? connectingProvider : "kookeey"}
+          onClose={() => setConnectingProvider(false)}
+        />
       )}
 
       {editing && <EditSellerModal seller={editing} onClose={() => setEditing(null)} />}
@@ -614,55 +587,66 @@ function AccountCard({
         </p>
       )}
 
-      <div className="mt-auto flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2.5">
-        <Button size="sm" onClick={onView}>
-          <Icon.OpenExternal size={11} {...ICON} />
-          View
-        </Button>
+      <div className="mt-auto flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
+        <Tooltip tip="View account details and conversations">
+          <IconButton label="View details" onClick={onView} size="sm">
+            <Icon.OpenExternal size={14} {...ICON} />
+          </IconButton>
+        </Tooltip>
 
         {needsReconnect ? (
-          <Button size="sm" variant="primary" onClick={onReconnect}>
-            <Icon.Refresh size={11} {...ICON} />
-            Reconnect
-          </Button>
+          <Tooltip tip="Reconnect account">
+            <IconButton label="Reconnect" tone="bad" onClick={onReconnect} size="sm">
+              <Icon.Refresh size={14} {...ICON} />
+            </IconButton>
+          </Tooltip>
         ) : (
-          <Button
-            size="sm"
-            loading={sync.isPending}
-            disabled={busy}
-            title={busy ? "Rate-limited by Telegram — it will retry itself." : undefined}
-            onClick={() => sync.mutate()}
-          >
-            <Icon.Refresh size={11} {...ICON} />
-            Sync now
-          </Button>
+          <Tooltip tip={busy ? "Rate-limited by Telegram" : "Sync account now"}>
+            <IconButton
+              label="Sync"
+              disabled={busy || sync.isPending}
+              onClick={() => sync.mutate()}
+              size="sm"
+              className={sync.isPending ? "animate-spin" : undefined}
+            >
+              <Icon.Refresh size={14} {...ICON} />
+            </IconButton>
+          </Tooltip>
         )}
 
-        {/* Promoted out of the overflow menu: "which buyers can this account reach" is the
-            question this page exists to answer, and it was two clicks behind a ⋯ .
+        <Tooltip tip="Bots & channels">
+          <IconButton
+            label="Bots & channels"
+            disabled={!seller.authorized}
+            onClick={onBrowse}
+            size="sm"
+          >
+            <Icon.Link size={14} {...ICON} />
+          </IconButton>
+        </Tooltip>
 
-            It opened a modal holding the same picker the account page's *Bots & channels*
-            tab draws — the third copy of one component, and the only one you could not
-            link to. Now that the tab has an address, the button goes there: same list,
-            same two actions, full width, and a URL you can send. */}
-        <Button size="sm" disabled={!seller.authorized} onClick={onBrowse}>
-          <Icon.Link size={11} {...ICON} />
-          Bots & channels
-        </Button>
+        <Tooltip tip="Scan conversations">
+          <IconButton
+            label="Scan conversations"
+            disabled={!seller.authorized || scan.isPending}
+            onClick={() => scan.mutate()}
+            size="sm"
+          >
+            <Icon.Scan size={14} {...ICON} />
+          </IconButton>
+        </Tooltip>
 
         <div className="ml-auto flex items-center gap-1">
-          {/* On the card, not only behind ⋯: "remove this account" was the one thing the
-              page could not do at all — Disconnect keeps the card. Confirmed before it acts. */}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-bad hover:bg-bad-soft hover:text-bad"
-            title="Delete this account and everything recorded through it. Telegram is not signed out."
-            onClick={onDelete}
-          >
-            <Icon.Delete size={11} {...ICON} />
-            Delete
-          </Button>
+          <Tooltip tip="Delete account">
+            <IconButton
+              label="Delete"
+              tone="danger"
+              onClick={onDelete}
+              size="sm"
+            >
+              <Icon.Delete size={14} {...ICON} />
+            </IconButton>
+          </Tooltip>
           <Dropdown
             width={240}
             trigger={({ open, toggle }) => (

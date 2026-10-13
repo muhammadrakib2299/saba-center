@@ -922,12 +922,12 @@ export function CopyValue({ value, mono = true }: { value: string; mono?: boolea
 /** Status colour is a *pair*: a flat soft background and a strong foreground from the same
  *  family. Both opaque, so the pill reads the same wherever it lands. */
 const TONES = {
-  good: "bg-good-soft text-good",
-  warn: "bg-warn-soft text-warn",
-  bad: "bg-bad-soft text-bad",
-  info: "bg-info-soft text-info",
-  accent: "bg-accent-soft text-accent",
-  neutral: "bg-neutral-soft text-neutral",
+  good: "bg-good-soft text-good ring-1 ring-good/20 shadow-2xs",
+  warn: "bg-warn-soft text-warn ring-1 ring-warn/25 shadow-2xs",
+  bad: "bg-bad-soft text-bad ring-1 ring-bad/20 shadow-2xs",
+  info: "bg-info-soft text-info ring-1 ring-info/20 shadow-2xs",
+  accent: "bg-accent-soft text-accent ring-1 ring-accent/20 shadow-2xs",
+  neutral: "bg-neutral-soft text-neutral ring-1 ring-neutral/20 shadow-2xs",
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -1554,12 +1554,12 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 /* ==================================================================== controls */
 
 const BUTTON_VARIANTS = {
-  primary: "bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-sm",
-  default: "border border-line-strong bg-surface text-ink hover:bg-sunken shadow-sm",
-  soft: "border border-transparent bg-accent-soft text-accent hover:bg-accent-line",
-  danger: "bg-bad text-bad-ink hover:opacity-90 border border-transparent shadow-sm",
-  subtle: "border border-transparent bg-sunken text-ink hover:bg-neutral-soft",
-  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
+  primary: "bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-xs hover:shadow-sm transition-all",
+  default: "border border-line bg-surface text-ink hover:bg-sunken hover:border-line-strong shadow-xs transition-all",
+  soft: "border border-accent-line/40 bg-accent-soft text-accent hover:bg-accent-line/70 transition-all",
+  danger: "bg-bad text-bad-ink hover:opacity-95 border border-transparent shadow-xs hover:shadow-sm transition-all",
+  subtle: "border border-transparent bg-sunken text-ink hover:bg-neutral-soft transition-all",
+  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink transition-all",
   link: "border border-transparent text-accent hover:underline px-0",
 } as const;
 

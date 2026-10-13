@@ -29,7 +29,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 
 import { api } from "../../api/client";
 import type { SiteSetting } from "../../api/client";
@@ -657,7 +656,6 @@ function SecuritySection({
   historyDays: SiteSetting | undefined;
   loading: boolean;
 }) {
-  const navigate = useNavigate();
   return (
     <section>
       <SectionTitle
@@ -672,20 +670,6 @@ function SecuritySection({
           <SettingNumber setting={lockFor} loading={loading} />
           <Divider />
           <SettingNumber setting={historyDays} loading={loading} />
-          <Divider />
-          <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
-            <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-            Two-factor authentication is per person now, and lives on each person's own account
-            page.{" "}
-            <button
-              type="button"
-              className="press font-medium text-accent hover:underline"
-              onClick={() => navigate("/account?tab=security")}
-            >
-              Open yours
-            </button>
-            .
-          </p>
         </Panel>
         <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />}>
           <SettingNumber setting={ttl} loading={loading} />

@@ -36,7 +36,7 @@ from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
 from ..infra.telegram import LoginOutcome, VerifyOutcome, get_gateway
-from ..infra.telegram.gateway import DialogMeta, FloodWait, Identity
+from ..infra.telegram.gateway import ChatMessage, DialogMeta, FloodWait, Identity
 from . import audit
 
 log = get_logger("sellers")
@@ -587,6 +587,67 @@ async def read_conversation(
         "items": [asdict(message) for message in messages],
         "has_more": len(messages) >= limit,
     }
+
+
+async def send_conversation_message(
+    phone: str,
+    conversation_id: int,
+    *,
+    text: str = "",
+    file_bytes: bytes | None = None,
+    file_name: str | None = None,
+    reply_to: int | None = None,
+) -> ChatMessage:
+    """Send text, SMS, photo, video or document into a Telegram chat live through this account."""
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if row is None or not row.authorized:
+            raise NotFoundError(f"+{phone} is not connected.")
+        conversation = session.scalar(
+            select(AccountConversation).where(
+                AccountConversation.id == conversation_id,
+                AccountConversation.seller_account_id == row.id,
+            )
+        )
+        if conversation is None:
+            raise NotFoundError("No such conversation for this account.")
+        if conversation.external_conversation_id is None:
+            raise ConflictError("Telegram gave this chat no id to write to.")
+        peer_id = int(conversation.external_conversation_id)
+        kind = str(getattr(conversation.conversation_type, "value", conversation.conversation_type))
+        username = conversation.username or ""
+
+    client = await open_seller(phone)
+    try:
+        who = await client.whoami()
+        if who.outcome is not VerifyOutcome.ALIVE:
+            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        message = await client.send_chat_message(
+            peer_id,
+            kind,
+            text=text,
+            file_bytes=file_bytes,
+            file_name=file_name,
+            handle=username,
+            reply_to=reply_to,
+        )
+    finally:
+        await client.close()
+
+    with session_scope() as session:
+        audit.record(
+            session,
+            action="seller.conversation_message_sent",
+            entity_type="seller_account",
+            entity_id=phone,
+            after={
+                "phone_masked": mask(phone),
+                "conversation_id": conversation_id,
+                "has_file": bool(file_bytes),
+                "text_length": len(text),
+            },
+        )
+    return message
 
 
 async def export_conversation(

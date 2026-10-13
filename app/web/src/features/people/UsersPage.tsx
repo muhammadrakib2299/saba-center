@@ -1,21 +1,19 @@
 /**
- * Users — the people who can sign in, and the record of every time anyone tried.
+ * Users — the people who can sign in.
  *
- * Two tabs. **People** is the table: who, what role, whether they are active, when they last
+ * **People** is the table: who, what role, whether they are active, when they last
  * signed in, which team (a label, D60). A row opens the person in a drawer where an owner or admin edits
  * their details, moves their role, grants a permission, stands them down, resets their
  * password or removes them — every one of those refused on the server for anyone without
- * the key, whatever this page draws. **Sign-in log** is everyone's attempts, newest first,
- * with the failed ones one click away.
+ * the key, whatever this page draws.
  *
  * There is no invitation email: this is a loopback desktop tool with no mail transport. An
  * owner creates the person with a temporary password and hands it over; the person is made
  * to choose their own the first time they sign in.
  */
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
 import type { PermissionInfo, User, UserRole } from "../../api/client";
@@ -44,8 +42,6 @@ import {
   SecretInput,
   Segmented,
   SkeletonText,
-  Stat,
-  Tabs,
   cx,
   inputClass,
   problemOf,
@@ -53,24 +49,16 @@ import {
   useTicker,
 } from "../../components/ui";
 import { Avatar } from "../account/Avatar";
-import { LoginEventsTable, REASON_LABEL } from "../account/LoginEventsTable";
+import { LoginEventsTable } from "../account/LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "../account/session";
 import { Tooltip } from "../../components/tooltip";
 
-type Tab = "people" | "log";
 const PAGE_SIZE = 50;
 
 const ROLES: UserRole[] = ["owner", "admin", "member"];
 
 export function UsersPage() {
   useTicker(30_000);
-  const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("tab") === "log" ? "log" : "people";
-  const setTab = (next: Tab) => {
-    const search = new URLSearchParams(params);
-    search.set("tab", next);
-    setParams(search, { replace: true });
-  };
   const { can } = useCan();
   const [creating, setCreating] = useState(false);
 
@@ -79,7 +67,7 @@ export function UsersPage() {
       <PageHeader
         title="Users"
         actions={
-          can("users.manage") && tab === "people" ? (
+          can("users.manage") ? (
             <Button variant="primary" onClick={() => setCreating(true)}>
               <Icon.AddPerson size={12} {...ICON} />
               Add person
@@ -89,18 +77,8 @@ export function UsersPage() {
       />
       <PageFill>
         <Panel fill bodyClassName="p-0">
-          <Tabs
-            value={tab}
-            onChange={setTab}
-            tabs={[
-              { value: "people", label: "People", icon: <Icon.People size={12} {...ICON} /> },
-              ...(can("audit.read")
-                ? [{ value: "log" as Tab, label: "Sign-in log", icon: <Icon.SignIn size={12} {...ICON} /> }]
-                : []),
-            ]}
-          />
           <div className="scroll-area min-h-0 flex-1 p-3">
-            {tab === "people" ? <PeopleTab /> : <SignInLogTab />}
+            <PeopleTab />
           </div>
         </Panel>
       </PageFill>
@@ -869,83 +847,4 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/* =================================================================== the log */
 
-function SignInLogTab() {
-  const [status, setStatus] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const params = { status: status || undefined, q: q.trim() || undefined, page, page_size: PAGE_SIZE };
-  const events = useQuery({
-    queryKey: ["login-history", params],
-    queryFn: () => api.loginHistory(params),
-    placeholderData: (previous) => previous,
-    refetchInterval: 30_000,
-  });
-  const overview = useQuery({ queryKey: ["login-overview"], queryFn: api.loginOverview, refetchInterval: 60_000 });
-  const rows = events.data?.items ?? [];
-  const total = events.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const o = overview.data;
-
-  const tiles = useMemo(
-    () => [
-      { label: "Signed in · 24h", value: o?.success_24h ?? 0, tone: "good" as const, sub: `${o?.success_7d ?? 0} in 7 days` },
-      { label: "Failed · 24h", value: o?.failed_24h ?? 0, tone: (o?.failed_24h ?? 0) > 0 ? ("warn" as const) : ("neutral" as const), sub: `${o?.failed_7d ?? 0} in 7 days` },
-      { label: "Locked out · 24h", value: o?.locked_24h ?? 0, tone: (o?.locked_24h ?? 0) > 0 ? ("bad" as const) : ("neutral" as const), sub: `${o?.locked_7d ?? 0} in 7 days` },
-      { label: "Unknown names · 7d", value: o?.unknown_names_7d ?? 0, tone: (o?.unknown_names_7d ?? 0) > 0 ? ("warn" as const) : ("neutral" as const), sub: `${o?.people_signed_in_7d ?? 0} people signed in` },
-    ],
-    [o],
-  );
-
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {tiles.map((tile) => (
-          <Stat key={tile.label} label={tile.label} value={tile.value} tone={tile.tone} sub={tile.sub} loading={overview.isLoading} />
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <SearchInput
-          className="w-60"
-          value={q}
-          onChange={(value) => {
-            setQ(value);
-            setPage(1);
-          }}
-          placeholder="Name, email, IP or browser"
-        />
-        <Segmented
-          ariaLabel="Result"
-          value={status}
-          onChange={(value) => {
-            setStatus(value);
-            setPage(1);
-          }}
-          options={[
-            { value: "", label: "Everything" },
-            { value: "success", label: "Signed in" },
-            { value: "failed", label: "Failed" },
-            { value: "locked", label: "Locked out" },
-          ]}
-        />
-        <span className="ml-auto text-xs text-faint">
-          {Object.keys(REASON_LABEL).length} kinds of failure are told apart · nothing typed into a password box is ever kept
-        </span>
-      </div>
-      <Panel fill bodyClassName="p-0">
-        <LoginEventsTable
-          id="login-history"
-          rows={rows}
-          loading={events.isLoading}
-          error={events.error}
-          onRetry={() => events.refetch()}
-          showPerson
-          slStart={(page - 1) * PAGE_SIZE}
-          empty={q || status ? "Nothing matches that" : "No sign-ins yet"}
-          footer={<Pagination page={page} pages={pages} total={total} pageSize={PAGE_SIZE} onPage={setPage} unit="attempt" />}
-        />
-      </Panel>
-    </div>
-  );
-}

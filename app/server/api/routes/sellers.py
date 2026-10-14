@@ -7,6 +7,8 @@ to accept it.
 
 from __future__ import annotations
 
+import contextlib
+
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
@@ -759,7 +761,11 @@ async def read_seller_conversation(
     return ConversationReadOut(**result)
 
 
-@router.post("/{phone}/conversations/{conversation_id}/messages", response_model=ChatMessageOut)
+@router.post(
+    "/{phone}/conversations/{conversation_id}/messages",
+    response_model=ChatMessageOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 async def send_seller_conversation_message(
     phone: str,
     conversation_id: int,
@@ -778,10 +784,8 @@ async def send_seller_conversation_message(
         text = str(form.get("text") or "")
         reply_to_raw = form.get("reply_to")
         if reply_to_raw:
-            try:
+            with contextlib.suppress(ValueError):
                 reply_to = int(reply_to_raw)
-            except ValueError:
-                pass
         upload = form.get("file")
         if upload and hasattr(upload, "read"):
             file_bytes = await upload.read()

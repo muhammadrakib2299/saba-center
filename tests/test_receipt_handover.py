@@ -314,3 +314,63 @@ async def test_an_acknowledgement_without_the_money_or_the_clock_settles_nothing
         await settle(offer_id)
 
     assert phone not in test_env["gateway"].logged_out
+
+
+@pytest.mark.asyncio
+async def test_a_sale_signs_the_session_out_and_deletes_no_account(test_env):
+    """The operator's rule, pinned: **sign out, never delete.**
+
+    The buyer pays on a clock — "verified after 21600 seconds", "country wait time: 18 hrs" —
+    and pays nothing for a number it cannot check at the end of it. So the one thing the door
+    may destroy is *our session*. The Telegram account itself, the inventory row and the sale
+    record all have to outlive the sign-out, or the money never arrives.
+
+    Four separate things could quietly break that, and this asserts all four: no account
+    deletion at Telegram, no row deleted or soft-deleted here, the sale readable with the
+    price and the deadline the buyer will pay against, and the credential preserved in the
+    archive. The last line closes the loop with the 7-day cleanup: payment is not verified
+    yet, so the folder is not eligible to go.
+    """
+    from app.server.services.cleanup import evaluate_account_eligibility
+
+    phone = "5354852174"
+    _seed(test_env["session_factory"], test_env["vault"], phone)
+    offer_id = _offer_in_receipt_shape(test_env["session_factory"], phone)
+    test_env["gateway"].accounts[phone] = FakeAccount()
+
+    result = await settle(offer_id)
+    assert result.signed_out is True
+
+    # 1. The session is gone — and that is the *only* destructive effect.
+    assert phone in test_env["gateway"].logged_out
+
+    # 2. The Telegram account was never deleted: it is still there, still not flagged
+    #    deleted, and merely dead to us. Nothing in this codebase calls DeleteAccount.
+    still_there = test_env["gateway"].accounts[phone]
+    assert still_there.deleted is False, "the Telegram account must survive the sale"
+    assert still_there.identity(phone).deleted is False
+
+    with test_env["session_factory"]() as session:
+        # 3. The inventory row survives, sold rather than deleted or soft-deleted.
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        assert account is not None, "the account row must not be deleted on a sale"
+        assert account.deleted_at is None, "a sold account is not a deleted account"
+        assert account.availability is Availability.SOLD
+        assert account.liveness is Liveness.DEAD
+
+        # 4. The money the buyer owes is on the books, with the clock it owes it on.
+        sale = session.scalar(select(Sale).where(Sale.offer_id == offer_id))
+        assert sale is not None
+        assert sale.price_cents == 40
+        assert sale.verification_deadline_at is not None
+        assert sale.verified_at is None, "payment is not confirmed at sign-out, only owed"
+
+    # The credential is preserved, hash-verified, for the length of the buyer's window.
+    archived = test_env["vault"].account_dir(phone) / "sold" / "account.session"
+    assert archived.read_bytes() == b"the-auth-key-that-is-the-account"
+
+    # And the 7-day cleanup refuses it: the buyer has not confirmed payment yet.
+    with test_env["session_factory"]() as session:
+        eligible, reason, _sale = evaluate_account_eligibility(session, phone)
+        assert eligible is False
+        assert reason == "payment_unverified"

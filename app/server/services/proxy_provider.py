@@ -42,6 +42,7 @@ from ..infra.db import iso_millis, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy, SettingRow
 from ..infra.secrets import secret_box
+from .proxies import ProxyProbe
 
 log = get_logger("proxy_provider")
 
@@ -119,7 +120,9 @@ def _open_nodemaven(half: str) -> str | None:
     if not blob or not secret_box.unlocked:
         return None
     try:
-        raw = secret_box.decrypt(base64.b64decode(blob), table="settings", column=KEY_NODEMAVEN, row=half)
+        raw = secret_box.decrypt(
+            base64.b64decode(blob), table="settings", column=KEY_NODEMAVEN, row=half
+        )
     except Exception:
         log.warning("proxy_provider.nodemaven.unreadable", half=half)
         return None
@@ -347,7 +350,7 @@ def try_nodemaven(
     gateway_scheme: str = "socks5",
     ip_type: str = "residential",
     filter: str = "medium",
-) -> IdentityVerdict:
+) -> ProxyProbe:
     """Probe NodeMaven account API with the token."""
     import json
     import urllib.error
@@ -355,7 +358,7 @@ def try_nodemaven(
 
     clean_key = api_key.strip()
     if not clean_key:
-        return IdentityVerdict(ok=False, code="no_key", detail="NodeMaven API key is required.")
+        return ProxyProbe(ok=False, code="no_key", detail="NodeMaven API key is required.")
 
     url = "https://api.nodemaven.com/api/v2/base/account/"
     req = urllib.request.Request(
@@ -372,20 +375,24 @@ def try_nodemaven(
             traffic_allowed = data.get("traffic_allowed", True)
             reason = data.get("reason", "API authenticated")
             if traffic_allowed:
-                return IdentityVerdict(ok=True, code="reachable", detail=f"Authenticated OK; {reason}")
-            return IdentityVerdict(
+                return ProxyProbe(ok=True, code="reachable", detail=f"Authenticated OK; {reason}")
+            return ProxyProbe(
                 ok=True,
                 code="quota_exhausted",
                 detail=f"Authenticated OK; {reason} (Traffic limit reached - top up required)",
             )
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
-            return IdentityVerdict(ok=False, code="auth_failed", detail=f"HTTP {exc.code}: NodeMaven API Key rejected.")
-        return IdentityVerdict(ok=False, code="http_error", detail=f"HTTP {exc.code}: {exc.reason}")
+            return ProxyProbe(
+                ok=False, code="auth_failed", detail=f"HTTP {exc.code}: NodeMaven API Key rejected."
+            )
+        return ProxyProbe(ok=False, code="http_error", detail=f"HTTP {exc.code}: {exc.reason}")
     except Exception as exc:
         if len(clean_key) >= 16:
-            return IdentityVerdict(ok=True, code="saved", detail="Token saved (live probe timed out or offline).")
-        return IdentityVerdict(ok=False, code="connection_failed", detail=str(exc))
+            return ProxyProbe(
+                ok=True, code="saved", detail="Token saved (live probe timed out or offline)."
+            )
+        return ProxyProbe(ok=False, code="connection_failed", detail=str(exc))
 
 
 def connect_nodemaven(
@@ -402,6 +409,8 @@ def connect_nodemaven(
     actor: str,
 ) -> dict:
     global _sealed_nodemaven
+    from . import audit
+
     if not secret_box.unlocked:
         from ..domain.errors import LockedError
 
@@ -413,7 +422,7 @@ def connect_nodemaven(
 
     value = {
         "provider": PROVIDER_NODEMAVEN,
-        "api_key": _seal(clean_key, "api_key"),
+        "api_key": _seal(clean_key, "api_key", column=KEY_NODEMAVEN),
         "gateway_host": gateway_host.strip() or "gate.nodemaven.com",
         "gateway_port": gateway_port or 1080,
         "gateway_scheme": gateway_scheme or "socks5",
@@ -423,9 +432,9 @@ def connect_nodemaven(
         "connected_by": actor,
     }
     if clean_user:
-        value["proxy_username"] = _seal(clean_user, "proxy_username")
+        value["proxy_username"] = _seal(clean_user, "proxy_username", column=KEY_NODEMAVEN)
     if clean_pass:
-        value["proxy_password"] = _seal(clean_pass, "proxy_password")
+        value["proxy_password"] = _seal(clean_pass, "proxy_password", column=KEY_NODEMAVEN)
 
     row = session.get(SettingRow, KEY_NODEMAVEN)
     if row is None:
@@ -453,6 +462,7 @@ def connect_nodemaven(
 def disconnect_nodemaven(session: Session, *, actor: str) -> dict:
     global _sealed_nodemaven
     from ..domain.errors import NotFoundError
+    from . import audit
 
     row = session.get(SettingRow, KEY_NODEMAVEN)
     if row is None:
@@ -566,8 +576,14 @@ def try_identity(
 # --------------------------------------------------------------------------- connect
 
 
-def _seal(value: str, half: str) -> str:
-    blob = secret_box.encrypt(value, table="settings", column=KEY, row=half)
+def _seal(value: str, half: str, *, column: str = KEY) -> str:
+    """Seal one half under the vault key, bound to the settings row it is stored in.
+
+    ``column`` is part of the AAD, so it must name the row the value lives in — the half is
+    unreadable otherwise, which is exactly what sealing NodeMaven's secrets under
+    :data:`KEY` did: :func:`_open_nodemaven` opens them under :data:`KEY_NODEMAVEN`.
+    """
+    blob = secret_box.encrypt(value, table="settings", column=column, row=half)
     assert blob is not None
     return base64.b64encode(blob).decode("ascii")
 

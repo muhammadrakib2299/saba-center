@@ -202,7 +202,9 @@ def connect_nodemaven_provider(
     actor: str = Depends(require_operator),
 ) -> ProviderOut:
     """Connect and seal NodeMaven credentials in vault."""
-    return ProviderOut(**proxy_provider.connect_nodemaven(session, **payload.model_dump(), actor=actor))
+    return ProviderOut(
+        **proxy_provider.connect_nodemaven(session, **payload.model_dump(), actor=actor)
+    )
 
 
 @router.delete(

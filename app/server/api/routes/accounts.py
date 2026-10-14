@@ -137,6 +137,7 @@ def _proxy_health(session: Session) -> dict[int, str]:
 def _proxy_info(session: Session) -> dict[int, tuple[str, str, str]]:
     """One query, not one per row: (health, host, provider) for every proxy."""
     from ...services import proxies
+
     return {
         row.id: (row.health, row.host, proxies.provider_of(row.host))
         for row in session.scalars(select(Proxy))
@@ -236,9 +237,15 @@ def list_accounts(
             AccountSummary.from_account(
                 a,
                 stale_before=cutoff,
-                proxy_health=proxy_info[a.proxy_id][0] if a.proxy_id and a.proxy_id in proxy_info else None,
-                proxy_host=proxy_info[a.proxy_id][1] if a.proxy_id and a.proxy_id in proxy_info else None,
-                proxy_provider=proxy_info[a.proxy_id][2] if a.proxy_id and a.proxy_id in proxy_info else None,
+                proxy_health=proxy_info[a.proxy_id][0]
+                if a.proxy_id and a.proxy_id in proxy_info
+                else None,
+                proxy_host=proxy_info[a.proxy_id][1]
+                if a.proxy_id and a.proxy_id in proxy_info
+                else None,
+                proxy_provider=proxy_info[a.proxy_id][2]
+                if a.proxy_id and a.proxy_id in proxy_info
+                else None,
                 ready=ready_map[a.id][0],
                 blocker=ready_map[a.id][1],
                 hand_sale_offer_id=reserved.get(a.phone),
@@ -824,7 +831,7 @@ def set_exit(
             port=row.port,
             has_credentials=bool(row.username or row.password_enc),
             health=row.health,
-            provider=proxies.provider_of(row.host),
+            provider=proxy_service.provider_of(row.host),
         ),
         verify_task_id=task.id if task is not None else None,
         detail=(

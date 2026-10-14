@@ -599,6 +599,9 @@ async def send_conversation_message(
     reply_to: int | None = None,
 ) -> ChatMessage:
     """Send text, SMS, photo, video or document into a Telegram chat live through this account."""
+    from ..domain.phones import mask
+    from ..infra.models import AccountConversation
+
     with session_scope() as session:
         row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
         if row is None or not row.authorized:

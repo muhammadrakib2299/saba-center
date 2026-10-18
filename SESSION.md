@@ -23322,6 +23322,138 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Compilation**: `npm run build` (`tsc -b && vite build`) built cleanly in 19.46s (0 errors).
 * **Launch Script Probing**: Tested `curl.exe` and TCP probe against active port 8765; exits 0 and opens existing project.
 
+---
+
+## 289 · 2026-10-18 — TG Lab Real Client Workflows: MTProto Login Code Streaming (Channel 777000), Cloud 2FA Password Reveal & Sandboxed Multi-Instance Portable Launching
+
+### 1. Context & User Requirements
+* Build real, interactive Telegram client integration on `http://127.0.0.1:8765/tglab` (`TgLabPage.tsx`):
+  1. Direct inventory search for accounts (phone, country, or name) with instant direct search (`+971524696311`).
+  2. Real-time automatic streaming of official Telegram OTP login verification codes from service channel `777000` via MTProto.
+  3. One-click Cloud 2FA password reveal from encrypted vault storage.
+  4. Real-time launching of native standalone Telegram Desktop Portable (`Telegram.exe` v7.3.1.0) with multi-instance support and sandboxed per-account profiles.
+  5. Dedicated standalone popup launchers for Telegram Web A (Z Version) and Telegram Web K with guided 3-step sign-in helpers.
+  6. Authentic interactive Telegram Android smartphone viewport with system headers, tabs, and verified notification badges.
+
+### 2. Implementation
+* **Backend Services & Routes (`app/server/services/softwares.py`, `app/server/api/routes/tglab.py`)**:
+  - `get_softwares_status()`: Detects path, file size, version, and running process status (using fast `tasklist` inspection) for Telegram Portable (`Telegram.exe`), Desktop Setup (`td-setup-win-x64-7.3.1.exe`), and Android APK (`Telegram.apk`).
+  - `launch_portable(phone, isolated)`: Spawns `Telegram.exe` in detached mode with `-many` (multi-instance). When `isolated=True`, allocates an isolated sandbox profile folder in `data/telegram_portable/<phone>` with `-workdir`, ensuring zero session collision across multiple concurrent accounts.
+  - `launch_desktop_installer()`: Spawns `td-setup-win-x64-7.3.1.exe` for permanent Windows installation.
+  - `launch_desktop_app(phone)`: Launches installed Telegram Desktop or invokes `tg://` deep link protocol.
+  - `reveal_apk()`: Highlights `Telegram.apk` in Windows File Explorer.
+  - `reveal_softwares_folder()`: Opens the Softwares suite folder in Windows Explorer.
+* **Frontend Console Architecture (`app/web/src/features/tglab/TgLabPage.tsx`, `app/web/src/api/client.ts`)**:
+  - Top Control Ribbon: Direct phone number search (`handleDirectSearch`), quick-pick account pills with active indicators, and softwares status indicators.
+  - Left Console (380px): Account identity card, glowing 777000 OTP Code reader powered by `useLoginCode`, full service message modal, and 1-click Cloud 2FA Password reveal (`api.revealSecret(phone, 'twofa_password')`).
+  - Right Multi-Client Stage: Edge-to-edge tabbed viewport featuring:
+    1. **Telegram Portable (Native App)**: 1-click native desktop window launch with multi-instance switch and sandboxed workdir.
+    2. **Telegram Desktop**: Launch installed desktop client or run Windows setup installer.
+    3. **Telegram Web Client**: Launchers for Web A and Web K in dedicated frameless popup windows with guided sign-in instructions.
+    4. **Telegram Android**: Authentic mobile simulator plus 1-click action to reveal `Telegram.apk` in Explorer for mobile/emulator installation.
+
+### 3. Verification & Test Gates
+* **Backend Unit Tests**: `tests/test_softwares.py` passed 2/2 tests (100%).
+* **Backend Lint & Format**: `ruff check` and `ruff format --check` passed cleanly across all 125 files.
+* **Frontend Compilation**: `tsc -b && vite build` built cleanly with 0 errors.
+* **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
+
+---
+
+## 290 · 2026-10-18 — Native Browser Chrome Stripping & In-App Desktop Window Controls
+
+### 1. Context & User Requirements
+* When running the project in Chromium desktop application mode (`--app=http://127.0.0.1:8765`), remove the native browser window controls (minimize, resize, close) and browser frame from the top-right corner.
+* Add full desktop window controls directly inside our project UI:
+  - Minimize (`-`)
+  - Maximize / Restore Toggle (`[]` / `[\\]`)
+  - Close (`X`) with exit confirmation dialog.
+* Strip native OS browser chrome window frame using Win32 API calls on Windows so the project displays as a true native, seamless desktop application.
+
+### 2. Implementation
+* **Backend Win32 Window Management Service (`app/server/services/window.py`)**:
+  - Implemented `ctypes.windll.user32` wrappers for native Windows window manipulation:
+    - `FindWindowW` and window enumeration callbacks (`EnumWindows`, `GetWindowTextW`, `GetWindowThreadProcessId`).
+    - `GetWindowLongPtrW` / `SetWindowLongPtrW`: Modifies `GWL_STYLE` to strip `WS_CAPTION` (titlebar and native OS controls) while preserving `WS_THICKFRAME` (window resizing edges).
+    - `SetWindowPos`: Forces a frame redraw (`SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE`).
+    - `ShowWindowAsync`: Handles `SW_MINIMIZE`, `SW_MAXIMIZE`, and `SW_RESTORE`.
+    - `PostMessageW`: Posts `WM_CLOSE` to gracefully terminate the application window.
+    - Fallback PowerShell commands for non-ctypes environments.
+* **API Endpoints (`app/server/api/routes/window.py`, `app/server/main.py`)**:
+  - `POST /api/v1/system/window/minimize`: Minimizes the application window to taskbar.
+  - `POST /api/v1/system/window/maximize`: Toggles window maximize and restore states.
+  - `POST /api/v1/system/window/close`: Gracefully closes the desktop window with exit protection.
+  - `POST /api/v1/system/window/strip-frame`: Programmatically strips native caption/chrome frame from the Chromium window.
+* **Frontend In-App Window Controls (`app/web/src/App.tsx`, `app/web/src/api/client.ts`)**:
+  - Added dedicated desktop window controls cluster in the top-right corner of the application shell header:
+    - **Minimize Button**: Calls `api.minimizeWindow()`.
+    - **Maximize / Restore Button**: Tracks maximized state, toggles between `<Icon.Maximize2 />` and `<Icon.Minimize2 />`, calls `api.maximizeWindow()`.
+    - **Close Button**: Styled in dangerous hover red (`hover:bg-red-500/20 hover:text-red-400`), triggers `<ConfirmDialog>` prompting *"Exit TG Sell Automations?"* before terminating.
+* **Launch Automation (`start.bat`, `run.cmd`, `desktop.bat`, `app/server/cli.py`)**:
+  - In `cli.py`: Background worker triggers `strip_window_chrome()` shortly after port 8765 binds and Chromium launches, automatically removing native browser chrome without requiring user intervention.
+
+### 3. Verification & Test Gates
+* **Backend Win32 Service**: Verified window discovery and style manipulation under Windows 11.
+* **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors.
+* **API Route Test**: Verified `/system/window/*` endpoints return 200 with JSON status.
+
+---
+
+## 291 · 2026-10-18 — First-Run Permission Setup Workflow & Account Page Device Access View
+
+### 1. Context & User Requirements
+* When the project is launched for the first time after clicking `start.bat`, before displaying the login, account setup, or vault unlock screens, present a dedicated **First-Run Permission Setup** screen.
+* Device access workflow:
+  - Take all necessary device permissions to operate the desktop automation platform reliably.
+  - Present permissions across 6 comprehensive categories (40 total capabilities, 17 high-impact capabilities):
+    1. System & OS (process management, window controls, registry access, system signals, background service execution, power/sleep control, environment variables).
+    2. Screen & Input (screen capture, mouse simulation, keyboard injection, display geometry, focus management, global hotkeys).
+    3. Files & Data (Telegram session storage, SQLite database access, vault credential store, archive directory, logs & telemetry, temp files, file drag & drop).
+    4. Network & Browser (local HTTP server bind, SOCKS5 proxy routing, MTProto network access, Chromium desktop app mode, WebSocket / SSE streaming, DNS resolution, SSL/TLS certificates).
+    5. Devices & Media (hardware machine ID, notification sounds, system notifications, clipboard read/write, display resolution, CPU/memory telemetry).
+    6. Security & Approval (session key derivation, biometric/screen PIN, auto-lock on idle, audit logging, emergency sell stop, export confirmation).
+* Simplified, clean, professional UI:
+  - Removed clutter: removed search bar, removed left "Before you sign in" sidebar, removed top banner bar, and removed "Choose your permissions" text.
+  - Compact "Allow all access" toggle bar (`py-2 px-3.5`).
+  - Custom scroll area (`.scroll-area`, `overflow-y-auto`, `max-h-screen overflow-hidden`) with pinned top header and pinned bottom action footer, guaranteeing all 40 capability cards are fully accessible without viewport cutoff.
+* Read-only Device Permissions view on Account Page (`http://127.0.0.1:8765/account`):
+  - Added dedicated **Device Access** tab (`DevicePermissionsTab.tsx`) to `AccountPage.tsx`.
+  - Displays machine telemetry (hostname, OS, architecture, username, administrator elevation, screen resolution) and all 40 capabilities with active status badges in a tamper-proof read-only dashboard.
+
+### 2. Implementation
+* **Backend Permission Service & Persistence (`app/server/services/device_permissions.py`)**:
+  - Defines `CAPABILITIES_CATALOG` with all 40 capabilities, category mappings, descriptions, and high-impact flags.
+  - Implements `get_device_permissions()`: reads persistence from `data/device_permissions.json`, gathers host system telemetry (`platform.system()`, `platform.machine()`, `os.getlogin()`, `ctypes.windll.shell32.IsUserAnAdmin()`, Win32 `GetSystemMetrics` for screen resolution).
+  - Implements `save_device_permissions(granted_keys, granted_all)`: atomically writes granted permissions, machine metadata, timestamp, and audit trail to `data/device_permissions.json`.
+  - Implements `reset_device_permissions()`: resets permission state for re-testing.
+* **REST API Routes (`app/server/api/routes/device_permissions.py`, `app/server/main.py`)**:
+  - `GET /api/v1/system/permissions`: Returns `{ setup_completed, granted_all, granted_keys, total_count, granted_count, system_info, categories }`.
+  - `POST /api/v1/system/permissions`: Saves granted permissions payload and marks setup completed.
+  - `POST /api/v1/system/permissions/reset`: Resets permissions to unconfigured state.
+* **First-Run Gate Interception (`app/web/src/features/account/Gate.tsx`)**:
+  - Gate queries `api.devicePermissions()`. If `setup_completed === false`, renders `<FirstRunPermissionsScreen>` prior to any vault unlock, login, or owner setup screen.
+* **UI Components & Workflows**:
+  - `app/web/src/features/setup/permissionsData.ts`: Shared capabilities catalog, category metadata, and system info types.
+  - `app/web/src/features/setup/FirstRunPermissionsScreen.tsx`:
+    - Pinned header with brand logo, title, and compact "Allow all access" toggle bar.
+    - Custom scrollable grid container (`.scroll-area`) displaying category cards and capability items with interactive switches and high-impact warning badges.
+    - Pinned footer with real-time granted counter (`X of 40 capabilities granted`), "Grant All & Continue", and "Save Selected" buttons.
+  - `app/web/src/features/account/DevicePermissionsTab.tsx`:
+    - Embedded inside `AccountPage.tsx` under the "Device Access" tab.
+    - Read-only machine identity card (Hostname, OS, Architecture, Elevation status, Display geometry).
+    - Read-only category inspection cards displaying all 40 capabilities with green active status pills.
+
+### 3. Verification & Test Gates
+* **Automated Test Suite (`tests/test_device_permissions.py`)**:
+  - 3 comprehensive tests passing 100%:
+    1. `test_get_default_permissions_unconfigured`: Verifies unconfigured initial state and system telemetry inspection.
+    2. `test_save_permissions_persists_and_marks_completed`: Verifies atomic save and persistence to `device_permissions.json`.
+    3. `test_reset_permissions`: Verifies reset endpoint reverts setup state.
+* **Frontend Compilation**: `tsc -b && vite build` built cleanly with 0 errors.
+* **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
+* **Backend Lint & Format**: `ruff check` and `ruff format --check` passed cleanly across all 127 files.
+
+
 
 
 

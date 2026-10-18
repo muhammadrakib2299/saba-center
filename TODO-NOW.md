@@ -9,6 +9,52 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-18 — First-Run Permission Setup Workflow & Account Page Device Access View
+
+`[x]` **First-Run Device Permission Setup Workflow (`/setup/permissions`)**:
+   - Intercepted by `Gate.tsx`: triggers immediately upon opening the app on a fresh installation before login, owner setup, or vault unlock screens if permissions have not yet been granted.
+   - Comprehensive device capabilities catalog: 40 capabilities across 6 operational domains (System & OS, Screen & Input, Files & Data, Network & Browser, Devices & Media, Security & Approval) with 17 high-impact capabilities highlighted.
+   - Persistent backend service `app/server/services/device_permissions.py` storing granted permissions and machine hardware metadata to `data/device_permissions.json`.
+   - REST endpoints: `GET /api/v1/system/permissions`, `POST /api/v1/system/permissions`, `POST /api/v1/system/permissions/reset`.
+   - Simplified, professional UI: removed search bar, removed sidebar text and "Before you sign in" card, removed top banner bar, and removed "Choose your permissions" text.
+   - Custom scroll area (`.scroll-area`, `overflow-y-auto`, `max-h-screen overflow-hidden`) with pinned top header and pinned bottom action footer, ensuring content is never clipped regardless of monitor resolution.
+   - Compact "Allow all access" toggle bar (`py-2 px-3.5`).
+   - Unit tests in `tests/test_device_permissions.py` passing 3/3 (100%).
+
+`[x]` **Read-Only Device Access on Account Page (`/account?tab=device-permissions`)**:
+   - Added `DevicePermissionsTab.tsx` embedded in `AccountPage.tsx`.
+   - Displays real machine telemetry (Hostname, OS, Architecture, Elevation status, Display geometry) and all 40 capabilities with active status badges in a tamper-proof read-only dashboard.
+
+---
+
+## 2026-10-18 — Native Browser Chrome Stripping & In-App Desktop Window Controls
+
+`[x]` **Native Browser Chrome Stripping (Chromium App Mode)**:
+   - Stripped external browser titlebar, address bar, and browser window controls (minimize, resize, close) when running in Chromium desktop app mode (`--app=http://127.0.0.1:8765`).
+   - Native Windows Win32 API window control service in `app/server/services/window.py` via `ctypes.windll.user32` (`FindWindow`, `SetWindowLongPtrW`, `GWL_STYLE`, `WS_CAPTION`, `WS_THICKFRAME`, `SW_MINIMIZE`, `SW_MAXIMIZE`, `SW_RESTORE`, `WM_CLOSE`, `SetWindowPos`).
+   - Automated startup execution in `start.bat`, `run.cmd`, `desktop.bat`, and `cli.py` triggering background frame stripping (`strip_window_chrome`).
+
+`[x]` **In-App Desktop Window Controls (`App.tsx`)**:
+   - Minimize (`-`): Calls `api.minimizeWindow()`.
+   - Maximize / Restore Toggle (`[]` / `[\\]`): Toggles window state and updates icon via `api.maximizeWindow()`.
+   - Close (`X`): Calls `api.closeWindow()` with exit confirmation dialog preventing accidental workspace termination.
+
+---
+
+## 2026-10-18 — TG Lab Real Client Workflows: MTProto Login Code Streaming & Portable Launching
+
+`[x]` **Real-Time MTProto Login Code Streaming & 2FA Password Reveal**:
+   - Automatic streaming of official Telegram OTP login verification codes from service channel `777000` via MTProto.
+   - Digital code display with 1-click copy, countdown timer, and full Telegram service message modal inspector.
+   - Instant Cloud 2FA Password reveal button via `api.revealSecret(phone, 'twofa_password')`.
+
+`[x]` **Isolated Multi-Instance Portable Launching**:
+   - Real-time launch of native standalone Telegram Desktop Portable (`Telegram.exe` v7.3.1.0) with `-many` and sandboxed per-account profile (`-workdir data/telegram_portable/{phone}`).
+   - Official Web Client popup launchers for Web A (Z Version) and Web K in dedicated frameless popup windows with guided sign-in helpers.
+   - Authentic interactive Telegram Android smartphone viewport with system headers, tabs, and verified notification badges.
+
+---
+
 ## 2026-10-18 — TG Lab Desktop Workbench: Edge-to-Edge Layout, Margin Elimination & Direct Phone Search
 
 `[x]` **Topbar Cleanup & Margin/Padding Elimination (`/tglab`)**:

@@ -318,12 +318,14 @@ Twelve screens behind one rail (plus the account detail page they open into): **
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
-**Imports**, **Activity log**, **Connects** (two tabs: **Telegram Accounts**, the accounts you
+**Imports**, **Activity log**, **TG Lab** (real MTProto client workbench: live OTP streaming via channel 777000, 2FA cloud password reveal, native Telegram Portable multi-instance sandboxing, Web A/K launchers, and Android simulator), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
 imported account's exit is built from, connected and tested there like a Telegram account, and
 every exit in service) and **Settings** — plus **My account** (you: profile, password,
-two-factor, login activity), opened from your own icon at the foot of the rail. `Help` in the topbar starts
+two-factor, login activity, and read-only **Device Access** permissions), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
+
+On the very first launch, a dedicated **First-Run Permission Setup** screen intercepts before any login or vault unlock, validating and persisting 40 hardware and OS permissions across 6 categories. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live
 stock, not a count of things wanting attention; what wants attention is in the bell, which is
@@ -546,7 +548,8 @@ Making the repository public would enable real branch protection, and **must not
 
 * **`start.bat`**: Starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, and opens **both** the standard web browser and a dedicated, frameless **Chromium Desktop Application window** (`--app=http://127.0.0.1:8765`). If the project is **already running**, running `start.bat` immediately detects the active instance, restores and opens the existing application window, and exits cleanly with zero errors or duplicate processes.
 * **`desktop.bat`**: Directly launches the Chromium Desktop Application window. If the server is not yet running, it delegates to `start.bat`.
-* **Close Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the top-right header, a confirmation modal prompts the user before exit, preventing accidental closure while background workers and Telegram sessions are active.
+* **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`).
+* **In-App Desktop Controls & Close Protection**: In-app Minimize (`-`), Maximize/Restore toggle (`[]`/`[\\]`), and Close (`X`) controls are integrated in the top-right application header. Clicking close triggers a confirmation dialog preventing accidental workspace termination while background workers or Telegram sessions are active.
 
 
 ## The one rule

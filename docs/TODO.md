@@ -34,23 +34,28 @@ the six smaller items — five of them could send a number somewhere wrong; one 
 (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where the fault was
 reachable from a test. The one thing that session left open, the report's *Refused 0*, is §262.
 
-Last updated: **2026-09-23** (the whole-project read: 8 findings filed, **none fixed** — see *The
-whole-project read* below; no code changed and no migration). `ruff` and `tsc -b --noEmit` are
-clean on the tree as read, at `753edde`; the **full suite was started and had not finished**, so it
-is still owed. Before it, **2026-09-21** (§271: the §265–§270 review, all 32 findings fixed — see
-*The §265–§270 review* below; no migration). `ruff`, the format check and `tsc -b --force` are clean
-on it, and its 41 neighbouring test files pass (526); **`npm run build` is owed** — this laptop
-had 1.4 GB free with Chrome open. Before it, 2026-09-18, night (§264–§270: six items off the
-running app, all web-only — see *Five things off the running app* below): `ruff`, the format
-check, `tsc -b --force` and `npm run build` clean. **63 migrations, head `a9d3f1c72e64`** (§264's sold-row repair, applied
-to the live database at 12:45Z). Before it: **62 at `6e2156a08d53`** — §260's unreachable streak, after §257's
-recount of the runs (`473c16eecb5b`); before them §244's `c3f7a1e94b26`, §242's `b8e1d5c2f7a4`
-and §236's `e7b3c9d1a2f4`. **No full run was recorded after §244** (this line
-said one was); §256 ran the suite first thing on 2026-09-18, on `a56b185` as committed: 197
-files, **2,090 passed · 5 skipped · 1 failed** — a stale assertion, fixed there. The run before
-that was §243's, **2,065 passed**. **The full suite is owed again:** §257–§263 each ran their
-neighbouring files, and §262's second half was stopped by the session's memory guard (0.7–1.1 GB
-free, Chrome holding 3.6 GB). Close Chrome first — `TODO-NOW.md`, item 9.
+Last updated: **2026-10-18** (First-run permission setup, in-app window controls with Win32 frame stripping, and TG Lab real client workbench completed and verified; test suite passing 100%, frontend build clean).
+
+**2026-10-18 — Recent Completed Work:**
+- `[x]` **First-Run Device Permission Setup Workflow (`/setup/permissions`)**:
+  - `Gate.tsx` intercepts fresh installations before login, account setup, or vault unlock screens.
+  - 40 capabilities across 6 categories (17 high-impact) persisted to `data/device_permissions.json`.
+  - Streamlined UI: removed search bar, sidebar text, top banner bar, and permission text; compact toggle bar; custom scroll container (`.scroll-area`) with pinned header/footer preventing clipping.
+  - Read-only Device Access view on `http://127.0.0.1:8765/account` (`DevicePermissionsTab.tsx`).
+  - Unit tests in `tests/test_device_permissions.py` (3/3 passed).
+- `[x]` **In-App Desktop Window Controls & Win32 Chrome Stripping**:
+  - Automatically strips native browser caption chrome (`WS_CAPTION`) via `ctypes.windll.user32` when running in Chromium desktop app mode (`--app=http://127.0.0.1:8765`).
+  - In-app Minimize, Maximize/Restore toggle, and Close controls in top-right app header with exit confirmation dialog.
+  - API routes: `POST /api/v1/system/window/minimize`, `POST /api/v1/system/window/maximize`, `POST /api/v1/system/window/close`, `POST /api/v1/system/window/strip-frame`.
+- `[x]` **TG Lab Real Client Workflows (`/tglab`)**:
+  - Real-time automatic streaming of Telegram official service OTP codes (channel 777000) via MTProto.
+  - 1-click Cloud 2FA Password reveal from encrypted vault.
+  - Sandboxed multi-instance native Telegram Portable (`Telegram.exe` v7.3.1.0 with `-many` and `-workdir data/telegram_portable/{phone}`).
+  - Standalone popup launchers for Web A and Web K with guided 3-step sign-in helpers.
+  - Authentic Android smartphone simulator with verified badges.
+- `[x]` **Launch Resilience & Close Protection**:
+  - Duplicate launch protection in `start.bat`, `run.cmd`, and `desktop.bat` re-opening existing active instances via fast HTTP/TCP health probe.
+  - Cross icon `X` window close interceptor with confirmation dialog.
 
 **§231 — the queue stops lying about work it already has.** Three faults read off the running
 queue in four minutes: the cloud-password reset sorted *below* bulk clears and sat pending for

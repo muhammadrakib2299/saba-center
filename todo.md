@@ -567,3 +567,53 @@ Asked: If the project is running and user clicks start.bat again, open the exist
   - Window-level `beforeunload` listener in `Shell` (`App.tsx`) intercepts browser/OS window top-right cross icon click, prompting confirmation to avoid accidental disruption to running sessions.
   - Electron wrapper (`desktop/main.cjs`): added `mainWindow.on('close')` confirmation modal and `second-instance` focus restore.
 - `[x]` **Documentation updated**: `README.md`, `TODO-NOW.md`, `docs/OPERATIONS.md`, `SESSION.md`, `todo.md`.
+
+---
+
+# todo — In-App Desktop Window Controls & Browser Chrome Stripping, 2026-10-18
+
+Asked: In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), remove the native browser window controls and browser frame from the top right corner. Put full desktop window controls inside the project UI (minimize, maximize/restore, close).
+
+## 21. Desktop window controls & Win32 frame stripping
+
+- `[x]` **Win32 Window Frame Stripping (`app/server/services/window.py`)**:
+  - Implemented `ctypes.windll.user32` calls: `FindWindowW`, `GetWindowLongPtrW`, `SetWindowLongPtrW`, `GWL_STYLE`, `WS_CAPTION`, `WS_THICKFRAME`, `SetWindowPos`, `ShowWindowAsync`, `PostMessageW`.
+  - Strips `WS_CAPTION` so the native titlebar and window buttons vanish while keeping `WS_THICKFRAME` for native window resizing.
+  - Background launcher in `cli.py` triggers `strip_window_chrome()` automatically on startup.
+- `[x]` **Backend REST Window Control Routes (`app/server/api/routes/window.py`)**:
+  - `POST /api/v1/system/window/minimize`: Minimizes window to taskbar.
+  - `POST /api/v1/system/window/maximize`: Toggles maximized and restored geometry.
+  - `POST /api/v1/system/window/close`: Closes application window gracefully.
+  - `POST /api/v1/system/window/strip-frame`: Forces chrome frame removal.
+- `[x]` **Frontend In-App Controls (`App.tsx`, `client.ts`)**:
+  - Dedicated desktop window control buttons in top-right header:
+    - Minimize button (`<Icon.Minus />`) calling `api.minimizeWindow()`.
+    - Maximize/Restore button toggling `<Icon.Maximize2 />` and `<Icon.Minimize2 />` calling `api.maximizeWindow()`.
+    - Close button (`<Icon.X />`) styled in red hover with exit confirmation dialog.
+
+---
+
+# todo — First-Run Permission Setup Workflow & Account Page Device Access View, 2026-10-18
+
+Asked: When project is running after click start.bat for the first time before opening the login UI, add a new First-Run Permission Setup page to take all necessary device access with clean widget-type layout; on http://127.0.0.1:8765/account show all access user has given in read-only mode; remove search bar, left sidebar text, top banner bar, and permission text; add custom scroll area so content is never cut off; make toggle bar compact.
+
+## 22. First-run permission setup & account device access view
+
+- `[x]` **Backend Permission Service & Persistence (`app/server/services/device_permissions.py`)**:
+  - Complete device capabilities catalog: 40 capabilities across 6 operational domains (System & OS, Screen & Input, Files & Data, Network & Browser, Devices & Media, Security & Approval) with 17 high-impact capabilities highlighted.
+  - Telemetry probing: Hostname, platform, architecture, username, administrator elevation, screen resolution.
+  - Atomic persistence to `data/device_permissions.json` with audit logging.
+  - Routes: `GET /api/v1/system/permissions`, `POST /api/v1/system/permissions`, `POST /api/v1/system/permissions/reset`.
+- `[x]` **First-Run Interception & Streamlined UI (`Gate.tsx`, `FirstRunPermissionsScreen.tsx`)**:
+  - `Gate.tsx` intercepts initial run if `setup_completed === false`, rendering `<FirstRunPermissionsScreen>` prior to login or vault screens.
+  - Stripped clutter: removed search bar, removed sidebar text and "Before you sign in" card, removed top banner bar, removed "Choose your permissions" text.
+  - Compact "Allow all access" toggle bar (`py-2 px-3.5`).
+  - Custom scroll container (`.scroll-area`, `overflow-y-auto`, `max-h-screen overflow-hidden`) with pinned header and pinned action footer, guaranteeing zero clipping across screen resolutions.
+- `[x]` **Read-Only Device Access on Account Page (`AccountPage.tsx`, `DevicePermissionsTab.tsx`)**:
+  - Added "Device Access" tab (`/account?tab=device-permissions`).
+  - Displays hardware telemetry (Machine, OS, Architecture, Elevation, Display) and all 40 capabilities with active status badges in a tamper-proof read-only dashboard.
+- `[x]` **Tests & Verification**:
+  - Unit tests in `tests/test_device_permissions.py` passed 3/3 (100%).
+  - `tsc -b && vite build` built cleanly in `app/web/` with zero errors.
+  - `ruff check` and `ruff format --check` clean across all 127 files.
+

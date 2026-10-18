@@ -90,7 +90,7 @@ export function PageHeader({
   tools,
   tourId,
 }: {
-  title: string;
+  title?: ReactNode;
   /** Only the connected-account page uses this now, for a breadcrumb. It is deliberately not
    *  a place for a summary line: eight of those read as second titles and were removed on
    *  2026-09-02 (§1.4). */
@@ -120,9 +120,13 @@ export function PageHeader({
               <Icon.Menu size={18} {...ICON} />
             </button>
           )}
-          <h1 className="shrink-0 text-sm sm:text-base font-semibold tracking-[-0.01em] text-ink">
-            {title}
-          </h1>
+          {typeof title === "string" ? (
+            <h1 className="shrink-0 text-sm sm:text-base font-semibold tracking-[-0.01em] text-ink">
+              {title}
+            </h1>
+          ) : (
+            title
+          )}
           {subtitle && (
             <div className="min-w-0">
               <p className="truncate text-xs sm:text-base leading-tight text-muted">{subtitle}</p>

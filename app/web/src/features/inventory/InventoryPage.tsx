@@ -20,7 +20,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, type AccountQuery, type AccountSummary, type BulkActionKind } from "../../api/client";
-import { MiniStack } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -53,6 +52,7 @@ import {
   PhoneCell,
   Pill,
   RelativeTime,
+  SearchInput,
   cx,
   money,
   plural,
@@ -615,23 +615,6 @@ export function InventoryPage() {
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
 
-  /** Every unreachable account, whatever page it is on. The per-row and bulk-selection
-   *  actions still cover any account the operator picks; this one exists because the header
-   *  button's whole job is "all of them", and it used to mean "all of them on this page". */
-  const freshExitAll = useMutation({
-    mutationFn: () =>
-      runIfInventoryActionable(inventorySnapshot, () => api.reproxyUnreachable()),
-    onSuccess: (result) => {
-      refreshInventory({ worker: true });
-      toast.success(
-        `${result.queued} account${result.queued === 1 ? "" : "s"} queued for a fresh exit`,
-        result.queued < result.unreachable
-          ? `${result.unreachable - result.queued} were already waiting for one.`
-          : "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own.",
-      );
-    },
-    onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
-  });
 
   /* Finish a sale whose sign-out did not happen.
    *
@@ -722,12 +705,23 @@ export function InventoryPage() {
     setParams(next, { replace: true });
   };
 
+  const [typedQuery, setTypedQuery] = useState(params.get("q") ?? "");
+  const searchTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    setTypedQuery(params.get("q") ?? "");
+  }, [params]);
+  useEffect(() => () => window.clearTimeout(searchTimer.current), []);
+  const onTypeQuery = (next: string) => {
+    setTypedQuery(next);
+    window.clearTimeout(searchTimer.current);
+    if (!next) {
+      patch("q", null);
+      return;
+    }
+    searchTimer.current = window.setTimeout(() => patch("q", next), 250);
+  };
+
   const rows = accounts.data?.items ?? [];
-  // Every account whose last dial never reached Telegram — the ones a fresh exit is for.
-  // Counted over the whole inventory rather than the rows in view: the header button now acts
-  // on all of them, and a button whose count and whose action describe different sets is worse
-  // than no button. (`stats` and `accounts` share a poll, so the two never disagree by long.)
-  const unreachable = stats.data?.unreachable;
   const total = accounts.data?.total;
   const pages = total === undefined ? null : Math.max(1, Math.ceil(total / pageSize));
 
@@ -2248,85 +2242,44 @@ export function InventoryPage() {
   return (
     <Page>
       <PageHeader
-        title="Inventory"
+        title={<h1 className="sr-only">Inventory</h1>}
         tourId="inventory-header"
         lead={
-          /* The way into the board, and the reason it is *here* rather than among the actions
-             on the right: it is not something you do to this page, it is the state of another
-             one. It appears only while something is selling, so the bar is quiet on the many
-             days nothing is — and the count is on the button because "are they all still
-             going?" is answered by a number, not by opening anything.
-             Between "Start selling" and a run existing there is a gap (the API enqueues a
-             task; the worker creates the run when it claims it), so this cannot be the only
-             sign that a click worked — the banner below still covers that wait. */
-          running.length > 0 ? (
-            <Tooltip tip="Watch every selling workflow that is running right now, side by side">
-              <button
-                type="button"
-                onClick={() => navigate("/runs")}
-                className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-sm font-medium text-accent hover:brightness-105"
-              >
-                <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
-                Live runs
-                <span className="tabular-nums">{running.length}</span>
-              </button>
-            </Tooltip>
-          ) : null
-        }
-        actions={
-          <>
-            {/* Every state, so the bar is the whole inventory rather than most of it —
-                `offered` was missing, and `locked_2fa` was drawn as `held`, which is a
-                different decision by a different person. A bar that does not add up to the
-                total is worse than no bar. */}
-            {stats.data && (
-              <Tooltip tip="Every account by state">
-                <div className="mr-1 hidden w-[140px] xl:block">
-                  <MiniStack
-                    parts={[
-                      { label: "sellable", value: mix.sellable ?? 0, color: "var(--c-good)" },
-                      { label: "unverified", value: mix.unverified ?? 0, color: "var(--c-neutral)" },
-                      { label: "2FA", value: mix.locked_2fa ?? 0, color: "var(--c-accent)" },
-                      { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
-                      { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
-                      { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
-                      { label: "set aside", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
-                    ]}
-                  />
-                </div>
+          <div className="flex items-center gap-2">
+            <SearchInput
+              value={typedQuery}
+              onChange={onTypeQuery}
+              placeholder="Search number, name or username…"
+              className="w-[240px] sm:w-[320px]"
+              shortcut="/"
+            />
+            {running.length > 0 && (
+              <Tooltip tip="Watch every selling workflow that is running right now, side by side">
+                <button
+                  type="button"
+                  onClick={() => navigate("/runs")}
+                  className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-sm font-medium text-accent hover:brightness-105"
+                >
+                  <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
+                  Live runs
+                  <span className="tabular-nums">{running.length}</span>
+                </button>
               </Tooltip>
             )}
-            {/* Its place is kept while the counts load, so the buttons beside it stay put. */}
-            {!stats.data && (
-              <div aria-hidden className="mr-1 hidden w-[140px] xl:block">
-                <div className="h-[6px] w-full rounded-full shimmer" />
-              </div>
-            )}
-            {unreachable !== undefined && unreachable > 0 && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => freshExitAll.mutate()}
-                loading={freshExitAll.isPending}
-                disabled={!inventorySnapshot.canBulkAct}
-                title="Give every unreachable account a fresh exit IP in its own country, then re-verify. A working one becomes sellable on its own. Acts on all of them, not just this page."
-              >
-                <Icon.Refresh size={12} {...ICON} />
-                Fresh exit · {unreachable}
-              </Button>
-            )}
-            <IconButton
-              label="Refresh"
-              onClick={refreshSnapshot}
-              disabled={accounts.isFetching && stats.isFetching}
-            >
-              <Icon.Refresh
-                size={14}
-                {...ICON}
-                className={accounts.isFetching || stats.isFetching ? "animate-spin" : undefined}
-              />
-            </IconButton>
-          </>
+          </div>
+        }
+        actions={
+          <IconButton
+            label="Refresh"
+            onClick={refreshSnapshot}
+            disabled={accounts.isFetching && stats.isFetching}
+          >
+            <Icon.Refresh
+              size={14}
+              {...ICON}
+              className={accounts.isFetching || stats.isFetching ? "animate-spin" : undefined}
+            />
+          </IconButton>
         }
       />
 
@@ -2504,15 +2457,7 @@ export function InventoryPage() {
               search.delete("page");
               setParams(search, { replace: true });
             }}
-            search={params.get("q") ?? ""}
-            onSearchChange={(value) => patch("q", value || null)}
-            /* The name is named here because the search now looks at it (§214). It read
-               *Number or username* while the server read those two fields and not the name —
-               the one the row stopped showing in §185, and the one most of this stock
-               actually has. A placeholder naming a field the query ignores is a search box
-               that reads as broken; one that omits a field the query does search is a search
-               nobody tries. */
-            searchPlaceholder="Number, name or username"
+            searchable={false}
             /* A count that matches what clicking it shows.
 
                Two of these used to lie. "Held" counted `held + locked_2fa` but filtered on

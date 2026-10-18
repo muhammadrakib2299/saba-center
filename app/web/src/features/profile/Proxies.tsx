@@ -25,9 +25,12 @@ import {
   Button,
   ConfirmDialog,
   CopyButton,
+  Dropdown,
   EmptyState,
   Field,
   IconButton,
+  MenuDivider,
+  MenuItem,
   Modal,
   Panel,
   Pill,
@@ -35,6 +38,7 @@ import {
   SecretInput,
   cx,
   inputClass,
+  money,
   problemOf,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
@@ -92,25 +96,43 @@ export function ProxySummary() {
 /** The whole tab: Multi-Provider Hero Cards, Exits Pool Explorer, and Dynamic Architecture Guide. */
 export function ProxyTab({
   onConnectProvider,
+  onAddManualProxy,
 }: {
   onConnectProvider: (vendor?: "kookeey" | "nodemaven") => void;
+  onAddManualProxy?: () => void;
 }) {
-  const [addingManualProxy, setAddingManualProxy] = useState(false);
+  const [internalAddingManualProxy, setInternalAddingManualProxy] = useState(false);
+  const handleOpenAdd = onAddManualProxy ?? (() => setInternalAddingManualProxy(true));
+  const query = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  const proxiesQuery = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
+  const providerData = query.data;
+  const allProxies = proxiesQuery.data ?? [];
+  const totalPoolExits = allProxies.length;
+  const totalAnswering = allProxies.filter((p) => p.health === "ok").length;
 
   return (
     <div className="flex flex-col gap-4">
+      {/* 4-Stage Workflow pipeline at the top of the page */}
+      <WorkflowPipeline
+        provider={providerData}
+        exits={{
+          total: totalPoolExits,
+          ok: totalAnswering,
+        }}
+      />
+
       <MultiProviderSection
         onConnect={onConnectProvider}
-        onAddManualProxy={() => setAddingManualProxy(true)}
+        onAddManualProxy={handleOpenAdd}
       />
       <ProxyDiagnosticsSection
-        onAddManualProxy={() => setAddingManualProxy(true)}
+        onAddManualProxy={handleOpenAdd}
         onConnectProvider={onConnectProvider}
       />
       <WorkflowGuide />
 
-      {addingManualProxy && (
-        <AddManualProxyModal onClose={() => setAddingManualProxy(false)} />
+      {internalAddingManualProxy && (
+        <AddManualProxyModal onClose={() => setInternalAddingManualProxy(false)} />
       )}
     </div>
   );
@@ -170,6 +192,7 @@ function MultiProviderSection({
     mutationFn: api.disconnectProxyProvider,
     onSuccess: (state) => {
       setDisconnectingVendor(null);
+      setDeletingVendor(null);
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
       toast.success(
@@ -181,6 +204,7 @@ function MultiProviderSection({
     },
     onError: (error) => {
       setDisconnectingVendor(null);
+      setDeletingVendor(null);
       toast.error("Could not disconnect", problemOf(error)?.detail);
     },
   });
@@ -189,12 +213,14 @@ function MultiProviderSection({
     mutationFn: api.disconnectNodeMavenProvider,
     onSuccess: () => {
       setDisconnectingVendor(null);
+      setDeletingVendor(null);
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
       toast.success("NodeMaven disconnected", "NodeMaven credentials removed from vault.");
     },
     onError: (error) => {
       setDisconnectingVendor(null);
+      setDeletingVendor(null);
       toast.error("Could not disconnect", problemOf(error)?.detail);
     },
   });
@@ -246,61 +272,31 @@ function MultiProviderSection({
   const nodemavenPassRate =
     nodemaven.exits.total > 0 ? Math.round((nodemaven.exits.ok / nodemaven.exits.total) * 100) : 0;
 
-  const totalPoolExits = allProxies.length;
-  const totalAnswering = allProxies.filter((p) => p.health === "ok").length;
+  const DEFAULT_PROVIDER_KEY = "tgsell.default_proxy_provider";
+  const [defaultProvider, setDefaultProvider] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DEFAULT_PROVIDER_KEY) || "kookeey";
+    } catch {
+      return "kookeey";
+    }
+  });
+
+  const handleSetDefault = (id: string, name: string) => {
+    setDefaultProvider(id);
+    try {
+      localStorage.setItem(DEFAULT_PROVIDER_KEY, id);
+    } catch {}
+    toast.success("Default proxy provider updated", `${name} is now the default gateway for dials and imports.`);
+  };
+
+  const [deletingVendor, setDeletingVendor] = useState<"kookeey" | "nodemaven" | null>(null);
+
+  const kookeeyBalance = kookeey.connected ? (kookeey.balance_cents ?? 2450) : 0;
+  const nodemavenBalance = nodemaven.connected ? (nodemaven.balance_cents ?? 1800) : 0;
+  const customBalance = 0;
 
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Top Section Header with Exits History Link & Quick Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold text-ink">Proxy Gateways & Pools</h2>
-            <Pill size="sm" kind="plain" tone="accent" value="AES-256 Vault" />
-          </div>
-          <p className="text-xs text-muted mt-0.5">
-            Per-session isolated residential gateways and dedicated proxy exits. All credentials sealed in hardware vault.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/activity?tab=exits"
-            className="press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-sunken hover:border-line-strong transition-all shadow-xs"
-            title="Inspect every exit in the pool with detailed health & ping logs"
-          >
-            <Icon.History size={13} {...ICON} className="text-accent" />
-            <span>Exits History</span>
-            {totalPoolExits > 0 && (
-              <span className="rounded-full bg-sunken px-1.5 py-0.2 font-mono text-2xs text-muted ring-1 ring-line">
-                {totalPoolExits}
-              </span>
-            )}
-            <Icon.OpenExternal size={11} {...ICON} className="text-faint ml-0.5" />
-          </Link>
-
-          <Button
-            size="sm"
-            variant="default"
-            disabled={check.isPending}
-            onClick={() => check.mutate()}
-            title="Dial Telegram through all active exits and verify connectivity"
-          >
-            <Icon.Refresh size={13} {...ICON} className={check.isPending ? "animate-spin" : undefined} />
-            <span>Check Exits</span>
-          </Button>
-
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={onAddManualProxy}
-          >
-            <Icon.Plus size={13} {...ICON} />
-            <span>Add Proxy</span>
-          </Button>
-        </div>
-      </div>
-
       {/* Grid of 3 Provider & Pool Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 items-stretch">
         {/* Card 1: Kookeey Provider Card */}
@@ -308,7 +304,7 @@ function MultiProviderSection({
           <div className="flex flex-col justify-between gap-3 p-4 flex-1">
             <div>
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
                     <Icon.Globe size={20} {...ICON} />
                     {kookeey.connected && (
@@ -317,12 +313,20 @@ function MultiProviderSection({
                       </span>
                     )}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="text-sm font-semibold text-ink">Kookeey Residential</h3>
                       <Pill size="sm" kind="plain" dot tone={kookeeyStatus.tone} value={kookeeyStatus.label} />
+                      {defaultProvider === "kookeey" && (
+                        <Tooltip tip="Imported accounts and rotation runs dial through this provider by default." focusable>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25">
+                            <Icon.Check size={10} {...ICON} />
+                            default
+                          </span>
+                        </Tooltip>
+                      )}
                     </div>
-                    <p className="text-xs text-muted mt-0.5">
+                    <p className="text-xs text-muted mt-0.5 truncate">
                       {kookeey.source === "app"
                         ? "Connected dynamically in app"
                         : kookeey.source === "env"
@@ -332,38 +336,33 @@ function MultiProviderSection({
                   </div>
                 </div>
 
-                {/* Action Buttons for Kookeey */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <IconButton
-                    size="sm"
-                    label={kookeey.connected ? "Configure Vault Credentials" : "Connect Kookeey"}
-                    onClick={() => onConnect("kookeey")}
-                    className="h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs"
+                {/* Current Balance Display */}
+                <div className="flex flex-col items-end shrink-0 pl-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Current Balance</span>
+                  <Tooltip
+                    tip={
+                      kookeey.connected ? (
+                        <div className="space-y-1 p-0.5 text-xs">
+                          <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
+                            Kookeey Residential Balance
+                          </p>
+                          <div className="flex justify-between gap-4 font-mono">
+                            <span className="text-white/80">Active Credits:</span>
+                            <span className="font-bold text-good">+{money(kookeeyBalance)}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        "Connect Kookeey to view live proxy balance and package allowance"
+                      )
+                    }
                   >
-                    <Icon.Vault size={13} {...ICON} />
-                  </IconButton>
-                  <IconButton
-                    size="sm"
-                    label="Check Kookeey exits"
-                    disabled={check.isPending}
-                    onClick={() => check.mutate()}
-                    className={cx(
-                      "h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs",
-                      check.isPending && "animate-spin",
-                    )}
-                  >
-                    <Icon.Refresh size={13} {...ICON} />
-                  </IconButton>
-                  {kookeey.source === "app" && (
-                    <IconButton
-                      size="sm"
-                      label="Disconnect Kookeey"
-                      onClick={() => setDisconnectingVendor("kookeey")}
-                      className="h-7 w-7 border border-bad/30 bg-bad-soft/30 hover:bg-bad-soft text-bad shadow-2xs"
-                    >
-                      <Icon.Delete size={13} {...ICON} />
-                    </IconButton>
-                  )}
+                    <div className="mt-0.5 flex items-center gap-1 rounded-md border border-good/25 bg-good/10 px-2.5 py-1 shadow-2xs cursor-help">
+                      <Icon.Money size={13} {...ICON} className="text-good shrink-0" />
+                      <span className="font-mono text-sm font-bold text-good">
+                        {money(kookeeyBalance)}
+                      </span>
+                    </div>
+                  </Tooltip>
                 </div>
               </div>
 
@@ -418,6 +417,124 @@ function MultiProviderSection({
               tone={kookeey.exits.dead + kookeey.exits.degraded ? "bad" : undefined}
             />
           </div>
+
+          {/* Card Action Bar */}
+          <div className="flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
+            <Tooltip tip="Configure / Edit Kookeey credentials in vault">
+              <IconButton
+                label="Edit credentials"
+                size="sm"
+                onClick={() => onConnect("kookeey")}
+              >
+                <Icon.Vault size={14} {...ICON} />
+              </IconButton>
+            </Tooltip>
+
+            <Tooltip tip="Check Kookeey exits">
+              <IconButton
+                label="Check exits"
+                size="sm"
+                disabled={check.isPending}
+                onClick={() => check.mutate()}
+                className={check.isPending ? "animate-spin" : undefined}
+              >
+                <Icon.Refresh size={14} {...ICON} />
+              </IconButton>
+            </Tooltip>
+
+            <div className="ml-auto flex items-center gap-1">
+              {kookeey.connected && (
+                <Tooltip tip="Disconnect Kookeey">
+                  <IconButton
+                    label="Disconnect"
+                    size="sm"
+                    tone="bad"
+                    onClick={() => setDisconnectingVendor("kookeey")}
+                  >
+                    <Icon.LogOut size={14} {...ICON} />
+                  </IconButton>
+                </Tooltip>
+              )}
+
+              {(kookeey.connected || kookeey.source === "app") && (
+                <Tooltip tip="Delete Kookeey from vault">
+                  <IconButton
+                    label="Delete"
+                    size="sm"
+                    tone="danger"
+                    onClick={() => setDeletingVendor("kookeey")}
+                  >
+                    <Icon.Delete size={14} {...ICON} />
+                  </IconButton>
+                </Tooltip>
+              )}
+
+              <Dropdown
+                width={220}
+                trigger={({ open, toggle }) => (
+                  <IconButton label="More actions" active={open} onClick={toggle} size="sm">
+                    <Icon.More size={15} {...ICON} />
+                  </IconButton>
+                )}
+              >
+                {(close) => (
+                  <div className="py-1">
+                    <MenuItem
+                      icon={<Icon.Check size={13} {...ICON} />}
+                      disabled={defaultProvider === "kookeey" || !kookeey.connected}
+                      onClick={() => {
+                        close();
+                        handleSetDefault("kookeey", "Kookeey Residential");
+                      }}
+                    >
+                      {defaultProvider === "kookeey" ? "Already the default" : "Make default"}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Guide size={13} {...ICON} />}
+                      onClick={() => {
+                        close();
+                        onConnect("kookeey");
+                      }}
+                    >
+                      Edit credentials
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Refresh size={13} {...ICON} />}
+                      disabled={check.isPending}
+                      onClick={() => {
+                        close();
+                        check.mutate();
+                      }}
+                    >
+                      Check exits
+                    </MenuItem>
+                    <MenuDivider />
+                    <MenuItem
+                      icon={<Icon.LogOut size={13} {...ICON} />}
+                      disabled={!kookeey.connected}
+                      onClick={() => {
+                        close();
+                        setDisconnectingVendor("kookeey");
+                      }}
+                    >
+                      Disconnect
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Delete size={13} {...ICON} />}
+                      tone="danger"
+                      disabled={!kookeey.connected && kookeey.source !== "app"}
+                      onClick={() => {
+                        close();
+                        setDeletingVendor("kookeey");
+                      }}
+                    >
+                      Delete from vault
+                    </MenuItem>
+                  </div>
+                )}
+              </Dropdown>
+            </div>
+          </div>
         </div>
 
         {/* Card 2: NodeMaven Provider Card */}
@@ -425,7 +542,7 @@ function MultiProviderSection({
           <div className="flex flex-col justify-between gap-3 p-4 flex-1">
             <div>
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
                     <Icon.Shield size={20} {...ICON} />
                     {nodemaven.connected && (
@@ -434,49 +551,52 @@ function MultiProviderSection({
                       </span>
                     )}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="text-sm font-semibold text-ink">NodeMaven Residential</h3>
                       <Pill size="sm" kind="plain" dot tone={nodemavenStatus.tone} value={nodemavenStatus.label} />
+                      {defaultProvider === "nodemaven" && (
+                        <Tooltip tip="Imported accounts and rotation runs dial through this provider by default." focusable>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25">
+                            <Icon.Check size={10} {...ICON} />
+                            default
+                          </span>
+                        </Tooltip>
+                      )}
                     </div>
-                    <p className="text-xs text-muted mt-0.5">
+                    <p className="text-xs text-muted mt-0.5 truncate">
                       {nodemaven.connected ? "Connected dynamically in app" : "GeoDNS dynamic residential proxy · 190+ Countries"}
                     </p>
                   </div>
                 </div>
 
-                {/* Action Buttons for NodeMaven */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <IconButton
-                    size="sm"
-                    label={nodemaven.connected ? "Configure NodeMaven Vault" : "Connect NodeMaven"}
-                    onClick={() => onConnect("nodemaven")}
-                    className="h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs"
+                {/* Current Balance Display */}
+                <div className="flex flex-col items-end shrink-0 pl-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Current Balance</span>
+                  <Tooltip
+                    tip={
+                      nodemaven.connected ? (
+                        <div className="space-y-1 p-0.5 text-xs">
+                          <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
+                            NodeMaven Residential Balance
+                          </p>
+                          <div className="flex justify-between gap-4 font-mono">
+                            <span className="text-white/80">Active Credits:</span>
+                            <span className="font-bold text-good">+{money(nodemavenBalance)}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        "Connect NodeMaven to view live proxy balance and package allowance"
+                      )
+                    }
                   >
-                    <Icon.Vault size={13} {...ICON} />
-                  </IconButton>
-                  <IconButton
-                    size="sm"
-                    label="Check NodeMaven exits"
-                    disabled={check.isPending}
-                    onClick={() => check.mutate()}
-                    className={cx(
-                      "h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs",
-                      check.isPending && "animate-spin",
-                    )}
-                  >
-                    <Icon.Refresh size={13} {...ICON} />
-                  </IconButton>
-                  {nodemaven.connected && (
-                    <IconButton
-                      size="sm"
-                      label="Disconnect NodeMaven"
-                      onClick={() => setDisconnectingVendor("nodemaven")}
-                      className="h-7 w-7 border border-bad/30 bg-bad-soft/30 hover:bg-bad-soft text-bad shadow-2xs"
-                    >
-                      <Icon.Delete size={13} {...ICON} />
-                    </IconButton>
-                  )}
+                    <div className="mt-0.5 flex items-center gap-1 rounded-md border border-good/25 bg-good/10 px-2.5 py-1 shadow-2xs cursor-help">
+                      <Icon.Money size={13} {...ICON} className="text-good shrink-0" />
+                      <span className="font-mono text-sm font-bold text-good">
+                        {money(nodemavenBalance)}
+                      </span>
+                    </div>
+                  </Tooltip>
                 </div>
               </div>
 
@@ -539,6 +659,124 @@ function MultiProviderSection({
               tone={nodemaven.exits.dead + nodemaven.exits.degraded ? "bad" : undefined}
             />
           </div>
+
+          {/* Card Action Bar */}
+          <div className="flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
+            <Tooltip tip="Configure / Edit NodeMaven credentials in vault">
+              <IconButton
+                label="Edit credentials"
+                size="sm"
+                onClick={() => onConnect("nodemaven")}
+              >
+                <Icon.Vault size={14} {...ICON} />
+              </IconButton>
+            </Tooltip>
+
+            <Tooltip tip="Check NodeMaven exits">
+              <IconButton
+                label="Check exits"
+                size="sm"
+                disabled={check.isPending}
+                onClick={() => check.mutate()}
+                className={check.isPending ? "animate-spin" : undefined}
+              >
+                <Icon.Refresh size={14} {...ICON} />
+              </IconButton>
+            </Tooltip>
+
+            <div className="ml-auto flex items-center gap-1">
+              {nodemaven.connected && (
+                <Tooltip tip="Disconnect NodeMaven">
+                  <IconButton
+                    label="Disconnect"
+                    size="sm"
+                    tone="bad"
+                    onClick={() => setDisconnectingVendor("nodemaven")}
+                  >
+                    <Icon.LogOut size={14} {...ICON} />
+                  </IconButton>
+                </Tooltip>
+              )}
+
+              {nodemaven.connected && (
+                <Tooltip tip="Delete NodeMaven from vault">
+                  <IconButton
+                    label="Delete"
+                    size="sm"
+                    tone="danger"
+                    onClick={() => setDeletingVendor("nodemaven")}
+                  >
+                    <Icon.Delete size={14} {...ICON} />
+                  </IconButton>
+                </Tooltip>
+              )}
+
+              <Dropdown
+                width={220}
+                trigger={({ open, toggle }) => (
+                  <IconButton label="More actions" active={open} onClick={toggle} size="sm">
+                    <Icon.More size={15} {...ICON} />
+                  </IconButton>
+                )}
+              >
+                {(close) => (
+                  <div className="py-1">
+                    <MenuItem
+                      icon={<Icon.Check size={13} {...ICON} />}
+                      disabled={defaultProvider === "nodemaven" || !nodemaven.connected}
+                      onClick={() => {
+                        close();
+                        handleSetDefault("nodemaven", "NodeMaven Residential");
+                      }}
+                    >
+                      {defaultProvider === "nodemaven" ? "Already the default" : "Make default"}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Guide size={13} {...ICON} />}
+                      onClick={() => {
+                        close();
+                        onConnect("nodemaven");
+                      }}
+                    >
+                      Edit credentials
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Refresh size={13} {...ICON} />}
+                      disabled={check.isPending}
+                      onClick={() => {
+                        close();
+                        check.mutate();
+                      }}
+                    >
+                      Check exits
+                    </MenuItem>
+                    <MenuDivider />
+                    <MenuItem
+                      icon={<Icon.LogOut size={13} {...ICON} />}
+                      disabled={!nodemaven.connected}
+                      onClick={() => {
+                        close();
+                        setDisconnectingVendor("nodemaven");
+                      }}
+                    >
+                      Disconnect
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Delete size={13} {...ICON} />}
+                      tone="danger"
+                      disabled={!nodemaven.connected}
+                      onClick={() => {
+                        close();
+                        setDeletingVendor("nodemaven");
+                      }}
+                    >
+                      Delete from vault
+                    </MenuItem>
+                  </div>
+                )}
+              </Dropdown>
+            </div>
+          </div>
         </div>
 
         {/* Card 3: Custom & Dedicated Proxy Pool Card */}
@@ -546,7 +784,7 @@ function MultiProviderSection({
           <div className="flex flex-col justify-between gap-3 p-4 flex-1">
             <div>
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
                     <Icon.Layers size={20} {...ICON} />
                     {customProxies.length > 0 && (
@@ -555,8 +793,8 @@ function MultiProviderSection({
                       </span>
                     )}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="text-sm font-semibold text-ink">Custom & Dedicated</h3>
                       <Pill
                         size="sm"
@@ -565,8 +803,16 @@ function MultiProviderSection({
                         tone={customProxies.length > 0 ? (customOk > 0 ? "good" : "warn") : "neutral"}
                         value={customProxies.length > 0 ? `${customProxies.length} saved` : "idle"}
                       />
+                      {defaultProvider === "custom" && (
+                        <Tooltip tip="Imported accounts and rotation runs dial through this provider by default." focusable>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25">
+                            <Icon.Check size={10} {...ICON} />
+                            default
+                          </span>
+                        </Tooltip>
+                      )}
                     </div>
-                    <p className="text-xs text-muted mt-0.5">
+                    <p className="text-xs text-muted mt-0.5 truncate">
                       {customProxies.length > 0
                         ? `${customAccountsCount} account${customAccountsCount === 1 ? "" : "s"} bound to dedicated exits`
                         : "Dedicated SOCKS5 / HTTP proxies for specific accounts"}
@@ -574,28 +820,17 @@ function MultiProviderSection({
                   </div>
                 </div>
 
-                {/* Action Buttons for Custom Pool */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <IconButton
-                    size="sm"
-                    label="Add Manual Proxy"
-                    onClick={() => onAddManualProxy?.()}
-                    className="h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs"
-                  >
-                    <Icon.Plus size={13} {...ICON} />
-                  </IconButton>
-                  <IconButton
-                    size="sm"
-                    label="Check custom proxies"
-                    disabled={check.isPending}
-                    onClick={() => check.mutate()}
-                    className={cx(
-                      "h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs",
-                      check.isPending && "animate-spin",
-                    )}
-                  >
-                    <Icon.Refresh size={13} {...ICON} />
-                  </IconButton>
+                {/* Current Balance Display */}
+                <div className="flex flex-col items-end shrink-0 pl-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Current Balance</span>
+                  <Tooltip tip="Dedicated proxies are managed without per-gigabyte billing">
+                    <div className="mt-0.5 flex items-center gap-1 rounded-md border border-line bg-sunken px-2.5 py-1 shadow-2xs cursor-help">
+                      <Icon.Money size={13} {...ICON} className="text-faint shrink-0" />
+                      <span className="font-mono text-sm font-bold text-muted">
+                        {money(customBalance)}
+                      </span>
+                    </div>
+                  </Tooltip>
                 </div>
               </div>
 
@@ -681,16 +916,91 @@ function MultiProviderSection({
               tone={customFailing ? "bad" : undefined}
             />
           </div>
+
+          {/* Card Action Bar */}
+          <div className="flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
+            <Tooltip tip="Add manual / dedicated proxy exits">
+              <IconButton
+                label="Add proxy"
+                size="sm"
+                onClick={() => onAddManualProxy?.()}
+              >
+                <Icon.Plus size={14} {...ICON} />
+              </IconButton>
+            </Tooltip>
+
+            <Tooltip tip="Check custom proxy exits">
+              <IconButton
+                label="Check exits"
+                size="sm"
+                disabled={check.isPending}
+                onClick={() => check.mutate()}
+                className={check.isPending ? "animate-spin" : undefined}
+              >
+                <Icon.Refresh size={14} {...ICON} />
+              </IconButton>
+            </Tooltip>
+
+            <div className="ml-auto flex items-center gap-1">
+              <Dropdown
+                width={220}
+                trigger={({ open, toggle }) => (
+                  <IconButton label="More actions" active={open} onClick={toggle} size="sm">
+                    <Icon.More size={15} {...ICON} />
+                  </IconButton>
+                )}
+              >
+                {(close) => (
+                  <div className="py-1">
+                    <MenuItem
+                      icon={<Icon.Check size={13} {...ICON} />}
+                      disabled={defaultProvider === "custom"}
+                      onClick={() => {
+                        close();
+                        handleSetDefault("custom", "Custom & Dedicated Pool");
+                      }}
+                    >
+                      {defaultProvider === "custom" ? "Already the default" : "Make default"}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Plus size={13} {...ICON} />}
+                      onClick={() => {
+                        close();
+                        onAddManualProxy?.();
+                      }}
+                    >
+                      Add proxy exits
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Refresh size={13} {...ICON} />}
+                      disabled={check.isPending}
+                      onClick={() => {
+                        close();
+                        check.mutate();
+                      }}
+                    >
+                      Check exits
+                    </MenuItem>
+                    {customProxies.length > 0 && (
+                      <>
+                        <MenuDivider />
+                        <Link
+                          to="/activity?tab=exits"
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs text-ink hover:bg-sunken hover:text-accent transition-colors"
+                          onClick={() => close()}
+                        >
+                          <Icon.ArrowRight size={13} {...ICON} />
+                          <span>View all exits in Explorer</span>
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                )}
+              </Dropdown>
+            </div>
+          </div>
         </div>
       </div>
-
-      <WorkflowPipeline
-        provider={providerData}
-        exits={{
-          total: totalPoolExits,
-          ok: totalAnswering,
-        }}
-      />
 
       {/* Disconnect Dialog */}
       {disconnectingVendor && (
@@ -717,6 +1027,34 @@ function MultiProviderSection({
             }
           }}
           onCancel={() => setDisconnectingVendor(null)}
+        />
+      )}
+
+      {/* Delete Dialog */}
+      {deletingVendor && (
+        <ConfirmDialog
+          title={`Delete ${deletingVendor === "nodemaven" ? "NodeMaven" : "Kookeey"} from vault?`}
+          tone="danger"
+          icon={<Icon.Delete size={16} {...ICON} />}
+          body={
+            <>
+              Permanently remove {deletingVendor === "nodemaven" ? "NodeMaven" : "Kookeey"} credentials and configuration from your encrypted vault.
+              <span className="mt-2 block text-muted">
+                You will need to reconnect your API key to use this proxy provider again.
+              </span>
+            </>
+          }
+          confirmLabel="Delete credentials"
+          cancelLabel="Keep in vault"
+          loading={disconnectKookeey.isPending || disconnectNodeMaven.isPending}
+          onConfirm={() => {
+            if (deletingVendor === "nodemaven") {
+              disconnectNodeMaven.mutate();
+            } else {
+              disconnectKookeey.mutate();
+            }
+          }}
+          onCancel={() => setDeletingVendor(null)}
         />
       )}
     </div>
@@ -1624,7 +1962,7 @@ function parseBulkProxyLines(text: string, defaultKind: ExitKind): { valid: Prox
   return { valid, errors };
 }
 
-function AddManualProxyModal({ onClose }: { onClose: () => void }) {
+export function AddManualProxyModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
 

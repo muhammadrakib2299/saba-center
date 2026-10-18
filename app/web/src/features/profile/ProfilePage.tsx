@@ -58,7 +58,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
-import { ProxyTab, useDeadExits } from "./Proxies";
+import { ProxyTab, useDeadExits, AddManualProxyModal } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
 
@@ -104,7 +104,23 @@ export function ProfilePage() {
   // The Proxy tab's connect flow (todo.md §7), a modal like *Connect an account*. `?provider=1`
   // opens it, for the palette and the getting-started checklist.
   const [connectingProvider, setConnectingProvider] = useState<boolean | "kookeey" | "nodemaven">(false);
+  const [addingManualProxy, setAddingManualProxy] = useState(false);
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+
+  const checkProxiesMutation = useMutation({
+    mutationFn: api.checkProxies,
+    onSuccess: (checked) => {
+      queryClient.invalidateQueries({ queryKey: ["proxies"] });
+      queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
+      const dead = checked.filter((row) => row.health === "dead").length;
+      if (dead) {
+        toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
+      } else {
+        toast.success("All exits verified", `${checked.length} exits answered Telegram cleanly.`);
+      }
+    },
+    onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
+  });
   useEffect(() => {
     if (params.get("provider") !== "1") return;
     setConnectingProvider(true);
@@ -182,20 +198,32 @@ export function ProfilePage() {
         title="Connects"
         actions={
           tab === "proxy" ? (
-            <Tooltip
-              tip={
-                provider.data?.source === "app"
-                  ? "Configure proxy providers (Kookeey, NodeMaven)"
-                  : "Connect proxy provider"
-              }
-            >
-              <IconButton
-                label="Proxy Providers"
-                onClick={() => setConnectingProvider(true)}
-              >
-                <Icon.Globe size={15} {...ICON} />
-              </IconButton>
-            </Tooltip>
+            <div className="flex items-center gap-1.5">
+              <Tooltip tip="Check all exits connectivity">
+                <IconButton
+                  label="Check all exits"
+                  disabled={checkProxiesMutation.isPending}
+                  onClick={() => checkProxiesMutation.mutate()}
+                  className={checkProxiesMutation.isPending ? "animate-spin" : undefined}
+                >
+                  <Icon.Refresh size={14} {...ICON} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip tip="Add Proxy to pool">
+                <IconButton
+                  label="Add Proxy"
+                  onClick={() => setAddingManualProxy(true)}
+                >
+                  <Icon.Globe size={15} {...ICON} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip tip="Connect proxy provider (Kookeey, NodeMaven)">
+                <Button variant="primary" onClick={() => setConnectingProvider(true)}>
+                  <Icon.Plus size={13} {...ICON} />
+                  Connect proxy account
+                </Button>
+              </Tooltip>
+            </div>
           ) : (
             <>
               {/* The four figures that were a 75px tile row above the cards. Every one of them
@@ -251,7 +279,10 @@ export function ProfilePage() {
 
         <div className="scroll-area min-h-0 flex-1 p-3 sm:p-4">
           {tab === "proxy" ? (
-            <ProxyTab onConnectProvider={(vendor) => setConnectingProvider(vendor ?? true)} />
+            <ProxyTab
+              onConnectProvider={(vendor) => setConnectingProvider(vendor ?? true)}
+              onAddManualProxy={() => setAddingManualProxy(true)}
+            />
           ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
                  table pages; Profile capped at 1200px and the account page it opens at 1100px,
@@ -323,6 +354,10 @@ export function ProfilePage() {
 
       {connecting && (
         <ConnectAccountModal initialPhone={connecting.phone} onClose={() => setConnecting(null)} />
+      )}
+
+      {addingManualProxy && (
+        <AddManualProxyModal onClose={() => setAddingManualProxy(false)} />
       )}
 
       {Boolean(connectingProvider) && (

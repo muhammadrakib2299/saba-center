@@ -2979,6 +2979,7 @@ export type ProviderSummaryItem = {
   proxy_username_hint?: string | null;
   connected_at?: string | null;
   connected_by?: string | null;
+  balance_cents?: number | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
   unreachable_accounts: number;
 };
@@ -2998,6 +2999,7 @@ export type ProxyProvider = {
   gateway: string;
   connected_at: string | null;
   connected_by: string | null;
+  balance_cents?: number | null;
   /** `.env` carries an identity too — outranked while one is connected here. */
   env_too: boolean;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };

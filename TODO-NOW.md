@@ -30,6 +30,17 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
    - Graceful quota handling: Detects `traffic_limit_reached` / negative balances, reports successful API authentication (`code='quota_exhausted'`), and guides user to top up without blocking provider connection.
    - Fixed Windows single-instance lock in `cli.py`: Updated `_pid_alive` to check `GetExitCodeProcess` for `STILL_ACTIVE (259)`, eliminating false "Another TG Sell instance is already running" lockouts after crashes or process termination.
 
+`[x]` **Proxy Profile Cards & Header Polish (`/profile?tab=proxy`)**:
+   - Removed the confusing top workflow pipeline strip (`WorkflowPipeline` showing "Developer Identity -> Residential Security -> SOCKS5 Gateway -> Telegram Multi-Dial").
+   - Redesigned Kookeey & NodeMaven profile cards into professional, high-density, informative UI cards:
+     - Clear brand headers with 44x44px rounded logos, glowing live indicators, active protocol pills, and "Default Route" switcher badge.
+     - Prominent balance & quota widgets: Displays live account balance (Kookeey) or traffic balance with warning badge (NodeMaven: e.g. `-18.7 MB (Overdrawn · Top Up Required)`).
+     - Structured 2x2 `InfoTile` parameter grid with 1-click copy: Gateway Host/Port, Proxy Username, Encrypted Vault Token, and Routing Strategy.
+     - Exits telemetry strip: Exits in Pool, Answering Telegram (with % pass rate), and Failing/Degraded counters.
+     - Refined action bar: "Connect / Edit Credentials", "Check Exits", "Disconnect", and "Delete from vault".
+   - Shortened header button label from `"Connect proxy account"` to **`"Connect Proxy"`**.
+   - Removed the "check all exits connectivity" refresh button preceding the connect button per user request.
+
 ---
 
 ## 2026-10-18 — First-Run Permission Setup Workflow & Account Page Device Access View

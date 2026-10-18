@@ -106,20 +106,7 @@ export function ProfilePage() {
   const [connectingProvider, setConnectingProvider] = useState<boolean | "kookeey" | "nodemaven">(false);
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
 
-  const checkProxiesMutation = useMutation({
-    mutationFn: api.checkProxies,
-    onSuccess: (checked) => {
-      queryClient.invalidateQueries({ queryKey: ["proxies"] });
-      queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
-      const dead = checked.filter((row) => row.health === "dead").length;
-      if (dead) {
-        toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
-      } else {
-        toast.success("All exits verified", `${checked.length} exits answered Telegram cleanly.`);
-      }
-    },
-    onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
-  });
+
   useEffect(() => {
     if (params.get("provider") !== "1") return;
     setConnectingProvider(true);
@@ -197,24 +184,12 @@ export function ProfilePage() {
         title="Connects"
         actions={
           tab === "proxy" ? (
-            <div className="flex items-center gap-1.5">
-              <Tooltip tip="Check all exits connectivity">
-                <IconButton
-                  label="Check all exits"
-                  disabled={checkProxiesMutation.isPending}
-                  onClick={() => checkProxiesMutation.mutate()}
-                  className={checkProxiesMutation.isPending ? "animate-spin" : undefined}
-                >
-                  <Icon.Refresh size={14} {...ICON} />
-                </IconButton>
-              </Tooltip>
-              <Tooltip tip="Connect proxy provider (Kookeey, NodeMaven)">
-                <Button variant="primary" onClick={() => setConnectingProvider(true)}>
-                  <Icon.Plus size={13} {...ICON} />
-                  Connect proxy account
-                </Button>
-              </Tooltip>
-            </div>
+            <Tooltip tip="Connect residential proxy provider (NodeMaven, Kookeey)">
+              <Button variant="primary" onClick={() => setConnectingProvider(true)}>
+                <Icon.Plus size={13} {...ICON} />
+                Connect Proxy
+              </Button>
+            </Tooltip>
           ) : (
             <>
               {/* The four figures that were a 75px tile row above the cards. Every one of them

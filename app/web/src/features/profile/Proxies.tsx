@@ -16,7 +16,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import type { ExitKind, ProxyProvider, ProxyRow, ProxyTest } from "../../api/client";
+import type { ExitKind, ProxyRow, ProxyTest } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -25,11 +25,8 @@ import {
   Button,
   ConfirmDialog,
   CopyButton,
-  Dropdown,
   EmptyState,
   IconButton,
-  MenuDivider,
-  MenuItem,
   Panel,
   Pill,
   RelativeTime,
@@ -97,24 +94,8 @@ export function ProxyTab({
 }: {
   onConnectProvider: (vendor?: "kookeey" | "nodemaven") => void;
 }) {
-  const query = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
-  const proxiesQuery = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
-  const providerData = query.data;
-  const allProxies = proxiesQuery.data ?? [];
-  const totalPoolExits = allProxies.length;
-  const totalAnswering = allProxies.filter((p) => p.health === "ok").length;
-
   return (
     <div className="flex flex-col gap-4">
-      {/* 4-Stage Workflow pipeline at the top of the page */}
-      <WorkflowPipeline
-        provider={providerData}
-        exits={{
-          total: totalPoolExits,
-          ok: totalAnswering,
-        }}
-      />
-
       <MultiProviderSection onConnect={onConnectProvider} />
       <ProxyDiagnosticsSection onConnectProvider={onConnectProvider} />
       <WorkflowGuide />
@@ -269,166 +250,157 @@ function MultiProviderSection({
       {/* Grid of 2 Dynamic Residential Providers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
         {/* Card 1: Kookeey Provider Card */}
-        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs" data-tour="kookeey-provider">
-          <div className="flex flex-col justify-between gap-3 p-4 flex-1">
-            <div>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
-                    <Icon.Globe size={20} {...ICON} />
-                    {kookeey.connected && (
-                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
-                        <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm font-semibold text-ink">Kookeey Residential</h3>
-                      <Pill size="sm" kind="plain" dot tone={kookeeyStatus.tone} value={kookeeyStatus.label} />
-                      {defaultProvider === "kookeey" && (
-                        <Tooltip tip="Imported accounts and rotation runs dial through this provider by default." focusable>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25">
-                            <Icon.Check size={10} {...ICON} />
-                            default
-                          </span>
-                        </Tooltip>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted mt-0.5 truncate">
-                      {kookeey.source === "app"
-                        ? "Connected dynamically in app"
-                        : kookeey.source === "env"
-                          ? "Read from .env"
-                          : "No credentials connected"}
-                    </p>
-                  </div>
+        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs rounded-xl border border-line bg-surface" data-tour="kookeey-provider">
+          <div className="flex flex-col gap-4 p-5 flex-1">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
+                  <Icon.Globe size={22} {...ICON} />
+                  {kookeey.connected && (
+                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
+                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
+                    </span>
+                  )}
                 </div>
-
-                {/* Current Balance Display */}
-                <div className="flex flex-col items-end shrink-0 pl-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Current Balance</span>
-                  <Tooltip
-                    tip={
-                      kookeey.connected ? (
-                        <div className="space-y-1 p-0.5 text-xs">
-                          <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
-                            Kookeey Residential Balance
-                          </p>
-                          <div className="flex justify-between gap-4 font-mono">
-                            <span className="text-white/80">Active Credits:</span>
-                            <span className="font-bold text-good">+{money(kookeeyBalance)}</span>
-                          </div>
-                        </div>
-                      ) : (
-                        "Connect Kookeey to view live proxy balance and package allowance"
-                      )
-                    }
-                  >
-                    <div className="mt-0.5 flex items-center gap-1 rounded-md border border-good/25 bg-good/10 px-2.5 py-1 shadow-2xs cursor-help">
-                      <Icon.Money size={13} {...ICON} className="text-good shrink-0" />
-                      <span className="font-mono text-sm font-bold text-good">
-                        {money(kookeeyBalance)}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-semibold text-ink tracking-tight">Kookeey Residential</h3>
+                    <Pill size="sm" kind="plain" dot tone={kookeeyStatus.tone} value={kookeeyStatus.label} />
+                    {defaultProvider === "kookeey" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-2xs font-semibold text-good ring-1 ring-good/25">
+                        <Icon.Check size={10} {...ICON} />
+                        default route
                       </span>
-                    </div>
-                  </Tooltip>
+                    ) : kookeey.connected ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefault("kookeey", "Kookeey Residential")}
+                        className="text-2xs text-muted hover:text-accent font-medium underline underline-offset-2 transition-colors"
+                      >
+                        Set default
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                    {kookeey.source === "app"
+                      ? "Connected dynamically in vault · Dedicated residential security"
+                      : kookeey.source === "env"
+                        ? "Loaded from environment (.env) fallback identity"
+                        : "kookeey.net dynamic residential gateway & security credentials"}
+                  </p>
                 </div>
               </div>
 
-              {/* Badges */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-3">
-                {kookeey.developer_id && (
-                  <IdentityBadge
-                    icon={<Icon.Badge size={11} {...ICON} />}
-                    label="Dev ID"
-                    value={kookeey.developer_id}
-                  />
-                )}
-                {kookeey.security_name_hint && (
-                  <IdentityBadge
-                    icon={<Icon.Secure size={11} {...ICON} />}
-                    label="Proxy User"
-                    value={kookeey.security_name_hint}
-                  />
-                )}
-                <IdentityBadge
-                  icon={<Icon.Globe size={11} {...ICON} />}
-                  label="Gateway"
-                  value={kookeey.gateway}
-                />
+              {/* Balance & Credits Widget */}
+              <div className="flex flex-col items-end shrink-0">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Account Balance</span>
+                <div className="mt-1 flex items-center gap-1.5 rounded-lg border border-good/25 bg-good/10 px-3 py-1.5 shadow-2xs">
+                  <Icon.Money size={14} {...ICON} className="text-good shrink-0" />
+                  <span className="font-mono text-sm font-bold text-good">
+                    {money(kookeeyBalance)}
+                  </span>
+                </div>
+                <span className="text-[10px] text-faint mt-0.5">Active Credits</span>
               </div>
             </div>
 
-            <div className="mt-auto pt-2.5 flex items-center justify-between text-2xs text-faint border-t border-line/50">
-              <span className="flex items-center gap-1.5 font-mono">
-                <Icon.Zap size={11} {...ICON} className="text-good" />
-                <span>Dynamic Session Isolation</span>
-              </span>
-              <span className="font-mono">Port 1000</span>
+            {/* Informative Parameter Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <InfoTile
+                icon={<Icon.Globe size={12} {...ICON} />}
+                label="Gateway Endpoint"
+                value={kookeey.gateway || "gate.kookeey.info:1000"}
+                tag="SOCKS5 · Port 1000"
+                copyValue={kookeey.gateway || "gate.kookeey.info:1000"}
+                tooltip="Direct residential SOCKS5 GeoDNS gateway"
+              />
+              <InfoTile
+                icon={<Icon.Secure size={12} {...ICON} />}
+                label="Proxy User"
+                value={kookeey.security_name_hint || (kookeey.connected ? "Active" : "Not Set")}
+                tag="Residential Security"
+                copyValue={kookeey.security_name_hint || undefined}
+                tooltip="kookeey.net Residential Security Username"
+              />
+              <InfoTile
+                icon={<Icon.Badge size={12} {...ICON} />}
+                label="Developer ID"
+                value={kookeey.developer_id || (kookeey.connected ? "Connected" : "Not Set")}
+                tag="Account Setting"
+                copyValue={kookeey.developer_id || undefined}
+                tooltip="kookeey.net Account Developer ID"
+              />
+              <InfoTile
+                icon={<Icon.Lock size={12} {...ICON} />}
+                label="Developer Token"
+                value={kookeey.developer_token_hint || (kookeey.connected ? "Active & Sealed" : "Not Set")}
+                tag={kookeey.developer_token_hint ? "Sealed in Vault" : "Optional"}
+                copyValue={kookeey.developer_token_hint || undefined}
+                tooltip="kookeey.net Developer REST Token"
+              />
             </div>
           </div>
 
-          {/* Figures Footer */}
+          {/* Exits Telemetry Strip */}
           <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
-            <Figure label="Exits" value={kookeey.exits.total} />
-            <div className="bg-surface px-2 py-2 text-center">
-              <p className={cx("font-mono text-lg font-medium tabular-nums", kookeey.exits.ok ? "text-good" : "text-ink")}>
+            <Figure label="Exits in Pool" value={kookeey.exits.total} />
+            <div className="bg-surface px-3 py-2 text-center">
+              <p className={cx("font-mono text-base font-semibold tabular-nums", kookeey.exits.ok ? "text-good" : "text-ink")}>
                 {kookeey.exits.ok}
                 {kookeey.exits.total > 0 && (
                   <span className="ml-1 text-2xs font-normal text-muted">({kookeeyPassRate}%)</span>
                 )}
               </p>
-              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering</p>
+              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering Telegram</p>
             </div>
             <Figure
-              label="Failing"
+              label="Failing / Degraded"
               value={kookeey.exits.dead + kookeey.exits.degraded}
               tone={kookeey.exits.dead + kookeey.exits.degraded ? "bad" : undefined}
             />
           </div>
 
-          {/* Card Action Bar */}
-          <div className="flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
-            <Tooltip tip="Configure / Edit Kookeey credentials in vault">
-              <IconButton
-                label="Edit credentials"
+          {/* Action Bar */}
+          <div className="flex items-center justify-between gap-2 border-t border-line bg-sunken/60 px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <Button
+                variant={kookeey.connected ? "default" : "primary"}
                 size="sm"
                 onClick={() => onConnect("kookeey")}
               >
-                <Icon.Vault size={14} {...ICON} />
-              </IconButton>
-            </Tooltip>
+                {kookeey.connected ? <Icon.Vault size={13} {...ICON} /> : <Icon.Plus size={13} {...ICON} />}
+                <span>{kookeey.connected ? "Edit Credentials" : "Connect Kookeey"}</span>
+              </Button>
 
-            <Tooltip tip="Check Kookeey exits">
-              <IconButton
-                label="Check exits"
+              <Button
+                variant="default"
                 size="sm"
                 disabled={check.isPending}
                 onClick={() => check.mutate()}
-                className={check.isPending ? "animate-spin" : undefined}
               >
-                <Icon.Refresh size={14} {...ICON} />
-              </IconButton>
-            </Tooltip>
+                <Icon.Refresh size={13} {...ICON} className={check.isPending ? "animate-spin" : undefined} />
+                <span>Check Exits</span>
+              </Button>
+            </div>
 
-            <div className="ml-auto flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {kookeey.connected && (
-                <Tooltip tip="Disconnect Kookeey">
-                  <IconButton
-                    label="Disconnect"
-                    size="sm"
-                    tone="bad"
-                    onClick={() => setDisconnectingVendor("kookeey")}
-                  >
-                    <Icon.LogOut size={14} {...ICON} />
-                  </IconButton>
-                </Tooltip>
+                <Button
+                  variant="ghost"
+                  className="text-bad hover:bg-bad-soft"
+                  size="sm"
+                  onClick={() => setDisconnectingVendor("kookeey")}
+                >
+                  <Icon.LogOut size={13} {...ICON} />
+                  <span>Disconnect</span>
+                </Button>
               )}
 
               {(kookeey.connected || kookeey.source === "app") && (
-                <Tooltip tip="Delete Kookeey from vault">
+                <Tooltip tip="Delete credentials permanently from vault">
                   <IconButton
-                    label="Delete"
+                    label="Delete from vault"
                     size="sm"
                     tone="danger"
                     onClick={() => setDeletingVendor("kookeey")}
@@ -437,274 +409,221 @@ function MultiProviderSection({
                   </IconButton>
                 </Tooltip>
               )}
-
-              <Dropdown
-                width={220}
-                trigger={({ open, toggle }) => (
-                  <IconButton label="More actions" active={open} onClick={toggle} size="sm">
-                    <Icon.More size={15} {...ICON} />
-                  </IconButton>
-                )}
-              >
-                {(close) => (
-                  <div className="py-1">
-                    <MenuItem
-                      icon={<Icon.Check size={13} {...ICON} />}
-                      disabled={defaultProvider === "kookeey" || !kookeey.connected}
-                      onClick={() => {
-                        close();
-                        handleSetDefault("kookeey", "Kookeey Residential");
-                      }}
-                    >
-                      {defaultProvider === "kookeey" ? "Already the default" : "Make default"}
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Guide size={13} {...ICON} />}
-                      onClick={() => {
-                        close();
-                        onConnect("kookeey");
-                      }}
-                    >
-                      Edit credentials
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Refresh size={13} {...ICON} />}
-                      disabled={check.isPending}
-                      onClick={() => {
-                        close();
-                        check.mutate();
-                      }}
-                    >
-                      Check exits
-                    </MenuItem>
-                    <MenuDivider />
-                    <MenuItem
-                      icon={<Icon.LogOut size={13} {...ICON} />}
-                      disabled={!kookeey.connected}
-                      onClick={() => {
-                        close();
-                        setDisconnectingVendor("kookeey");
-                      }}
-                    >
-                      Disconnect
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Delete size={13} {...ICON} />}
-                      tone="danger"
-                      disabled={!kookeey.connected && kookeey.source !== "app"}
-                      onClick={() => {
-                        close();
-                        setDeletingVendor("kookeey");
-                      }}
-                    >
-                      Delete from vault
-                    </MenuItem>
-                  </div>
-                )}
-              </Dropdown>
             </div>
           </div>
         </div>
 
         {/* Card 2: NodeMaven Provider Card */}
-        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs" data-tour="nodemaven-provider">
-          <div className="flex flex-col justify-between gap-3 p-4 flex-1">
-            <div>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
-                    <Icon.Shield size={20} {...ICON} />
-                    {nodemaven.connected && (
-                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
-                        <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm font-semibold text-ink">NodeMaven Residential</h3>
-                      {nodemaven.connected && nodemaven.traffic_allowed === false ? (
-                        <Pill size="sm" kind="plain" dot tone="warn" value="quota limit" />
-                      ) : (
-                        <Pill size="sm" kind="plain" dot tone={nodemavenStatus.tone} value={nodemavenStatus.label} />
-                      )}
-                      {defaultProvider === "nodemaven" && (
-                        <Tooltip tip="Imported accounts and rotation runs dial through this provider by default." focusable>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25">
-                            <Icon.Check size={10} {...ICON} />
-                            default
-                          </span>
-                        </Tooltip>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted mt-0.5 truncate">
-                      {nodemaven.connected ? "Connected dynamically in app" : "GeoDNS dynamic residential proxy · 190+ Countries"}
-                    </p>
-                  </div>
+        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs rounded-xl border border-line bg-surface" data-tour="nodemaven-provider">
+          <div className="flex flex-col gap-4 p-5 flex-1">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
+                  <Icon.Shield size={22} {...ICON} />
+                  {nodemaven.connected && (
+                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
+                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
+                    </span>
+                  )}
                 </div>
-
-                {/* Data Allowance / Quota Display */}
-                <div className="flex flex-col items-end shrink-0 pl-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Data Allowance</span>
-                  <Tooltip
-                    tip={
-                      nodemaven.connected ? (
-                        <div className="space-y-1 p-0.5 text-xs">
-                          <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
-                            NodeMaven Residential Traffic
-                          </p>
-                          <div className="flex justify-between gap-4 font-mono">
-                            <span className="text-white/80">Dialing Status:</span>
-                            <span className={cx("font-bold", nodemaven.traffic_allowed ? "text-good" : "text-warn")}>
-                              {nodemaven.traffic_allowed ? "Allowed" : "Traffic Limit Reached"}
-                            </span>
-                          </div>
-                          {nodemaven.traffic_reason && (
-                            <p className="text-2xs text-white/70 italic mt-1">{nodemaven.traffic_reason}</p>
-                          )}
-                          {nodemaven.traffic_gb != null && (
-                            <div className="flex justify-between gap-4 font-mono pt-1 border-t border-white/10">
-                              <span className="text-white/80">Remaining:</span>
-                              <span className={cx("font-bold", nodemaven.traffic_gb >= 0 ? "text-good" : "text-bad")}>
-                                {nodemaven.traffic_gb} GB
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        "Connect NodeMaven API key to view live traffic allowance and quota"
-                      )
-                    }
-                  >
-                    <div
-                      className={cx(
-                        "mt-0.5 flex items-center gap-1 rounded-md border px-2.5 py-1 shadow-2xs cursor-help",
-                        nodemaven.connected
-                          ? nodemaven.traffic_allowed
-                            ? "border-good/25 bg-good/10 text-good"
-                            : "border-warn/30 bg-warn/10 text-warn"
-                          : "border-line bg-sunken text-muted",
-                      )}
-                    >
-                      {nodemaven.connected && !nodemaven.traffic_allowed ? (
-                        <Icon.Alert size={13} {...ICON} className="text-warn shrink-0" />
-                      ) : (
-                        <Icon.Globe size={13} {...ICON} className={nodemaven.connected ? "text-good shrink-0" : "text-faint shrink-0"} />
-                      )}
-                      <span className="font-mono text-sm font-bold">
-                        {nodemaven.connected
-                          ? nodemaven.traffic_gb != null
-                            ? `${nodemaven.traffic_gb} GB`
-                            : "Pay As You Go"
-                          : "— GB"}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-semibold text-ink tracking-tight">NodeMaven Residential</h3>
+                    {nodemaven.connected && nodemaven.traffic_allowed === false ? (
+                      <Pill size="sm" kind="plain" dot tone="warn" value="Quota limit reached" />
+                    ) : (
+                      <Pill size="sm" kind="plain" dot tone={nodemavenStatus.tone} value={nodemavenStatus.label} />
+                    )}
+                    {defaultProvider === "nodemaven" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-2xs font-semibold text-good ring-1 ring-good/25">
+                        <Icon.Check size={10} {...ICON} />
+                        default route
                       </span>
-                    </div>
-                  </Tooltip>
+                    ) : nodemaven.connected ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefault("nodemaven", "NodeMaven Residential")}
+                        className="text-2xs text-muted hover:text-accent font-medium underline underline-offset-2 transition-colors"
+                      >
+                        Set default
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                    {nodemaven.connected
+                      ? "Connected dynamically via API token · GeoDNS Anycast 190+ Countries"
+                      : "NodeMaven residential dynamic proxy integration & gateway credentials"}
+                  </p>
                 </div>
               </div>
 
-              {/* Badges */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-3">
-                {nodemaven.api_key_hint ? (
-                  <IdentityBadge
-                    icon={<Icon.Badge size={11} {...ICON} />}
-                    label="API Key"
-                    value={nodemaven.api_key_hint}
-                    hint="Sealed"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onConnect("nodemaven")}
-                    className="press group inline-flex items-center gap-1.5 rounded-md border border-dashed border-accent-line bg-accent-soft/20 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent-soft/40 transition-colors shadow-2xs"
+              {/* Data Allowance / Quota Widget */}
+              <div className="flex flex-col items-end shrink-0">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Data Allowance</span>
+                <Tooltip
+                  tip={
+                    nodemaven.connected ? (
+                      <div className="space-y-1 p-0.5 text-xs">
+                        <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
+                          NodeMaven Residential Traffic
+                        </p>
+                        <div className="flex justify-between gap-4 font-mono">
+                          <span className="text-white/80">Dialing Status:</span>
+                          <span className={cx("font-bold", nodemaven.traffic_allowed ? "text-good" : "text-warn")}>
+                            {nodemaven.traffic_allowed ? "Allowed" : "Traffic Limit Reached"}
+                          </span>
+                        </div>
+                        {nodemaven.traffic_reason && (
+                          <p className="text-2xs text-white/70 italic mt-1">{nodemaven.traffic_reason}</p>
+                        )}
+                        {nodemaven.traffic_bytes != null && (
+                          <div className="flex justify-between gap-4 font-mono pt-1 border-t border-white/10">
+                            <span className="text-white/80">Allowance:</span>
+                            <span className={cx("font-bold", (nodemaven.traffic_bytes || 0) >= 0 ? "text-good" : "text-warn")}>
+                              {(nodemaven.traffic_bytes || 0) < 0
+                                ? `${((nodemaven.traffic_bytes || 0) / 1e6).toFixed(1)} MB (Overdrawn)`
+                                : `${nodemaven.traffic_gb} GB`}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      "Connect NodeMaven API key to view live traffic allowance and quota"
+                    )
+                  }
+                >
+                  <div
+                    className={cx(
+                      "mt-1 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 shadow-2xs cursor-help",
+                      nodemaven.connected
+                        ? nodemaven.traffic_allowed
+                          ? "border-good/25 bg-good/10 text-good"
+                          : "border-warn/30 bg-warn/10 text-warn"
+                        : "border-line bg-sunken text-muted",
+                    )}
                   >
-                    <Icon.Plus size={11} {...ICON} />
-                    <span>Connect API Key</span>
-                  </button>
-                )}
-                <IdentityBadge
-                  icon={<Icon.Secure size={11} {...ICON} />}
-                  label="Proxy User"
-                  value={nodemaven.proxy_username_hint || "Dynamic GeoDNS"}
-                />
-                <IdentityBadge
-                  icon={<Icon.Globe size={11} {...ICON} />}
-                  label="Gateway"
-                  value={nodemaven.gateway || "gate.nodemaven.com:1080"}
-                />
+                    {nodemaven.connected && !nodemaven.traffic_allowed ? (
+                      <Icon.Alert size={14} {...ICON} className="text-warn shrink-0" />
+                    ) : (
+                      <Icon.Globe size={14} {...ICON} className={nodemaven.connected ? "text-good shrink-0" : "text-faint shrink-0"} />
+                    )}
+                    <span className="font-mono text-sm font-bold">
+                      {nodemaven.connected
+                        ? nodemaven.traffic_bytes != null
+                          ? (nodemaven.traffic_bytes || 0) < 0
+                            ? `${((nodemaven.traffic_bytes || 0) / 1e6).toFixed(1)} MB`
+                            : `${nodemaven.traffic_gb} GB`
+                          : "Pay As You Go"
+                        : "— GB"}
+                    </span>
+                  </div>
+                </Tooltip>
+                <span className={cx("text-[10px] mt-0.5", nodemaven.connected && !nodemaven.traffic_allowed ? "text-warn font-medium" : "text-faint")}>
+                  {nodemaven.connected
+                    ? nodemaven.traffic_allowed
+                      ? "Traffic Remaining"
+                      : "Overdrawn · Top Up Required"
+                    : "Not Connected"}
+                </span>
               </div>
             </div>
 
-            <div className="mt-auto pt-2.5 flex items-center justify-between text-2xs text-faint border-t border-line/50">
-              <span className="flex items-center gap-1.5 font-mono">
-                <Icon.Shield size={11} {...ICON} className="text-accent" />
-                <span>GeoDNS Failover Pool</span>
-              </span>
-              <span className="font-mono">{nodemaven.gateway_scheme?.toUpperCase() || "SOCKS5"} : {nodemaven.gateway?.split(":")[1] || "1080"}</span>
+            {/* Informative Parameter Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <InfoTile
+                icon={<Icon.Globe size={12} {...ICON} />}
+                label="Gateway Endpoint"
+                value={nodemaven.gateway || "gate.nodemaven.com:1080"}
+                tag={`${nodemaven.gateway_scheme?.toUpperCase() || "SOCKS5"} · Port ${nodemaven.gateway?.split(":")[1] || "1080"}`}
+                copyValue={nodemaven.gateway || "gate.nodemaven.com:1080"}
+                tooltip="NodeMaven Anycast GeoDNS Proxy Server"
+              />
+              <InfoTile
+                icon={<Icon.Secure size={12} {...ICON} />}
+                label="Proxy Dial User"
+                value={nodemaven.proxy_username_hint || (nodemaven.connected ? "Auto-fetched" : "Dynamic Profile User")}
+                tag="Profile Managed"
+                copyValue={nodemaven.proxy_username_hint || undefined}
+                tooltip="Generated or profile-fetched proxy dial username"
+              />
+              <InfoTile
+                icon={<Icon.Badge size={12} {...ICON} />}
+                label="REST API Token"
+                value={nodemaven.api_key_hint || (nodemaven.connected ? "Active & Verified" : "Not Configured")}
+                tag={nodemaven.connected ? "Sealed in Vault" : "Required"}
+                copyValue={nodemaven.api_key_hint || undefined}
+                tooltip="NodeMaven v2 REST API Token (x-api-key)"
+              />
+              <InfoTile
+                icon={<Icon.Shield size={12} {...ICON} />}
+                label="Routing Strategy"
+                value="Residential GeoDNS Pool"
+                tag="Medium Quality · Sticky"
+                tooltip="Global residential pool with automatic session persistence"
+              />
             </div>
           </div>
 
-          {/* Figures Footer */}
+          {/* Exits Telemetry Strip */}
           <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
-            <Figure label="Exits" value={nodemaven.exits.total} />
-            <div className="bg-surface px-2 py-2 text-center">
-              <p className={cx("font-mono text-lg font-medium tabular-nums", nodemaven.exits.ok ? "text-good" : "text-ink")}>
+            <Figure label="Exits in Pool" value={nodemaven.exits.total} />
+            <div className="bg-surface px-3 py-2 text-center">
+              <p className={cx("font-mono text-base font-semibold tabular-nums", nodemaven.exits.ok ? "text-good" : "text-ink")}>
                 {nodemaven.exits.ok}
                 {nodemaven.exits.total > 0 && (
                   <span className="ml-1 text-2xs font-normal text-muted">({nodemavenPassRate}%)</span>
                 )}
               </p>
-              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering</p>
+              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering Telegram</p>
             </div>
             <Figure
-              label="Failing"
+              label="Failing / Degraded"
               value={nodemaven.exits.dead + nodemaven.exits.degraded}
               tone={nodemaven.exits.dead + nodemaven.exits.degraded ? "bad" : undefined}
             />
           </div>
 
-          {/* Card Action Bar */}
-          <div className="flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
-            <Tooltip tip="Configure / Edit NodeMaven credentials in vault">
-              <IconButton
-                label="Edit credentials"
+          {/* Action Bar */}
+          <div className="flex items-center justify-between gap-2 border-t border-line bg-sunken/60 px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <Button
+                variant={nodemaven.connected ? "default" : "primary"}
                 size="sm"
                 onClick={() => onConnect("nodemaven")}
               >
-                <Icon.Vault size={14} {...ICON} />
-              </IconButton>
-            </Tooltip>
+                {nodemaven.connected ? <Icon.Vault size={13} {...ICON} /> : <Icon.Plus size={13} {...ICON} />}
+                <span>{nodemaven.connected ? "Edit Credentials" : "Connect NodeMaven"}</span>
+              </Button>
 
-            <Tooltip tip="Check NodeMaven exits">
-              <IconButton
-                label="Check exits"
+              <Button
+                variant="default"
                 size="sm"
                 disabled={check.isPending}
                 onClick={() => check.mutate()}
-                className={check.isPending ? "animate-spin" : undefined}
               >
-                <Icon.Refresh size={14} {...ICON} />
-              </IconButton>
-            </Tooltip>
+                <Icon.Refresh size={13} {...ICON} className={check.isPending ? "animate-spin" : undefined} />
+                <span>Check Exits</span>
+              </Button>
+            </div>
 
-            <div className="ml-auto flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {nodemaven.connected && (
-                <Tooltip tip="Disconnect NodeMaven">
-                  <IconButton
-                    label="Disconnect"
-                    size="sm"
-                    tone="bad"
-                    onClick={() => setDisconnectingVendor("nodemaven")}
-                  >
-                    <Icon.LogOut size={14} {...ICON} />
-                  </IconButton>
-                </Tooltip>
+                <Button
+                  variant="ghost"
+                  className="text-bad hover:bg-bad-soft"
+                  size="sm"
+                  onClick={() => setDisconnectingVendor("nodemaven")}
+                >
+                  <Icon.LogOut size={13} {...ICON} />
+                  <span>Disconnect</span>
+                </Button>
               )}
 
               {nodemaven.connected && (
-                <Tooltip tip="Delete NodeMaven from vault">
+                <Tooltip tip="Delete credentials permanently from vault">
                   <IconButton
-                    label="Delete"
+                    label="Delete from vault"
                     size="sm"
                     tone="danger"
                     onClick={() => setDeletingVendor("nodemaven")}
@@ -713,71 +632,6 @@ function MultiProviderSection({
                   </IconButton>
                 </Tooltip>
               )}
-
-              <Dropdown
-                width={220}
-                trigger={({ open, toggle }) => (
-                  <IconButton label="More actions" active={open} onClick={toggle} size="sm">
-                    <Icon.More size={15} {...ICON} />
-                  </IconButton>
-                )}
-              >
-                {(close) => (
-                  <div className="py-1">
-                    <MenuItem
-                      icon={<Icon.Check size={13} {...ICON} />}
-                      disabled={defaultProvider === "nodemaven" || !nodemaven.connected}
-                      onClick={() => {
-                        close();
-                        handleSetDefault("nodemaven", "NodeMaven Residential");
-                      }}
-                    >
-                      {defaultProvider === "nodemaven" ? "Already the default" : "Make default"}
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Guide size={13} {...ICON} />}
-                      onClick={() => {
-                        close();
-                        onConnect("nodemaven");
-                      }}
-                    >
-                      Edit credentials
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Refresh size={13} {...ICON} />}
-                      disabled={check.isPending}
-                      onClick={() => {
-                        close();
-                        check.mutate();
-                      }}
-                    >
-                      Check exits
-                    </MenuItem>
-                    <MenuDivider />
-                    <MenuItem
-                      icon={<Icon.LogOut size={13} {...ICON} />}
-                      disabled={!nodemaven.connected}
-                      onClick={() => {
-                        close();
-                        setDisconnectingVendor("nodemaven");
-                      }}
-                    >
-                      Disconnect
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Delete size={13} {...ICON} />}
-                      tone="danger"
-                      disabled={!nodemaven.connected}
-                      onClick={() => {
-                        close();
-                        setDeletingVendor("nodemaven");
-                      }}
-                    >
-                      Delete from vault
-                    </MenuItem>
-                  </div>
-                )}
-              </Dropdown>
             </div>
           </div>
         </div>
@@ -842,140 +696,50 @@ function MultiProviderSection({
   );
 }
 
-/** Chip showing a credential piece with label, mono value, and copy action */
-function IdentityBadge({
+/** Clean, high-density parameter card showing a key configuration piece */
+function InfoTile({
   icon,
   label,
   value,
-  hint,
+  tag,
+  copyValue,
   tooltip,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
-  hint?: string;
+  tag?: string;
+  copyValue?: string;
   tooltip?: string;
 }) {
-  const content = (
-    <div className="group inline-flex items-center gap-1.5 rounded-md bg-sunken px-2.5 py-1 text-xs text-muted ring-1 ring-line shadow-xs">
-      <span className="text-faint">{icon}</span>
-      <span className="text-faint">{label}:</span>
-      <span className="font-mono font-medium text-ink">{value}</span>
-      {hint && <span className="text-2xs text-good font-medium">({hint})</span>}
-      <CopyButton value={value} size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity ml-0.5" />
-    </div>
-  );
-
-  return tooltip ? <Tooltip tip={tooltip}>{content}</Tooltip> : content;
-}
-
-/** 4-Stage Workflow Visualization Bar */
-function WorkflowPipeline({
-  provider,
-  exits,
-}: {
-  provider: ProxyProvider | undefined;
-  exits: { total: number; ok: number };
-}) {
-  const steps = [
-    {
-      num: "1",
-      title: "Developer Identity",
-      detail: provider?.developer_id ? `ID: ${provider.developer_id}` : "kookeey.net Account",
-      token: provider?.developer_token_hint ? "Token Active" : "Token Required",
-      active: Boolean(provider?.developer_id && provider?.developer_token_hint),
-      tone: Boolean(provider?.developer_id && provider?.developer_token_hint) ? "good" : "neutral",
-      icon: <Icon.Badge size={12} {...ICON} />,
-    },
-    {
-      num: "2",
-      title: "Residential Security",
-      detail: provider?.security_name_hint ? `User: ${provider.security_name_hint}` : "Proxy Username",
-      token: provider?.connected ? "Pass Sealed" : "Pass Required",
-      active: Boolean(provider?.connected),
-      tone: Boolean(provider?.connected) ? "good" : "neutral",
-      icon: <Icon.Secure size={12} {...ICON} />,
-    },
-    {
-      num: "3",
-      title: "SOCKS5 Gateway",
-      detail: provider?.gateway ?? "gate.kookeey.info:1000",
-      token: "Dynamic Pool",
-      active: Boolean(provider?.connected),
-      tone: Boolean(provider?.connected) ? "good" : "neutral",
-      icon: <Icon.Globe size={12} {...ICON} />,
-    },
-    {
-      num: "4",
-      title: "Telegram Multi-Dial",
-      detail: exits.total > 0 ? `${exits.ok} of ${exits.total} exits answering` : "Pool idle",
-      token: exits.ok > 0 ? "DC Reached" : exits.total > 0 ? "Exits Down" : "Pending",
-      active: exits.ok > 0,
-      tone: exits.ok > 0 ? "good" : exits.total > 0 ? "bad" : "neutral",
-      icon: <Icon.Zap size={12} {...ICON} />,
-    },
-  ];
-
   return (
-    <div className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 lg:grid-cols-4">
-      {steps.map((step, idx) => {
-        const isBad = !step.active && step.tone === "bad";
-        return (
-          <div
-            key={step.num}
-            className={cx(
-              "relative flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors shadow-xs",
-              step.active
-                ? "border-good/30 bg-good-soft/30 text-ink"
-                : isBad
-                  ? "border-bad/35 bg-bad-soft/20 text-ink"
-                  : "border-line bg-surface/60 text-muted",
-            )}
-          >
-            <span
-              className={cx(
-                "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                step.active
-                  ? "bg-good text-good-ink"
-                  : isBad
-                    ? "bg-bad/20 text-bad ring-1 ring-bad/40 font-bold"
-                    : "bg-sunken text-muted ring-1 ring-line",
-              )}
-            >
-              {step.active ? (
-                <Icon.Check size={12} {...ICON} />
-              ) : isBad ? (
-                <Icon.Alert size={12} {...ICON} />
-              ) : (
-                step.num
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-ink">{step.title}</p>
-              <Tooltip tip={step.detail} whenClipped>
-                <p className="truncate font-mono text-2xs text-muted">{step.detail}</p>
-              </Tooltip>
-            </div>
-            <span
-              className={cx(
-                "shrink-0 rounded px-1.5 py-0.5 text-2xs font-medium",
-                step.active
-                  ? "bg-good/15 text-good"
-                  : isBad
-                    ? "bg-bad/20 text-bad font-semibold"
-                    : "bg-sunken text-faint ring-1 ring-line",
-              )}
-            >
-              {step.token}
-            </span>
-            {idx < steps.length - 1 && (
-              <div className="hidden lg:block absolute -right-2 top-1/2 -translate-y-1/2 z-10 text-faint">
-                <Icon.ArrowRight size={10} {...ICON} />
-              </div>
-            )}
-          </div>
-        );
-      })}
+    <div
+      className="group rounded-lg border border-line bg-surface/70 hover:bg-surface transition-all p-3 flex flex-col justify-between gap-1.5 shadow-2xs"
+      title={tooltip}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-faint">
+          <span className="shrink-0 text-muted">{icon}</span>
+          <span className="truncate">{label}</span>
+        </div>
+        {tag && (
+          <span className="rounded bg-sunken px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted ring-1 ring-line shrink-0">
+            {tag}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className="font-mono text-xs font-semibold text-ink truncate" title={tooltip || value}>
+          {value}
+        </span>
+        {copyValue && (
+          <CopyButton
+            value={copyValue}
+            size="sm"
+            className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+          />
+        )}
+      </div>
     </div>
   );
 }

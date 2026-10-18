@@ -285,6 +285,18 @@ function Shell() {
     }
   }, [user?.must_change_password, location.pathname, navigate]);
 
+  // Prompt user with confirmation modal when attempting to close tab/window via browser cross icon (X)
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, []);
+
   // Ctrl+B, the shortcut every editor uses for exactly this.
   useHotkey("ctrl+b", (event) => {
     event.preventDefault();
@@ -483,6 +495,7 @@ function Shell() {
           <SafeModeIndicator />
           <HelpMenu />
           <NotificationBell />
+          <ExitProjectButton />
           {/* The theme and the lock used to sit here as well as nowhere else. They are
               machine-level controls, not page tools, so they now live once — at the foot of
               the rail, beside the frame they belong to. */}
@@ -695,6 +708,53 @@ function SafeModeIndicator() {
         {on ? <Icon.Secure size={16} {...ICON} /> : <Icon.Insecure size={16} {...ICON} />}
       </button>
     </Tooltip>
+  );
+}
+
+/**
+ * Top-right close cross icon button to exit or close the application with a confirmation modal.
+ */
+function ExitProjectButton() {
+  const [confirmExit, setConfirmExit] = useState(false);
+
+  return (
+    <>
+      <Tooltip tip="Close TG Sell application">
+        <IconButton
+          label="Close TG Sell"
+          onClick={() => setConfirmExit(true)}
+          className="text-muted hover:text-bad hover:bg-bad-soft"
+        >
+          <Icon.X size={15} {...ICON} />
+        </IconButton>
+      </Tooltip>
+
+      {confirmExit && (
+        <ConfirmDialog
+          title="Exit TG Sell Automations?"
+          tone="danger"
+          icon={<Icon.LogOut size={16} {...ICON} />}
+          body={
+            <>
+              Are you sure you want to close this TG Sell application window?
+              <span className="mt-2 block text-muted">
+                Background workers and Telegram session monitors will continue running on the server. You can reopen the project anytime by running <code className="font-mono text-ink">start.bat</code>.
+              </span>
+            </>
+          }
+          confirmLabel="Close window"
+          cancelLabel="Stay in app"
+          onConfirm={() => {
+            setConfirmExit(false);
+            window.close();
+            setTimeout(() => {
+              window.location.href = "about:blank";
+            }, 300);
+          }}
+          onCancel={() => setConfirmExit(false)}
+        />
+      )}
+    </>
   );
 }
 

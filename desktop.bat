@@ -7,8 +7,14 @@ cd /d "%~dp0"
 title TG Sell Desktop App
 
 REM Check if port 8765 is listening
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
-if errorlevel 1 (
+set "SERVER_UP="
+curl.exe -s -o nul http://127.0.0.1:8765/api/health >nul 2>&1
+if not errorlevel 1 set "SERVER_UP=1"
+if not defined SERVER_UP (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+    if not errorlevel 1 set "SERVER_UP=1"
+)
+if not defined SERVER_UP (
     echo Starting TG Sell server...
     call "%~dp0start.bat"
     exit /b %errorlevel%

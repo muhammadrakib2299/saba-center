@@ -485,8 +485,8 @@ def _pid_alive(pid: int) -> bool:
 
 
 @contextlib.contextmanager
-def _single_instance(settings):
-    """Refuse to start a second server.
+def _single_instance(settings, allow_open_existing: bool = False):
+    """Refuse to start a second server, opening existing instance if requested.
 
     Two uvicorns on one SQLite database — and, on Windows, two sockets sharing the port under
     ``SO_REUSEADDR`` — leave the app *listening but not responding*: every request hangs and
@@ -505,6 +505,21 @@ def _single_instance(settings):
         except (ValueError, OSError):
             other = 0
         if other and other != mine and _pid_alive(other):
+            if allow_open_existing:
+                target = browser_target(settings.host)
+                url = f"http://{target}:{settings.port}"
+                print(f"\nTG Sell is already running (pid {other}) at {url}.")
+                print("Opening existing project window...\n")
+                opened = False
+                if settings.open_desktop_app:
+                    opened = _open_desktop_app(url)
+                if settings.open_browser or not opened:
+                    import webbrowser
+
+                    webbrowser.open(url)
+                yield False
+                return
+
             print(
                 f"\nAnother TG Sell instance is already running (pid {other}).\n"
                 "Only one may run at a time — running two makes the app hang and the unlock\n"
@@ -527,7 +542,7 @@ def _single_instance(settings):
         os.close(fd)
 
     try:
-        yield
+        yield True
     finally:
         with contextlib.suppress(OSError):
             if lock.exists() and (lock.read_text() or "").strip() == str(mine):
@@ -836,7 +851,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     host = settings.host
-    with _single_instance(settings):
+    with _single_instance(settings, allow_open_existing=args.open) as active:
+        if not active:
+            return 0
         print(f"http://{host}:{settings.port}")
         # `--open` is the launcher's wish; TGSELL_OPEN_BROWSER / TGSELL_OPEN_DESKTOP_APP is the operator's answer to it.
         if args.open and (settings.open_browser or settings.open_desktop_app):

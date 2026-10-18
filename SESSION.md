@@ -23297,6 +23297,31 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Compilation**: `tsc -b && vite build` built cleanly in 18.39s (0 errors).
 * **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
 
+---
+
+## 288 · 2026-10-18 — Re-Opening Active Project via start.bat & Top-Right Cross Icon Exit Protection
+
+### 1. Context & User Requirements
+* If the project is already running, clicking `start.bat` must open/focus the existing running project without attempting a duplicate server start or showing error messages.
+* When closing the project by clicking the cross icon (`X`) in the top-right corner, show a confirmation modal to the user before exit.
+* Update all docs and markdown files, then push to `dev`.
+
+### 2. Implementation
+* **Existing Project Re-Opening via `start.bat`, `run.cmd`, and `desktop.bat`**:
+  - `start.bat` and `run.cmd`: Checks whether port 8765 is active via fast `curl.exe` HTTP health probe (`http://127.0.0.1:8765/api/health`) with PowerShell TCP fallback.
+  - If active, outputs `TG Sell Automations is already running on http://127.0.0.1:8765. Opening existing running project window...` and invokes `:open_existing` to focus/open the application in Chromium desktop app mode (`--app=http://127.0.0.1:8765`) or default browser, exiting with code 0 cleanly.
+  - `desktop.bat`: Updated with fast `curl.exe` probe.
+  - `app/server/cli.py`: Updated `_single_instance(settings, allow_open_existing=True)` and `cmd_serve` to focus/open the existing running project when `--open` is passed rather than exiting with an error.
+* **Top-Right Cross Icon Close Protection**:
+  - `app/web/src/App.tsx`: Added `ExitProjectButton` in `tools.trail` featuring `<Icon.X />` with hover/accent styling. Clicking it displays `<ConfirmDialog>` titled *"Exit TG Sell Automations?"* confirming before closing.
+  - Added window-level `beforeunload` event listener in `Shell` (`App.tsx`) to intercept window/tab close events (when user clicks the native OS/browser window cross icon `X` in the top-right corner), prompting a confirmation dialog so ongoing Telegram sync and operations are not terminated accidentally.
+  - `desktop/main.cjs`: Updated Electron desktop wrapper with native `mainWindow.on('close')` confirmation question box and `app.on('second-instance')` focus restore.
+* **Documentation**: Updated `README.md`, `TODO-NOW.md`, `docs/OPERATIONS.md`, `SESSION.md`, and `todo.md`.
+
+### 3. Verification & Test Gates
+* **Frontend Compilation**: `npm run build` (`tsc -b && vite build`) built cleanly in 19.46s (0 errors).
+* **Launch Script Probing**: Tested `curl.exe` and TCP probe against active port 8765; exits 0 and opens existing project.
+
 
 
 

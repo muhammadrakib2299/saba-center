@@ -547,3 +547,23 @@ a scratch `TGSELL_DATA_DIR`; the live `data/` was opened by nothing.
 - `[x]` **Gates.** `ruff check` clean · `ruff format --check` 120 files clean · secret scan clean ·
   **pytest 86 passed** (78 before, plus 8 new regression tests) · frontend `npm test` 16/16 ·
   `npm run build` clean.
+
+---
+
+# todo — Re-Opening Active Project via start.bat & Close Confirmation Modal, 2026-10-18
+
+Asked: If the project is running and user clicks start.bat again, open the existing running project without errors or duplicate instances. If user closes the project by clicking the cross icon (X) in the top-right corner, show a confirmation modal. Update all docs/markdown files and push to dev.
+
+## 20. Launch resilience & close protection
+
+- `[x]` **Existing project re-opening via `start.bat` & `run.cmd`**:
+  - `start.bat` and `run.cmd` immediately probe port 8765 via fast `curl.exe` HTTP health check (and PowerShell fallback).
+  - When active, outputs `TG Sell Automations is already running on http://127.0.0.1:8765. Opening existing running project window...` and focuses/opens the window via Chromium `--app=http://127.0.0.1:8765` or default browser, exiting with code 0 cleanly.
+  - `desktop.bat` enhanced with fast `curl.exe` detection.
+  - `app/server/cli.py` (`_single_instance`, `cmd_serve`): accepts `allow_open_existing=True` when `--open` is specified to focus the running instance rather than raising a duplicate instance error.
+- `[x]` **Top-right cross icon close confirmation modal**:
+  - Top-right app header (`tools.trail`) carries `ExitProjectButton` (`<Icon.X />`).
+  - Clicking in-app cross icon triggers `<ConfirmDialog>` titled *"Exit TG Sell Automations?"* confirming before closing window.
+  - Window-level `beforeunload` listener in `Shell` (`App.tsx`) intercepts browser/OS window top-right cross icon click, prompting confirmation to avoid accidental disruption to running sessions.
+  - Electron wrapper (`desktop/main.cjs`): added `mainWindow.on('close')` confirmation modal and `second-instance` focus restore.
+- `[x]` **Documentation updated**: `README.md`, `TODO-NOW.md`, `docs/OPERATIONS.md`, `SESSION.md`, `todo.md`.

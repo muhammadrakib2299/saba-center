@@ -75,6 +75,19 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
    - `npm.cmd run build`: `tsc -b && vite build` passed cleanly in 12.70s (0 errors).
    - `npm.cmd test`: `inventorySnapshot.test.mjs` passed 16/16 tests (100%).
 
+## 2026-10-18 — Re-Opening Active Project via start.bat & Close Cross Icon Confirmation Modal
+
+`[x]` **Existing Project Re-Opening via `start.bat` & `run.cmd`**:
+   - When the user runs `start.bat` or `run.cmd` while TG Sell is already active, it immediately detects the running instance on port 8765 via fast `curl.exe` HTTP health probe (with PowerShell TCP client fallback).
+   - Restores/opens the existing application window in Chromium desktop app mode (`--app=http://127.0.0.1:8765`) or default browser, and cleanly exits with code 0 instead of attempting a duplicate server start or throwing a single-instance lock error.
+   - Updated `_single_instance` in `cli.py` (`allow_open_existing=True`) to gracefully focus/open the existing running project when `--open` is passed to `serve`.
+
+`[x]` **Cross Icon Close Confirmation Modal**:
+   - Added `ExitProjectButton` in the top-right header (`tools.trail`) featuring `<Icon.X />` with interactive hover states and tooltip.
+   - Clicking the in-app cross icon triggers an interactive `<ConfirmDialog>` titled *"Exit TG Sell Automations?"* confirming before closing the project window.
+   - Added window-level `beforeunload` listener in `Shell` (`App.tsx`) to intercept window/tab close events (when the user clicks the native OS/browser window cross icon `X` in the top-right corner), prompting a confirmation dialog so ongoing Telegram sync and operations are not terminated accidentally.
+   - Updated Electron desktop wrapper (`desktop/main.cjs`): added `mainWindow.on('close')` native question dialog and `second-instance` event handler to bring existing window to the front.
+
 ---
 
 ## 2026-10-18 — Chromium Desktop App Mode, Simplified Settlements & Multi-Display Launch

@@ -544,8 +544,9 @@ Making the repository public would enable real branch protection, and **must not
 
 ### Running the application
 
-* **`start.bat`**: Starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, and opens **both** the standard web browser and a dedicated, frameless **Chromium Desktop Application window** (`--app=http://127.0.0.1:8765`).
+* **`start.bat`**: Starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, and opens **both** the standard web browser and a dedicated, frameless **Chromium Desktop Application window** (`--app=http://127.0.0.1:8765`). If the project is **already running**, running `start.bat` immediately detects the active instance, restores and opens the existing application window, and exits cleanly with zero errors or duplicate processes.
 * **`desktop.bat`**: Directly launches the Chromium Desktop Application window. If the server is not yet running, it delegates to `start.bat`.
+* **Close Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the top-right header, a confirmation modal prompts the user before exit, preventing accidental closure while background workers and Telegram sessions are active.
 
 
 ## The one rule

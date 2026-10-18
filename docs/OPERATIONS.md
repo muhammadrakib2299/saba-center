@@ -385,3 +385,9 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 5. Keep the old app installed but **not running** until the new one has completed a full live
    run and a clean reconciliation. Two apps must never hold the same session file open
    (**B23**).
+
+## 9. Starting, Re-Opening & Exiting the Project
+
+- **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens both the Chromium desktop app window and browser tab.
+- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat` or `run.cmd` detects the active server immediately via fast HTTP health check, focuses and opens the existing application window, and exits cleanly with zero errors or duplicate processes.
+- **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.

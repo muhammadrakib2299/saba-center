@@ -132,6 +132,28 @@ function createMainWindow(url) {
     dialog.showErrorBox("TG Sell Automations could not open", error.message);
     app.quit();
   });
+  mainWindow.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    dialog
+      .showMessageBox(mainWindow, {
+        type: "question",
+        buttons: ["Close Window", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+        title: "Exit TG Sell Automations?",
+        message: "Are you sure you want to exit TG Sell Automations?",
+        detail:
+          "Background tasks and session monitoring will stop if the application exits. Do you wish to proceed?",
+      })
+      .then(({ response }) => {
+        if (response === 0) {
+          quitting = true;
+          app.quit();
+        }
+      });
+  });
+
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
@@ -143,6 +165,13 @@ app.setPath("userData", userDataDirectory());
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
   app.whenReady().then(async () => {
     try {
       const port = await reservePort();

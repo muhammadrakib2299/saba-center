@@ -233,6 +233,7 @@ export {
   Pencil,
   SlidersHorizontal,
 };
+export const Close = X;
 export const Refresh = RefreshCw;
 export const Reset = RotateCcw;
 export const More = Ellipsis;

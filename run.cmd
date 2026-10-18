@@ -4,6 +4,21 @@ REM One process, one port, one log.
 setlocal
 cd /d "%~dp0"
 
+REM If the server is already running, open the existing project window directly.
+set "PORT=8765"
+set "SERVER_UP="
+curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
+if not errorlevel 1 set "SERVER_UP=1"
+if not defined SERVER_UP call :probe_port
+if defined SERVER_UP (
+    echo.
+    echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
+    echo   Opening existing running project window...
+    echo.
+    call :open_existing
+    exit /b 0
+)
+
 REM A Node that start.bat fetched lives inside the project rather than on the machine, because
 REM unpacking a zip here needs no installer and no administrator. run.cmd is the entry point for
 REM every day after the first, so it has to know that too -- otherwise `npm run build` below
@@ -133,4 +148,38 @@ if errorlevel 1 (
   echo The API still works at http://127.0.0.1:8765/api/docs
   echo.
 )
+goto :eof
+
+:open_existing
+set "CHROMIUM="
+if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
+if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
+if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
+for %%C in (
+    "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+    "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+    "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+) do if not defined CHROMIUM if exist "%%~fC" set "CHROMIUM=%%~fC"
+
+for %%E in (
+    "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+    "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+    "%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"
+) do if not defined CHROMIUM if exist "%%~fE" set "CHROMIUM=%%~fE"
+
+for %%B in (
+    "%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe"
+    "%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"
+) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
+
+if defined CHROMIUM (
+    start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%"
+    goto :eof
+)
+start http://127.0.0.1:%PORT%
+goto :eof
+
+:probe_port
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 set "SERVER_UP=1"
 goto :eof

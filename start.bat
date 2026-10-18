@@ -23,8 +23,11 @@ REM empty is anything offered for download, and then it is offered rather than d
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
-mode con: cols=102 lines=30
-title TG Sell Automations
+if not defined TGSELL_WINDOW_CONFIGURED (
+    mode con: cols=86 lines=28
+    title TG Sell Automations
+    set "TGSELL_WINDOW_CONFIGURED=1"
+)
 
 REM If the server is already running, open the existing project window directly.
 set "PORT=8765"
@@ -145,6 +148,7 @@ REM workstation, so this is not a hypothetical. %~dp0 already ends in a backslas
 REM
 REM Any Node found off PATH was prepended to PATH by :take_node, and run.cmd inherits that, so
 REM `npm install` and `npm run build` work there without run.cmd having to search for anything.
+set "TGSELL_WINDOW_CONFIGURED=1"
 set "TGSELL_BANNER_SHOWN=1"
 call "%~dp0run.cmd"
 exit /b %errorlevel%

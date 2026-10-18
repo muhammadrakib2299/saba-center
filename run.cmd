@@ -5,7 +5,7 @@ setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
 if not defined TGSELL_WINDOW_CONFIGURED (
-    mode con: cols=102 lines=30
+    mode con: cols=86 lines=28
     title TG Sell Automations
     set "TGSELL_WINDOW_CONFIGURED=1"
 )

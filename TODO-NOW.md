@@ -43,8 +43,9 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 `[x]` **Console Brand Logo & Professional Launch Window (`start.bat` / `run.cmd`)**:
    - Deeply analyzed official brand identity in `saba_logo.svg` (cybernetic robot mascot, circular gradient `#00e5ff` cyan / `#1de9b6` teal / `#c860ff` purple shield, antenna beacon, dual surveillance eyes).
-   - Created `app/server/banner.py` to draw the robot mascot in ANSI true-color text art alongside active environment telemetry (Python version, Node.js compiler, service port).
-   - Configured CMD window dimensions in `start.bat` and `run.cmd` to spacious, professional geometry: `mode con: cols=102 lines=30` with `chcp 65001` UTF-8 code page.
+   - Created `app/server/banner.py` to draw the robot mascot in an enclosed, symmetrical 80-column UI card box alongside active environment telemetry (Python interpreter, Node.js compiler, and engine specs).
+   - Configured compact CMD window dimensions: `mode con: cols=86 lines=28` with `chcp 65001` UTF-8 code page.
+   - Prevented screen buffer clearing: Added `TGSELL_WINDOW_CONFIGURED=1` state passing between `start.bat` and `run.cmd`, ensuring `mode con:` never resets or clears the banner mid-startup so the logo stays permanently at the top.
    - Cleaned up build noise: Replaced raw npm/tsc/vite dump with a simple progress line (`[●] Preparing and optimizing web interface... Please wait, starting project very soon...`), redirecting verbose compiler output to `%TEMP%\tgsell-web-build.log` and displaying it only on error.
 
 ---

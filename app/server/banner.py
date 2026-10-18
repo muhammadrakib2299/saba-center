@@ -29,7 +29,7 @@ def _detect_node() -> str:
 
 
 def get_banner_text(py_name: str | None = None, node_ver: str | None = None) -> str:
-    """Generate the formatted ASCII/Unicode brand banner."""
+    """Generate the formatted ASCII/Unicode brand banner in a clean card box."""
     # Terminal colors matching official saba_logo.svg brand gradients
     CYAN = "\033[38;2;0;229;255m"  # #00e5ff
     TEAL = "\033[38;2;29;233;182m"  # #1de9b6
@@ -39,21 +39,20 @@ def get_banner_text(py_name: str | None = None, node_ver: str | None = None) -> 
     BOLD = "\033[1m"
     RESET = "\033[0m"
 
-    py_str = py_name or platform.python_version()
-    node_str = node_ver or _detect_node()
+    py_str = (py_name or platform.python_version())[:10]
+    node_str = (node_ver or _detect_node())[:10]
 
     return f"""
-{CYAN}                 ╭───────────────────╮
-              ╭──╯      {WHITE}(( {CYAN}●{WHITE} )){CYAN}      ╰──╮      {BOLD}{WHITE}TG SELL AUTOMATIONS{RESET}
-             ╭╯          │ │ │          ╰╮     {GRAY}Saba Center · Enterprise Edition{RESET}
-            {PURPLE}╭╯    ╭──────{CYAN}┴─┴─┴{PURPLE}──────╮    ╰╮    {GRAY}──────────────────────────────────────────────{RESET}
-            {PURPLE}│     │  {CYAN}╭───────────╮{PURPLE}  │     │    {TEAL}●{RESET} {WHITE}Python  {RESET}: {TEAL}{py_str:<12}{RESET} {GRAY}[active interpreter]{RESET}
-            {PURPLE}│     │  {CYAN}│  {CYAN}◉     {TEAL}◉  {CYAN}│{PURPLE}  │     │    {CYAN}●{RESET} {WHITE}Node.js {RESET}: {CYAN}{node_str:<12}{RESET} {GRAY}[web compiler]{RESET}
-            {PURPLE}│     │  {CYAN}╰───────────╯{PURPLE}  │     │    {PURPLE}●{RESET} {WHITE}Engine  {RESET}: {PURPLE}Dynamic Proxy Matrix & TG Lab{RESET}
-            {PURPLE}╰╮    │    {GRAY}───═══───{PURPLE}    │    ╭╯    {GRAY}──────────────────────────────────────────────{RESET}
-             {CYAN}╰╮   ╰─────────────────╯   ╭╯
-              ╰──╮                   ╭──╯
-                 ╰───────────────────╯{RESET}
+  {CYAN}╭────────────────────────────────────────────────────────────────────────────╮{RESET}
+  {CYAN}│{RESET}       {WHITE}(( {CYAN}●{WHITE} )){RESET}            {BOLD}{WHITE}TG SELL AUTOMATIONS{RESET}                               {CYAN}│{RESET}
+  {CYAN}│{RESET}        {CYAN}│ │ │{RESET}             {GRAY}Saba Center · Enterprise Edition{RESET}                  {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}╭────{CYAN}┴─┴─┴{PURPLE}────╮{RESET}        {GRAY}─────────────────────────────────────────────{RESET}     {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}│  {CYAN}╭───────╮{PURPLE}  │{RESET}        {TEAL}●{RESET} {WHITE}Python  {RESET}: {TEAL}{py_str:<10}{RESET} {GRAY}[active interpreter]{RESET}       {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}│  {CYAN}│ {CYAN}◉   {TEAL}◉ {CYAN}│{PURPLE}  │{RESET}        {CYAN}●{RESET} {WHITE}Node.js {RESET}: {CYAN}{node_str:<10}{RESET} {GRAY}[web compiler]{RESET}             {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}│  {CYAN}╰───────╯{PURPLE}  │{RESET}        {PURPLE}●{RESET} {WHITE}Engine  {RESET}: {PURPLE}Dynamic Proxy Matrix & TG Lab{RESET}         {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}│   {GRAY}──═══──{PURPLE}   │{RESET}        {WHITE}●{RESET} {GRAY}Service {RESET}: {WHITE}http://127.0.0.1:8765{RESET}                 {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}╰─────────────╯{RESET}        {GRAY}─────────────────────────────────────────────{RESET}     {CYAN}│{RESET}
+  {CYAN}╰────────────────────────────────────────────────────────────────────────────╯{RESET}
 """
 
 

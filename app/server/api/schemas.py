@@ -2311,7 +2311,7 @@ class ProviderIn(BaseModel):
 class NodeMavenIn(BaseModel):
     """NodeMaven proxy provider credentials and settings."""
 
-    api_key: str = Field(min_length=1, max_length=256)
+    api_key: str = Field(min_length=1, max_length=2048)
     proxy_username: str | None = Field(default=None, max_length=128)
     proxy_password: str | None = Field(default=None, max_length=128)
     gateway_host: str = Field(default="gate.nodemaven.com", max_length=128)

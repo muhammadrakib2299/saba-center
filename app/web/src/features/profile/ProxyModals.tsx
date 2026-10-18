@@ -46,6 +46,7 @@ const REASON: Record<string, string> = {
   unsupported: "That type cannot be dialled",
   no_proxy: "There is no exit to dial",
   tcp_only: "Only reachability could be tested",
+  quota_exhausted: "Data quota exhausted or negative",
 };
 
 /** The connect flows' step strip — the marks and spacing of *Connect a Telegram account*. */
@@ -97,31 +98,32 @@ function ErrorLine({ message }: { message: string | null }) {
   );
 }
 
-/** The grey list of plain facts under a form — each item exactly two flex children (§ the
- *  Telegram flow's own note: a sentence split across children gets its words spaced apart). */
-function Notes({ items }: { items: { icon: ReactNode; text: ReactNode }[] }) {
-  return (
-    <ul className="space-y-1.5 rounded-[6px] bg-sunken px-3.5 py-3 text-sm leading-relaxed text-muted">
-      {items.map((item, index) => (
-        <li key={index} className="flex gap-2">
-          <span className="mt-0.5 shrink-0 text-faint">{item.icon}</span>
-          <span>{item.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** What the far side answered, as the test step shows it. */
 function TestAnswer({ answer, through }: { answer: ProxyTest; through: string }) {
+  if (answer.code === "quota_exhausted") {
+    return (
+      <div className="flex items-start gap-3 rounded-[6px] bg-warn-soft px-3.5 py-3 text-warn">
+        <Icon.Alert size={16} className="mt-0.5 shrink-0 text-warn" />
+        <div className="min-w-0">
+          <p className="text-base font-semibold">NodeMaven API Authenticated (Data Limit Reached)</p>
+          <p className="mt-0.5 text-sm">{answer.detail}</p>
+          <p className="mt-1 text-xs opacity-80">
+            Authentication is verified and valid. You can save and connect this provider now. Dials will activate once traffic is replenished on nodemaven.com.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return answer.ok ? (
     <div className="flex items-start gap-3 rounded-[6px] bg-good-soft px-3.5 py-3 text-good">
       <Icon.Check size={16} className="mt-0.5 shrink-0" />
       <div className="min-w-0">
-        <p className="text-base font-semibold">Telegram answered through it</p>
+        <p className="text-base font-semibold">NodeMaven gateway verified</p>
         <p className="mt-0.5 truncate font-mono text-sm">
           {through} · {answer.ms} ms
         </p>
+        {answer.detail && <p className="mt-1 text-xs opacity-90">{answer.detail}</p>}
       </div>
     </div>
   ) : (
@@ -136,7 +138,11 @@ function TestAnswer({ answer, through }: { answer: ProxyTest; through: string })
 }
 
 function problem(err: unknown): string {
-  return problemOf(err)?.detail ?? (err as ApiError)?.message ?? "That did not work.";
+  const p = problemOf(err) as { detail?: string; errors?: { field?: string; code?: string; message?: string }[] } | undefined;
+  if (p?.errors && Array.isArray(p.errors) && p.errors.length > 0) {
+    return p.errors.map((e) => `${e.field ? e.field + ': ' : ''}${e.message || e.code}`).join('; ');
+  }
+  return p?.detail ?? (err as ApiError)?.message ?? "That did not work.";
 }
 
 /* ======================================================================= the proxy account */
@@ -170,15 +176,8 @@ export function ConnectProviderModal({
   const [developer, setDeveloper] = useState(provider?.developer_id ?? "");
   const [developerToken, setDeveloperToken] = useState("");
 
-  // NodeMaven state
+  // NodeMaven state (only required API Key)
   const [nmKey, setNmKey] = useState("");
-  const [nmUser, setNmUser] = useState("");
-  const [nmPass, setNmPass] = useState("");
-  const [nmHost, setNmHost] = useState("gate.nodemaven.com");
-  const [nmPort, setNmPort] = useState(1080);
-  const [nmScheme, setNmScheme] = useState("socks5");
-  const [nmType, setNmType] = useState("residential");
-  const [nmFilter, setNmFilter] = useState("medium");
 
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -203,20 +202,13 @@ export function ConnectProviderModal({
   const through =
     vendor === "kookeey"
       ? provider?.gateway ?? "gate.kookeey.info:1000"
-      : `${nmHost || "gate.nodemaven.com"}:${nmPort || 1080}`;
+      : "gate.nodemaven.com:1080";
 
   const test = useMutation({
     mutationFn: () => {
       if (vendor === "nodemaven") {
         return api.testNodeMavenProvider({
           api_key: nmKey.trim(),
-          proxy_username: nmUser.trim() || null,
-          proxy_password: nmPass.trim() || null,
-          gateway_host: nmHost.trim() || "gate.nodemaven.com",
-          gateway_port: Number(nmPort) || 1080,
-          gateway_scheme: nmScheme,
-          ip_type: nmType,
-          filter: nmFilter,
         });
       }
       return api.testProxyProvider(kookeeyIdentity());
@@ -234,13 +226,6 @@ export function ConnectProviderModal({
       if (vendor === "nodemaven") {
         return api.connectNodeMavenProvider({
           api_key: nmKey.trim(),
-          proxy_username: nmUser.trim() || null,
-          proxy_password: nmPass.trim() || null,
-          gateway_host: nmHost.trim() || "gate.nodemaven.com",
-          gateway_port: Number(nmPort) || 1080,
-          gateway_scheme: nmScheme,
-          ip_type: nmType,
-          filter: nmFilter,
         });
       }
       return api.connectProxyProvider(kookeeyIdentity());
@@ -249,7 +234,7 @@ export function ConnectProviderModal({
       setError(null);
       setPass("");
       setDeveloperToken("");
-      setNmPass("");
+      setNmKey("");
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
@@ -463,142 +448,27 @@ export function ConnectProviderModal({
               </div>
             </>
           ) : (
-            <>
-              {/* NodeMaven API Configuration */}
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
-                  <Icon.Badge size={12} {...ICON} />
-                  <span>NodeMaven REST API Token</span>
-                </div>
-                <Field
-                  label="NodeMaven API Key (Bearer Token)"
-                  hint="nodemaven.com → Dashboard → Profile → API Key"
-                >
-                  <SecretInput
-                    autoFocus
-                    autoComplete="new-password"
-                    capsHint
-                    className="h-[38px] font-mono text-xs"
-                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                    value={nmKey}
-                    onChange={setNmKey}
-                  />
-                </Field>
+            <div className="rounded-[8px] border border-line bg-surface/50 p-4 space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                <Icon.Badge size={12} {...ICON} />
+                <span>NodeMaven REST API Token</span>
               </div>
-
-              {/* NodeMaven Proxy Credentials */}
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
-                  <Icon.Secure size={12} {...ICON} />
-                  <span>Proxy Dial Credentials</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Field
-                    label="Proxy Username"
-                    hint="nodemaven.com → Dashboard → Proxy Users (e.g. user123)"
-                  >
-                    <input
-                      className={cx(inputClass, "h-[38px] font-mono")}
-                      value={nmUser}
-                      placeholder="user123"
-                      spellCheck={false}
-                      autoComplete="off"
-                      onChange={(event) => setNmUser(event.target.value)}
-                    />
-                  </Field>
-                  <Field
-                    label="Proxy Password"
-                    hint="nodemaven.com → Dashboard → Proxy Users"
-                  >
-                    <SecretInput
-                      autoComplete="new-password"
-                      capsHint
-                      className="h-[38px] font-mono"
-                      placeholder="••••••••••••"
-                      value={nmPass}
-                      onChange={setNmPass}
-                    />
-                  </Field>
-                </div>
-              </div>
-
-              {/* NodeMaven Gateway Configuration */}
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
-                  <Icon.Globe size={12} {...ICON} />
-                  <span>Gateway & Traffic Routing</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <Field label="Gateway Host" hint="Default GeoDNS">
-                    <input
-                      className={cx(inputClass, "h-[38px] font-mono text-xs")}
-                      value={nmHost}
-                      placeholder="gate.nodemaven.com"
-                      onChange={(event) => setNmHost(event.target.value)}
-                    />
-                  </Field>
-                  <Field label="Port" hint="SOCKS5: 1080 · HTTP: 8080">
-                    <input
-                      className={cx(inputClass, "h-[38px] font-mono text-xs")}
-                      type="number"
-                      value={nmPort}
-                      onChange={(event) => setNmPort(Number(event.target.value))}
-                    />
-                  </Field>
-                  <Field label="Protocol" hint="Recommended: SOCKS5">
-                    <select
-                      className={cx(inputClass, "h-[38px] font-mono text-xs")}
-                      value={nmScheme}
-                      onChange={(event) => setNmScheme(event.target.value)}
-                    >
-                      <option value="socks5">SOCKS5</option>
-                      <option value="http">HTTP</option>
-                    </select>
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <Field label="IP Type" hint="Residential or Mobile">
-                    <select
-                      className={cx(inputClass, "h-[38px] text-xs")}
-                      value={nmType}
-                      onChange={(event) => setNmType(event.target.value)}
-                    >
-                      <option value="residential">Residential</option>
-                      <option value="mobile">Mobile</option>
-                    </select>
-                  </Field>
-                  <Field label="Quality Filter" hint="Quality filtering strength">
-                    <select
-                      className={cx(inputClass, "h-[38px] text-xs")}
-                      value={nmFilter}
-                      onChange={(event) => setNmFilter(event.target.value)}
-                    >
-                      <option value="medium">Medium (Balanced)</option>
-                      <option value="high">High (Cleanest IPs)</option>
-                      <option value="low">Low (Maximum Pool)</option>
-                    </select>
-                  </Field>
-                </div>
-              </div>
-            </>
+              <Field
+                label="NodeMaven API Key (x-api-key Token)"
+                hint="nodemaven.com → Dashboard → Profile → API Key"
+              >
+                <SecretInput
+                  autoFocus
+                  autoComplete="new-password"
+                  capsHint
+                  className="h-[40px] font-mono text-xs"
+                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  value={nmKey}
+                  onChange={setNmKey}
+                />
+              </Field>
+            </div>
           )}
-
-          <Notes
-            items={[
-              {
-                icon: <Icon.Secure size={13} {...ICON} />,
-                text: "Sealed in hardware-grade vault at rest. Plaintext secrets are never stored or logged.",
-              },
-              {
-                icon: <Icon.Refresh size={13} {...ICON} />,
-                text: "Used dynamically from the very next dial — no server restart required.",
-              },
-              {
-                icon: <Icon.Info size={13} {...ICON} />,
-                text: "Your own operator Telegram accounts connect directly; only imported account exits use dynamic residential identities.",
-              },
-            ]}
-          />
         </form>
       )}
 

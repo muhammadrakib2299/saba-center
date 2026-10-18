@@ -680,7 +680,36 @@ def fresh_exit_candidates(template: ProxyValue | None, *, count: int = 4) -> lis
     then falls back to a plain re-verify. Never touches the sidecar or the database; pure
     composition.
     """
-    if template is None or template.password is None or not is_kookeey(template.host):
+    if template is None:
+        return []
+
+    if is_nodemaven(template.host):
+        import re
+        import secrets
+
+        raw_user = template.username or ""
+        candidates: list[ProxyValue] = []
+        for _ in range(max(1, count)):
+            new_sid = secrets.token_hex(7)[:13]
+            if "-sid-" in raw_user:
+                new_user = re.sub(r"-sid-[a-zA-Z0-9_]+", f"-sid-{new_sid}", raw_user)
+            else:
+                new_user = f"{raw_user}-sid-{new_sid}"
+            resolved = resolved_value(
+                ProxyValue(
+                    kind=template.kind,
+                    host=template.host,
+                    port=template.port,
+                    rdns=template.rdns,
+                    username=new_user,
+                    password=template.password,
+                )
+            )
+            if resolved is not None:
+                candidates.append(resolved)
+        return candidates
+
+    if template.password is None or not is_kookeey(template.host):
         return []
     parsed = _split_kookeey_password(template.password)
     if parsed is None:

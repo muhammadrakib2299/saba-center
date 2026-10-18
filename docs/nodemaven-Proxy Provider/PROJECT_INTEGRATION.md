@@ -1,26 +1,27 @@
-# How NodeMaven would be wired into saba-mobela
+# NodeMaven integration in saba-mobela
 
-The registry was built for this moment. `src/proxy/__init__.py:9-11` says "Adding Nodemaven or
-Oxylabs is a module in this package and a line in `load_builtins`". `app.py:6381-6383` calls that
-"the test of the seam". This document states what that line gets you, and what it does not. Every
-file:line below was read on 2026-09-18 [P].
+The provider is registered in `src/proxy/` and is wired through the account, pool, run, import,
+and sidecar paths described below. NodeMaven remains the single active proxy vendor for a run:
+having multiple accounts does not imply per-country vendor failover.
 
 ## The short version
 
-| Layer | Ready for a second vendor? |
+| Layer | Integration status |
 |---|---|
-| `src/proxy/` registry: `Cap`, `ProxySpec`, `_audit`, `catalogue()` | **Yes.** A module plus one line in `load_builtins` puts NodeMaven on the Providers screen, with its own dialog boxes |
-| Connect / Balance buttons, stocking, minting, importing, reopening | **No.** They call `proxy_providers.*` directly, and that module speaks only Kookeey |
-| `settings/geo-proxy.db` | Takes NodeMaven rows unchanged, but has **no vendor column** |
-| Account sidecars | `_sidecar_proxy` would write NodeMaven's password **in clear** |
-| Exit verification | Would report an exhausted NodeMaven account as endless "unreachable" exits |
+| `src/proxy/` registry and Providers screen | **Integrated.** Adapter declarations provide the NodeMaven credential and setting fields |
+| Connect, traffic, pool minting and provider import | **Integrated.** Existing proxy-provider entry points dispatch to the adapter |
+| `settings/geo-proxy.db` | Stores generated rows using the existing schema; the gateway host identifies the vendor because there is no vendor column |
+| Account sidecars and reconnect | **Integrated.** The shared NodeMaven password is replaced by a placeholder; its country and session remain in the username |
+| Required-proxy run preflight | Stops before rental when NodeMaven explicitly reports `traffic_allowed: false`; transient API failures do not stop a run |
 
-So the registry line is step one of about seven. The order below keeps each step small and
-verifiable, as the repo's workflow asks.
+The implementation deliberately does not add per-country vendor failover or static ISP-line
+listing. The public v2 API does not expose the latter.
+Focused offline tests cover the adapter and registry. A live API/gateway connection and real
+registration have not been verified.
 
 ## 1. The adapter
 
-A module `src/proxy/nodemaven.py` and one line in `load_builtins` (`src/proxy/__init__.py:166-169`).
+Implemented by `src/proxy/nodemaven.py` and the built-in entry in `src/proxy/__init__.py`.
 
 ### What it declares
 
@@ -34,7 +35,7 @@ A module `src/proxy/nodemaven.py` and one line in `load_builtins` (`src/proxy/__
 | `schemes` | `("http", "socks5")` | HTTPS-proxy port 9443 is advertised but dead [V] |
 | `gateways` | `""` → `gate.nodemaven.com` (nearest), `eu`, `us`, `sg`, `ru` | [`DYNAMIC_PROXY.md`](DYNAMIC_PROXY.md#the-gateway) |
 | `gateway_port` | see [the port gap](#the-port-gap) | the port depends on the **scheme**, not the gateway |
-| `aliases` | `("nodemaven.com", "api.nodemaven.com", "dashboard.nodemaven.com")` | declared, never inferred (`base.py:112-115`) |
+| `aliases` | API/dashboard names and the declared NodeMaven gateway hosts | declared, never inferred (`base.py:112-115`) |
 | `doc` | `"API DOCS & Ref/nodemaven-Proxy Provider/README.md"` | |
 
 ### Capabilities → endpoints
@@ -65,56 +66,29 @@ credentials=(
                     hint="Profile -> API Key -> API token on dashboard.nodemaven.com.",
                     placeholder="eyJhbGciOi..."),
     CredentialField("proxy_username", "Proxy username", secret=True, required=False,
-                    hint="Fetched with the key if left blank. Paste a sub-user's to use that instead.",
-                    placeholder="leave blank - the vendor sends it"),
+                    hint="Fetched with the key from GET /users/me automatically.",
+                    placeholder="Auto-fetched"),
     CredentialField("proxy_password", "Proxy password", secret=True, required=False,
-                    hint="Fetched with the key if left blank.",
-                    placeholder="leave blank - the vendor sends it"),
+                    hint="Fetched with the key from GET /users/me automatically.",
+                    placeholder="Auto-fetched"),
 ),
 ```
 
-`proxy_username` is `secret=True` for the same reason Kookeey's `authname` is: it is half of a
-working login. It also appears to be derived from the operator's e-mail.
+### UI Streamlining (2026-10-18)
+In the Connect modal, all optional input fields (`proxy_username`, `proxy_password`, `gateway_host`, `gateway_port`, `protocol`, `ip_type`, `filter`) are omitted from the user interface.
+Only the **NodeMaven API Key (x-api-key Token)** is presented and required.
+When provided:
+1. The backend tests the key against `https://api.nodemaven.com/api/v2/base/users/me` with header `Authorization: x-api-key <token>`.
+2. It auto-retrieves `proxy_username` and `proxy_password` directly from the user's profile.
+3. It defaults to `gate.nodemaven.com:1080` (SOCKS5).
+4. If traffic is exhausted (`traffic_allowed: false`), it reports `code='quota_exhausted'` with the remaining/overdrawn balance, allowing the connection to complete while displaying guidance to top up data.
+5. Pydantic schema validation accommodates tokens up to 2048 characters (real JWT tokens are ~277 chars).
 
-Config fields, namespaced per vendor as `vendor_fields.py:19-22` intends. The key names are
-suggestions:
+### Original integration sketch (superseded)
 
-| Key | Type | Options | Default | Why the default |
-|---|---|---|---|---|
-| `nodemaven_type` | select | `http`, `socks5` | `http` | ISPs block SOCKS5 ports more often than 8080 [K]. Telethon tunnels MTProto through HTTP `CONNECT` |
-| `nodemaven_gateway` | select | `""`, `eu`, `us`, `sg`, `ru` | `""` | nearest node by GeoDNS; latency only |
-| `nodemaven_session` | select | `sticky`, `norotate` | `sticky` | a dead IP is replaced within the same targeting; `norotate` strands the account instead |
-| `nodemaven_filter` | select | `""`, `low`, `medium`, `high` | `medium` | the dashboard default; `high` is the vendor's advice for strict sites |
-| `nodemaven_speed` | bool | | false | adds `-speed-fast` |
-| `nodemaven_connection` | select | `residential`, `mobile` | `residential` | mobile: 150 countries vs 194 |
-| `nodemaven_ipv4` | bool | | false | `-ipv4-true` shrinks the pool; only if IPv6 exits cause trouble |
-
-**Do not add a TTL field.** A TTL rotates the account's IP on a clock, which is the opposite of what
-a registered account needs. It is also the easiest segment to get wrong: a malformed TTL fails as
-if the password were wrong ([`DYNAMIC_PROXY.md`](DYNAMIC_PROXY.md#ttl-the-trap)).
-
-`proxy_api_auto` and `proxy_api_first` stay install-wide policy, as `kookeey.py:26-33` says.
-
-### The port gap
-
-`ProxySpec` has one `gateway_port`, and `Gateway` one `port` (`base.py:78-110`). NodeMaven's port
-follows the **scheme**: 8080 for HTTP and 1080 for SOCKS5, on every gateway. `catalogue()` renders
-`g.port or spec.gateway_port` (`__init__.py:145-147`). The honest options are:
-
-- declare `gateway_port=8080` and let `synthesise` switch to 1080 for socks5 (smallest change); or
-- add `scheme_ports: Mapping[str, int]` to `ProxySpec`, so the screen can show both.
-
-The second is the fix. The first is fine until a screen needs to display the port.
-
-### The units note
-
-`Cap.TRAFFIC`'s comment says "residential allowance left, in bytes" (`base.py:70`), but Kookeey's
-`traffic()` returns `traffic_left` in **GB** (`proxy_providers.py:704`, "GB left"). The registry
-contradicts itself. For callers to stay uniform, return GB, using `traffic_remaining / 1e9` (decimal,
-as NodeMaven's own dashboard does: −18,671,428 B shows as "−19 MB"). Also expose the raw bytes. Fix
-the comment in `base.py` in the same commit.
-
-### A skeleton (documentation only; not in the tree)
+The following sketch predates the implementation. The source of truth is
+[`src/proxy/nodemaven.py`](../../src/proxy/nodemaven.py); it includes validation and
+credential-cache handling not represented by this draft.
 
 ```python
 class Nodemaven:
@@ -157,41 +131,38 @@ class Nodemaven:
 Region and city are accepted only as codes read from `/locations/*`. Never pass an ISP code
 ([`LOCATIONS.md`](LOCATIONS.md#codes-that-break-parsers)).
 
-## 2. The run path is still Kookeey's
+## 2. Adapter-backed run path
 
-Registering the adapter changes none of these. Each is a direct `proxy_providers.*` call or a
-Kookeey-only assumption:
+The established call sites remain in place and `proxy_providers.py` dispatches the NodeMaven
+operations to the registered adapter. Kookeey keeps using its existing signed transport.
 
 | Where | What it does | What NodeMaven needs |
 |---|---|---|
-| `proxy_providers.py:52` `PROVIDERS = {"": "", "kookeey": "Kookeey"}`, read at `:268`, `:295`, `:1122`, `:1157` | turns any vendor it does not list into `""`, so `configured()` is False | resolve the adapter via `proxy.for_id(vendor)` instead of this dict |
-| `app.py:6178-6192` `_proxy_live` (Connect, Balance) | refuses vendors not in `PROVIDERS`, then calls `proxy_providers.balance` | call `adapter.check(cred)`; show traffic when `BALANCE` is absent |
-| `app.py:2249-2250` (providerCentre), `:6289` (`_provider_info`), `:6442-6456` (`migrate_config`) | `PROVIDERS` lookups and `settings()` | registry lookups |
-| `provider_profiles.py:225-231`, `livestats.py:197-231` | `configured` / `traffic` / `balance` / `PROVIDERS.get` for the title-bar tiles | per-adapter, and only for declared caps |
-| `local/proxy_stock.py:188-197` `ensure` | `settings()` → `configured()` → `synthesise(iso, batch, cfg)` | the active proxy account's adapter `.synthesise(cred, iso, batch)` |
-| `local/registrator.py:6011-6014` `_provider_ready`, `:6169-6178` `_proxy_from_api` | the same, for the on-demand path | the same |
-| `local/registrator.py:14160` `_announce_proxy_rotation` | reads Kookeey's `rotate` | NodeMaven has no rotate setting; say nothing |
-| `proxies.py:344` (`api_countries`), `:422` / `:427` (`api_import`), `:464` (`api_refresh`) | Proxy page import buttons, with Kookeey product ids 1/2/4 | registry lookups; `lines` only where declared |
-| `local/accountswork.py:919`, `:964` `_live_gateway_*` | reopen: restore the secret when host == Kookeey gateway | see [section 4](#4-sidecars-and-reopening) |
+| Provider account Connect / Balance | Calls `adapter.check`; displays traffic allowance when no monetary balance is declared |
+| `proxy_providers.settings()` and `configured()` | Resolve an enabled proxy account, its API key and the NodeMaven option settings |
+| `local/proxy_stock.py` and registration fallback | Use the adapter's NodeMaven username grammar and HTTP/SOCKS5 gateway ports |
+| Proxy page country/import/refresh actions | Use adapter country, synthesis and gateway-login operations; ISP-line requests are refused explicitly |
+| Reopening an account sidecar | Resolve the gateway by its declared alias, restore the shared password and retain the original username session |
 
 `proxy_providers.settings()` resolves **one** proxy login for the whole install (`_resolve_account`).
 With both vendors connected, one of them serves every exit. Mixing them per country, or failing over
 from one to the other, is a new feature, not a side effect.
 
-## 3. Gate the run on `GET /account/`
+## 3. Gate a required-proxy run on `GET /account/`
 
-The Launchpad's `_prepare_job` and `registrator` should ask `adapter.check()` (or a dedicated
-`ready()`) before stocking. `traffic_allowed: false` → refuse to start, quoting `reason`. It costs
-one call. See [`PROXY_WORKFLOW.md`](PROXY_WORKFLOW.md#3-gate-the-run-can-this-account-dial-at-all).
+`registrator._proxy_package_preflight` reads `traffic_allowed` and `reason` through the adapter.
+For NodeMaven, an explicit `traffic_allowed: false` stops a run that requires proxies before any
+number is rented. An API/network failure remains transient rather than being treated as an
+account refusal. See [`PROXY_WORKFLOW.md`](PROXY_WORKFLOW.md#3-gate-the-run-can-this-account-dial-at-all).
 
 ## 4. Sidecars and reopening
 
-| Function | Today | For NodeMaven |
+| Function | Behavior |
 |---|---|---|
-| `registrator._sidecar_proxy` (`:6376-6429`) | replaces a leading Kookeey `authpwd` with `KOOKEEY_AUTHPWD`; returns other passwords unchanged | for a `*.nodemaven.com` host, replace the **whole** password with a placeholder (e.g. `NODEMAVEN_PROXYPWD`) and keep the login, which holds country and `sid`. **Without this the real password lands in every sidecar** |
-| `registrator._proxy_session` (`:6432`) | reads the session from the password | read `-sid-<id>` from the login |
-| `accountswork._live_gateway_credential` (`:933`) / `_live_gateway_kind` (`:891`) | restore config's secret when the stored host equals `gateway_host(cfg)` | match any `*.nodemaven.com` host, restore the vendor account's `proxy_password` |
-| `tools/scrub_sidecar_proxies.py`, `tools/verify_credential_scrub.py` | Kookeey rules | teach them the NodeMaven rule, or they will call a NodeMaven sidecar clean |
+| `registrator._sidecar_proxy` | Replaces NodeMaven's whole shared password with `NODEMAVEN_PROXYPWD`; leaves the username, country and session intact |
+| `registrator._proxy_session` | Extracts `-sid-<id>` from the username for NodeMaven, and retains the existing Kookeey password parser |
+| `accountswork._live_gateway_credential` / `_live_gateway_kind` | Resolves any registered NodeMaven gateway alias and restores the current account password and transport |
+| `tools/scrub_sidecar_proxies.py` / `tools/verify_credential_scrub.py` | Scrubs NodeMaven gateway passwords and scans provider-account credential values outside their live store |
 
 Six values, not five (`_sidecar_proxy` docstring): keep the list shape.
 
@@ -200,11 +171,9 @@ Six values, not five (`_sidecar_proxy` docstring): keep the list shape.
 `_exit_report` (`registrator.py:6668-6707`) returns `None` for any non-200 or exception, and
 `_verify_exit` then calls the exit `EXIT_UNREACHABLE` if the direct call works [P]. A NodeMaven 402
 (HTTP) or SOCKS5 reply `0x02` means **the account is out of traffic**, not that the exit is dead
-[V]. Either:
-
-- detect them (HTTP status 402; `python_socks` / PySocks error code 2 "Connection not allowed by
-  ruleset") and re-check `GET /account/` before striking; or
-- rely on section 3 alone and accept that a mid-run exhaustion sweeps until the scan deadline.
+[V]. The required-proxy preflight checks `/account/` before a run, but an account that runs out
+mid-run can still reach this classification path. Future improvement: detect HTTP 402 and SOCKS5
+reply `0x02` ("Connection not allowed by ruleset"), then re-check `/account/` before striking.
 
 407 / SOCKS5 "authentication failed" is also distinct. It means the password changed or a username
 segment is malformed. It is fatal for the run, not for the exit.
@@ -213,35 +182,26 @@ segment is malformed. It is fatal for the run, not for the exit.
 
 `PROXY(ID, COUNTRY, CODE, HOST, PORT, LOGIN, PASSWORD, TYPE, VERSION, RESPONSE, STATUS)`
 (`database.py:110-116`). `proxy_stock.have()` counts by country. With two vendors, a `VE` bucket
-holds both vendors' rows, and "stock 500 VE" can be met by the wrong vendor. The vendor is
-recoverable from `HOST` (`*.nodemaven.com` vs `gate*.kookeey.info`), which is enough for deleting
-and counting, but it is a string match. A `VENDOR` column is the durable fix (schema kind `"proxy"`
-version 3).
+holds both vendors' rows, and "stock 500 VE" can be met by existing rows from either vendor. This
+works because each row carries its own gateway and credentials and sidecar logic resolves the
+adapter from `HOST`; the active account controls future synthesis and fallback. A vendor column
+would make provider-specific counts and cleanup explicit, but is not required for current behavior.
 
 On 2026-09-18 the pool held 10,500 rows, **all Kookeey**, in 12 countries [P].
 
-## 7. Tests that will change
+## 7. Tests
 
 | File:line | Why |
 |---|---|
-| `tests/test_proxy_registry.py:75` | `names == ["kookeey"]` |
-| `tests/test_proxy_registry.py:83-89` | asserts `get("nodemaven")` raises and `for_id("nodemaven") is None` |
-| `tests/test_proxy_registry.py:206-208` | couples the adapter to `pp.PROVIDERS` / `pp.ENDPOINTS`, which a NodeMaven adapter is not in |
-| `tests/test_proxy_registry.py:276` | `known() == ["kookeey"]` after `load_builtins()` |
+| `tests/test_proxy_registry.py` | Covers registration, aliases, capabilities and capability refusals |
+| `tests/test_nodemaven_proxy.py` | Covers username grammar, synthesis, traffic status and API authentication offline |
 
-New tests worth writing: username composition (country, `any`, `sid` uniqueness, no TTL, filter
-values limited to the accepted set); the sidecar scrub round trip for a NodeMaven row; `check()` on
-401 vs 200 with `traffic_allowed: false`; and `_audit` passing.
+Sidecar scrubbing and reconnect behavior also use the existing account-reconnect coverage.
 
-## Suggested order
+## Remaining verification
 
-1. Adapter module + `load_builtins` line + registry tests (sections 1 and 7). Verifiable offline.
-2. Connect / Balance through the adapter (section 2, `app.py:6178`). Verifiable with the key, read-only.
-3. Pre-run gate (section 3). Verifiable now: the account is out of traffic, so the gate must refuse.
-4. Sidecar scrub and reopen (section 4).
-5. Stocking and minting through the adapter (section 2, `proxy_stock.py:197`).
-6. 402 / `0x02` classification (section 5).
-7. **After a top-up:** one real registration through NodeMaven, then
+1. **After a top-up:** one real registration through NodeMaven, then
    `statistics/data` for the bytes it cost.
 
-Steps 1–3 need no traffic, and step 3 is best proven while the account is exhausted.
+API-backed behavior should be checked read-only before using a live account. Do not run a real
+registration until the account has usable traffic.

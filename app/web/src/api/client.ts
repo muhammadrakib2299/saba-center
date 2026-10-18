@@ -1003,6 +1003,45 @@ export const api = {
     request<{ ok: boolean; killed_count: number; message: string }>("/tglab/kill-telegram", {
       method: "POST",
     }),
+  tglabLaunchAndroid: (payload?: { phone?: string; serial?: string }) =>
+    request<{
+      ok: boolean;
+      mode: string;
+      serial?: string;
+      installed?: boolean;
+      scrcpy_active?: boolean;
+      message: string;
+    }>("/tglab/android/launch", {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+  tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
+    request<{ ok: boolean; pid: number; serial?: string; message: string }>(
+      "/tglab/android/scrcpy",
+      { method: "POST", body: JSON.stringify(payload ?? {}) },
+    ),
+  tglabInstallApk: (payload?: { serial?: string }) =>
+    request<{ ok: boolean; serial?: string; output: string; message: string }>(
+      "/tglab/android/install-apk",
+      { method: "POST", body: JSON.stringify(payload ?? {}) },
+    ),
+  tglabConnectAdb: (payload: { address: string }) =>
+    request<{ ok: boolean; address: string; output: string; devices: any[] }>(
+      "/tglab/android/connect",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  tglabInjectAdbText: (payload: { text: string; serial?: string }) =>
+    request<{ ok: boolean; text: string; serial?: string; message: string }>(
+      "/tglab/android/input-text",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  tglabInstallEmulator: () =>
+    request<{ ok: boolean; path: string; message: string }>(
+      "/tglab/android/install-emulator",
+      { method: "POST" },
+    ),
+  tglabGetAdbDevices: () =>
+    request<{ ok: boolean; devices: any[]; count: number }>("/tglab/android/devices"),
 
   // --- Desktop Application Window Controls (Frameless Chromium Mode) -----------
   systemWindowMinimize: () =>
@@ -1076,7 +1115,20 @@ export type TgLabSoftwaresResponse = {
     apk_available: boolean;
     apk_path: string | null;
     apk_size_mb: number | null;
+    adb_available?: boolean;
+    adb_path?: string | null;
+    scrcpy_available?: boolean;
+    scrcpy_path?: string | null;
+    devices?: Array<{
+      serial: string;
+      state: string;
+      model: string;
+      product: string;
+      raw?: string;
+    }>;
+    devices_count?: number;
     emulator_detected: boolean;
+    emulator_installer_available?: boolean;
   };
   web: {
     available: boolean;
@@ -1825,6 +1877,7 @@ export type ManualSaleResult = {
 /** What an exit answered when the preview dialled Telegram through it. `tcp_only` is the
  *  sweep's alone: the vault was locked, so only reachability could be tested. */
 export type ProxyCode =
+  | "ok"
   | "reachable"
   | "auth_failed"
   | "refused"
@@ -1832,7 +1885,8 @@ export type ProxyCode =
   | "dns_failed"
   | "no_proxy"
   | "unsupported"
-  | "tcp_only";
+  | "tcp_only"
+  | "quota_exhausted";
 
 export type ImportPreviewItem = {
   stem: string;
@@ -3036,6 +3090,13 @@ export type ProviderSummaryItem = {
   connected_at?: string | null;
   connected_by?: string | null;
   balance_cents?: number | null;
+  traffic_bytes?: number | null;
+  traffic_gb?: number | null;
+  traffic_allowed?: boolean | null;
+  traffic_reason?: string | null;
+  gateway_scheme?: string | null;
+  ip_type?: string | null;
+  filter?: string | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
   unreachable_accounts: number;
 };

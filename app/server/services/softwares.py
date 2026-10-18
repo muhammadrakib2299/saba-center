@@ -9,9 +9,11 @@ Discovers and launches:
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +23,128 @@ from ..config import REPO_ROOT, get_settings
 from ..infra.logging import get_logger
 
 log = get_logger("softwares")
+
+
+def _find_adb_path() -> Path | None:
+    """Find adb.exe in tools/platform-tools, WinGet packages, or system PATH."""
+    candidates: list[Path] = [
+        REPO_ROOT / "tools" / "platform-tools" / "adb.exe",
+        REPO_ROOT / "tools" / "adb" / "adb.exe",
+    ]
+    if sys.platform == "win32":
+        localappdata = os.environ.get("LOCALAPPDATA", "")
+        if localappdata:
+            candidates.append(
+                Path(localappdata)
+                / "Microsoft"
+                / "WinGet"
+                / "Packages"
+                / "Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe"
+                / "platform-tools"
+                / "adb.exe"
+            )
+            candidates.append(Path(localappdata) / "Android" / "Sdk" / "platform-tools" / "adb.exe")
+    for c in candidates:
+        if c.is_file():
+            return c
+    which_adb = shutil.which("adb")
+    if which_adb:
+        return Path(which_adb)
+    return None
+
+
+def _find_scrcpy_path() -> Path | None:
+    """Find scrcpy.exe in tools/scrcpy, WinGet packages, or system PATH."""
+    candidates: list[Path] = [
+        REPO_ROOT / "tools" / "scrcpy" / "scrcpy.exe",
+    ]
+    if sys.platform == "win32":
+        localappdata = os.environ.get("LOCALAPPDATA", "")
+        if localappdata:
+            candidates.append(
+                Path(localappdata)
+                / "Microsoft"
+                / "WinGet"
+                / "Packages"
+                / "Genymobile.scrcpy_Microsoft.Winget.Source_8wekyb3d8bbwe"
+                / "scrcpy-win64-v4.1"
+                / "scrcpy.exe"
+            )
+    for c in candidates:
+        if c.is_file():
+            return c
+    which_scrcpy = shutil.which("scrcpy")
+    if which_scrcpy:
+        return Path(which_scrcpy)
+    return None
+
+
+def get_adb_devices() -> list[dict[str, str]]:
+    """List connected Android devices and emulators via ADB."""
+    adb = _find_adb_path()
+    if not adb:
+        return []
+    try:
+        res = subprocess.run(
+            [str(adb), "devices", "-l"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        devices: list[dict[str, str]] = []
+        for line in res.stdout.splitlines():
+            line = line.strip()
+            if not line or line.startswith("List of devices") or line.startswith("*"):
+                continue
+            parts = line.split()
+            if len(parts) >= 2:
+                serial = parts[0]
+                state = parts[1]
+                extra = " ".join(parts[2:])
+                model = ""
+                product = ""
+                for p in parts[2:]:
+                    if p.startswith("model:"):
+                        model = p.split(":", 1)[1]
+                    elif p.startswith("product:"):
+                        product = p.split(":", 1)[1]
+                devices.append(
+                    {
+                        "serial": serial,
+                        "state": state,
+                        "model": model or serial,
+                        "product": product,
+                        "raw": extra,
+                    }
+                )
+        return devices
+    except Exception as exc:
+        log.warning("tglab.adb_devices_failed", error=str(exc))
+        return []
+
+
+def connect_adb(address: str) -> dict[str, Any]:
+    """Connect to a wireless ADB or emulator address (e.g. 127.0.0.1:5555)."""
+    adb = _find_adb_path()
+    if not adb:
+        raise RuntimeError("ADB executable is not available.")
+    clean_addr = address.strip()
+    if not clean_addr:
+        raise ValueError("Address is required.")
+    res = subprocess.run(
+        [str(adb), "connect", clean_addr],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    return {
+        "ok": res.returncode == 0,
+        "address": clean_addr,
+        "output": res.stdout.strip() or res.stderr.strip(),
+        "devices": get_adb_devices(),
+    }
 
 
 def _find_softwares_root() -> Path | None:
@@ -154,7 +278,7 @@ def get_softwares_status() -> dict[str, Any]:
         "is_running": len(running_pids) > 0,
     }
 
-    # 3. Telegram Android APK
+    # 3. Telegram Android APK & ADB Runtime
     apk_file: Path | None = None
     if root:
         cand_apk = root / "Telegram.apk"
@@ -165,11 +289,23 @@ def get_softwares_status() -> dict[str, Any]:
             if matches_apk:
                 apk_file = matches_apk[0]
 
+    adb_path = _find_adb_path()
+    scrcpy_path = _find_scrcpy_path()
+    adb_devices = get_adb_devices() if adb_path else []
+    ldplayer_setup = root / "ldplayer9_setup.exe" if root else None
+
     android_info: dict[str, Any] = {
         "apk_available": apk_file is not None,
         "apk_path": str(apk_file) if apk_file else None,
         "apk_size_mb": round(apk_file.stat().st_size / (1024 * 1024), 1) if apk_file else None,
-        "emulator_detected": False,
+        "adb_available": adb_path is not None,
+        "adb_path": str(adb_path) if adb_path else None,
+        "scrcpy_available": scrcpy_path is not None,
+        "scrcpy_path": str(scrcpy_path) if scrcpy_path else None,
+        "devices": adb_devices,
+        "devices_count": len(adb_devices),
+        "emulator_detected": len(adb_devices) > 0,
+        "emulator_installer_available": ldplayer_setup is not None and ldplayer_setup.is_file(),
     }
 
     # 4. Telegram Web
@@ -318,6 +454,243 @@ def reveal_apk() -> dict[str, Any]:
         }
 
     return {"ok": True, "path": apk_path}
+
+
+def launch_android_app(phone: str | None = None, serial: str | None = None) -> dict[str, Any]:
+    """Launch the real official Telegram Android application via ADB or interactive emulator."""
+    status = get_softwares_status()
+    apk_path_str = status["android"]["apk_path"]
+    if not apk_path_str or not Path(apk_path_str).is_file():
+        raise RuntimeError("Telegram.apk was not found in the softwares directory.")
+
+    apk = Path(apk_path_str)
+    adb = _find_adb_path()
+    scrcpy = _find_scrcpy_path()
+    devices = get_adb_devices() if adb else []
+
+    target_serial = serial
+    if not target_serial and devices:
+        online = [d for d in devices if d["state"] == "device"]
+        target_serial = online[0]["serial"] if online else devices[0]["serial"]
+
+    # If no devices attached, attempt quick connect to local emulator ports
+    if not target_serial and adb:
+        for port in ["127.0.0.1:5555", "127.0.0.1:58526", "127.0.0.1:62001"]:
+            try:
+                connect_res = subprocess.run(
+                    [str(adb), "connect", port],
+                    capture_output=True,
+                    text=True,
+                    timeout=2,
+                )
+                if "connected to" in connect_res.stdout.lower():
+                    devices = get_adb_devices()
+                    if devices:
+                        online = [d for d in devices if d["state"] == "device"]
+                        target_serial = online[0]["serial"] if online else devices[0]["serial"]
+                        break
+            except Exception:
+                pass
+
+    # 1. Connected Device/Emulator Flow
+    if target_serial and adb:
+        log.info("tglab.adb_installing_apk", serial=target_serial, apk=str(apk))
+        install_res = subprocess.run(
+            [str(adb), "-s", target_serial, "install", "-r", str(apk)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+        cmd_launch = [
+            str(adb),
+            "-s",
+            target_serial,
+            "shell",
+            "monkey",
+            "-p",
+            "org.telegram.messenger",
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "1",
+        ]
+        subprocess.run(cmd_launch, capture_output=True, text=True, check=False, timeout=10)
+
+        # Launch scrcpy interactive mirroring
+        scrcpy_launched = False
+        if scrcpy:
+            creationflags = (
+                subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                if sys.platform == "win32"
+                else 0
+            )
+            clean_phone = phone.strip().lstrip("+") if phone else "Studio"
+            title = f"Telegram Android (+{clean_phone})"
+            scrcpy_proc = subprocess.Popen(
+                [str(scrcpy), "-s", target_serial, "--window-title", title],
+                creationflags=creationflags,
+                close_fds=True,
+            )
+            scrcpy_launched = True
+            log.info("tglab.scrcpy_launched", pid=scrcpy_proc.pid, serial=target_serial)
+
+        return {
+            "ok": True,
+            "mode": "device",
+            "serial": target_serial,
+            "installed": "Success" in install_res.stdout,
+            "scrcpy_active": scrcpy_launched,
+            "message": f"Telegram Android APK installed and launched on '{target_serial}'"
+            + (" with real-time screen mirror." if scrcpy_launched else "."),
+        }
+
+    # 2. Check for installed Emulators on machine
+    emulator_found = None
+    if sys.platform == "win32":
+        for cand in [
+            Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe"),
+            Path(r"D:\LDPlayer\LDPlayer9\dnplayer.exe"),
+            Path(r"C:\Program Files\BlueStacks_nxt\HD-Player.exe"),
+            Path(r"C:\Program Files\Nox\bin\Nox.exe"),
+            Path(r"C:\Program Files\Microvirt\MEmu\MEmu.exe"),
+        ]:
+            if cand.is_file():
+                emulator_found = cand
+                break
+
+    if emulator_found:
+        creationflags = (
+            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            if sys.platform == "win32"
+            else 0
+        )
+        proc = subprocess.Popen([str(emulator_found)], creationflags=creationflags, close_fds=True)
+        return {
+            "ok": True,
+            "mode": "emulator_launched",
+            "path": str(emulator_found),
+            "pid": proc.pid,
+            "message": f"Launched Android Emulator ({emulator_found.name}). Once ready, click 'Launch Android App' to stream.",
+        }
+
+    # 3. If no active device or emulator, return clear instructions
+    return {
+        "ok": False,
+        "mode": "awaiting_device",
+        "message": "No active Android device or emulator detected. Connect your device via USB/Wi-Fi or click 'Install / Launch LDPlayer 9 Emulator' below.",
+    }
+
+
+def launch_scrcpy(serial: str | None = None, phone: str | None = None) -> dict[str, Any]:
+    """Launch scrcpy screen mirroring for connected Android device/emulator."""
+    scrcpy = _find_scrcpy_path()
+    if not scrcpy:
+        raise RuntimeError("scrcpy is not available in tools/scrcpy or system PATH.")
+
+    devices = get_adb_devices()
+    target_serial = serial
+    if not target_serial and devices:
+        target_serial = devices[0]["serial"]
+
+    args = [str(scrcpy)]
+    if target_serial:
+        args.extend(["-s", target_serial])
+    clean_phone = phone.strip().lstrip("+") if phone else "Real App"
+    args.extend(["--window-title", f"Telegram Android (+{clean_phone})"])
+
+    creationflags = (
+        subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        if sys.platform == "win32"
+        else 0
+    )
+    proc = subprocess.Popen(args, creationflags=creationflags, close_fds=True)
+    return {
+        "ok": True,
+        "pid": proc.pid,
+        "serial": target_serial,
+        "message": f"scrcpy live mirror started (PID: {proc.pid}, target: {target_serial or 'default'}).",
+    }
+
+
+def install_telegram_apk(serial: str | None = None) -> dict[str, Any]:
+    """Sideload and install tools/softwares/Telegram.apk via ADB."""
+    status = get_softwares_status()
+    apk_path_str = status["android"]["apk_path"]
+    if not apk_path_str or not Path(apk_path_str).is_file():
+        raise RuntimeError("Telegram.apk was not found in the softwares directory.")
+
+    adb = _find_adb_path()
+    if not adb:
+        raise RuntimeError("ADB is not available.")
+
+    devices = get_adb_devices()
+    target_serial = serial
+    if not target_serial and devices:
+        target_serial = devices[0]["serial"]
+    if not target_serial:
+        raise RuntimeError("No connected Android device or emulator detected in ADB.")
+
+    cmd = [str(adb), "-s", target_serial, "install", "-r", str(apk_path_str)]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=90)
+    return {
+        "ok": "Success" in res.stdout,
+        "serial": target_serial,
+        "output": res.stdout.strip() or res.stderr.strip(),
+        "message": f"APK installation {'completed successfully' if 'Success' in res.stdout else 'failed'}.",
+    }
+
+
+def inject_adb_text(text: str, serial: str | None = None) -> dict[str, Any]:
+    """Type text directly into the focused field on the Android device via ADB."""
+    adb = _find_adb_path()
+    if not adb:
+        raise RuntimeError("ADB is not available.")
+
+    devices = get_adb_devices()
+    target_serial = serial
+    if not target_serial and devices:
+        target_serial = devices[0]["serial"]
+    if not target_serial:
+        raise RuntimeError("No Android device connected to ADB.")
+
+    clean_text = (
+        text.replace(" ", "%s")
+        .replace("&", "\\&")
+        .replace("<", "\\<")
+        .replace(">", "\\>")
+        .replace('"', '\\"')
+        .replace("'", "\\'")
+    )
+    cmd = [str(adb), "-s", target_serial, "shell", "input", "text", clean_text]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=5)
+    return {
+        "ok": res.returncode == 0,
+        "text": text,
+        "serial": target_serial,
+        "message": f"Sent input text to device '{target_serial}'.",
+    }
+
+
+def launch_emulator_installer() -> dict[str, Any]:
+    """Launch the Android emulator setup installer from tools/softwares."""
+    root = _find_softwares_root()
+    setup_exe = (root / "ldplayer9_setup.exe") if root else None
+    if not setup_exe or not setup_exe.is_file():
+        raise RuntimeError("Emulator setup installer was not found in tools/softwares.")
+
+    if sys.platform == "win32":
+        import ctypes
+
+        ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(setup_exe), None, None, 1)
+        if ret <= 32:
+            with contextlib.suppress(Exception):
+                subprocess.Popen([str(setup_exe)], shell=True)
+    return {
+        "ok": True,
+        "path": str(setup_exe),
+        "message": "LDPlayer 9 setup installer started. Follow on-screen prompts.",
+    }
 
 
 def open_isolated_folder(phone: str) -> dict[str, Any]:

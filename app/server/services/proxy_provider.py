@@ -305,6 +305,13 @@ def state(session: Session) -> dict:
             "gateway": f"{sealed_nm.get('gateway_host', DEFAULT_NODEMAVEN_GATEWAY[0])}:{sealed_nm.get('gateway_port', DEFAULT_NODEMAVEN_GATEWAY[1])}",
             "connected_at": sealed_nm.get("connected_at"),
             "connected_by": sealed_nm.get("connected_by"),
+            "traffic_bytes": sealed_nm.get("traffic_bytes"),
+            "traffic_gb": sealed_nm.get("traffic_gb"),
+            "traffic_allowed": sealed_nm.get("traffic_allowed"),
+            "traffic_reason": sealed_nm.get("traffic_reason"),
+            "gateway_scheme": sealed_nm.get("gateway_scheme", "socks5"),
+            "ip_type": sealed_nm.get("ip_type", "residential"),
+            "filter": sealed_nm.get("filter", "medium"),
             "exits": nm_counts,
             "unreachable_accounts": 0,
         },
@@ -351,7 +358,7 @@ def try_nodemaven(
     ip_type: str = "residential",
     filter: str = "medium",
 ) -> ProxyProbe:
-    """Probe NodeMaven account API with the token."""
+    """Probe NodeMaven account API with the x-api-key token."""
     import json
     import urllib.error
     import urllib.request
@@ -360,31 +367,79 @@ def try_nodemaven(
     if not clean_key:
         return ProxyProbe(ok=False, code="no_key", detail="NodeMaven API key is required.")
 
+    # Base URL with /api as verified in docs
     url = "https://api.nodemaven.com/api/v2/base/account/"
     req = urllib.request.Request(
         url,
         headers={
-            "Authorization": f"Bearer {clean_key}",
+            "Authorization": f"x-api-key {clean_key}",
             "User-Agent": "TG-Sell-Automation/1.0",
             "Accept": "application/json",
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=6) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode())
-            traffic_allowed = data.get("traffic_allowed", True)
-            reason = data.get("reason", "API authenticated")
+            traffic_allowed = bool(data.get("traffic_allowed"))
+            reason = data.get("reason") or data.get("reason_code") or "Authenticated"
+            balance = data.get("balance") or {}
+            traffic_bytes = balance.get("traffic_remaining")
+
+            traffic_str = ""
+            if traffic_bytes is not None:
+                traffic_gb = round(traffic_bytes / 1e9, 3)
+                if traffic_bytes < 0:
+                    traffic_mb = round(traffic_bytes / 1e6, 1)
+                    traffic_str = f"{traffic_mb} MB (overdrawn)"
+                else:
+                    traffic_str = f"{traffic_gb} GB remaining"
+
+            # Auto-retrieve default user if not passed
+            user_label = proxy_username.strip() if proxy_username else None
+            if not user_label:
+                try:
+                    me_req = urllib.request.Request(
+                        "https://api.nodemaven.com/api/v2/base/users/me",
+                        headers={
+                            "Authorization": f"x-api-key {clean_key}",
+                            "User-Agent": "TG-Sell-Automation/1.0",
+                            "Accept": "application/json",
+                        },
+                    )
+                    with urllib.request.urlopen(me_req, timeout=8) as me_resp:
+                        me_data = json.loads(me_resp.read().decode())
+                        user_label = me_data.get("proxy_username")
+                except Exception:
+                    pass
+
+            user_desc = f" (User: {user_label})" if user_label else ""
             if traffic_allowed:
-                return ProxyProbe(ok=True, code="reachable", detail=f"Authenticated OK; {reason}")
+                detail = f"Authenticated OK{user_desc}; {reason}."
+                if traffic_str:
+                    detail += f" Allowance: {traffic_str}"
+                return ProxyProbe(ok=True, code="reachable", detail=detail)
+
+            # Valid authentication, but quota reached
+            detail = f"Authenticated OK{user_desc}; cannot dial: {reason}."
+            if traffic_str:
+                detail += f" Allowance: {traffic_str} (top-up required)"
             return ProxyProbe(
                 ok=True,
                 code="quota_exhausted",
-                detail=f"Authenticated OK; {reason} (Traffic limit reached - top up required)",
+                detail=detail,
             )
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
+        if exc.code == 401:
             return ProxyProbe(
-                ok=False, code="auth_failed", detail=f"HTTP {exc.code}: NodeMaven API Key rejected."
+                ok=False,
+                code="auth_failed",
+                detail="HTTP 401: NodeMaven API Key rejected. Check Profile → API Key in dashboard.",
+            )
+        if exc.code == 403:
+            return ProxyProbe(
+                ok=False,
+                code="auth_failed",
+                detail="HTTP 403: Permission denied. Ensure token has v2 API permissions.",
             )
         return ProxyProbe(ok=False, code="http_error", detail=f"HTTP {exc.code}: {exc.reason}")
     except Exception as exc:
@@ -409,6 +464,9 @@ def connect_nodemaven(
     actor: str,
 ) -> dict:
     global _sealed_nodemaven
+    import json
+    import urllib.request
+
     from . import audit
 
     if not secret_box.unlocked:
@@ -420,14 +478,67 @@ def connect_nodemaven(
     clean_user = (proxy_username or "").strip() or None
     clean_pass = (proxy_password or "").strip() or None
 
+    traffic_bytes = None
+    traffic_gb = None
+    traffic_allowed = None
+    traffic_reason = None
+
+    # Step 1: Probe account and retrieve status
+    try:
+        req = urllib.request.Request(
+            "https://api.nodemaven.com/api/v2/base/account/",
+            headers={
+                "Authorization": f"x-api-key {clean_key}",
+                "User-Agent": "TG-Sell-Automation/1.0",
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode())
+            traffic_allowed = bool(data.get("traffic_allowed"))
+            traffic_reason = data.get("reason") or data.get("reason_code")
+            balance = data.get("balance") or {}
+            traffic_bytes = balance.get("traffic_remaining")
+            if traffic_bytes is not None:
+                traffic_gb = round(traffic_bytes / 1e9, 3)
+    except Exception as exc:
+        log.warning("proxy_provider.nodemaven.account_probe_failed", error=str(exc))
+
+    # Step 2: Auto-retrieve gateway credentials from /users/me if not explicitly passed
+    if not clean_user or not clean_pass:
+        try:
+            req_me = urllib.request.Request(
+                "https://api.nodemaven.com/api/v2/base/users/me",
+                headers={
+                    "Authorization": f"x-api-key {clean_key}",
+                    "User-Agent": "TG-Sell-Automation/1.0",
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req_me, timeout=10) as me_resp:
+                me_data = json.loads(me_resp.read().decode())
+                clean_user = clean_user or me_data.get("proxy_username")
+                clean_pass = clean_pass or me_data.get("proxy_password")
+        except Exception as exc:
+            log.warning("proxy_provider.nodemaven.users_me_failed", error=str(exc))
+
+    # If gateway_port matches default socks5 but scheme is http, adjust to 8080
+    effective_port = gateway_port or (1080 if gateway_scheme == "socks5" else 8080)
+    if gateway_scheme == "http" and effective_port == 1080:
+        effective_port = 8080
+
     value = {
         "provider": PROVIDER_NODEMAVEN,
         "api_key": _seal(clean_key, "api_key", column=KEY_NODEMAVEN),
         "gateway_host": gateway_host.strip() or "gate.nodemaven.com",
-        "gateway_port": gateway_port or 1080,
+        "gateway_port": effective_port,
         "gateway_scheme": gateway_scheme or "socks5",
         "ip_type": ip_type or "residential",
         "filter": filter or "medium",
+        "traffic_bytes": traffic_bytes,
+        "traffic_gb": traffic_gb,
+        "traffic_allowed": traffic_allowed,
+        "traffic_reason": traffic_reason,
         "connected_at": iso_millis(utcnow()),
         "connected_by": actor,
     }

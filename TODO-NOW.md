@@ -9,6 +9,29 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-18 — TG Lab Real Client Automation & NodeMaven Dynamic Residential Integration
+
+`[x]` **TG Lab Selection Controls & Multi-Client Launcher (`/tglab`)**:
+   - Added close `X` icon button to selected account section, allowing accounts to be deselected back to an empty initial state.
+   - Initial empty state for selected accounts; populates dynamically upon selection.
+   - Cleaned selected identity: phone number, country name, Live OTP trigger, and multi-client launcher.
+   - Removed JSON and session file indicators and redundant topbar (re-verify, signout).
+   - "Open In" menu provides 4 choices: **Telegram Android**, **Telegram Web**, **Telegram Portable**, **Telegram Desktop**.
+   - Real Android app workflow: Integrated actual Android app launch via ADB / emulator / scrcpy using `tools/softwares/Telegram.apk`.
+   - Dedicated Web container profile: Isolated Web client into dedicated frame/profile so operator's existing Telegram login in the browser is never logged out.
+
+`[x]` **NodeMaven Dynamic Residential Integration & UI Streamlining (`/profile`)**:
+   - Removed custom/dedicated proxy tabs from UI; focused exclusively on residential providers (Kookeey & NodeMaven).
+   - Streamlined connection modal to display ONLY the required field: **NodeMaven API Key (x-api-key Token)**.
+   - Removed all optional fields (`Proxy Username`, `Proxy Password`, `Gateway Host`, `Gateway Port`, `Protocol`, `IP Type`, `Quality Filter`) from the UI.
+   - Automatically retrieves proxy username and password from `GET /users/me` using the `x-api-key` token.
+   - Removed the three disclaimer notes from the modal.
+   - Fixed HTTP 422 `"One or more fields are invalid."`: Increased `NodeMavenIn.api_key` `max_length` from `256` to `2048` to support standard 277-character JWT bearer tokens.
+   - Graceful quota handling: Detects `traffic_limit_reached` / negative balances, reports successful API authentication (`code='quota_exhausted'`), and guides user to top up without blocking provider connection.
+   - Fixed Windows single-instance lock in `cli.py`: Updated `_pid_alive` to check `GetExitCodeProcess` for `STILL_ACTIVE (259)`, eliminating false "Another TG Sell instance is already running" lockouts after crashes or process termination.
+
+---
+
 ## 2026-10-18 — First-Run Permission Setup Workflow & Account Page Device Access View
 
 `[x]` **First-Run Device Permission Setup Workflow (`/setup/permissions`)**:

@@ -1215,3 +1215,34 @@ account that is already gone.
 | `POST /sales/{id}/adjust` | reason required | sync | Append-only (**B19**) |
 | `purge_session` | retention elapsed, sale exists | **async** | Shred + audit; sidecar retained |
 | `check_proxies` | — | **async** | Retires exits no held account dials through **in its own committed transaction**, then dials only the exits in service. The two must not share a transaction: a write here would hold SQLite's single write lock across every dial, which is how a sweep once failed every write the operator made meanwhile with *database is locked* |
+
+---
+
+## 15. TG Lab Interactive Verification & Dynamic Proxy Gateway
+
+### Flow J — TG Lab Interactive Verification (`/tglab`)
+
+*Goal: verify or operate accounts interactively across desktop, mobile, and web clients with live OTP capture, without perturbing existing logins.*
+
+1. **Account Search & Selection**: Direct phone search (e.g. `+971524696311` or `971524696311`) or country/status queries. Quick-clear `X` button restores selection to an empty state.
+2. **Identity Inspector**: Displays phone, country, live OTP trigger button, and multi-client launcher. Session and JSON status indicators are hidden to preserve a clean operational surface.
+3. **Multi-Client Launcher Options ("Open In")**:
+   - **Telegram Android**: Real Android application launch via ADB / emulator or scrcpy using `tools/softwares/Telegram.apk`.
+   - **Telegram Web**: Isolated sandboxed web container/iframe profile ensuring existing operator sessions in the browser are not signed out.
+   - **Telegram Portable**: Launches native `Telegram.exe` v7.3.1.0 with `-many` and dedicated sandboxed profile (`-workdir data/telegram_portable/{phone}`).
+   - **Telegram Desktop**: Launches native system Telegram Desktop application or installer (`td-setup-win-x64-7.3.1.exe`).
+4. **Live OTP Code Streaming**: Real-time MTProto polling for Telegram official service notifications (channel `777000`) with countdown and 1-click clipboard copy.
+5. **Cloud 2FA Password Reveal**: 1-click decryption and retrieval of account two-factor passwords from the vault.
+
+### Flow K — Dynamic Residential Proxy Provider (`/profile` Proxies)
+
+*Goal: route outbound account dials through dynamic residential proxy gateways (Kookeey or NodeMaven) with zero plaintext credential leaks.*
+
+1. **Provider Selection**: Switch between Kookeey Residential and NodeMaven Residential. Custom/dedicated proxy menus are removed.
+2. **NodeMaven Simplified Token Connect**:
+   - Operator supplies **NodeMaven API Key (x-api-key Token)**. All optional configuration fields are omitted from the UI.
+   - Backend queries `GET https://api.nodemaven.com/api/v2/base/users/me` with `Authorization: x-api-key <token>` to auto-fetch proxy credentials.
+   - Defaults to GeoDNS SOCKS5 gateway `gate.nodemaven.com:1080` (or HTTP `8080`).
+   - If traffic quota is exhausted (`traffic_allowed: false`), authentication is verified and marked `quota_exhausted`, displaying top-up instructions without blocking provider setup.
+   - Credentials are sealed in the encrypted vault at rest.
+

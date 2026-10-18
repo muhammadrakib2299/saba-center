@@ -58,7 +58,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal } from "./ConnectAccount";
-import { ProxyTab, useDeadExits, AddManualProxyModal } from "./Proxies";
+import { ProxyTab, useDeadExits } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
 
@@ -104,7 +104,6 @@ export function ProfilePage() {
   // The Proxy tab's connect flow (todo.md §7), a modal like *Connect an account*. `?provider=1`
   // opens it, for the palette and the getting-started checklist.
   const [connectingProvider, setConnectingProvider] = useState<boolean | "kookeey" | "nodemaven">(false);
-  const [addingManualProxy, setAddingManualProxy] = useState(false);
   const provider = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
 
   const checkProxiesMutation = useMutation({
@@ -209,14 +208,6 @@ export function ProfilePage() {
                   <Icon.Refresh size={14} {...ICON} />
                 </IconButton>
               </Tooltip>
-              <Tooltip tip="Add Proxy to pool">
-                <IconButton
-                  label="Add Proxy"
-                  onClick={() => setAddingManualProxy(true)}
-                >
-                  <Icon.Globe size={15} {...ICON} />
-                </IconButton>
-              </Tooltip>
               <Tooltip tip="Connect proxy provider (Kookeey, NodeMaven)">
                 <Button variant="primary" onClick={() => setConnectingProvider(true)}>
                   <Icon.Plus size={13} {...ICON} />
@@ -281,7 +272,6 @@ export function ProfilePage() {
           {tab === "proxy" ? (
             <ProxyTab
               onConnectProvider={(vendor) => setConnectingProvider(vendor ?? true)}
-              onAddManualProxy={() => setAddingManualProxy(true)}
             />
           ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
@@ -354,10 +344,6 @@ export function ProfilePage() {
 
       {connecting && (
         <ConnectAccountModal initialPhone={connecting.phone} onClose={() => setConnecting(null)} />
-      )}
-
-      {addingManualProxy && (
-        <AddManualProxyModal onClose={() => setAddingManualProxy(false)} />
       )}
 
       {Boolean(connectingProvider) && (

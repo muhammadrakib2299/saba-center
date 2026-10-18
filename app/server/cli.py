@@ -472,8 +472,11 @@ def _pid_alive(pid: int) -> bool:
         # PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
         if handle:
+            exit_code = ctypes.c_ulong()
+            success = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
             ctypes.windll.kernel32.CloseHandle(handle)
-            return True
+            # STILL_ACTIVE = 259
+            return bool(success and exit_code.value == 259)
         return False
     try:
         os.kill(pid, 0)

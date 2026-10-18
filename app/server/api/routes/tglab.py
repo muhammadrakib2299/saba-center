@@ -100,3 +100,90 @@ def kill_telegram(_: str = Depends(require_operator)) -> dict[str, Any]:
         return softwares.kill_telegram_processes()
     except Exception as exc:
         raise ValidationError(str(exc)) from exc
+
+
+class LaunchAndroidIn(BaseModel):
+    phone: str | None = None
+    serial: str | None = None
+
+
+@router.post("/android/launch")
+def launch_android(payload: LaunchAndroidIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Launch the real official Telegram Android app via ADB or interactive emulator."""
+    try:
+        return softwares.launch_android_app(phone=payload.phone, serial=payload.serial)
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+class LaunchScrcpyIn(BaseModel):
+    serial: str | None = None
+    phone: str | None = None
+
+
+@router.post("/android/scrcpy")
+def launch_scrcpy(payload: LaunchScrcpyIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Launch scrcpy screen mirroring for connected Android device/emulator."""
+    try:
+        return softwares.launch_scrcpy(serial=payload.serial, phone=payload.phone)
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+class InstallApkIn(BaseModel):
+    serial: str | None = None
+
+
+@router.post("/android/install-apk")
+def install_apk(payload: InstallApkIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Sideload and install tools/softwares/Telegram.apk via ADB."""
+    try:
+        return softwares.install_telegram_apk(serial=payload.serial)
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+class ConnectAdbIn(BaseModel):
+    address: str
+
+
+@router.post("/android/connect")
+def connect_adb(payload: ConnectAdbIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Connect to a wireless ADB or emulator address."""
+    try:
+        return softwares.connect_adb(address=payload.address)
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+class InjectTextIn(BaseModel):
+    text: str
+    serial: str | None = None
+
+
+@router.post("/android/input-text")
+def inject_text(payload: InjectTextIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Type text directly into the focused field on the Android device via ADB."""
+    try:
+        return softwares.inject_adb_text(text=payload.text, serial=payload.serial)
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@router.post("/android/install-emulator")
+def install_emulator(_: str = Depends(require_operator)) -> dict[str, Any]:
+    """Launch the LDPlayer 9 setup installer from tools/softwares."""
+    try:
+        return softwares.launch_emulator_installer()
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@router.get("/android/devices")
+def get_adb_devices(_: str = Depends(require_operator)) -> dict[str, Any]:
+    """Return list of connected Android devices in ADB."""
+    try:
+        devices = softwares.get_adb_devices()
+        return {"ok": True, "devices": devices, "count": len(devices)}
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc

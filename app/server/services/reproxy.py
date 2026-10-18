@@ -60,10 +60,12 @@ async def reproxy_and_verify(
         return await verify_account(phone, owner=owner)
 
     template = _sidecar_proxy(phone)
-    if template is None or not proxy_service.is_kookeey(template.host):
-        # No kookeey exit to rotate: a fresh session is meaningless. Re-verify as-is — the
+    if template is None or not (
+        proxy_service.is_kookeey(template.host) or proxy_service.is_nodemaven(template.host)
+    ):
+        # No dynamic residential exit to rotate: a fresh session is meaningless. Re-verify as-is — the
         # exit may simply have recovered, and verify retries a transient hang once on its own.
-        log.info("reproxy.not_kookeey", phone=phone)
+        log.info("reproxy.not_dynamic_provider", phone=phone)
         return await verify_account(phone, owner=owner)
 
     candidates = proxy_service.fresh_exit_candidates(template, count=tries)

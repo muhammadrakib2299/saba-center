@@ -47,12 +47,21 @@ Last updated: **2026-10-18** (First-run permission setup, in-app window controls
   - Automatically strips native browser caption chrome (`WS_CAPTION`) via `ctypes.windll.user32` when running in Chromium desktop app mode (`--app=http://127.0.0.1:8765`).
   - In-app Minimize, Maximize/Restore toggle, and Close controls in top-right app header with exit confirmation dialog.
   - API routes: `POST /api/v1/system/window/minimize`, `POST /api/v1/system/window/maximize`, `POST /api/v1/system/window/close`, `POST /api/v1/system/window/strip-frame`.
-- `[x]` **TG Lab Real Client Workflows (`/tglab`)**:
+- `[x]` **TG Lab Real Client Workflows & Real App Automation (`/tglab`)**:
   - Real-time automatic streaming of Telegram official service OTP codes (channel 777000) via MTProto.
   - 1-click Cloud 2FA Password reveal from encrypted vault.
   - Sandboxed multi-instance native Telegram Portable (`Telegram.exe` v7.3.1.0 with `-many` and `-workdir data/telegram_portable/{phone}`).
-  - Standalone popup launchers for Web A and Web K with guided 3-step sign-in helpers.
-  - Authentic Android smartphone simulator with verified badges.
+  - Dedicated Web container/frame profile ensuring operator's existing Telegram login in the browser is never logged out.
+  - Real Android application launcher via ADB / emulator or scrcpy using `tools/softwares/Telegram.apk`.
+  - Quick-clear `X` button on selected account area restoring selection to empty state.
+- `[x]` **NodeMaven Dynamic Residential Integration & UI Streamlining (`/profile` Proxies)**:
+  - Removed custom/dedicated proxy tabs; residential provider focus only.
+  - Simplified Connect Modal: ONLY required field `NodeMaven API Key (x-api-key Token)` is rendered; all optional fields removed from UI.
+  - Auto-fetches proxy username and password from `GET /users/me`.
+  - Removed three modal disclaimer notes.
+  - Increased `NodeMavenIn.api_key` `max_length` from `256` to `2048` for 277-char JWT bearer tokens.
+  - Quota exhaustion resilience: identifies `traffic_limit_reached` / negative balances, marks probe `quota_exhausted` with top-up advice, and completes connection.
+  - Fixed Windows single-instance lock in `cli.py` checking `GetExitCodeProcess` for `STILL_ACTIVE (259)`.
 - `[x]` **Launch Resilience & Close Protection**:
   - Duplicate launch protection in `start.bat`, `run.cmd`, and `desktop.bat` re-opening existing active instances via fast HTTP/TCP health probe.
   - Cross icon `X` window close interceptor with confirmation dialog.

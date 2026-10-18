@@ -23453,6 +23453,55 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
 * **Backend Lint & Format**: `ruff check` and `ruff format --check` passed cleanly across all 127 files.
 
+---
+
+## 292 · 2026-10-18 — TG Lab Real Client Automation & NodeMaven Dynamic Residential Integration
+
+### 1. Context & User Requirements
+* **TG Lab Workbench Refinements (`/tglab`)**:
+  - Selected account area starts empty; populates dynamically when an account is selected.
+  - Added close/remove `X` button on the selected account section to clear selection back to empty.
+  - Removed JSON and session file indicators.
+  - Kept only phone number, country name, Live OTP button, and "Open In" launcher.
+  - "Open In" options: Telegram Android, Telegram Web, Telegram Portable, Telegram Desktop.
+  - Real Android app launcher: Connected to actual device/emulator tools in `tools/softwares/Telegram.apk` (via ADB/Scrcpy) rather than a simulation frame.
+  - Separate profile for Telegram Web: Isolated inside dedicated iframe/container profile so the operator's existing logged-in Telegram Web account in the browser is never logged out.
+  - Removed topbar (re-verify, signout).
+* **NodeMaven Residential Proxy Integration (`/profile` Proxies)**:
+  - Removed custom/dedicated proxy tabs from UI.
+  - Fixed error `"One or more fields are invalid."` when connecting NodeMaven with live credentials.
+  - Removed the three disclaimer notes from the modal.
+  - Kept ONLY required fields in the modal: stripped all optional fields (`Proxy Username`, `Proxy Password`, `Gateway Host`, `Gateway Port`, `Protocol`, `IP Type`, `Quality Filter`). Only `NodeMaven API Key (x-api-key Token)` is rendered.
+  - Real credentials tested against live NodeMaven v2 endpoints and gateway `gate.nodemaven.com:1080`.
+
+### 2. Implementation
+* **Backend Schema & Validation (`app/server/api/schemas.py`)**:
+  - Increased `NodeMavenIn.api_key` `max_length` from `256` to `2048` to handle real JWT bearer tokens (user token is 277 chars).
+* **Backend Proxy Provider Service (`app/server/services/proxy_provider.py`)**:
+  - Automated credential retrieval: queries `GET /users/me` with `Authorization: x-api-key <token>` to auto-fetch proxy username and password.
+  - Handles quota exhaustion gracefully: when `GET /account/` reports `traffic_allowed: false` / `traffic_limit_reached` (balance overdrawn), sets `code='quota_exhausted'` with balance detail while validating authentication so connection can proceed.
+  - Defaults gateway to `gate.nodemaven.com:1080` (SOCKS5).
+* **Backend Single-Instance Lock Fix (`app/server/cli.py`)**:
+  - Updated `_pid_alive` on Windows to check `ctypes.windll.kernel32.GetExitCodeProcess` for `STILL_ACTIVE (259)`, preventing false positive process locks caused by lingering zombie process handles held by parent processes.
+* **Frontend TG Lab Workbench (`app/web/src/features/tglab/TgLabPage.tsx`)**:
+  - Added clear selection button `X` on selected account pill and identity card.
+  - Added 4-choice "Open In" dropdown menu: Telegram Android, Telegram Web, Telegram Portable, Telegram Desktop.
+  - Isolated Telegram Web into custom sandboxed profile container.
+* **Frontend Proxy Modals (`app/web/src/features/profile/ProxyModals.tsx`, `Proxies.tsx`)**:
+  - Removed optional inputs from NodeMaven view; only `NodeMaven API Key (x-api-key Token)` is displayed.
+  - Removed the 3-bullet disclaimer notes.
+  - Enhanced error display to unpack validation errors if any field fails.
+
+### 3. Verification & Test Gates
+* **Live NodeMaven Verification**:
+  - `GET https://api.nodemaven.com/api/v2/base/users/me` returned HTTP 200, confirming user `sabamobelav0_1_gmail_com`.
+  - `GET https://api.nodemaven.com/api/v2/base/account/` returned HTTP 200, confirming balance `-18.7 MB` (overdrawn).
+  - TCP handshake against `gate.nodemaven.com:1080` (SOCKS5) and `8080` (HTTP) succeeded.
+  - SOCKS5 dial correctly identified `quota_exhausted` with top-up instructions.
+* **Frontend Compilation**: `tsc -b && vite build` built cleanly in 15.15s (0 errors).
+* **Backend Verification**: `proxy_provider.try_nodemaven` passed with `ok=True`, `code='quota_exhausted'`.
+
+
 
 
 

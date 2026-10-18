@@ -361,7 +361,7 @@ export function DataTable<T>({
   pageSize?: number;
   onPageSize?: (next: number) => void;
   title?: ReactNode;
-  footer?: ReactNode;
+  footer?: ReactNode | ((context: { visible: T[]; selected: Set<string> }) => ReactNode);
   /** j / k / Enter navigation. */
   keyboard?: boolean;
   tourId?: string;
@@ -746,7 +746,7 @@ export function DataTable<T>({
       if (element) observer.observe(element);
     }
     return () => observer.disconnect();
-  }, [barOpen, showTotals, footer, visible.length]);
+  }, [barOpen, showTotals, footer, visible.length, selected]);
   // The view menu counts towards "is there a toolbar?" only while it is drawn here. Portalled
   // away, a table with nothing else on the left would otherwise keep a 44px empty strip.
   const controlsInline = controls && !controlsPortal;
@@ -1275,7 +1275,7 @@ export function DataTable<T>({
 
       {footer && (
         <div ref={footerRef} className="shrink-0 border-t border-line bg-sunken px-3 py-1.5 text-xs text-muted">
-          {footer}
+          {typeof footer === "function" ? footer({ visible, selected: selected ?? new Set() }) : footer}
         </div>
       )}
 
@@ -1772,26 +1772,27 @@ function pageSizeLabel(size: number): string {
  *  whose state you have to go and check. */
 function RowsPerPage({ value, onChange }: { value: number; onChange: (next: number) => void }) {
   return (
-    <label className="flex shrink-0 items-center gap-1 text-xs text-faint">
-      Rows
-      <select
-        aria-label="Rows per page"
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className={cx(selectClass, "h-[26px] w-[74px] px-1.5 text-xs")}
-      >
-        {/* A size the page is already on but that is not offered — a `?page_size=` typed into
-            the URL, or a size retired from the list — still has to be selectable, or the
-            control would silently re-page the table on first render. */}
-        {[...new Set([...PAGE_SIZES, value])]
-          .sort((a, b) => a - b)
-          .map((size) => (
-            <option key={size} value={size}>
-              {pageSizeLabel(size)}
-            </option>
-          ))}
-      </select>
-    </label>
+    <select
+      aria-label="Rows per page"
+      title="Rows per page"
+      value={value}
+      onChange={(event) => onChange(Number(event.target.value))}
+      className={cx(
+        selectClass,
+        "h-[26px] !w-[56px] !px-1.5 !pr-3.5 text-xs font-mono font-medium tabular-nums cursor-pointer",
+      )}
+    >
+      {/* A size the page is already on but that is not offered — a `?page_size=` typed into
+          the URL, or a size retired from the list — still has to be selectable, or the
+          control would silently re-page the table on first render. */}
+      {[...new Set([...PAGE_SIZES, value])]
+        .sort((a, b) => a - b)
+        .map((size) => (
+          <option key={size} value={size}>
+            {pageSizeLabel(size)}
+          </option>
+        ))}
+    </select>
   );
 }
 

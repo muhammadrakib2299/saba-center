@@ -2077,33 +2077,7 @@ export function InventoryPage() {
     : [...baseColumns, importedColumn, noteColumn];
 
   /* What the rows on this page come to, for the footer.
-   *
-   * Derived from the same places the columns are: *Worth* from the best price for the row's
-   * country, *Quoted* and *Paid* from the sale. Which ones appear follows which columns the
-   * tab shows — the Sold tab drops *Worth* for *Quoted* and *Paid*, so the footer does too,
-   * and a footer naming a column that is not on screen would be worse than no footer.
-   *
-   * `rows` is the page, not the whole filter: this is what is in front of you, the way the Σ
-   * row it replaced was. The tab's own badge already carries the count across every page.
-   */
-  const footerTotals = useMemo(() => {
-    if (viewingSold) {
-      const quoted = rows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
-      const paid = rows.reduce(
-        (sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)),
-        0,
-      );
-      return [
-        { label: "Quoted", value: money(quoted) },
-        { label: "Paid", value: money(paid) },
-      ];
-    }
-    const worth = rows.reduce(
-      (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
-      0,
-    );
-    return [{ label: "Worth", value: money(worth) }];
-  }, [rows, viewingSold, best]);
+
 
   /* An account is sellable by hand unless selling it again would be a mistake.
      `offered` was missing from this list: an account already in flight through a run could
@@ -3174,18 +3148,62 @@ export function InventoryPage() {
             /* Drawn while the rows load too — its strip is part of the layout — with a dash
                where the sum will be: no rows yet is not a total of $0.00, and the last view's
                rows are not this one's. */
-            footer={
-              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
-                {footerTotals.map((entry) => (
-                  <span key={entry.label} className="flex items-baseline gap-1.5">
-                    <span className="font-sans text-faint">{entry.label}</span>
+            footer={({ visible, selected: ticked }) => {
+              const selectedRows = rows.filter((row) => ticked.has(row.phone));
+              const hasSelection = selectedRows.length > 0;
+              const targetRows = hasSelection ? selectedRows : visible;
+              const isReady = !!accounts.data && !accounts.isPlaceholderData;
+
+              if (viewingSold) {
+                const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
+                const paid = targetRows.reduce(
+                  (sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)),
+                  0,
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                    <span className="flex items-baseline gap-1.5">
+                      <span className="font-sans text-faint">
+                        {hasSelection ? `Quoted (${targetRows.length} selected)` : "Quoted"}
+                      </span>
+                      <span className="text-base font-semibold text-ink">
+                        {isReady ? money(quoted) : "—"}
+                      </span>
+                    </span>
+                    <span className="flex items-baseline gap-1.5">
+                      <span className="font-sans text-faint">
+                        {hasSelection ? `Paid (${targetRows.length} selected)` : "Paid"}
+                      </span>
+                      <span className="text-base font-semibold text-ink">
+                        {isReady ? money(paid) : "—"}
+                      </span>
+                    </span>
+                  </div>
+                );
+              }
+
+              const worth = targetRows.reduce(
+                (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
+                0,
+              );
+
+              return (
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 font-mono tabular-nums">
+                  <span className="flex items-baseline gap-1.5">
+                    <span className="font-sans text-faint">
+                      {hasSelection
+                        ? `Worth (${targetRows.length} selected)`
+                        : visible.length !== rows.length
+                          ? `Worth (${visible.length} filtered)`
+                          : "Worth"}
+                    </span>
                     <span className="text-base font-semibold text-ink">
-                      {accounts.data && !accounts.isPlaceholderData ? entry.value : "—"}
+                      {isReady ? money(worth) : "—"}
                     </span>
                   </span>
-                ))}
-              </div>
-            }
+                </div>
+              );
+            }}
           />
         </Panel>
       </PageFill>

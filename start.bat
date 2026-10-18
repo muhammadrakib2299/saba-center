@@ -22,6 +22,8 @@ REM use. A machine that has Python anywhere is found to have it. Only when all o
 REM empty is anything offered for download, and then it is offered rather than done.
 setlocal
 cd /d "%~dp0"
+chcp 65001 >nul
+mode con: cols=102 lines=30
 title TG Sell Automations
 
 REM If the server is already running, open the existing project window directly.
@@ -59,11 +61,6 @@ if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
     set "NODE_ARCH=arm64"
 )
 
-echo.
-echo   TG Sell Automations
-echo   ===================
-echo.
-
 REM --- Python ------------------------------------------------------------------------------
 set "PYTHON="
 set "PYVER="
@@ -97,9 +94,8 @@ echo       https://nodejs.org and run this again.
 echo.
 :node_ok
 
-echo   Python %PYNAME%  [%PYTHON%]
-if defined NODEVER echo   Node.js %NODEVER%  [%NODE%]
-echo.
+%PYTHON% -m app.server.banner --py "%PYNAME%" --node "%NODEVER%"
+set "TGSELL_BANNER_SHOWN=1"
 
 REM CI verifies 3.12 and 3.14, and the pins were chosen against 3.12. A newer Python is not
 REM refused -- it may well be fine -- but when a package that has no wheel for it tries to
@@ -124,19 +120,14 @@ REM fault. On every later start the virtualenv is already there, this block is s
 REM preflight goes back to being the thing that catches real drift.
 if exist ".venv\Scripts\python.exe" goto :ready
 
-echo   Setting up for the first time. This downloads roughly 200 MB and usually takes
-echo   three to five minutes. It happens once.
+echo   [●] Preparing project environment for the first time...
+echo       Downloading dependencies, please wait, starting project very soon...
 echo.
-echo   Creating the virtual environment...
 %PYTHON% -m venv .venv
 if not exist ".venv\Scripts\python.exe" goto :venv_failed
 
-echo   Installing Python packages...
-REM The pip a fresh virtualenv ships with is whatever `ensurepip` bundled when that Python was
-REM released, and a pip a year old cannot always read a current wheel's metadata. Upgrading it
-REM first costs one small download and removes a failure that reads like a broken package.
 .venv\Scripts\python.exe -m pip install --upgrade pip --quiet --disable-pip-version-check
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r requirements.txt --quiet
 if errorlevel 1 goto :pip_failed
 echo.
 
@@ -154,6 +145,7 @@ REM workstation, so this is not a hypothetical. %~dp0 already ends in a backslas
 REM
 REM Any Node found off PATH was prepended to PATH by :take_node, and run.cmd inherits that, so
 REM `npm install` and `npm run build` work there without run.cmd having to search for anything.
+set "TGSELL_BANNER_SHOWN=1"
 call "%~dp0run.cmd"
 exit /b %errorlevel%
 

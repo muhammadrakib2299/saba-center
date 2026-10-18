@@ -41,6 +41,12 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
    - Shortened header button label from `"Connect proxy account"` to **`"Connect Proxy"`**.
    - Removed the "check all exits connectivity" refresh button preceding the connect button per user request.
 
+`[x]` **Console Brand Logo & Professional Launch Window (`start.bat` / `run.cmd`)**:
+   - Deeply analyzed official brand identity in `saba_logo.svg` (cybernetic robot mascot, circular gradient `#00e5ff` cyan / `#1de9b6` teal / `#c860ff` purple shield, antenna beacon, dual surveillance eyes).
+   - Created `app/server/banner.py` to draw the robot mascot in ANSI true-color text art alongside active environment telemetry (Python version, Node.js compiler, service port).
+   - Configured CMD window dimensions in `start.bat` and `run.cmd` to spacious, professional geometry: `mode con: cols=102 lines=30` with `chcp 65001` UTF-8 code page.
+   - Cleaned up build noise: Replaced raw npm/tsc/vite dump with a simple progress line (`[●] Preparing and optimizing web interface... Please wait, starting project very soon...`), redirecting verbose compiler output to `%TEMP%\tgsell-web-build.log` and displaying it only on error.
+
 ---
 
 ## 2026-10-18 — First-Run Permission Setup Workflow & Account Page Device Access View

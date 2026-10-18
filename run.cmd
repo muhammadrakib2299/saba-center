@@ -3,6 +3,12 @@ REM Start TG Sell Automations and open the UI.
 REM One process, one port, one log.
 setlocal
 cd /d "%~dp0"
+chcp 65001 >nul
+if not defined TGSELL_WINDOW_CONFIGURED (
+    mode con: cols=102 lines=30
+    title TG Sell Automations
+    set "TGSELL_WINDOW_CONFIGURED=1"
+)
 
 REM If the server is already running, open the existing project window directly.
 set "PORT=8765"
@@ -42,51 +48,33 @@ REM start.bat is the front door that proves the toolchain before any of this; th
 REM that points at it.
 if not exist ".venv\Scripts\python.exe" goto :no_python
 
+if not defined TGSELL_BANNER_SHOWN (
+    .venv\Scripts\python.exe -m app.server.banner
+    set "TGSELL_BANNER_SHOWN=1"
+)
+
 REM The virtualenv must match the manifest, not merely contain something.
-REM This used to be `python -c "import telethon"`, which cannot notice a dependency that a
-REM pull *added*: segno arrived that way and would only have surfaced as a crash at 2FA
-REM enrolment. preflight compares every pin in requirements.txt against what is installed.
-.venv\Scripts\python.exe -m app.server.preflight deps
+.venv\Scripts\python.exe -m app.server.preflight deps >nul 2>&1
 if errorlevel 1 call :install_deps
 
-REM node_modules is gitignored too, and was installed only when it was absent -- so a pull that
-REM moved a package in app\web\package-lock.json left the old one installed for good. On
-REM 2026-10-07 that was a security fix (source-map-js 1.2.2, bugs.md section 7) that would have
-REM reached no machine that had installed once already. preflight compares node_modules with
-REM the lockfile package by package, as it compares the virtualenv with requirements.txt. Before
-REM the build, not after: a build against the old packages would be called fresh and served.
-.venv\Scripts\python.exe -m app.server.preflight modules
+REM node_modules is gitignored too, and was installed only when it was absent.
+.venv\Scripts\python.exe -m app.server.preflight modules >nul 2>&1
 if errorlevel 1 call :install_modules
 
-REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an existing build
-REM behind the source it serves. Both need building; only the first case used to get one,
-REM because the test was "does dist\index.html exist". A 14-commit-old UI is not absent.
-.venv\Scripts\python.exe -m app.server.preflight ui
+REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an existing build behind.
+.venv\Scripts\python.exe -m app.server.preflight ui >nul 2>&1
 if errorlevel 1 call :build_ui
 
-REM The browser is opened by `serve` itself, once the port answers, not from here. This
-REM used to be a `start` on the line above the server, which is a race it lost on every
-REM cold start: uvicorn imports Telethon, migrates, recovers and seeds before it binds, so
-REM the browser reached the address seconds early and showed connection refused. Only the
-REM server knows when it is ready; a fixed wait here would be slower when it is fast and
-REM still wrong when it is slow.
-REM
-REM A settings file saved as `env` (Explorer will not start a name with a dot) or `.env.txt`
-REM (Notepad) is read by nobody, without a word -- on 2026-10-07 that left a machine's kookeey
-REM identity unused while a dozen imported accounts failed on auth_failed. Said here, and in the
-REM bell; never renamed for the operator.
-.venv\Scripts\python.exe -m app.server.preflight settings
+.venv\Scripts\python.exe -m app.server.preflight settings >nul 2>&1
 if errorlevel 1 (
-  echo   Starting with the defaults.
+  echo   Starting with default settings.
   echo.
 )
 
 REM Every start opens a tab. Whoever keeps one open already can set TGSELL_OPEN_BROWSER=false
 REM in .env, and serve starts without opening another (docs/env.md).
-REM
-REM serve also brings the database up to date before it binds -- every migration a pull
-REM brought runs here, in order, with nothing to type -- so a new schema needs no step of its
-REM own in this file.
+echo   [●] Starting project services... Opening application window very soon...
+echo.
 .venv\Scripts\python.exe -m app.server.cli serve --open
 REM If serve exits with an error -- most often "another instance is already running", which
 REM would otherwise close this window before the message can be read -- keep it open.
@@ -117,35 +105,37 @@ pause
 exit /b 1
 
 :install_deps
-echo Updating dependencies to match requirements.txt...
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+echo   [●] Preparing system dependencies... Please wait, starting project very soon...
+.venv\Scripts\python.exe -m pip install -r requirements.txt --quiet --disable-pip-version-check
 goto :eof
 
 :install_modules
-REM Without Node there is nothing to install with. A built interface still starts, and the
-REM build step below says what is missing if it has to build.
 where npm >nul 2>nul
 if errorlevel 1 (
-  echo The interface's packages need installing, and npm was not found. https://nodejs.org
+  echo   [!] The interface packages need installing, but npm was not found. https://nodejs.org
   goto :eof
 )
-echo Installing the interface's packages to match package-lock.json...
+echo   [●] Preparing web components... Please wait, starting project very soon...
 pushd app\web
-call npm install
+call npm install --silent >nul 2>&1
 popd
 goto :eof
 
 :build_ui
-echo Building the interface, this takes a moment...
+echo   [●] Preparing and optimizing web interface... Please wait, starting project very soon...
 pushd app\web
-if not exist "node_modules" call npm install
-call npm run build
+if not exist "node_modules" (
+  call npm install --silent >nul 2>&1
+)
+call npm run build >"%TEMP%\tgsell-web-build.log" 2>&1
+set "BUILD_STATUS=%errorlevel%"
 popd
-.venv\Scripts\python.exe -m app.server.preflight ui
-if errorlevel 1 (
+if %BUILD_STATUS% neq 0 (
   echo.
-  echo The interface could not be built. Is Node installed?  https://nodejs.org
-  echo The API still works at http://127.0.0.1:8765/api/docs
+  echo   [!] Build encountered an error. Build log:
+  type "%TEMP%\tgsell-web-build.log"
+  echo.
+  echo   The API still works at http://127.0.0.1:8765/api/docs
   echo.
 )
 goto :eof

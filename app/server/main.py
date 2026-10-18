@@ -350,6 +350,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             requeued=len(triaged["requeued"]),
         )
 
+    # Cancel any queued automated background check tasks: operator controls all health checks from UI
+    with session_scope() as session:
+        from sqlalchemy import update
+
+        from .domain.states import TaskState
+        from .infra.models import Task
+        from .jobs import AUTO_DISABLED_JOBS
+
+        cancelled = session.execute(
+            update(Task)
+            .where(
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+                Task.kind.in_(AUTO_DISABLED_JOBS),
+            )
+            .values(
+                state=TaskState.DEAD,
+                last_error="Automated background health check disabled; operator handles manually from UI.",
+            )
+        )
+        if cancelled.rowcount:
+            log.info("startup.auto_checks_cancelled", count=cancelled.rowcount)
+
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):
             log.warning("startup.autounlocked", reason="TGSELL_PASSPHRASE is set")

@@ -236,6 +236,19 @@ def mark_ran(session: Session, kind: str) -> None:
         row.value = stamp
 
 
+#: Jobs that automatically check or verify accounts and proxies.
+#: Disabled by default: All account health and proxy testing is driven exclusively on-demand
+#: by the operator from the UI.
+AUTO_DISABLED_JOBS: frozenset[str] = frozenset(
+    {
+        "verify_sweep",
+        "check_proxies",
+        "seller_health",
+        "unreachable_sweep",
+    }
+)
+
+
 def rearm_vault_jobs(session: Session) -> list[str]:
     """Make every vault-dependent job due again, because the vault just opened.
 
@@ -248,7 +261,7 @@ def rearm_vault_jobs(session: Session) -> list[str]:
     """
     cleared: list[str] = []
     for job in JOBS:
-        if not job.needs_vault:
+        if not job.needs_vault or not enabled(job.kind):
             continue
         row = session.get(SettingRow, last_run_key(job.kind))
         if row is not None:
@@ -269,7 +282,9 @@ SWITCHES: dict[str, str] = {
 
 
 def enabled(kind: str) -> bool:
-    """Is this job switched on? Everything without a switch always is."""
+    """Is this job switched on? Background account and proxy health checks are disabled."""
+    if kind in AUTO_DISABLED_JOBS:
+        return False
     from .services import app_settings
 
     key = SWITCHES.get(kind)

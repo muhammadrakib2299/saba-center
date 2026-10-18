@@ -48,6 +48,12 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
    - Prevented screen buffer clearing: Added `TGSELL_WINDOW_CONFIGURED=1` state passing between `start.bat` and `run.cmd`, ensuring `mode con:` never resets or clears the banner mid-startup so the logo stays permanently at the top.
    - Cleaned up build noise: Replaced raw npm/tsc/vite dump with a simple progress line (`[●] Preparing and optimizing web interface... Please wait, starting project very soon...`), redirecting verbose compiler output to `%TEMP%\tgsell-web-build.log` and displaying it only on error.
 
+`[x]` **Disable Automated Background Health Checks for Accounts & Proxies**:
+   - Identified root cause of automatic checks on startup: `app/server/jobs.py` scheduled recurring background jobs (`verify_sweep`, `check_proxies`, `seller_health`, `unreachable_sweep`) that executed on startup and vault unlock, dialling Telegram and checking all proxy exits without operator intent.
+   - Defined `AUTO_DISABLED_JOBS` in `jobs.py`: `enabled()` returns `False` and `rearm_vault_jobs` skips them, preventing the background scheduler from ever auto-enqueuing account verifications or proxy sweeps.
+   - Added startup task cleanup in `main.py` (`lifespan`): automatically cancels any queued or pending background check tasks in the database.
+   - Preserved full manual control: operators can test proxies or verify accounts on-demand from the UI whenever they choose.
+
 ---
 
 ## 2026-10-18 — First-Run Permission Setup Workflow & Account Page Device Access View

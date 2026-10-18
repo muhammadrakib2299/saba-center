@@ -301,14 +301,31 @@ export function ApiKeysTab() {
                               variant="ghost"
                               onClick={() => {
                                 const uploadUrl = `${lanUrl}/api/v1/imports/upload`;
-                                const text = `Server: ${lanUrl}\nUpload URL: ${uploadUrl}\nKey prefix: tgs_${row.prefix}_…`;
+                                const text = `TG Sell Automations - Account Delivery Portal
+--------------------------------------------------
+• Browser Upload URL: ${uploadUrl}
+• Server Address: ${lanUrl}
+• Key Prefix: tgs_${row.prefix}_…
+
+Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop accounts and add a note!`;
                                 navigator.clipboard.writeText(text);
-                                toast.success("Copied connection info", `${lanUrl} (tgs_${row.prefix}_…)`);
+                                toast.success("Copied upload portal link & connection info", `${uploadUrl}`);
                               }}
                               className="text-faint hover:text-ink px-1.5"
-                              title="Copy WiFi connection URL for this key"
+                              title="Copy Browser Upload URL & connection info"
                             >
                               <Icon.Share size={12} {...ICON} />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                window.open(`${lanUrl}/api/v1/imports/upload`, "_blank");
+                              }}
+                              className="text-faint hover:text-accent px-1.5"
+                              title="Open Web Upload Portal in new browser tab"
+                            >
+                              <Icon.Upload size={12} {...ICON} />
                             </Button>
                             <Button
                               size="sm"
@@ -388,30 +405,51 @@ export function ApiKeysTab() {
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent/20 text-accent">
                       <Icon.Wifi size={13} {...ICON} />
                     </span>
-                    <span className="font-semibold text-ink">WiFi Endpoint for Friend:</span>
+                    <span className="font-semibold text-ink">Browser Upload Portal:</span>
                     <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs font-bold text-accent">
                       {lanUrl}/api/v1/imports/upload
                     </code>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      navigator.clipboard.writeText(`${lanUrl}/api/v1/imports/upload`);
-                      toast.success("Copied Upload Endpoint", `${lanUrl}/api/v1/imports/upload`);
-                    }}
-                  >
-                    <Icon.Copy size={11} {...ICON} />
-                    Copy Endpoint
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        window.open(`${lanUrl}/api/v1/imports/upload`, "_blank");
+                      }}
+                      className="text-accent"
+                    >
+                      <Icon.Upload size={11} {...ICON} />
+                      Open Portal
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`${lanUrl}/api/v1/imports/upload`);
+                        toast.success("Copied Upload Endpoint", `${lanUrl}/api/v1/imports/upload`);
+                      }}
+                    >
+                      <Icon.Copy size={11} {...ICON} />
+                      Copy Link
+                    </Button>
+                  </div>
                 </div>
                 <p className="mt-1 text-xs text-muted">
-                  Your friend's device must be connected to the same WiFi network. Provide them with an API key carrying the <code className="font-mono text-ink">imports.run</code> scope.
+                  Your friend can simply open this link in any web browser (Chrome, Edge, Safari, Mobile) to upload accounts and attach a note! Must be connected to the same WiFi.
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <p className="font-medium text-ink">1. Upload a ZIP of .session and .json files (cURL):</p>
+                <p className="font-medium text-ink">1. Open Directly in Web Browser (No coding or scripts needed!):</p>
+                <div className="rounded bg-sunken p-2.5 text-xs text-muted space-y-1">
+                  <p>Send your friend the Upload URL: <code className="font-mono text-accent">{lanUrl}/api/v1/imports/upload</code></p>
+                  <p>When they open it in Chrome/Edge/Safari, they can enter their API key, write a note, drag &amp; drop their ZIP or session files, and hit Upload.</p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-medium text-ink">2. Upload a ZIP of .session and .json files (cURL):</p>
                 <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">
 {`curl -X POST \\
   -H "X-API-Key: $TGSELL_KEY" \\
@@ -422,7 +460,7 @@ export function ApiKeysTab() {
               </div>
 
               <div className="space-y-1.5">
-                <p className="font-medium text-ink">2. Upload directly via Python (requests):</p>
+                <p className="font-medium text-ink">3. Upload directly via Python (requests):</p>
                 <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">
 {`import requests
 
@@ -679,33 +717,44 @@ function MintedDialog({
   const uploadUrl = `${lanUrl}/api/v1/imports/upload`;
   const isImportKey = minted.key.scopes.includes("imports.run");
 
+  const portalUrlWithKey = `${uploadUrl}?key=${minted.token}`;
+
   const copyFullUrlAndKey = () => {
-    const text = `TG Sell Automations - Account Import Access
+    const text = `TG Sell Automations - Account Delivery
 --------------------------------------------------
+• Browser Upload Portal (1-Click): ${portalUrlWithKey}
 • Server Address: ${lanUrl}
 • Full Upload URL: ${uploadUrl}
 • API Key: ${minted.token}
 
+👉 Open the Browser Upload Portal link above to drag & drop accounts and add a note in your browser!
+
 Quick cURL command to send accounts:
-curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=My batch from friend" ${uploadUrl}
+curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=My batch from friend" "${uploadUrl}"
 `;
     navigator.clipboard.writeText(text);
-    toast.success("Copied Full URL & Key!", "Ready to share with your friend on chat.");
+    toast.success("Copied Portal Link & Key!", "Ready to share with your friend on chat.");
   };
 
   const copySharePackage = () => {
-    const text = `🔑 TG Sell Automations - Account Import Access
+    const text = `🔑 TG Sell Automations - Account Delivery Access
 --------------------------------------------------
+• 🌐 Browser Upload Portal (1-Click Link):
+  ${portalUrlWithKey}
+
 • WiFi Server URL: ${lanUrl}
-• Full Upload URL: ${uploadUrl}
 • API Key: ${minted.token}
 
 How to upload Telegram accounts from your computer (Same WiFi):
 
-1. Using cURL (ZIP archive with short note):
-   curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=50 BD accounts" ${uploadUrl}
+1. Easiest: Open the Browser Portal in Chrome/Edge/Safari:
+   ${portalUrlWithKey}
+   (Drag & drop your ZIP or .session/.json files, enter a note, and hit Upload)
 
-2. Using Python:
+2. Using cURL (ZIP archive with short note):
+   curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=50 BD accounts" "${uploadUrl}"
+
+3. Using Python:
    import requests
    with open("accounts.zip", "rb") as f:
        res = requests.post(
@@ -716,7 +765,7 @@ How to upload Telegram accounts from your computer (Same WiFi):
        )
    print(res.json())
 
-ℹ️ Note: When you upload your ZIP file, it will arrive on the operator's Imports page. The operator will review your note and click "Accept & Import" before files are extracted.
+ℹ️ Note: When you upload your files, they arrive in the operator's Imports queue. The operator reviews your note and clicks "Accept & Import" before accounts are verified.
 `;
     navigator.clipboard.writeText(text);
     toast.success("Share package copied!", "Paste this message directly to your friend.");
@@ -772,6 +821,12 @@ How to upload Telegram accounts from your computer (Same WiFi):
         <Row label="WiFi Server URL">
           <CopyValue value={lanUrl} />
         </Row>
+
+        {isImportKey && (
+          <Row label="Browser Upload Portal (1-Click)">
+            <CopyValue value={portalUrlWithKey} />
+          </Row>
+        )}
 
         {isImportKey && (
           <Row label="Full Upload URL">

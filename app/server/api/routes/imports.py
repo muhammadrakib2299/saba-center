@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -48,6 +49,7 @@ from ...services.importing import (
     schedule_scan,
     validate_source,
 )
+from ...services.upload_portal import render_upload_portal
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
@@ -219,6 +221,20 @@ class AccountPushItem(BaseModel):
 class ImportPushRequest(BaseModel):
     note: str | None = None
     accounts: list[AccountPushItem] = Field(default_factory=list)
+
+
+@router.get("/imports/upload", response_class=HTMLResponse)
+async def upload_import_portal(
+    request: Request,
+    key: str = Query("", description="Optional pre-filled API key"),
+):
+    """Serve the interactive Web Upload Portal for browser visitors.
+
+    When opened in a web browser (Chrome, Edge, Safari, Mobile), this returns a rich
+    drag-and-drop file upload form with a Note field and API key verification,
+    allowing accounts to be delivered directly from the browser.
+    """
+    return HTMLResponse(content=render_upload_portal(key=key, request=request))
 
 
 @router.post(

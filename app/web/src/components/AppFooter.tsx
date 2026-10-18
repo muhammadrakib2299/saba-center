@@ -48,74 +48,74 @@ export function AppFooter() {
 
   return (
     <footer
-      className="relative z-40 shrink-0 select-none bg-surface border-t border-line/40 h-[8px] min-h-[8px] max-h-[8px] transition-colors hover:bg-sunken cursor-pointer"
+      className="relative z-40 shrink-0 select-none bg-surface border-t border-line/40 h-[22px] min-h-[22px] max-h-[22px] transition-colors hover:bg-sunken cursor-pointer"
       onMouseEnter={() => setShowHud(true)}
       onMouseLeave={() => setShowHud(false)}
       role="contentinfo"
       aria-label="System telemetry status bar"
     >
-      {/* 8px Status Ribbon Content */}
-      <div className="flex h-full w-full items-center justify-between px-2 overflow-hidden text-[7px] leading-[8px] font-mono tracking-wider text-muted/70">
+      {/* Status Ribbon Content */}
+      <div className="flex h-full w-full items-center justify-between px-3 overflow-hidden text-[10px] leading-[22px] font-mono tracking-wide text-muted/80">
         {/* Left: Heartbeat pulse + Host state */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="relative flex h-1.5 w-1.5 items-center justify-center">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="relative flex h-2 w-2 items-center justify-center">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-1 w-1 rounded-full bg-emerald-500" />
+            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
           </span>
-          <span className="font-semibold text-emerald-400/90">ONLINE :{port}</span>
+          <span className="font-semibold text-emerald-400">ONLINE :{port}</span>
           <span className="text-muted/40">·</span>
-          <span className="hidden sm:inline text-muted/60">LAN {lanIp}</span>
+          <span className="hidden sm:inline text-muted/70">LAN {lanIp}</span>
         </div>
 
         {/* Center: Micro Telemetry Tracks */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1">
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5">
             <span
-              className={`h-1 w-4 rounded-full ${
+              className={`h-1.5 w-3.5 rounded-full ${
                 isVaultUnlocked ? "bg-cyan-500/80 shadow-[0_0_4px_rgba(6,182,212,0.4)]" : "bg-warn/80"
               }`}
               title={isVaultUnlocked ? "Vault Unlocked" : "Vault Locked"}
             />
             <span
-              className={`h-1 w-4 rounded-full ${
+              className={`h-1.5 w-3.5 rounded-full ${
                 isWorkerRunning ? "bg-emerald-500/80 shadow-[0_0_4px_rgba(16,185,129,0.4)]" : "bg-bad/80"
               }`}
               title={isWorkerRunning ? "Worker Active" : "Worker Stopped"}
             />
             <span
-              className={`h-1 w-4 rounded-full ${
+              className={`h-1.5 w-3.5 rounded-full ${
                 isSafeMode ? "bg-teal-500/80 shadow-[0_0_4px_rgba(20,184,166,0.4)]" : "bg-amber-500/80"
               }`}
               title={isSafeMode ? "Safe Mode ON" : "Safe Mode OFF"}
             />
             <span
-              className="h-1 w-4 rounded-full bg-purple-500/80 shadow-[0_0_4px_rgba(168,85,247,0.4)]"
+              className="h-1.5 w-3.5 rounded-full bg-purple-500/80 shadow-[0_0_4px_rgba(168,85,247,0.4)]"
               title="SSE Event Stream Active"
             />
           </div>
-          <span className="text-muted/50 tracking-widest uppercase">
+          <span className="text-muted/60 tracking-wider uppercase text-[9px]">
             TG SELL · LOCAL ENGINE · VAULT SECURE
           </span>
         </div>
 
         {/* Right: Worker Activity & Version */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="hidden sm:inline text-ink/70">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden sm:inline text-ink/75">
             {aliveAccounts} ALIVE / {totalAccounts} ACCOUNTS
           </span>
           <span className="text-muted/40">·</span>
-          <span className="text-emerald-400/80">
+          <span className="text-emerald-400 font-medium">
             {isWorkerRunning ? (pendingTasks > 0 ? `Q:${pendingTasks}` : "IDLE") : "WORKER OFF"}
           </span>
           <span className="text-muted/40">·</span>
-          <span className="text-muted/50">v0.1.0</span>
+          <span className="text-muted/60">v0.1.0</span>
         </div>
       </div>
 
-      {/* Floating System Diagnostics HUD (Pops up directly above the 8px footer on hover) */}
+      {/* Floating System Diagnostics HUD (Pops up directly above footer on hover) */}
       {showHud && (
         <div
-          className="absolute bottom-[9px] left-2 right-2 sm:left-auto sm:right-3 sm:w-[380px] z-50 rounded-lg border border-line-strong bg-surface/98 p-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 text-ink"
+          className="absolute bottom-[25px] left-2 right-2 sm:left-auto sm:right-3 sm:w-[380px] z-50 rounded-lg border border-line-strong bg-surface/98 p-3 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 text-ink"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between border-b border-line pb-2 mb-2.5">

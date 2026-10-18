@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -238,13 +238,19 @@ class LoopbackOnly:
         if scope["type"] == "http":
             headers = dict(scope.get("headers", ()))
             host = headers.get(b"host", b"").decode("latin-1")
+            query_string = scope.get("query_string", b"").decode("latin-1")
             has_api_key = bool(
                 headers.get(b"x-api-key")
                 or b"bearer " in headers.get(b"authorization", b"").lower()
+                or "key=" in query_string
+                or "api_key=" in query_string
             )
             path = str(scope.get("path") or "/")
             if not host_allowed(host):
-                if has_api_key and path.startswith("/api/v1/"):
+                if (has_api_key and path.startswith("/api/v1/")) or path in (
+                    "/api/v1/imports/upload",
+                    "/upload",
+                ):
                     pass
                 else:
                     response = errors.problem(
@@ -493,6 +499,15 @@ def create_app() -> FastAPI:
     app.include_router(window.router, prefix=api_prefix)
     app.include_router(device_permissions.router, prefix=api_prefix)
     app.include_router(network.router, prefix=api_prefix)
+
+    from .services.upload_portal import render_upload_portal
+
+    @app.get("/upload", response_class=HTMLResponse, include_in_schema=False)
+    async def upload_shortcut(
+        request: Request,
+        key: str = Query("", description="Optional pre-filled API key"),
+    ):
+        return HTMLResponse(content=render_upload_portal(key=key, request=request))
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the

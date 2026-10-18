@@ -167,6 +167,8 @@ def _check_host(request: Request) -> None:
         presented = _presented_key(request)
         if presented and request.url.path.startswith("/api/v1/"):
             return
+        if request.url.path in ("/api/v1/imports/upload", "/upload") and request.method == "GET":
+            return
         raise CsrfError(
             "This app only answers on 127.0.0.1 or local network (WiFi). A request arrived with a different host header."
         )
@@ -184,16 +186,20 @@ API_KEY_HEADER = "x-api-key"
 
 
 def _presented_key(request: Request) -> str:
-    """The key on this request, from either header a client would reasonably reach for.
+    """The key on this request, from header or query param.
 
-    ``Authorization: Bearer …`` is what an HTTP library does by default; ``X-API-Key`` is what
-    a person writing a one-line ``curl`` reaches for. Accepting both costs three lines and
-    removes the commonest reason a first integration attempt fails.
+    Accepts ``Authorization: Bearer …``, ``X-API-Key``, or ``?key=...`` / ``?api_key=...``.
     """
     header = request.headers.get("authorization", "")
     if header[:7].lower() == "bearer ":
         return header[7:].strip()
-    return request.headers.get(API_KEY_HEADER, "").strip()
+    key = request.headers.get(API_KEY_HEADER, "").strip()
+    if key:
+        return key
+    return (
+        request.query_params.get("key", "").strip()
+        or request.query_params.get("api_key", "").strip()
+    )
 
 
 #: How many requests one API key may make per minute, and the burst it may spend at once.

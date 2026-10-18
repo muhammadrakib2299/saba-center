@@ -241,3 +241,71 @@ def test_system_stop_endpoint():
     data = res.json()
     assert data["ok"] is True
     assert data["action"] == "stopping_project"
+
+
+def test_browser_upload_portal_html_rendering():
+    app = create_app()
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+
+    # 1. GET /api/v1/imports/upload
+    res = client.get("/api/v1/imports/upload")
+    assert res.status_code == 200
+    assert "text/html" in res.headers["content-type"]
+    assert "TG Sell Automations" in res.text
+    assert "Deliver Accounts to Operator" in res.text
+    assert "Note for Operator" in res.text
+
+    # 2. GET /api/v1/imports/upload?key=tgs_test_123 pre-fills key
+    res_key = client.get("/api/v1/imports/upload?key=tgs_test_123")
+    assert res_key.status_code == 200
+    assert 'value="tgs_test_123"' in res_key.text
+
+    # 3. GET /upload shortcut
+    res_shortcut = client.get("/upload")
+    assert res_shortcut.status_code == 200
+    assert "TG Sell Automations" in res_shortcut.text
+
+    # 4. Access via LAN IP host header
+    res_lan = client.get("/api/v1/imports/upload", headers={"host": "192.168.10.9:8765"})
+    assert res_lan.status_code == 200
+    assert "text/html" in res_lan.headers["content-type"]
+
+
+def test_upload_import_with_query_key():
+    app = create_app()
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+
+    if not secret_box.unlocked:
+        secret_box.unlock(b"12345678901234567890123456789012")
+
+    from app.server.infra.db import session_scope
+    from app.server.services import api_keys
+
+    with session_scope() as session:
+        minted = api_keys.mint(session, name="query-key-test", scopes=["imports.run"])
+        token = minted.token
+
+    phone = "18887776655"
+    sidecar_data = {"phone": phone, "app_id": 2040, "app_hash": "b18441a1ff607e10a989891a5462e627"}
+
+    zip_buffer = io.BytesIO()
+    with zipfile.ZipFile(zip_buffer, "w") as zf:
+        zf.writestr(f"{phone}.session", b"telethon-bytes")
+        zf.writestr(f"{phone}.json", json.dumps(sidecar_data))
+    zip_buffer.seek(0)
+
+    # Post with ?key= query param instead of header
+    res = client.post(
+        f"/api/v1/imports/upload?key={token}",
+        files={"file": ("batch.zip", zip_buffer.getvalue(), "application/zip")},
+        data={"note": "Note from browser upload test"},
+        headers={"host": "192.168.10.9:8765"},
+    )
+    assert res.status_code == 202
+    data = res.json()
+    assert data["ok"] is True
+    assert data["note"] == "Note from browser upload test"
+    delivery_id = data["delivery_id"]
+
+    # Clean up
+    client.delete(f"/api/v1/imports/incoming/{delivery_id}", headers={"x-api-key": token})

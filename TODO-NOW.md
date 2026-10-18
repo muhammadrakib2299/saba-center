@@ -9,6 +9,33 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-18 — Telegram Softwares Suite Integration: Portable Desktop, Setup Installer, Android APK & Web Launchers
+
+`[x]` **Softwares Suite Discovery & Integration (`tools/softwares`)**:
+   - Linked `D:\Saba Center\SB Projects\Saba Master TG-Sell\Softwares` via junction at `tools/softwares` with zero git repo bloat (`.gitignore` protects `/tools/`, `/softwares/`, `data/telegram_portable/`).
+   - Configured `softwares_dir` in `config.py` with multi-path resolution.
+   - Built backend service `app/server/services/softwares.py` detecting:
+     1. Telegram Portable: `Telegram.exe` (v7.3.1.0, 225.2 MB) with running process PID detection.
+     2. Telegram Desktop: installed executable and setup installer `td-setup-win-x64-7.3.1.exe` (57.2 MB).
+     3. Telegram Android: `Telegram.apk` (78.9 MB) package.
+     4. Telegram Web: Web A and Web K clients.
+   - Built API endpoints in `app/server/api/routes/tglab.py` for `/tglab/softwares`, `/tglab/launch/portable`, `/tglab/launch/desktop-installer`, `/tglab/launch/desktop-app`, `/tglab/launch/apk`, and `/tglab/open-folder`.
+
+`[x]` **4-Mode TG Lab Client Console (`/tglab`)**:
+   - Integrated live Softwares Suite discovery banner displaying real-time status of all packages.
+   - **Telegram Portable**: 1-click native desktop window launch with `-many` and sandboxed per-account profile (`-workdir data/telegram_portable/{phone}`).
+   - **Telegram Desktop**: 1-click launch of installed client or setup installer execution.
+   - **Telegram Web Client**: Launchers for Web A and Web K in dedicated frameless popup windows.
+   - **Telegram Android**: Authentic mobile simulator plus 1-click action to reveal `Telegram.apk` in Explorer for mobile/emulator installation.
+
+`[x]` **Test Gates & Verification**:
+   - Backend unit tests: `tests/test_softwares.py` passed 2/2 tests (100%).
+   - Backend lint/format: `ruff check` and `ruff format --check` passed cleanly across all 125 files.
+   - Frontend build: `tsc -b && vite build` built cleanly in 14.03s (0 errors).
+   - Frontend unit tests: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
+
+---
+
 ## 2026-10-18 — TG Lab Redesign: Account Search, 3-Mode Launcher Studio & Real-Time OTP Reader
 
 `[x]` **TG Lab Page Overhaul (`/tglab`)**:

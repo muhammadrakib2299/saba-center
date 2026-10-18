@@ -59,6 +59,10 @@ htmlcov/
 
 # ── Toolchain start.bat fetched for a machine that had none ───────────────────
 .tools/
+/tools/
+/softwares/
+data/telegram_portable/
+
 
 # ── Node / frontend ───────────────────────────────────────────────────────────
 node_modules/

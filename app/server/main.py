@@ -34,6 +34,7 @@ from .api.routes import (
     sellers,
     selling,
     site_settings,
+    tglab,
     users,
 )
 from .api.routes import api_keys as api_key_routes
@@ -456,6 +457,7 @@ def create_app() -> FastAPI:
     app.include_router(users.router, prefix=api_prefix)
     app.include_router(api_key_routes.router, prefix=api_prefix)
     app.include_router(me.router, prefix=api_prefix)
+    app.include_router(tglab.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the

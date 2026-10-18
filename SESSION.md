@@ -23228,6 +23228,52 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Compilation**: `npm run build` (`tsc -b && vite build`) built cleanly in 12.70s with zero TypeScript or bundling errors.
 * **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed all 16/16 tests cleanly in 168ms.
 
+---
+
+## 286 · 2026-10-18 — Telegram Softwares Suite Integration: Portable Desktop, Setup Installer, Android APK & Web Launchers
+
+### 1. Context & User Requirements
+* Explored `D:\Saba Center\SB Projects\Saba Master TG-Sell\Softwares`:
+  - `Telegram-portable\Telegram.exe`: Standalone, official Telegram Desktop x64 Portable application (v7.3.1.0, 225.2 MB).
+  - `td-setup-win-x64-7.3.1.exe`: Official Telegram Desktop Windows x64 setup installer (v7.3.1.0, 57.2 MB).
+  - `Telegram.apk`: Official Telegram Android app package (78.9 MB).
+* Integrate these tools into the project and allow launching real Telegram applications (Portable, Desktop, Web, Android) directly from the TG Lab page (`/tglab`).
+* Prevent repository bloat: Rather than committing ~400 MB of large binary files directly to Git history (which would fail GitHub's 100 MB per-file push limit), we:
+  1. Linked the Softwares directory via an NTFS directory junction at `tools/softwares` and added `/tools/`, `/softwares/`, and `data/telegram_portable/` to `.gitignore`.
+  2. Added a configurable `softwares_dir` setting in `app/server/config.py` with automatic candidate resolution.
+  3. Built backend service `app/server/services/softwares.py` and API routes `app/server/api/routes/tglab.py` for status inspection and process launching.
+  4. Built frontend integration in `app/web/src/features/tglab/TgLabPage.tsx` supporting 4 dedicated launcher modes.
+
+### 2. Implementation
+* **Softwares Discovery & Launcher Service** (`app/server/services/softwares.py`):
+  - `get_softwares_status()`: Detects path, file size, version, and running process status (using fast `tasklist` inspection) for Telegram Portable, Desktop, and Android APK.
+  - `launch_portable(phone, isolated)`: Spawns `Telegram.exe` in detached mode with `-many` (multi-instance). When `isolated=True`, allocates a sandboxed profile folder in `data/telegram_portable/<phone>` with `-workdir`, ensuring zero session collision across multiple concurrent accounts.
+  - `launch_desktop_installer()`: Spawns `td-setup-win-x64-7.3.1.exe` for permanent Windows installation.
+  - `launch_desktop_app(phone)`: Launches installed Telegram Desktop or invokes `tg://` deep link protocol.
+  - `reveal_apk()`: Highlights `Telegram.apk` in Windows File Explorer.
+  - `reveal_softwares_folder()`: Opens the Softwares suite folder in Windows Explorer.
+* **Backend API Routes** (`app/server/api/routes/tglab.py`, `app/server/main.py`):
+  - `GET /api/v1/tglab/softwares`: Returns live status and versions of all 4 software options.
+  - `POST /api/v1/tglab/launch/portable`: Launches Telegram Portable (shared or isolated).
+  - `POST /api/v1/tglab/launch/desktop-installer`: Starts setup installer.
+  - `POST /api/v1/tglab/launch/desktop-app`: Launches installed desktop or triggers `tg://`.
+  - `POST /api/v1/tglab/launch/apk`: Highlights `Telegram.apk`.
+  - `POST /api/v1/tglab/open-folder`: Opens Softwares suite directory.
+* **Frontend TG Lab Console** (`app/web/src/features/tglab/TgLabPage.tsx`, `app/web/src/api/client.ts`):
+  - Added discovery banner showing live status of Telegram Portable, Desktop, and Android APK packages.
+  - 4 Dedicated Tabs:
+    1. **Telegram Portable (Native App)**: 1-click launch of real native `Telegram.exe` desktop window with multi-instance switch, isolated per-account sandboxing (`-workdir`), process PID indicator, and OTP listener.
+    2. **Telegram Desktop**: Launch installed desktop client or run Windows setup installer.
+    3. **Telegram Web Client**: Launch Web A and Web K in dedicated frameless popup windows.
+    4. **Telegram Android**: Authentic interactive smartphone simulator viewport plus 1-click button to reveal `Telegram.apk` in Explorer for mobile/emulator installation.
+
+### 3. Verification & Test Gates
+* **Backend Unit Tests**: `tests/test_softwares.py` passed 2/2 tests (100%).
+* **Backend Lint & Format**: `ruff check` and `ruff format --check` passed cleanly across all 125 files.
+* **Frontend Compilation**: `tsc -b && vite build` built cleanly in 14.03s (0 errors).
+* **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
+
+
 
 
 

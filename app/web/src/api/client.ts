@@ -968,9 +968,67 @@ export const api = {
   /** Who pays most for each country right now, independent of what is in stock. */
   bestPrices: (params: { country?: string; max_age_hours?: number } = {}) =>
     request<BestPriceRow[]>(`/prices/best${qs(params)}`),
+
+  // --- TG Lab Software Management & Launchers --------------------------------------
+  tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
+  tglabLaunchPortable: (payload?: { phone?: string; isolated?: boolean }) =>
+    request<{ ok: boolean; pid: number; mode: string; path: string; message: string }>(
+      "/tglab/launch/portable",
+      { method: "POST", body: JSON.stringify(payload ?? {}) },
+    ),
+  tglabLaunchDesktopInstaller: () =>
+    request<{ ok: boolean; pid: number; path: string; message: string }>(
+      "/tglab/launch/desktop-installer",
+      { method: "POST" },
+    ),
+  tglabLaunchDesktopApp: (payload?: { phone?: string }) =>
+    request<{ ok: boolean; pid?: number; protocol?: string; message: string }>(
+      "/tglab/launch/desktop-app",
+      { method: "POST", body: JSON.stringify(payload ?? {}) },
+    ),
+  tglabLaunchApk: () =>
+    request<{ ok: boolean; path: string; message: string }>("/tglab/launch/apk", {
+      method: "POST",
+    }),
+  tglabOpenFolder: () =>
+    request<{ ok: boolean; path: string; message: string }>("/tglab/open-folder", {
+      method: "POST",
+    }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
+
+export type TgLabSoftwaresResponse = {
+  softwares_root: string | null;
+  portable: {
+    available: boolean;
+    path: string | null;
+    version: string | null;
+    size_mb: number | null;
+    is_running: boolean;
+    running_pids: number[];
+  };
+  desktop: {
+    installed: boolean;
+    installed_path: string | null;
+    installer_available: boolean;
+    installer_path: string | null;
+    installer_size_mb: number | null;
+    is_running: boolean;
+  };
+  android: {
+    apk_available: boolean;
+    apk_path: string | null;
+    apk_size_mb: number | null;
+    emulator_detected: boolean;
+  };
+  web: {
+    available: boolean;
+    web_a_url: string;
+    web_k_url: string;
+  };
+};
+
 
 export type Session = {
   initialised: boolean;

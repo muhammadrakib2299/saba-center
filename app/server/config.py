@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     """Optional explicit path to a Chromium binary (e.g. Chrome, Edge, Brave, or custom chromium.exe).
     If set, overrides automatic detection."""
 
+    softwares_dir: Path | None = None
+    """Optional explicit path to the Softwares directory containing Telegram-portable, td-setup, and Telegram.apk.
+    If not set, automatically checks tools/softwares and D:/Saba Center/SB Projects/Saba Master TG-Sell/Softwares."""
+
     worker_enabled: bool = True
     """Run the durable worker inside this process. Only the suite turns it off.
 

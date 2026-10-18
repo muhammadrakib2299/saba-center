@@ -1,9 +1,12 @@
 /**
- * TG Lab — Real Telegram Account Launcher, Interactive Mobile/Web Console & Service OTP Reader.
+ * TG Lab — Real Telegram Account Launcher, Interactive Mobile/Web Console & Multi-Client Studio.
  *
- * Allows operators to search any existing inventory account, launch official Telegram
- * environments (Android Mobile view, Telegram Web A/K launcher, Desktop app protocol),
- * and automatically retrieve real-time Telegram 5-digit verification codes (from 777000).
+ * Integrates official Telegram softwares from the Softwares suite:
+ * - Real Telegram Portable (Telegram.exe standalone desktop application with multi-instance support)
+ * - Real Telegram Desktop (Windows x64 installer & deep link protocol)
+ * - Real Telegram Web Client (Web A & Web K in dedicated popup windows)
+ * - Real Telegram Android App (authentic interactive mobile simulator & official Telegram.apk)
+ * - Real-time Telegram OTP verification code reader (777000) & Cloud 2FA password reveal.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -34,7 +37,7 @@ import {
   problemOf,
 } from "../../components/ui";
 
-type ClientViewMode = "android" | "web" | "desktop";
+type ClientViewMode = "portable" | "desktop" | "web" | "android";
 
 export function TgLabPage() {
   const toast = useToast();
@@ -43,7 +46,7 @@ export function TgLabPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ClientViewMode>("android");
+  const [viewMode, setViewMode] = useState<ClientViewMode>("portable");
 
   // Inspect / Drawer states
   const [drawerPhone, setDrawerPhone] = useState<string | null>(null);
@@ -89,6 +92,14 @@ export function TgLabPage() {
   });
   const conversations: AccountConversation[] = conversationsQuery.data ?? [];
 
+  // Softwares status query (polls running status every 5 seconds)
+  const softwaresQuery = useQuery({
+    queryKey: ["tglab-softwares"],
+    queryFn: api.tglabSoftwares,
+    refetchInterval: 5000,
+  });
+  const softwares = softwaresQuery.data;
+
   // Telegram OTP Code Reader for selected account
   const codeReader = useLoginCode(selectedPhone || "");
 
@@ -101,6 +112,60 @@ export function TgLabPage() {
     },
     onError: (err) => {
       toast.error("Could not reveal 2FA", problemOf(err)?.detail ?? "Failed to read 2FA password.");
+    },
+  });
+
+  // Softwares Launch Mutations
+  const launchPortableMutation = useMutation({
+    mutationFn: (params: { phone?: string; isolated?: boolean }) =>
+      api.tglabLaunchPortable(params),
+    onSuccess: (res) => {
+      toast.success("Telegram Portable Launched", res.message);
+      softwaresQuery.refetch();
+    },
+    onError: (err) => {
+      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Telegram Portable.");
+    },
+  });
+
+  const launchDesktopInstallerMutation = useMutation({
+    mutationFn: () => api.tglabLaunchDesktopInstaller(),
+    onSuccess: (res) => {
+      toast.success("Desktop Installer Started", res.message);
+    },
+    onError: (err) => {
+      toast.error("Installer Failed", problemOf(err)?.detail ?? "Failed to run setup installer.");
+    },
+  });
+
+  const launchDesktopAppMutation = useMutation({
+    mutationFn: (params: { phone?: string }) => api.tglabLaunchDesktopApp(params),
+    onSuccess: (res) => {
+      toast.success("Desktop Client Triggered", res.message);
+      softwaresQuery.refetch();
+    },
+    onError: (err) => {
+      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to trigger desktop app.");
+    },
+  });
+
+  const launchApkMutation = useMutation({
+    mutationFn: () => api.tglabLaunchApk(),
+    onSuccess: (res) => {
+      toast.success("Telegram APK Revealed", res.message);
+    },
+    onError: (err) => {
+      toast.error("Locate Failed", problemOf(err)?.detail ?? "Could not locate Telegram.apk.");
+    },
+  });
+
+  const openFolderMutation = useMutation({
+    mutationFn: () => api.tglabOpenFolder(),
+    onSuccess: (res) => {
+      toast.success("Softwares Folder Opened", res.message);
+    },
+    onError: (err) => {
+      toast.error("Open Failed", problemOf(err)?.detail ?? "Could not open Softwares folder.");
     },
   });
 
@@ -136,17 +201,11 @@ export function TgLabPage() {
     toast.info("Telegram Web Opened", "Dedicated window launched. Paste phone number and fetch login code.");
   };
 
-  const launchDesktopProtocol = () => {
-    if (!selectedPhone) return;
-    window.location.href = `tg://resolve?domain=telegram`;
-    toast.info("Telegram Desktop Invoked", "Triggered official Telegram Desktop deep link.");
-  };
-
   return (
     <Page>
       <PageHeader
         title="TG Lab"
-        subtitle="Search inventory accounts, launch interactive mobile & web environments, and grab real-time Telegram OTP codes."
+        subtitle="Search inventory accounts, launch official Telegram Portable, Desktop, Web & Android environments, and grab real-time Telegram OTP codes."
         lead={
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent ring-1 ring-accent-line">
             <Icon.Lab size={18} {...ICON} />
@@ -165,6 +224,16 @@ export function TgLabPage() {
                 <span>Account Inspector</span>
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="default"
+              loading={openFolderMutation.isPending}
+              onClick={() => openFolderMutation.mutate()}
+              title="Open Softwares suite in Windows Explorer"
+            >
+              <Icon.OpenExternal size={12} {...ICON} />
+              <span>Softwares Folder</span>
+            </Button>
             <Link
               to="/inventory"
               className="press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-sunken transition-all shadow-xs"
@@ -172,19 +241,81 @@ export function TgLabPage() {
               <Icon.Inventory size={12} {...ICON} />
               <span>Inventory</span>
             </Link>
-            <Link
-              to="/profile"
-              className="press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-sunken transition-all shadow-xs"
-            >
-              <Icon.Phone size={12} {...ICON} />
-              <span>Connects Profile</span>
-            </Link>
           </div>
         }
       />
 
       <PageFill>
         <div className="scroll-area min-h-0 flex-1 p-3.5 sm:p-5 space-y-4">
+          {/* Integrated Softwares Suite Discovery Bar */}
+          <div className="panel p-3 bg-surface/90 border border-line shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-soft text-accent ring-1 ring-accent-line">
+                <Icon.Desktop size={14} {...ICON} />
+              </span>
+              <div>
+                <span className="font-semibold text-ink">Telegram Softwares Suite:</span>
+                <span className="text-2xs text-muted ml-2 font-mono">
+                  {softwares?.softwares_root || "tools/softwares"}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-2xs">
+                <span
+                  className={cx(
+                    "h-2 w-2 rounded-full",
+                    softwares?.portable.available ? "bg-good animate-pulse" : "bg-bad",
+                  )}
+                />
+                <strong className="text-ink">Portable:</strong>{" "}
+                <span className="text-muted">
+                  {softwares?.portable.available
+                    ? `Telegram.exe (${softwares.portable.size_mb} MB)`
+                    : "Not found"}
+                </span>
+                {softwares?.portable.is_running && (
+                  <span className="rounded bg-good-soft px-1 text-2xs font-mono text-good font-bold">
+                    Running
+                  </span>
+                )}
+              </span>
+
+              <span className="inline-flex items-center gap-1.5 text-2xs">
+                <span
+                  className={cx(
+                    "h-2 w-2 rounded-full",
+                    softwares?.desktop.installer_available ? "bg-good" : "bg-muted",
+                  )}
+                />
+                <strong className="text-ink">Desktop:</strong>{" "}
+                <span className="text-muted">
+                  {softwares?.desktop.installed
+                    ? "Installed"
+                    : softwares?.desktop.installer_available
+                      ? `Setup (${softwares.desktop.installer_size_mb} MB)`
+                      : "Not installed"}
+                </span>
+              </span>
+
+              <span className="inline-flex items-center gap-1.5 text-2xs">
+                <span
+                  className={cx(
+                    "h-2 w-2 rounded-full",
+                    softwares?.android.apk_available ? "bg-good" : "bg-muted",
+                  )}
+                />
+                <strong className="text-ink">Android:</strong>{" "}
+                <span className="text-muted">
+                  {softwares?.android.apk_available
+                    ? `APK (${softwares.android.apk_size_mb} MB)`
+                    : "Not found"}
+                </span>
+              </span>
+            </div>
+          </div>
+
           {/* Account Search & Quick Selection Section */}
           <div className="panel p-3.5 sm:p-4 shadow-xs space-y-3">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -361,7 +492,7 @@ export function TgLabPage() {
                         <Icon.Verify size={13} {...ICON} className="text-accent" />
                       </h4>
                       <p className="text-2xs text-muted">
-                        Official 5-digit verification code sent by Telegram MTProto when signing into Web or Desktop.
+                        Official 5-digit verification code sent by Telegram MTProto when signing into Portable, Desktop, Web, or Android.
                       </p>
                     </div>
                   </div>
@@ -403,7 +534,7 @@ export function TgLabPage() {
                     <div className="text-xs text-muted flex items-center gap-2">
                       <Icon.Info size={13} {...ICON} className="text-accent" />
                       <span>
-                        {codeReader.note || "No code currently in memory. When prompted in Telegram Web or Desktop, click 'Fetch Telegram Login Code'."}
+                        {codeReader.note || "No code currently in memory. When prompted by Telegram Portable, Desktop or Web, click 'Fetch Telegram Login Code'."}
                       </span>
                     </div>
                   )}
@@ -458,43 +589,26 @@ export function TgLabPage() {
             </div>
           )}
 
-          {/* Interactive 3-Mode Launcher Studio */}
+          {/* Interactive 4-Mode Launcher Studio */}
           {selectedPhone && (
             <div className="panel overflow-hidden border border-line shadow-xs space-y-0">
               {/* Mode Selector Tabs */}
               <div className="border-b border-line bg-surface/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-sunken/80 ring-1 ring-line">
+                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-sunken/80 ring-1 ring-line flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setViewMode("android")}
+                    onClick={() => setViewMode("portable")}
                     className={cx(
                       "press inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
-                      viewMode === "android"
+                      viewMode === "portable"
                         ? "bg-surface text-ink font-bold shadow-xs ring-1 ring-line"
                         : "text-muted hover:text-ink hover:bg-surface/50",
                     )}
                   >
-                    <Icon.Mobile size={14} {...ICON} className="text-accent" />
-                    <span>Telegram Android View</span>
-                    <span className="rounded-full bg-accent-soft px-1.5 py-0.2 text-2xs font-mono text-accent">
-                      Interactive
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("web")}
-                    className={cx(
-                      "press inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
-                      viewMode === "web"
-                        ? "bg-surface text-ink font-bold shadow-xs ring-1 ring-line"
-                        : "text-muted hover:text-ink hover:bg-surface/50",
-                    )}
-                  >
-                    <Icon.Globe size={14} {...ICON} className="text-accent" />
-                    <span>Telegram Web Client</span>
-                    <span className="rounded-full bg-good-soft px-1.5 py-0.2 text-2xs font-mono text-good">
-                      Web A / K
+                    <Icon.Zap size={14} {...ICON} className="text-accent" />
+                    <span>Telegram Portable</span>
+                    <span className="rounded-full bg-good-soft px-1.5 py-0.2 text-2xs font-mono text-good font-bold">
+                      Native App
                     </span>
                   </button>
 
@@ -509,7 +623,41 @@ export function TgLabPage() {
                     )}
                   >
                     <Icon.Desktop size={14} {...ICON} className="text-accent" />
-                    <span>Telegram Desktop App</span>
+                    <span>Telegram Desktop</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("web")}
+                    className={cx(
+                      "press inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                      viewMode === "web"
+                        ? "bg-surface text-ink font-bold shadow-xs ring-1 ring-line"
+                        : "text-muted hover:text-ink hover:bg-surface/50",
+                    )}
+                  >
+                    <Icon.Globe size={14} {...ICON} className="text-accent" />
+                    <span>Telegram Web Client</span>
+                    <span className="rounded-full bg-accent-soft px-1.5 py-0.2 text-2xs font-mono text-accent">
+                      Web A / K
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("android")}
+                    className={cx(
+                      "press inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                      viewMode === "android"
+                        ? "bg-surface text-ink font-bold shadow-xs ring-1 ring-line"
+                        : "text-muted hover:text-ink hover:bg-surface/50",
+                    )}
+                  >
+                    <Icon.Mobile size={14} {...ICON} className="text-accent" />
+                    <span>Telegram Android</span>
+                    <span className="rounded-full bg-sunken px-1.5 py-0.2 text-2xs font-mono text-faint">
+                      Simulator & APK
+                    </span>
                   </button>
                 </div>
 
@@ -520,157 +668,224 @@ export function TgLabPage() {
                 </div>
               </div>
 
-              {/* TAB 1: TELEGRAM ANDROID APP SIMULATOR */}
-              {viewMode === "android" && (
-                <div className="p-4 sm:p-6 bg-sunken/40 flex flex-col items-center justify-center">
-                  {/* Smartphone Chassis Frame */}
-                  <div className="w-full max-w-[420px] rounded-[36px] border-[5px] border-line-strong bg-surface shadow-2xl overflow-hidden ring-1 ring-black/10 flex flex-col">
-                    {/* Phone Top Notch & Status Bar */}
-                    <div className="bg-[#1f2937] text-white px-5 pt-3 pb-2 flex items-center justify-between text-2xs font-mono select-none">
-                      <span>10:48</span>
-                      <div className="h-4 w-20 rounded-full bg-black/40 flex items-center justify-center">
-                        <span className="h-2 w-2 rounded-full bg-black/80" />
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Icon.Activity size={10} {...ICON} />
-                        <Icon.Zap size={10} {...ICON} />
-                        <span>98%</span>
-                      </div>
-                    </div>
-
-                    {/* Official Telegram Android App Bar */}
-                    <div className="bg-[#2481cc] text-white px-4 py-3 flex items-center justify-between shadow-sm select-none">
-                      <div className="flex items-center gap-3">
-                        <Icon.Menu size={18} {...ICON} className="cursor-pointer" />
-                        <div>
-                          <h3 className="text-sm font-bold tracking-tight">Telegram</h3>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <Icon.Search size={16} {...ICON} className="cursor-pointer" />
-                        <Icon.More size={16} {...ICON} className="cursor-pointer" />
-                      </div>
-                    </div>
-
-                    {/* Telegram Android Tab Folders */}
-                    <div className="bg-[#2481cc] text-white/80 px-2 flex items-center justify-between text-xs font-medium border-t border-white/10 select-none">
-                      {(["all", "personal", "bots", "channels"] as const).map((tab) => (
-                        <button
-                          key={tab}
-                          type="button"
-                          onClick={() => setAndroidTab(tab)}
-                          className={cx(
-                            "flex-1 py-2 text-center capitalize transition-colors relative",
-                            androidTab === tab ? "text-white font-bold" : "hover:text-white",
-                          )}
-                        >
-                          <span>{tab}</span>
-                          {tab === "all" && (
-                            <span className="ml-1 rounded-full bg-white/20 px-1 text-2xs font-mono">
-                              1
-                            </span>
-                          )}
-                          {androidTab === tab && (
-                            <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-white rounded-full" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Android Dialogs List Viewport */}
-                    <div className="h-[430px] overflow-y-auto bg-surface divide-y divide-line/40">
-                      {/* Telegram Official Service Chat (777000) - Always Pinned */}
-                      <div
-                        onClick={() => setServiceMessageOpen(true)}
-                        className="press flex items-start gap-3 p-3 bg-accent-soft/20 hover:bg-accent-soft/30 transition-colors cursor-pointer"
-                      >
-                        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white shadow-xs">
-                          <Icon.Send size={18} {...ICON} className="translate-x-0.5 -translate-y-0.5" />
-                          <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-surface flex items-center justify-center">
-                            <Icon.Verify size={12} {...ICON} className="text-[#2481cc]" />
-                          </span>
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <p className="font-bold text-xs text-ink flex items-center gap-1 truncate">
-                              <span>Telegram</span>
-                              <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />
-                            </p>
-                            <span className="text-2xs font-mono text-accent font-semibold">Just now</span>
-                          </div>
-
-                          <p className="text-2xs text-muted font-mono mt-0.5 truncate">
-                            {codeReader.code
-                              ? `Login code: ${codeReader.code}. Do not give this code to anyone...`
-                              : "Login code request: Telegram Web or Desktop session handshake..."}
-                          </p>
-
-                          <div className="mt-1 flex items-center gap-1 text-2xs text-[#2481cc] font-medium">
-                            <Icon.Otp size={10} {...ICON} />
-                            <span>Click to inspect official login code message</span>
-                          </div>
-                        </div>
-
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-mono text-2xs font-bold shadow-xs">
-                          1
+              {/* TAB 1: TELEGRAM PORTABLE (REAL STANDALONE EXECUTABLE) */}
+              {viewMode === "portable" && (
+                <div className="p-4 sm:p-6 space-y-5">
+                  <div className="panel p-4 sm:p-5 border border-line bg-gradient-to-r from-good-soft/20 to-surface flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-good text-white shadow-xs">
+                          <Icon.Zap size={15} {...ICON} />
+                        </span>
+                        <h4 className="text-base font-bold text-ink">
+                          Official Telegram Desktop Portable (Telegram.exe)
+                        </h4>
+                        <span className="rounded-full bg-good-soft px-2 py-0.5 text-2xs font-mono font-bold text-good ring-1 ring-good/25">
+                          v7.3.1.0 Ready
                         </span>
                       </div>
-
-                      {/* Scanned Real Dialogs (if any) */}
-                      {filteredConversations.length > 0 ? (
-                        filteredConversations.map((conv) => (
-                          <div
-                            key={conv.id}
-                            className="press flex items-start gap-3 p-3 hover:bg-sunken transition-colors cursor-pointer"
-                          >
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunken text-muted font-bold font-mono text-sm ring-1 ring-line">
-                              {conv.title.charAt(0) || "T"}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-1">
-                                <p className="font-semibold text-xs text-ink truncate">{conv.title}</p>
-                                <span className="text-2xs text-faint">
-                                  {conv.last_activity_at ? "recent" : "active"}
-                                </span>
-                              </div>
-                              <p className="text-2xs text-muted truncate mt-0.5">
-                                {conv.username ? `@${conv.username}` : `Type: ${conv.conversation_type}`}
-                              </p>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-4 text-center text-xs text-muted space-y-1">
-                          <p className="font-semibold text-ink">Account Ready</p>
-                          <p className="text-2xs text-faint">
-                            Official Telegram service channel active. To inspect buyer dialogs, run scan or open Web.
-                          </p>
-                        </div>
-                      )}
+                      <p className="text-xs text-muted mt-1.5 max-w-xl leading-relaxed">
+                        The real, standalone, official Telegram Desktop executable from the Softwares suite.
+                        Runs natively on your PC with multi-instance (<code>-many</code>) support. Does not require installation or administrator rights.
+                      </p>
                     </div>
 
-                    {/* Android Bottom Bar & Floating Compose Button */}
-                    <div className="relative border-t border-line bg-surface p-3 flex items-center justify-between text-muted">
-                      <div className="text-2xs text-faint font-mono">
-                        Connected: +{selectedPhone}
+                    <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+                      <Button
+                        variant="primary"
+                        loading={launchPortableMutation.isPending}
+                        onClick={() =>
+                          launchPortableMutation.mutate({ phone: selectedPhone, isolated: false })
+                        }
+                        className="h-10 px-4 shadow-sm"
+                      >
+                        <Icon.Play size={14} {...ICON} />
+                        <span>Launch Telegram Portable</span>
+                      </Button>
+
+                      <Button
+                        variant="default"
+                        loading={launchPortableMutation.isPending}
+                        onClick={() =>
+                          launchPortableMutation.mutate({ phone: selectedPhone, isolated: true })
+                        }
+                        className="h-10 px-3"
+                        title="Launches an isolated profile folder for this account so sessions don't conflict"
+                      >
+                        <Icon.Layers size={13} {...ICON} />
+                        <span>Launch Isolated Profile</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Operational Status & Path Card */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    <div className="panel p-3.5 border border-line space-y-1.5">
+                      <span className="text-2xs uppercase tracking-wider font-semibold text-faint">Executable Location</span>
+                      <p className="font-mono text-xs text-ink truncate" title={softwares?.portable.path || ""}>
+                        {softwares?.portable.path || "tools/softwares/Telegram-portable/Telegram.exe"}
+                      </p>
+                      <p className="text-2xs text-muted">
+                        Size: {softwares?.portable.size_mb ?? 225.2} MB · Standalone x64
+                      </p>
+                    </div>
+
+                    <div className="panel p-3.5 border border-line space-y-1.5">
+                      <span className="text-2xs uppercase tracking-wider font-semibold text-faint">Process Status</span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cx(
+                            "h-2 w-2 rounded-full",
+                            softwares?.portable.is_running ? "bg-good animate-pulse" : "bg-muted",
+                          )}
+                        />
+                        <span className="text-xs font-bold text-ink">
+                          {softwares?.portable.is_running
+                            ? `Active (${softwares.portable.running_pids.length} process)`
+                            : "Idle / Not Running"}
+                        </span>
+                      </div>
+                      <p className="text-2xs text-muted">
+                        Multi-instance <code>-many</code> switch active
+                      </p>
+                    </div>
+
+                    <div className="panel p-3.5 border border-line space-y-1.5">
+                      <span className="text-2xs uppercase tracking-wider font-semibold text-faint">Account Target</span>
+                      <p className="font-mono text-xs font-bold text-ink">
+                        +{selectedPhone}
+                      </p>
+                      <div className="pt-0.5 flex items-center gap-2">
+                        <CopyButton value={`+${selectedPhone}`} label="Copy Phone" size="sm" />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={openFolderMutation.isPending}
+                          onClick={() => openFolderMutation.mutate()}
+                        >
+                          <Icon.OpenExternal size={11} {...ICON} />
+                          <span>Open Folder</span>
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4-Step Quick Instructions */}
+                  <div className="rounded-xl border border-line bg-surface p-4 space-y-2.5">
+                    <h5 className="text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
+                      <Icon.Info size={13} {...ICON} className="text-accent" />
+                      <span>How to Sign Into Telegram Portable With This Account</span>
+                    </h5>
+                    <ol className="text-xs text-muted space-y-1.5 list-decimal pl-4 leading-relaxed">
+                      <li>
+                        Click <strong>Launch Telegram Portable</strong> above to open the native Telegram desktop application window on your PC.
+                      </li>
+                      <li>
+                        In the Telegram window, click <strong>Start Messaging</strong> and enter phone number:{" "}
+                        <strong className="font-mono text-ink">+{selectedPhone}</strong>{" "}
+                        <CopyButton value={`+${selectedPhone}`} size="sm" />.
+                      </li>
+                      <li>
+                        When Telegram sends the login code, click <strong>Fetch Telegram Login Code</strong> above. The 5-digit verification code will appear immediately.
+                      </li>
+                      <li>
+                        If the account has Two-Step Verification active, click <strong>Reveal 2FA Password</strong> to paste your Cloud Password.
+                      </li>
+                    </ol>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: TELEGRAM DESKTOP APP (SETUP & INSTALLED) */}
+              {viewMode === "desktop" && (
+                <div className="p-4 sm:p-6 space-y-4">
+                  <div className="panel p-5 border border-line space-y-4">
+                    <div className="flex items-start justify-between gap-4 flex-wrap">
+                      <div>
+                        <h4 className="text-base font-bold text-ink flex items-center gap-2">
+                          <Icon.Desktop size={18} {...ICON} className="text-accent" />
+                          <span>Official Telegram Desktop App & Setup</span>
+                        </h4>
+                        <p className="text-xs text-muted mt-1 max-w-xl">
+                          Launch installed Telegram Desktop via deep link protocol or run the official Windows x64 setup installer (<code>td-setup-win-x64-7.3.1.exe</code>).
+                        </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => launchWebClient("a")}
-                        className="press h-10 w-10 rounded-full bg-[#2481cc] text-white flex items-center justify-center shadow-md hover:bg-[#1f73b6] transition-all"
-                        title="Open Telegram Web"
-                      >
-                        <Icon.Pencil size={16} {...ICON} />
-                      </button>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Button
+                          variant="primary"
+                          loading={launchDesktopAppMutation.isPending}
+                          onClick={() => launchDesktopAppMutation.mutate({ phone: selectedPhone })}
+                          className="h-10 px-4"
+                        >
+                          <Icon.Desktop size={14} {...ICON} />
+                          <span>Launch Desktop App</span>
+                        </Button>
+
+                        <Button
+                          variant="default"
+                          loading={launchDesktopInstallerMutation.isPending}
+                          onClick={() => launchDesktopInstallerMutation.mutate()}
+                          className="h-10 px-3"
+                          title="Run Telegram Desktop Windows x64 Setup installer"
+                        >
+                          <Icon.Download size={13} {...ICON} />
+                          <span>Run Setup Installer</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-1">
+                      <div className="rounded-xl border border-line bg-sunken/40 p-3.5 space-y-1">
+                        <span className="text-2xs font-semibold uppercase tracking-wider text-faint">Setup Installer Package</span>
+                        <p className="text-xs font-mono text-ink">
+                          {softwares?.desktop.installer_path || "td-setup-win-x64-7.3.1.exe"}
+                        </p>
+                        <p className="text-2xs text-muted">
+                          Official Telegram FZ-LLC Windows x64 Installer ({softwares?.desktop.installer_size_mb ?? 57.2} MB)
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-line bg-sunken/40 p-3.5 space-y-1">
+                        <span className="text-2xs font-semibold uppercase tracking-wider text-faint">Installed Status</span>
+                        <p className="text-xs font-semibold text-ink">
+                          {softwares?.desktop.installed ? "Installed on PC" : "Not permanently installed"}
+                        </p>
+                        <p className="text-2xs text-muted">
+                          Supports <code>tg://</code> protocol handlers and Windows shell integration
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-line bg-sunken/60 p-4 space-y-3">
+                      <h5 className="text-xs font-bold text-ink uppercase tracking-wider">How to Connect Desktop:</h5>
+                      <ol className="text-xs text-muted space-y-2 list-decimal pl-4">
+                        <li>
+                          Open Telegram Desktop, choose <strong>Log in by phone Number</strong>.
+                        </li>
+                        <li>
+                          Paste phone number: <strong className="font-mono text-ink">+{selectedPhone}</strong>{" "}
+                          <CopyButton value={`+${selectedPhone}`} size="sm" />
+                        </li>
+                        <li>
+                          When Telegram prompts for code, click <strong>Fetch Telegram Login Code</strong> above.
+                        </li>
+                        <li>
+                          If 2FA is active, paste the Cloud Password{" "}
+                          {revealed2fa ? (
+                            <strong className="font-mono text-accent">({revealed2fa})</strong>
+                          ) : (
+                            <span className="text-faint">(click Reveal 2FA above)</span>
+                          )}
+                          .
+                        </li>
+                      </ol>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* TAB 2: TELEGRAM WEB CLIENT LAUNCHER */}
+              {/* TAB 3: TELEGRAM WEB CLIENT LAUNCHER */}
               {viewMode === "web" && (
                 <div className="p-4 sm:p-6 space-y-5">
                   {/* Launch Bar */}
@@ -708,7 +923,7 @@ export function TgLabPage() {
                     </div>
                   </div>
 
-                  {/* 5-Step Guided Workflow */}
+                  {/* 3-Step Guided Workflow */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     <div className="panel p-3.5 border border-line space-y-2">
                       <div className="flex items-center gap-2 text-xs font-bold text-ink">
@@ -794,50 +1009,178 @@ export function TgLabPage() {
                 </div>
               )}
 
-              {/* TAB 3: TELEGRAM DESKTOP APP LAUNCHER */}
-              {viewMode === "desktop" && (
-                <div className="p-4 sm:p-6 space-y-4">
-                  <div className="panel p-5 border border-line space-y-4">
-                    <div className="flex items-start justify-between gap-4 flex-wrap">
+              {/* TAB 4: TELEGRAM ANDROID APP SIMULATOR & APK */}
+              {viewMode === "android" && (
+                <div className="p-4 sm:p-6 bg-sunken/40 space-y-6">
+                  {/* Real APK Package Card */}
+                  <div className="panel p-4 border border-line bg-surface flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center ring-1 ring-accent-line">
+                        <Icon.Mobile size={18} {...ICON} />
+                      </div>
                       <div>
-                        <h4 className="text-base font-bold text-ink flex items-center gap-2">
-                          <Icon.Desktop size={18} {...ICON} className="text-accent" />
-                          <span>Official Telegram Desktop App</span>
-                        </h4>
-                        <p className="text-xs text-muted mt-1 max-w-xl">
-                          Sign into official Telegram Desktop on your PC using this inventory account.
+                        <h4 className="text-sm font-bold text-ink">Official Telegram Android APK</h4>
+                        <p className="text-2xs text-muted">
+                          File: <code>Telegram.apk</code> ({softwares?.android.apk_size_mb ?? 78.9} MB) in Softwares suite
                         </p>
                       </div>
-
-                      <Button variant="primary" onClick={launchDesktopProtocol} className="h-10 px-4">
-                        <Icon.Desktop size={14} {...ICON} />
-                        <span>Open Local Telegram Desktop</span>
-                      </Button>
                     </div>
 
-                    <div className="rounded-xl border border-line bg-sunken/60 p-4 space-y-3">
-                      <h5 className="text-xs font-bold text-ink uppercase tracking-wider">How to Connect Desktop:</h5>
-                      <ol className="text-xs text-muted space-y-2 list-decimal pl-4">
-                        <li>
-                          Open Telegram Desktop, choose <strong>Log in by phone Number</strong>.
-                        </li>
-                        <li>
-                          Paste phone number: <strong className="font-mono text-ink">+{selectedPhone}</strong>{" "}
-                          <CopyButton value={`+${selectedPhone}`} size="sm" />
-                        </li>
-                        <li>
-                          When Telegram prompts for code, click <strong>Fetch Telegram Login Code</strong> above.
-                        </li>
-                        <li>
-                          If 2FA is active, paste the Cloud Password{" "}
-                          {revealed2fa ? (
-                            <strong className="font-mono text-accent">({revealed2fa})</strong>
-                          ) : (
-                            <span className="text-faint">(click Reveal 2FA above)</span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="default"
+                        loading={launchApkMutation.isPending}
+                        onClick={() => launchApkMutation.mutate()}
+                      >
+                        <Icon.OpenExternal size={12} {...ICON} />
+                        <span>Reveal APK in Explorer</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Smartphone Chassis Frame */}
+                  <div className="w-full max-w-[420px] mx-auto rounded-[36px] border-[5px] border-line-strong bg-surface shadow-2xl overflow-hidden ring-1 ring-black/10 flex flex-col">
+                    {/* Phone Top Notch & Status Bar */}
+                    <div className="bg-[#1f2937] text-white px-5 pt-3 pb-2 flex items-center justify-between text-2xs font-mono select-none">
+                      <span>10:48</span>
+                      <div className="h-4 w-20 rounded-full bg-black/40 flex items-center justify-center">
+                        <span className="h-2 w-2 rounded-full bg-black/80" />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Icon.Activity size={10} {...ICON} />
+                        <Icon.Zap size={10} {...ICON} />
+                        <span>98%</span>
+                      </div>
+                    </div>
+
+                    {/* Official Telegram Android App Bar */}
+                    <div className="bg-[#2481cc] text-white px-4 py-3 flex items-center justify-between shadow-sm select-none">
+                      <div className="flex items-center gap-3">
+                        <Icon.Menu size={18} {...ICON} className="cursor-pointer" />
+                        <div>
+                          <h3 className="text-sm font-bold tracking-tight">Telegram</h3>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <Icon.Search size={16} {...ICON} className="cursor-pointer" />
+                        <Icon.More size={16} {...ICON} className="cursor-pointer" />
+                      </div>
+                    </div>
+
+                    {/* Telegram Android Tab Folders */}
+                    <div className="bg-[#2481cc] text-white/80 px-2 flex items-center justify-between text-xs font-medium border-t border-white/10 select-none">
+                      {(["all", "personal", "bots", "channels"] as const).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setAndroidTab(tab)}
+                          className={cx(
+                            "flex-1 py-2 text-center capitalize transition-colors relative",
+                            androidTab === tab ? "text-white font-bold" : "hover:text-white",
                           )}
-                          .
-                        </li>
-                      </ol>
+                        >
+                          <span>{tab}</span>
+                          {tab === "all" && (
+                            <span className="ml-1 rounded-full bg-white/20 px-1 text-2xs font-mono">
+                              1
+                            </span>
+                          )}
+                          {androidTab === tab && (
+                            <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-white rounded-full" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Android Dialogs List Viewport */}
+                    <div className="h-[430px] overflow-y-auto bg-surface divide-y divide-line/40">
+                      {/* Telegram Official Service Chat (777000) - Always Pinned */}
+                      <div
+                        onClick={() => setServiceMessageOpen(true)}
+                        className="press flex items-start gap-3 p-3 bg-accent-soft/20 hover:bg-accent-soft/30 transition-colors cursor-pointer"
+                      >
+                        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white shadow-xs">
+                          <Icon.Send size={18} {...ICON} className="translate-x-0.5 -translate-y-0.5" />
+                          <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-surface flex items-center justify-center">
+                            <Icon.Verify size={12} {...ICON} className="text-[#2481cc]" />
+                          </span>
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1">
+                            <p className="font-bold text-xs text-ink flex items-center gap-1 truncate">
+                              <span>Telegram</span>
+                              <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />
+                            </p>
+                            <span className="text-2xs font-mono text-accent font-semibold">Just now</span>
+                          </div>
+
+                          <p className="text-2xs text-muted font-mono mt-0.5 truncate">
+                            {codeReader.code
+                              ? `Login code: ${codeReader.code}. Do not give this code to anyone...`
+                              : "Login code request: Telegram session handshake..."}
+                          </p>
+
+                          <div className="mt-1 flex items-center gap-1 text-2xs text-[#2481cc] font-medium">
+                            <Icon.Otp size={10} {...ICON} />
+                            <span>Click to inspect official login code message</span>
+                          </div>
+                        </div>
+
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-mono text-2xs font-bold shadow-xs">
+                          1
+                        </span>
+                      </div>
+
+                      {/* Scanned Real Dialogs (if any) */}
+                      {filteredConversations.length > 0 ? (
+                        filteredConversations.map((conv) => (
+                          <div
+                            key={conv.id}
+                            className="press flex items-start gap-3 p-3 hover:bg-sunken transition-colors cursor-pointer"
+                          >
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunken text-muted font-bold font-mono text-sm ring-1 ring-line">
+                              {conv.title.charAt(0) || "T"}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <p className="font-semibold text-xs text-ink truncate">{conv.title}</p>
+                                <span className="text-2xs text-faint">
+                                  {conv.last_activity_at ? "recent" : "active"}
+                                </span>
+                              </div>
+                              <p className="text-2xs text-muted truncate mt-0.5">
+                                {conv.username ? `@${conv.username}` : `Type: ${conv.conversation_type}`}
+                              </p>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="p-4 text-center text-xs text-muted space-y-1">
+                          <p className="font-semibold text-ink">Account Ready</p>
+                          <p className="text-2xs text-faint">
+                            Official Telegram service channel active. To inspect buyer dialogs, run scan or open Web.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Android Bottom Bar & Floating Compose Button */}
+                    <div className="relative border-t border-line bg-surface p-3 flex items-center justify-between text-muted">
+                      <div className="text-2xs text-faint font-mono">
+                        Connected: +{selectedPhone}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => launchWebClient("a")}
+                        className="press h-10 w-10 rounded-full bg-[#2481cc] text-white flex items-center justify-center shadow-md hover:bg-[#1f73b6] transition-all"
+                        title="Open Telegram Web"
+                      >
+                        <Icon.Pencil size={16} {...ICON} />
+                      </button>
                     </div>
                   </div>
                 </div>

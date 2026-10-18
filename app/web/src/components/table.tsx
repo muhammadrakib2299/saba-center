@@ -481,7 +481,7 @@ export function DataTable<T>({
 
   const visibleColumns = useMemo(() => columns.filter((column) => !isHidden(column)), [columns, isHidden]);
 
-  const filterable = columns.filter((column) => column.filter && column.value);
+  const filterable = columns.filter((column) => column.filter && (column.value || column.filterValue));
   const activeFilterKeys = Object.keys(filters).filter((key) => filters[key]);
   const hasGroups = visibleColumns.some((column) => column.group);
 
@@ -530,7 +530,7 @@ export function DataTable<T>({
         columns.every((column) => {
           if (serverFiltered && column.serverFilter) return true;
           const term = filters[filterKeyOf(column)];
-          if (!term || !column.value) return true;
+          if (!term || (!column.value && !column.filterValue)) return true;
           if (column.filterValue) {
             const values = column.filterValue(row);
             if (column.filter === "multi") {
@@ -539,7 +539,7 @@ export function DataTable<T>({
             }
             return values.includes(term);
           }
-          const value = column.value(row);
+          const value = column.value!(row);
           const text = value === null || value === undefined ? "" : String(value);
           if (column.filter === "select") return text === term;
           if (column.filter === "multi") return term.split(",").includes(text);
@@ -933,7 +933,7 @@ export function DataTable<T>({
                           open={menuKey === column.key}
                           onClose={() => setMenuKey(null)}
                           align={column.align === "right" ? "right" : "left"}
-                          width={240}
+                          width={280}
                           className="inline-block"
                           anchor={
                             <span className="inline-flex items-center">
@@ -1339,7 +1339,8 @@ function HeaderMenu<T>({
   onFilter: (value: string) => void;
   onHide: () => void;
 }) {
-  const canFilter = !!(column.filter && column.value);
+  const canFilter = !!(column.filter && (column.value || column.filterValue));
+  const activeCount = filterValue ? filterValue.split(",").filter(Boolean).length : 0;
   return (
     <div className="py-1">
       {/* `column.title` used to open this menu as a paragraph. Every menu began with two lines
@@ -1349,7 +1350,20 @@ function HeaderMenu<T>({
           when a column name is not enough. */}
       {canFilter && (
         <>
-          <MenuLabel>Filter</MenuLabel>
+          <div className="flex items-center justify-between px-3 py-1">
+            <span className="text-2xs font-bold uppercase tracking-wider text-faint">
+              Filter {activeCount > 0 ? `(${activeCount})` : ""}
+            </span>
+            {activeCount > 0 && (
+              <button
+                type="button"
+                className="text-xs text-accent hover:underline cursor-pointer"
+                onClick={() => onFilter("")}
+              >
+                Clear
+              </button>
+            )}
+          </div>
           <div className="px-2.5 pb-1.5">
             <FilterControl column={column} value={filterValue} options={options} onChange={onFilter} />
           </div>
@@ -1385,6 +1399,8 @@ function FilterControl<T>({
   onChange: (value: string) => void;
   autoFocus?: boolean;
 }) {
+  const [filterSearch, setFilterSearch] = useState("");
+
   if (column.filter === "text") {
     return (
       <input
@@ -1414,31 +1430,95 @@ function FilterControl<T>({
       </select>
     );
   }
-  const chosen = new Set(value ? value.split(",") : []);
+
+  const chosen = new Set(value ? value.split(",").filter(Boolean) : []);
+  const showSearch = options.length >= 6;
+  const filteredOptions = filterSearch.trim()
+    ? options.filter((opt) => optionLabel(opt).toLowerCase().includes(filterSearch.trim().toLowerCase()))
+    : options;
+
+  const selectAll = () => {
+    const copy = new Set(chosen);
+    filteredOptions.forEach((opt) => copy.add(optionValue(opt)));
+    onChange([...copy].join(","));
+  };
+
+  const clearSelection = () => {
+    if (filterSearch.trim()) {
+      const copy = new Set(chosen);
+      filteredOptions.forEach((opt) => copy.delete(optionValue(opt)));
+      onChange([...copy].join(","));
+    } else {
+      onChange("");
+    }
+  };
+
   return (
-    <div className="scroll-area max-h-44 space-y-0.5">
-      {options.length === 0 && <p className="py-1 text-sm text-faint">Nothing to choose from.</p>}
-      {options.map((option) => {
-        const key = optionValue(option);
-        const on = chosen.has(key);
-        return (
-          <label
-            key={key}
-            className="flex cursor-pointer items-center gap-2 rounded px-1 py-[3px] text-sm hover:bg-sunken"
-          >
-            <Checkbox
-              checked={on}
-              onChange={(next) => {
-                const copy = new Set(chosen);
-                if (next) copy.add(key);
-                else copy.delete(key);
-                onChange([...copy].join(","));
-              }}
-            />
-            <span className="min-w-0 truncate capitalize text-ink">{optionLabel(option)}</span>
-          </label>
-        );
-      })}
+    <div className="space-y-1.5">
+      {showSearch && (
+        <input
+          value={filterSearch}
+          placeholder="Search options…"
+          onChange={(e) => setFilterSearch(e.target.value)}
+          className={cx(inputClass, "h-[24px] text-xs px-2 py-0")}
+        />
+      )}
+
+      {options.length > 2 && (
+        <div className="flex items-center justify-between text-2xs text-muted px-0.5 pb-0.5 border-b border-line">
+          <span>{chosen.size > 0 ? `${chosen.size} selected` : `${options.length} options`}</span>
+          <span className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={selectAll}
+              className="text-accent hover:underline cursor-pointer"
+            >
+              All
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={clearSelection}
+              disabled={chosen.size === 0}
+              className="hover:underline cursor-pointer disabled:opacity-40"
+            >
+              None
+            </button>
+          </span>
+        </div>
+      )}
+
+      <div className="scroll-area max-h-48 space-y-0.5">
+        {filteredOptions.length === 0 && (
+          <p className="py-2 text-center text-xs text-faint">
+            {options.length === 0 ? "Nothing to choose from." : "No matching options."}
+          </p>
+        )}
+        {filteredOptions.map((option) => {
+          const key = optionValue(option);
+          const on = chosen.has(key);
+          return (
+            <label
+              key={key}
+              className={cx(
+                "flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-sunken transition-colors",
+                on && "bg-accent-soft/40 font-medium",
+              )}
+            >
+              <Checkbox
+                checked={on}
+                onChange={(next) => {
+                  const copy = new Set(chosen);
+                  if (next) copy.add(key);
+                  else copy.delete(key);
+                  onChange([...copy].join(","));
+                }}
+              />
+              <span className="min-w-0 truncate text-ink">{optionLabel(option)}</span>
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -90,8 +90,6 @@ import {
   runIfInventoryActionable,
 } from "./inventorySnapshot.js";
 
-const LIVENESS = ["alive", "unknown", "dead", "banned"];
-
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
 
@@ -172,22 +170,6 @@ const HINT: Record<string, string> = {
 /** The actions that hand work to the worker rather than finishing in the request. The page
  *  polls fast for a minute and a half afterwards, so the verdict lands on its own. */
 const QUEUES_WORK = new Set(["verify", "refresh_exit", "end_sessions", "reset_2fa", "recover_frozen"]);
-
-/** What the *Ready* cell is saying about one row, as the single word its filter matches on.
- *
- *  Empty where the cell draws a dash: readiness is a question about stock that could go out
- *  today, and a sold or quarantined account is not being asked it. An empty value is left out
- *  of the options, so the filter never offers a choice that means "the rows with no answer".
- *
- *  `ready` is its own word rather than the absence of a blocker, and every other value is the
- *  blocker's key — `other_sessions` reads *shared* in the pill, which is the state an operator
- *  most often wants this column narrowed to. */
-function readyKey(row: AccountSummary): string {
-  if (waitingOn(row)) return "waiting";
-  if (row.availability !== "sellable") return "";
-  if (row.ready) return "ready";
-  return row.blocker ?? "blocked";
-}
 
 /** The date this row becomes stock again, when it is only waiting for a clock to run out.
  *
@@ -872,9 +854,16 @@ export function InventoryPage() {
    * `col.<key>` — the table applies them (columns not marked `serverFilter`), and they
    * survive a reload and a shared link like every other filter on this page. */
   const CLIENT_FILTER_PREFIX = "col.";
+  const countryFilters = params.getAll("country");
+  if (params.get("ambiguous") === "true") countryFilters.push("ambiguous");
+  const healthFilters = params.getAll("liveness");
+  if (params.get("has_2fa") === "true") healthFilters.push("has_2fa");
+  if (params.get("has_2fa") === "false") healthFilters.push("no_2fa");
+  if (params.get("stale") === "true") healthFilters.push("stale");
+
   const columnFilters: Record<string, string> = {
-    country: params.getAll("country").join(","),
-    health: params.getAll("liveness")[0] ?? "",
+    country: countryFilters.join(","),
+    health: healthFilters.join(","),
   };
   for (const [key, value] of params.entries()) {
     if (key.startsWith(CLIENT_FILTER_PREFIX) && value) {
@@ -884,14 +873,32 @@ export function InventoryPage() {
   const onColumnFilters = (next: Record<string, string>) => {
     const search = new URLSearchParams(params);
     search.delete("page");
-    // `has_2fa` is deliberately not cleared here. It is no longer one of this panel's own
-    // axes, so touching country or health must leave it exactly as it was found.
-    for (const key of ["country", "liveness"]) search.delete(key);
+    // Clear previous server-backed column params
+    for (const key of ["country", "liveness", "ambiguous", "has_2fa", "stale"]) search.delete(key);
     for (const key of [...search.keys()]) {
       if (key.startsWith(CLIENT_FILTER_PREFIX)) search.delete(key);
     }
-    (next.country ?? "").split(",").filter(Boolean).forEach((iso) => search.append("country", iso.toLowerCase()));
-    if (next.health) search.append("liveness", next.health);
+    (next.country ?? "")
+      .split(",")
+      .filter(Boolean)
+      .forEach((iso) => {
+        if (iso === "ambiguous") search.set("ambiguous", "true");
+        else search.append("country", iso.toLowerCase());
+      });
+    (next.health ?? "")
+      .split(",")
+      .filter(Boolean)
+      .forEach((val) => {
+        if (["alive", "unknown", "dead", "banned"].includes(val)) {
+          search.append("liveness", val);
+        } else if (val === "has_2fa") {
+          search.set("has_2fa", "true");
+        } else if (val === "no_2fa") {
+          search.set("has_2fa", "false");
+        } else if (val === "stale") {
+          search.set("stale", "true");
+        }
+      });
     for (const [key, value] of Object.entries(next)) {
       if (key === "country" || key === "health" || !value) continue;
       search.set(CLIENT_FILTER_PREFIX + key, value);
@@ -959,73 +966,387 @@ export function InventoryPage() {
    *
    * Built from the rows in view for the same reason the country list is: a buyer that would
    * take nothing here is a filter that empties the table. */
-  const bestBuyerOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      // Every buyer paying the top price, not just the one drawn first. A row three buyers
-      // would each take at the same price counts for all three, or picking two of them
-      // would hide a row the third is equally happy to buy.
-      const entry = row.country_iso ? best.get(row.country_iso) : undefined;
-      for (const offer of entry?.tied ?? []) {
-        counts.set(offer.name, (counts.get(offer.name) ?? 0) + 1);
-      }
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([name, count]) => ({ value: name, label: `${name} · ${count}` }));
-    // `rows` and `best` are both derived each render; key on the data they come from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts.data, best]);
+  /* ---- Rich multi-filter option builders for every column ------------------- */
 
-  /* The countries **on this page**, each with how many rows it holds.
-   *
-   * This was built from `stats.by_country` — every country in the whole inventory — so the
-   * filter for a view of twelve sellable accounts offered a list of two dozen countries, most
-   * of which would have filtered it to nothing. A filter that can select an empty result is
-   * offering to hide everything. Counted from the rows in view, so the number beside each name
-   * is what picking it would leave. */
+  /** 1. Country & Delivery Options */
   const countryOptions = useMemo(() => {
     const counts = new Map<string, number>();
+    let ambiguousCount = 0;
     for (const row of rows) {
-      if (!row.country_iso) continue;
-      counts.set(row.country_iso, (counts.get(row.country_iso) ?? 0) + 1);
+      if (!row.country_iso) {
+        ambiguousCount++;
+      } else {
+        counts.set(row.country_iso, (counts.get(row.country_iso) ?? 0) + 1);
+      }
     }
-    return [...counts.entries()]
+    const list = [...counts.entries()]
       .sort((a, b) => b[1] - a[1] || countryName(a[0]).localeCompare(countryName(b[0])))
       .map(([iso, count]) => ({
         value: iso,
         label: `${countryName(iso)} (${iso.toUpperCase()}) · ${count}`,
       }));
-    // `rows` is derived from `accounts.data` each render; key on the data instead.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts.data],
-  );
-
-  /* What *Ready* is currently saying, and about how many rows.
-   *
-   * Built from the rows in view rather than from a fixed list of the seven checks
-   * `readiness.py` can fail, for the reason the country and best-buyer lists are: a choice
-   * that matches nothing on this page is a filter that empties the table, and the operator has
-   * to pick it to find that out. Ready leads because it is the question the page is open to
-   * ask; the rest follow commonest first, each in the pill's own words so the menu and the
-   * column say the same thing. */
-  const readyOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      const key = readyKey(row);
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (ambiguousCount > 0) {
+      list.push({ value: "ambiguous", label: `No Country / Ambiguous · ${ambiguousCount}` });
     }
+    return list;
+  }, [rows]);
+
+  /** 2. Status & Readiness Options */
+  const statusOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const row of rows) {
+      inc(row.availability);
+      if (row.availability === "sellable") {
+        if (row.ready) inc("ready");
+        else if (row.blocker) inc(row.blocker);
+        else inc("blocked");
+      }
+      if (row.disposition) inc(`disp_${row.disposition}`);
+      if (row.twofa_wall) inc("twofa_wall");
+    }
+    const labels: Record<string, string> = {
+      sellable: "Sellable Stock",
+      held: "Held Back",
+      quarantined: "Quarantined",
+      locked_2fa: "2FA Waiting",
+      sold: "Sold",
+      ready: "Ready to Sell Now",
+      other_sessions: "Blocked: Other Devices",
+      twofa_reset: "Waiting: 2FA Reset",
+      sessions_cooldown: "Waiting: 24h Cooldown",
+      unreachable: "Blocked: Exit Down",
+      blocked: "Blocked (Other)",
+      disp_frozen: "Fate: Frozen",
+      disp_banned: "Fate: Banned",
+      disp_dead: "Fate: Dead",
+      disp_deleted: "Fate: Deleted",
+      disp_duplicate: "Fate: Duplicate",
+      twofa_wall: "Never Signed In (Wall)",
+    };
     return [...counts.entries()]
-      .sort((a, b) =>
-        a[0] === "ready" ? -1 : b[0] === "ready" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0]),
-      )
+      .filter(([, count]) => count > 0)
       .map(([key, count]) => ({
         value: key,
-        label: `${key === "ready" ? "ready" : BLOCKER_LABEL[key] ?? key} · ${count}`,
+        label: `${labels[key] ?? BLOCKER_LABEL[key] ?? key} · ${count}`,
       }));
-    // `rows` is derived from `accounts.data` each render; key on the data instead.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts.data]);
+  }, [rows]);
+
+  /** 3. Health & Security Options */
+  const healthOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const row of rows) {
+      inc(row.liveness);
+      if (row.twofa_present) inc("has_2fa");
+      else inc("no_2fa");
+      if (row.is_stale) inc("stale");
+      else inc("fresh");
+      if (row.proxy_health) inc(`proxy_${row.proxy_health}`);
+    }
+    const labels: Record<string, string> = {
+      alive: "Alive (Working)",
+      unknown: "Unknown (Unchecked)",
+      dead: "Dead (Revoked)",
+      banned: "Banned by Telegram",
+      has_2fa: "2FA Password Set",
+      no_2fa: "No 2FA Password",
+      fresh: "Fresh Check (< 24h)",
+      stale: "Stale Check (> 24h)",
+      proxy_alive: "Exit Proxy Up",
+      proxy_dead: "Exit Proxy Down",
+    };
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => ({
+        value: key,
+        label: `${labels[key] ?? key} · ${count}`,
+      }));
+  }, [rows]);
+
+  /** 4. Worth & Best Buyer Options */
+  const worthOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const row of rows) {
+      const entry = row.country_iso ? best.get(row.country_iso) : undefined;
+      if (!entry) {
+        inc("tier_unpriced");
+        continue;
+      }
+      if (entry.cents >= 150) inc("tier_high");
+      else if (entry.cents >= 80) inc("tier_mid");
+      else inc("tier_low");
+
+      for (const offer of entry.tied) {
+        inc(offer.name);
+      }
+    }
+    const labels: Record<string, string> = {
+      tier_high: "Tier: High Value ($1.50+)",
+      tier_mid: "Tier: Standard ($0.80 - $1.49)",
+      tier_low: "Tier: Budget (< $0.80)",
+      tier_unpriced: "Tier: No Live Quote",
+    };
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => ({
+        value: key,
+        label: `${labels[key] ?? key} · ${count}`,
+      }));
+  }, [rows, best]);
+
+  /** 5. Account Age & Registration Outcome Options */
+  const registeredOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+    const now = Date.now();
+    for (const row of rows) {
+      if (!row.register_time) {
+        inc("age_unknown");
+      } else {
+        const days = (now - new Date(row.register_time).getTime()) / 86_400_000;
+        if (days < 7) inc("age_fresh");
+        else if (days < 30) inc("age_month");
+        else if (days < 180) inc("age_quarter");
+        else if (days < 365) inc("age_year");
+        else inc("age_vintage");
+      }
+      if (row.reg_outcome) inc(`outcome_${row.reg_outcome}`);
+    }
+    const labels: Record<string, string> = {
+      age_fresh: "Fresh (< 7 days)",
+      age_month: "1 Month (7 - 30 days)",
+      age_quarter: "Aged (1 - 6 months)",
+      age_year: "Mature (6 - 12 months)",
+      age_vintage: "Vintage (> 1 year)",
+      age_unknown: "Age Unknown",
+      outcome_registered: "Outcome: Fresh Signup",
+      outcome_adopted: "Outcome: Adopted Session",
+      outcome_2fa: "Outcome: 2FA Workable",
+    };
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => ({
+        value: key,
+        label: `${labels[key] ?? key} · ${count}`,
+      }));
+  }, [rows]);
+
+  /** 6. Import Batch & Arrival Timeframe Options */
+  const importedOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+    const now = Date.now();
+    for (const row of rows) {
+      const days = (now - new Date(row.imported_at).getTime()) / 86_400_000;
+      if (days < 1) inc("imp_today");
+      else if (days < 3) inc("imp_3d");
+      else if (days < 7) inc("imp_7d");
+      else if (days < 30) inc("imp_30d");
+      else inc("imp_older");
+
+      if (row.import_id) inc(`batch_${row.import_id}`);
+    }
+    const labels: Record<string, string> = {
+      imp_today: "Arrived Today",
+      imp_3d: "Past 3 Days",
+      imp_7d: "Past 7 Days",
+      imp_30d: "Past 30 Days",
+      imp_older: "Older than 30 Days",
+    };
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => ({
+        value: key,
+        label: `${key.startsWith("batch_") ? `Batch #${key.replace("batch_", "")}` : (labels[key] ?? key)} · ${count}`,
+      }));
+  }, [rows]);
+
+  /** 7. Notes Options */
+  const noteOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const row of rows) {
+      if (row.notes && row.notes.trim()) {
+        inc("has_note");
+        if (row.notes.toLowerCase().includes("buyer")) inc("note_buyer");
+        if (row.notes.toLowerCase().includes("password") || row.notes.toLowerCase().includes("2fa")) inc("note_2fa");
+      } else {
+        inc("no_note");
+      }
+    }
+    const labels: Record<string, string> = {
+      has_note: "Has Note",
+      no_note: "No Note (Empty)",
+      note_buyer: "Buyer Feedback",
+      note_2fa: "2FA / Password Info",
+    };
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([key, count]) => ({
+        value: key,
+        label: `${labels[key] ?? key} · ${count}`,
+      }));
+  }, [rows]);
+
+  /** 8. Sold View Options */
+  const soldByOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (!row.sold_by) continue;
+      counts.set(row.sold_by, (counts.get(row.sold_by) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([k, c]) => ({ value: k, label: `${k} · ${c}` }));
+  }, [rows]);
+
+  const soldToOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (!row.sold_to) continue;
+      const name = buyerName(row.sold_to);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([k, c]) => ({ value: k, label: `${k} · ${c}` }));
+  }, [rows, buyerName]);
+
+  const soldQuotedOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    for (const row of rows) {
+      if (row.sold_quoted_cents === null || row.sold_quoted_cents === undefined) {
+        inc("unquoted");
+      } else if (row.sold_quoted_cents >= 150) {
+        inc("high");
+      } else if (row.sold_quoted_cents >= 80) {
+        inc("mid");
+      } else {
+        inc("low");
+      }
+    }
+    const labels: Record<string, string> = {
+      high: "High Quote ($1.50+)",
+      mid: "Standard Quote ($0.80 - $1.49)",
+      low: "Budget Quote (< $0.80)",
+      unquoted: "No Quote Stated",
+    };
+    return [...counts.entries()]
+      .filter(([, c]) => c > 0)
+      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+  }, [rows]);
+
+  const soldPriceOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    for (const row of rows) {
+      if (row.sold_unpriced) {
+        inc("unpriced");
+      } else {
+        const cents = row.sold_price_cents ?? 0;
+        if (cents >= 150) inc("high");
+        else if (cents >= 80) inc("mid");
+        else inc("low");
+      }
+      if (underQuote(saleOf(row))) {
+        inc("underquote");
+      }
+    }
+    const labels: Record<string, string> = {
+      high: "High Value ($1.50+)",
+      mid: "Standard ($0.80 - $1.49)",
+      low: "Budget (< $0.80)",
+      underquote: "Paid Under Quote",
+      unpriced: "Unstated / Pending",
+    };
+    return [...counts.entries()]
+      .filter(([, c]) => c > 0)
+      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+  }, [rows]);
+
+  const soldVerifiedOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    for (const row of rows) {
+      const word = verifiedWord(saleOf(row));
+      if (word) inc(word);
+    }
+    const labels: Record<string, string> = {
+      verified: "Verified (Paid Confirmed)",
+      pending: "Pending Verification",
+      refused: "Refused / Disputed",
+      blocked: "Blocked by Buyer",
+    };
+    return [...counts.entries()]
+      .filter(([, c]) => c > 0)
+      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+  }, [rows]);
+
+  const soldWhenOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    const now = Date.now();
+    for (const row of rows) {
+      if (!row.sold_at) continue;
+      const days = (now - new Date(row.sold_at).getTime()) / 86_400_000;
+      if (days < 1) inc("today");
+      else if (days < 3) inc("3d");
+      else if (days < 7) inc("7d");
+      else if (days < 30) inc("30d");
+      else inc("older");
+    }
+    const labels: Record<string, string> = {
+      today: "Sold Today",
+      "3d": "Past 3 Days",
+      "7d": "Past 7 Days",
+      "30d": "Past 30 Days",
+      older: "Older than 30 Days",
+    };
+    return [...counts.entries()]
+      .filter(([, c]) => c > 0)
+      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+  }, [rows]);
+
+  const soldWindowOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    const now = Date.now();
+    for (const row of rows) {
+      if (!row.sold_at) continue;
+      const sale = saleOf(row);
+      if (sale.verified_at || sale.rejected_at || sale.blocked_at) {
+        inc("closed");
+      } else if (sale.verification_deadline_at) {
+        const left = new Date(sale.verification_deadline_at).getTime() - now;
+        if (left > 0) inc("open");
+        else inc("overdue");
+      } else {
+        inc("nowindow");
+      }
+    }
+    const labels: Record<string, string> = {
+      open: "Inside Window (Running)",
+      overdue: "Window Expired (Overdue)",
+      closed: "Window Closed (Resolved)",
+      nowindow: "No Window Set",
+    };
+    return [...counts.entries()]
+      .filter(([, c]) => c > 0)
+      .map(([k, c]) => ({ value: k, label: `${labels[k] ?? k} · ${c}` }));
+  }, [rows]);
+
+  const soldHowOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+    for (const row of rows) {
+      const said = saidWord(row.sold_said);
+      const source = sourceWord(row.sold_source);
+      if (said) inc(said);
+      if (source) inc(source);
+    }
+    return [...counts.entries()]
+      .filter(([, c]) => c > 0)
+      .map(([k, c]) => ({ value: k, label: `${k} · ${c}` }));
+  }, [rows]);
 
   /* ---- columns --------------------------------------------------------------- */
   const baseColumns: Column<AccountSummary>[] = [
@@ -1048,16 +1369,27 @@ export function InventoryPage() {
        */
       key: "registered",
       header: "Registered",
-      /* A floor, not a cap — the table is `border-collapse` with no `table-fixed`, so a cell
-         whose content needs more takes it. 138px holds `10 Sep 2026` + the longest relative
-         span this app prints (`11mo ago`, `1.5y ago`) with the outcome stamp under them. */
       width: "138px",
       sortable: true,
       serverSort: true,
-      /* The value the browser's search and chips read. Empty rather than the import date —
-         this column stopped being about the import when it split, and a row whose
-         registration is unknown should match nothing here rather than match on a date it is
-         not showing. */
+      filter: "multi",
+      filterLabel: "Account Age",
+      options: registeredOptions,
+      filterValue: (row) => {
+        const tags: string[] = [];
+        if (!row.register_time) {
+          tags.push("age_unknown");
+        } else {
+          const days = (Date.now() - new Date(row.register_time).getTime()) / 86_400_000;
+          if (days < 7) tags.push("age_fresh");
+          else if (days < 30) tags.push("age_month");
+          else if (days < 180) tags.push("age_quarter");
+          else if (days < 365) tags.push("age_year");
+          else tags.push("age_vintage");
+        }
+        if (row.reg_outcome) tags.push(`outcome_${row.reg_outcome}`);
+        return tags;
+      },
       value: (row) => row.register_time ?? "",
       render: (row) => (
         /* The day, then how long ago that was — `2h ago` alone cannot be matched against a
@@ -1089,12 +1421,12 @@ export function InventoryPage() {
       sortable: true,
       serverSort: true,
       filter: "multi",
-      filterLabel: "Country",
+      filterLabel: "Country & Delivery",
       // The API takes `?country=`, so the rows that arrive are already narrowed.
       serverFilter: true,
       filterKey: "country",
       options: countryOptions,
-      filterValue: (row) => (row.country_iso ? [row.country_iso] : []),
+      filterValue: (row) => (row.country_iso ? [row.country_iso] : ["ambiguous"]),
       value: (row) => row.phone,
       render: (row) => (
         <IdentityCell
@@ -1172,11 +1504,20 @@ export function InventoryPage() {
       sortable: true,
       serverSort: true,
       filter: "multi",
-      filterLabel: "Readiness",
-      filterKey: "ready",
-      options: readyOptions,
+      filterLabel: "Status & Readiness",
+      options: statusOptions,
       value: (row) => row.availability,
-      filterValue: (row) => [readyKey(row)].filter(Boolean),
+      filterValue: (row) => {
+        const tags: string[] = [row.availability];
+        if (row.availability === "sellable") {
+          if (row.ready) tags.push("ready");
+          else if (row.blocker) tags.push(row.blocker);
+          else tags.push("blocked");
+        }
+        if (row.disposition) tags.push(`disp_${row.disposition}`);
+        if (row.twofa_wall) tags.push("twofa_wall");
+        return tags;
+      },
       render: (row) => {
         const isSellable = row.availability === "sellable";
         const waitingTarget = waitingOn(row);
@@ -1284,11 +1625,21 @@ export function InventoryPage() {
       header: "Health",
       title: "Does the credential still sign in, when was that last proved, and is its exit up?",
       width: "170px",
-      filter: "select",
+      filter: "multi",
+      filterLabel: "Health & Security",
       // `?liveness=` — the server narrows this one too.
       serverFilter: true,
-      options: LIVENESS,
+      options: healthOptions,
       value: (row) => row.liveness,
+      filterValue: (row) => {
+        const tags: string[] = [row.liveness];
+        if (row.twofa_present) tags.push("has_2fa");
+        else tags.push("no_2fa");
+        if (row.is_stale) tags.push("stale");
+        else tags.push("fresh");
+        if (row.proxy_health) tags.push(`proxy_${row.proxy_health}`);
+        return tags;
+      },
       render: (row) => <HealthCell row={row} />,
     },
     {
@@ -1307,25 +1658,28 @@ export function InventoryPage() {
       // `then $1.10 TG GET`, which is the first line plus a word.
       width: "168px",
       align: "right",
-      // Filtered by **who would pay**, not by the amount. A price range is a poor question to
-      // ask of this column — the figure is derived per country and moves on its own — whereas
-      // "show me what TG GET would take" is the question an operator actually has, and it is
-      // the same routing the column already draws underneath the money.
-      // Ordered by the money, filtered by the buyer — the two useful questions about this
-      // column are different, which is what `sortValue` is for. It is sorted in the browser:
-      // the figure comes from the live price list and the API has never heard of it.
+      // Filtered by who would pay or price tier, ordered by the money.
       sortable: true,
-      filter: "select",
-      filterLabel: "Best buyer",
-      options: bestBuyerOptions,
+      filter: "multi",
+      filterLabel: "Buyer & Price Tier",
+      options: worthOptions,
       value: (row) => (row.country_iso ? (best.get(row.country_iso)?.name ?? "") : ""),
-      /* Every buyer at the top price. `value` is one name — fine for search and for the chip
-         — but a row is a match for each of them, and filtering on the winner alone hid rows
-         from buyers who pay exactly the same for that country. */
-      filterValue: (row) =>
-        (row.country_iso ? best.get(row.country_iso)?.tied : undefined)?.map(
-          (offer) => offer.name,
-        ) ?? [],
+      /* Every buyer at the top price and price tier. */
+      filterValue: (row) => {
+        const tags: string[] = [];
+        const entry = row.country_iso ? best.get(row.country_iso) : undefined;
+        if (!entry) {
+          tags.push("tier_unpriced");
+        } else {
+          if (entry.cents >= 150) tags.push("tier_high");
+          else if (entry.cents >= 80) tags.push("tier_mid");
+          else tags.push("tier_low");
+          for (const offer of entry.tied) {
+            tags.push(offer.name);
+          }
+        }
+        return tags;
+      },
       sortValue: (row) => (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
       total: (shown) =>
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
@@ -1423,6 +1777,20 @@ export function InventoryPage() {
     width: "122px",
     sortable: true,
     serverSort: true,
+    filter: "multi",
+    filterLabel: "Arrival & Batch",
+    options: importedOptions,
+    filterValue: (row) => {
+      const tags: string[] = [];
+      const days = (Date.now() - new Date(row.imported_at).getTime()) / 86_400_000;
+      if (days < 1) tags.push("imp_today");
+      else if (days < 3) tags.push("imp_3d");
+      else if (days < 7) tags.push("imp_7d");
+      else if (days < 30) tags.push("imp_30d");
+      else tags.push("imp_older");
+      if (row.import_id) tags.push(`batch_${row.import_id}`);
+      return tags;
+    },
     value: (row) => row.imported_at,
     render: (row) => <StampLine what="Imported" at={row.imported_at} batch={row.import_id} />,
   };
@@ -1450,6 +1818,20 @@ export function InventoryPage() {
        `width` and `minWidth` but no maximum: in an auto-layout table `width` is a suggestion,
        and one long note would otherwise widen the column for all fifty rows. */
     width: `${NOTE_WIDTH}px`,
+    filter: "multi",
+    filterLabel: "Notes",
+    options: noteOptions,
+    filterValue: (row) => {
+      const tags: string[] = [];
+      if (row.notes && row.notes.trim()) {
+        tags.push("has_note");
+        if (row.notes.toLowerCase().includes("buyer")) tags.push("note_buyer");
+        if (row.notes.toLowerCase().includes("password") || row.notes.toLowerCase().includes("2fa")) tags.push("note_2fa");
+      } else {
+        tags.push("no_note");
+      }
+      return tags;
+    },
     value: (row) => row.notes ?? "",
     render: (row) => <NoteCell phone={row.phone} note={row.notes} />,
   };
@@ -1477,7 +1859,10 @@ export function InventoryPage() {
         "Which of your own connected accounts sold this number — the accounts on Connects. This screen has no account picker, so the row is the only place it can be read.",
       width: "124px",
       sortable: true,
-      filter: "select",
+      filter: "multi",
+      filterLabel: "Connected Account",
+      options: soldByOptions,
+      filterValue: (row) => (row.sold_by ? [row.sold_by] : []),
       value: (row) => row.sold_by ?? "",
       render: (row) =>
         row.sold_by ? (
@@ -1501,7 +1886,10 @@ export function InventoryPage() {
       header: "Buyer",
       width: "116px",
       sortable: true,
-      filter: "select",
+      filter: "multi",
+      filterLabel: "Buyer",
+      options: soldToOptions,
+      filterValue: (row) => (row.sold_to ? [buyerName(row.sold_to)] : []),
       value: (row) => (row.sold_to ? buyerName(row.sold_to) : ""),
       render: (row) =>
         row.sold_to ? (
@@ -1517,6 +1905,15 @@ export function InventoryPage() {
       width: "82px",
       align: "right",
       sortable: true,
+      filter: "multi",
+      filterLabel: "Quote Tier",
+      options: soldQuotedOptions,
+      filterValue: (row) => {
+        if (row.sold_quoted_cents === null || row.sold_quoted_cents === undefined) return ["unquoted"];
+        if (row.sold_quoted_cents >= 150) return ["high"];
+        if (row.sold_quoted_cents >= 80) return ["mid"];
+        return ["low"];
+      },
       value: (row) => row.sold_quoted_cents ?? 0,
       total: (shown) => money(shown.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0)),
       render: (row) =>
@@ -1532,6 +1929,22 @@ export function InventoryPage() {
       width: "82px",
       align: "right",
       sortable: true,
+      filter: "multi",
+      filterLabel: "Paid Price Tier",
+      options: soldPriceOptions,
+      filterValue: (row) => {
+        const tags: string[] = [];
+        if (row.sold_unpriced) {
+          tags.push("unpriced");
+        } else {
+          const cents = row.sold_price_cents ?? 0;
+          if (cents >= 150) tags.push("high");
+          else if (cents >= 80) tags.push("mid");
+          else tags.push("low");
+        }
+        if (underQuote(saleOf(row))) tags.push("underquote");
+        return tags;
+      },
       value: (row) => row.sold_price_cents ?? 0,
       total: (shown) =>
         money(shown.reduce((sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)), 0)),
@@ -1558,7 +1971,13 @@ export function InventoryPage() {
       title: "Has the buyer confirmed the money? Until it does, a price is a promise.",
       width: "96px",
       sortable: true,
-      filter: "select",
+      filter: "multi",
+      filterLabel: "Payment Verification",
+      options: soldVerifiedOptions,
+      filterValue: (row) => {
+        const word = verifiedWord(saleOf(row));
+        return word ? [word] : [];
+      },
       value: (row) => verifiedWord(saleOf(row)),
       render: (row) => <VerifiedPill sale={saleOf(row)} size="sm" />,
     },
@@ -1571,6 +1990,18 @@ export function InventoryPage() {
       // one page of it: `SERVER_SORT` maps this to `?sort=sold_at`. The `value` stays — the
       // column's filter and its CSV still read it.
       serverSort: true,
+      filter: "multi",
+      filterLabel: "Sale Date",
+      options: soldWhenOptions,
+      filterValue: (row) => {
+        if (!row.sold_at) return [];
+        const days = (Date.now() - new Date(row.sold_at).getTime()) / 86_400_000;
+        if (days < 1) return ["today"];
+        if (days < 3) return ["3d"];
+        if (days < 7) return ["7d"];
+        if (days < 30) return ["30d"];
+        return ["older"];
+      },
       value: (row) => row.sold_at ?? "",
       render: (row) =>
         row.sold_at ? <WhenCell value={row.sold_at} /> : <span className="text-faint">—</span>,
@@ -1582,6 +2013,18 @@ export function InventoryPage() {
         "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still waiting after it has run out is the one to chase. A verified or refused sale shows when it ended.",
       width: "124px",
       sortable: true,
+      filter: "multi",
+      filterLabel: "Buyer Window",
+      options: soldWindowOptions,
+      filterValue: (row) => {
+        if (!row.sold_at) return [];
+        const sale = saleOf(row);
+        if (sale.verified_at || sale.rejected_at || sale.blocked_at) return ["closed"];
+        if (sale.verification_deadline_at) {
+          return new Date(sale.verification_deadline_at).getTime() > Date.now() ? ["open"] : ["overdue"];
+        }
+        return ["nowindow"];
+      },
       value: (row) => windowSort(saleOf(row)),
       render: (row) =>
         row.sold_at ? <Window sale={saleOf(row)} /> : <span className="text-faint">—</span>,
@@ -1596,7 +2039,17 @@ export function InventoryPage() {
         "The buyer's own words about this number — its confirmation, or its refusal once there is one — and how the sale reached the books.",
       width: "128px",
       sortable: true,
-      filter: "select",
+      filter: "multi",
+      filterLabel: "Buyer Feedback & Method",
+      options: soldHowOptions,
+      filterValue: (row) => {
+        const tags: string[] = [];
+        const said = saidWord(row.sold_said);
+        const source = sourceWord(row.sold_source);
+        if (said) tags.push(said);
+        if (source) tags.push(source);
+        return tags;
+      },
       value: (row) => saidWord(row.sold_said) || sourceWord(row.sold_source),
       render: (row) => <SaidCell said={row.sold_said} source={row.sold_source} />,
     },
@@ -2661,9 +3114,7 @@ export function InventoryPage() {
               </>
             )}
             actionsWidth="118px"
-            // Each column already carries its own filter in its heading menu, with a funnel
-            // when one is set. The toolbar button was a second door to the same map.
-            filterPanel={false}
+            filterPanel={true}
             loading={accounts.isLoading && !accounts.data}
             error={accounts.error && !accounts.data ? accounts.error : undefined}
             onRetry={refreshSnapshot}

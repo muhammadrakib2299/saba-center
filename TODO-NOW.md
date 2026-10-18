@@ -9,6 +9,25 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-18 — TG Lab Redesign: Account Search, 3-Mode Launcher Studio & Real-Time OTP Reader
+
+`[x]` **TG Lab Page Overhaul (`/tglab`)**:
+   - Removed legacy 4-metric cards ("Active TG Accounts", "Combined Balance", "Buyer Bot Routes", "Hardware Encryption"), live MTProto seller login wizard, and active seller session list.
+   - Built inventory search bar querying `api.accounts({ q, page_size: 16 })` with debouncing, clear button, and quick-select pills for recent accounts.
+   - Built selected account identity card with phone formatting, 1-click copy, `CountryCell`, status pills, and direct drawer inspector.
+   - Integrated real-time Telegram OTP Login Code (777000) powered by `useLoginCode`, featuring digital code display, wait-time indicator, and full service message viewer modal.
+   - Added Cloud 2FA Password reveal button via `api.revealSecret(phone, 'twofa_password')`.
+   - Built interactive 3-mode launcher studio:
+     1. **Telegram Android View**: Authentic smartphone frame with notch, status bar, Telegram app header, folder tabs, pinned 777000 service chat with official blue checkmark, and FAB compose button.
+     2. **Telegram Web Client**: Launchers for Web A (Z Version) and Web K in dedicated standalone popup windows, guided 3-step workflow, and interactive preview canvas.
+     3. **Telegram Desktop App**: 1-click `tg://` desktop protocol launcher with sign-in guidance.
+
+`[x]` **Test Gates & Verification**:
+   - `npm.cmd run build`: `tsc -b && vite build` passed cleanly in 12.70s (0 errors).
+   - `npm.cmd test`: `inventorySnapshot.test.mjs` passed 16/16 tests (100%).
+
+---
+
 ## 2026-10-18 — Chromium Desktop App Mode, Simplified Settlements & Multi-Display Launch
 
 `[x]` **Chromium Desktop Application Launch (`start.bat` & `desktop.bat`)**:

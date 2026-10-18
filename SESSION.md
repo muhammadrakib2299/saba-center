@@ -23197,6 +23197,38 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Backend Detection & Settings**: Verified `_find_chromium()` detected `C:\Program Files\Google\Chrome\Application\chrome.exe`; verified `open_browser: True` and `open_desktop_app: True`.
 * **Backend Pytest**: `pytest tests/test_buyers_guided.py -q` passed 5/5 tests (100%).
 
+---
+
+## 285 · 2026-10-18 — TG Lab Redesign: Account Search, 3-Mode Launcher Studio & Real-Time OTP Reader
+
+### 1. Context & User Requirements
+* On `http://127.0.0.1:8765/tglab` (`TgLabPage.tsx`), remove all legacy metric cards ("Active TG Accounts", "Combined Balance", "Buyer Bot Routes", "Hardware Encryption"), the initial MTProto seller login station ("Telegram Live Login", phone form, step indicators, and security notices), and the active seller sessions card list.
+* Implement an inventory account search bar and selector allowing operators to search for any account already present in local inventory (by phone number, country, name, or username).
+* Implement an interactive 3-mode launcher workspace for the selected account:
+  1. **Official Telegram Android View**: Interactive smartphone simulator container with authentic Android status bar, Telegram app header, folder tabs, live chat list with real-time Telegram official service notification (`777000`), and chat inspector.
+  2. **Official Telegram Web Client Interface**: 1-click launcher for Telegram Web A (Z Version) and Telegram Web K in dedicated frameless app windows, with step-by-step phone copy and OTP login helper.
+  3. **Official Telegram Desktop App Launcher**: Deep-link button to open official Telegram Desktop (`tg://resolve?domain=telegram`) on the operator's PC with guided sign-in instructions.
+* Real-Time Telegram OTP Login Code (777000) & 2FA Helper:
+  - Integrated `useLoginCode(phone)` to dial the account through its exit, listen for Telegram official service messages (777000), and display the 5-digit verification code with high visibility and 1-click copy.
+  - Added instant Cloud 2FA Password reveal button using `api.revealSecret(phone, 'twofa_password')`.
+
+### 2. Implementation
+* **TG Lab Page Overhaul** (`app/web/src/features/tglab/TgLabPage.tsx`):
+  - Completely stripped legacy metrics, phone sign-in wizard, and seller list.
+  - Built reactive inventory search input (`api.accounts({ q, page_size: 16 })`) with debouncing, clear button, and quick-select pills for recent accounts.
+  - Built active account identity card with formatted phone number, 1-click copy, country flag/dial code (`CountryCell`), availability pill, and proxy/2FA indicators.
+  - Added real-time Telegram OTP Code Reader powered by `useLoginCode`, featuring digital code display, wait-time indicator, and full service message viewer modal.
+  - Added 2FA Cloud Password reveal integration (`api.revealSecret`).
+  - Added 3-mode launcher studio:
+    - **Telegram Android View**: Smartphone frame with notch, status bar, Telegram blue top bar, folder pills, pinned 777000 service chat with official blue checkmark, and FAB compose button.
+    - **Telegram Web Client**: Launchers for Web A (`https://web.telegram.org/a/`) and Web K in dedicated standalone popup windows, guided 3-step workflow, and interactive preview canvas.
+    - **Telegram Desktop App**: 1-click `tg://` desktop protocol launcher with sign-in guidance.
+
+### 3. Verification & Test Gates
+* **Frontend Compilation**: `npm run build` (`tsc -b && vite build`) built cleanly in 12.70s with zero TypeScript or bundling errors.
+* **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed all 16/16 tests cleanly in 168ms.
+
+
 
 
 

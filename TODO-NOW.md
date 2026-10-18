@@ -9,6 +9,58 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Header Browser Controls Cleanup, Project Stop Workflow & Global 8px Footer (`AppFooter.tsx`, `App.tsx`, `start.bat`)
+
+`[x]` **Header Browser Controls Removal & Clean Project Stop Workflow (`App.tsx`, `window.py`, `serving.py`)**:
+   - Removed duplicate browser window buttons (Minimize `─` and Maximize `⤢`/`□`) from the header shell, keeping only the project close button alongside project controls (`SafeModeIndicator`, `HelpMenu`, `NotificationBell`).
+   - Fixed Close confirmation modal: replaced misleading window-close message with clear prompt *"Stop TG Sell Automations?"* confirming that stopping the project cleanly shuts down background workers, Telegram session monitors, and the server process.
+   - Backend graceful shutdown: implemented `serving.stop_server()`, `window.stop_project()`, and `POST /api/v1/system/window/stop`.
+   - Frontend graceful stopped overlay: renders full-screen confirmation indicating the server has been stopped and points operator to `start.bat`.
+
+`[x]` **Global 8px Page Footer (`AppFooter.tsx`, mounted across all pages)**:
+   - Added persistent micro-status footer across every page in the main layout shell, strictly constrained to 8px height (`h-[8px]`) to maintain 100% vertical working room for inventory and dashboards.
+   - Micro telemetry indicators: pulsing live heartbeat LED, server port (`ONLINE :8765`), WiFi LAN IP, subsystem color tracks (Vault, Worker, Safe Mode, SSE), and live accounts ratio (`28 ALIVE / 1584 ACCOUNTS`).
+   - Interactive System Diagnostics HUD: hovering over the 8px ribbon pops up a rich diagnostic overlay with local/WiFi addresses, worker queue depth, secret vault state, and safe mode status.
+
+`[x]` **CLI & Script Updates (`start.bat`)**:
+   - Added `start.bat stop` command handler: cleanly signals the running server to stop from command line.
+   - Cleaned up redundant `strip-frame` background invocation.
+
+## 2026-10-19 — Staged WiFi Account Deliveries & API Key Management Workflow (`/imports`, `/settings?tab=keys`)
+
+`[x]` **Staged Incoming Deliveries Pipeline (Zero Automatic Import)**:
+   - When a friend or client uploads a ZIP file or batch with a short note (`POST /api/v1/imports/upload` or `POST /api/v1/imports/push`), the server stages the incoming archive into `deliveries/incoming/{delivery_id}/` with a persistent `manifest.json`.
+   - The import does **NOT** start automatically!
+   - Created `app/server/services/incoming_deliveries.py`: handles `stage_incoming_delivery`, `list_incoming_deliveries`, `extract_and_accept_delivery`, and `delete_incoming_delivery`.
+   - Added endpoints:
+     - `GET /api/v1/imports/incoming`: Lists pending deliveries awaiting review.
+     - `POST /api/v1/imports/incoming/{delivery_id}/accept`: Extracts accounts archive into staging outside the vault and enqueues the `import_path` verification pipeline.
+     - `DELETE /api/v1/imports/incoming/{delivery_id}`: Dismisses and purges the delivery archive.
+
+`[x]` **Incoming Deliveries Card on Imports Page (`IncomingDeliveriesCard.tsx`, `ImportsPage.tsx`)**:
+   - Prominent, glowing real-time pending deliveries card on `/imports` that polls every 3 seconds.
+   - Highlights the sender's short note (e.g. `💬 "Adip's batch of 50 BD numbers"`), sender identity/IP, filename, size, and account counts.
+   - 1-click **"Accept & Import"** button: extracts all files and transitions the wizard straight to verification.
+   - 1-click **"Dismiss"** button: discards unaccepted incoming packages with confirmation.
+
+`[x]` **API Keys UI Overhaul & Complete Life-Cycle (`ApiKeys.tsx`, `api_keys.py`)**:
+   - **Copy with Full URL**: Added prominent "Copy with Full URL" button in the Minted dialog copying the complete connection bundle (Server LAN URL, Upload Endpoint, API Key, and ready-to-run cURL command).
+   - **Key Deletion & Purging**:
+     - Added backend permanent key purge: `DELETE /api/v1/api-keys/{id}?purge=true` and `POST /api/v1/api-keys/{id}/revoke`.
+     - In the keys table, live keys have both **Revoke** (disables access, preserves audit history) and **Delete** (permanently purges key from database), plus quick "Copy WiFi URL" action. Revoked keys feature a prominent **Delete** action.
+     - Added friendly confirmation dialogs for both Revoke and Permanent Deletion.
+   - **Updated Friend Script (`import_to_tgsell.py`)**: Prompts the friend for a short note when running and prints confirmation that the archive is staged on the Imports screen awaiting operator acceptance.
+
+`[x]` **LAN Network Binding & RFC 1918 Host Security (`config.py`, `deps.py`, `main.py`, `network.py`)**:
+   - Server binds to `0.0.0.0` while maintaining loopback for desktop launcher.
+   - `LoopbackOnly` middleware and `host_allowed()` allow RFC 1918 private LAN IPs and valid API key tokens on `/api/v1/`.
+   - Added `GET /api/v1/system/network-info` returning WiFi IP `192.168.10.9`.
+
+`[x]` **Verification & Test Suite**:
+   - Unit & integration tests in `tests/test_network_and_remote_imports.py` testing LAN IP detection, host validation, network info, staged ZIP upload, staged JSON push, acceptance, and permanent key purging (6/6 passed, 100%).
+   - Frontend build (`cmd.exe /c "npm run build"`) passed cleanly in 10.98s with 0 errors.
+   - Python code quality verified with `ruff check` and `ruff format`.
+
 ## 2026-10-18 — TG Lab Real Client Automation & NodeMaven Dynamic Residential Integration
 
 `[x]` **TG Lab Selection Controls & Multi-Client Launcher (`/tglab`)**:

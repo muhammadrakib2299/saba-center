@@ -29,6 +29,7 @@ import { Page, PageFill, PageHeader, Panel, Tabs } from "../../components/ui";
 import { ImportHistory } from "./ImportHistory";
 import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
+import { IncomingDeliveriesCard } from "./IncomingDeliveriesCard";
 import { useImportRun } from "./useImportRun";
 import { problemDetail } from "./vocabulary";
 
@@ -83,6 +84,13 @@ export function ImportsPage() {
 
       <PageFill flush className="scroll-area flex-1 flex flex-col p-2.5 sm:p-3 gap-2.5 sm:gap-3">
         <div className="flex min-h-0 flex-col gap-2.5 sm:gap-3 flex-1">
+          {/* Incoming WiFi/API Deliveries waiting for acceptance */}
+          <IncomingDeliveriesCard
+            onAccepted={(_taskId, sourcePath) => {
+              run.setPath(sourcePath);
+            }}
+          />
+
           {/* ------------------------------------------------------------ wizard
               Bounded and scrolling inside itself: the review table and the health scan can
               both grow past a laptop screen, and the history below must not be pushed off

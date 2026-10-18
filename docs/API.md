@@ -82,9 +82,11 @@ does not already prove.
 
 Everything else still applies, and this is the part worth reading twice:
 
-* **The loopback guard is unchanged.** `LoopbackOnly` refuses every request whose `Host` is not
-  `127.0.0.1`, `localhost` or `[::1]`, keys included. A key changes *who* may call, never *from
-  where* — remote access is still a different product (**§193**), not a header.
+* **Loopback & Private LAN Guard.** `LoopbackOnly` permits requests from loopback (`127.0.0.1`,
+  `localhost`, `[::1]`), requests from same-network devices on RFC 1918 private LAN IP ranges
+  (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), and calls to `/api/v1` carrying an `X-API-Key`
+  or `Authorization: Bearer` key. Public domain names and external non-LAN IPs remain rejected to
+  preserve DNS rebinding and cross-site attack protection.
 * **Scopes are the permissions in `services/permissions.py`,** checked by the same
   `require_permission` on the same routes. A key with `scopes: []` is read-only because every
   route that changes something names a permission and this key holds none — not because of a
@@ -634,6 +636,22 @@ POST   /imports                  {source_path, note?(≤500)}
                                  (import #28: 15 of 15). The worker now defers an import task
                                  that meets the lock, like every other task, and the wizard
                                  says *Waiting for the vault to be unlocked*
+POST   /imports/upload           Multipart form: `file` (.zip or multipart sessions/sidecars), `note?`, `auto_start=false`.
+                                 Stages the incoming archive into `deliveries/incoming/<delivery_id>/` safely outside the
+                                 vault with metadata manifest and sender note. Staged archives appear on `/imports` for operator
+                                 acceptance before import (does NOT auto-import). Requires `imports.run` scope.
+                                 Answers 202 `{delivery_id, status: "pending_acceptance", message, archive_name, file_count, note}`.
+POST   /imports/push             JSON payload: `{accounts: [{session_data, sidecar_data?, phone?}], note?}`.
+                                 Accepts base64-encoded session and JSON files for programmatic pushing
+                                 from local network scripts. Stages archive awaiting operator acceptance. Requires `imports.run` scope.
+                                 Answers 202 `{delivery_id, status: "pending_acceptance", message, total_accounts, note}`.
+GET    /imports/incoming         ?status=(pending|accepted|dismissed)
+                                 Lists staged incoming partner account deliveries awaiting operator review on the Imports screen.
+POST   /imports/incoming/{id}/accept
+                                 Operator acceptance gate. Safely extracts files from staged delivery into
+                                 `deliveries/upload_<delivery_id>` outside the vault and starts `import_path` pipeline with verify queue.
+                                 Requires vault unlocked and `imports.run` scope. Answers 200 `{ok, task_id, delivery_folder, file_count, note}`.
+DELETE /imports/incoming/{id}    Dismisses and permanently purges an unaccepted staged delivery archive from disk. Requires `imports.run` scope.
 GET    /imports                  ?limit=(1..200)   history with counts, `status`
                                  (running · completed · failed) and `error`.
                                  A cancellation is a `failed` row whose `error` reads
@@ -1393,9 +1411,12 @@ POST   /api-keys                 {name, scopes[], expires_in_days?} → 201 {key
                                  that only asks *are you authenticated*, and nothing that
                                  names a permission. Needs `settings.manage` **and** a
                                  signed-in person; a key calling this gets 403
-DELETE /api-keys/{key_id}        revoke. Immediate, and the row stays — the audit log names
-                                 the key that acted, so deleting it would lose the history.
-                                 A revoked key's next request is refused and written down
+POST   /api-keys/{key_id}/revoke Explicitly revoke a key. Immediate — subsequent requests are refused
+                                 and the attempt is recorded in the audit log.
+DELETE /api-keys/{key_id}        ?purge=(true|false)
+                                 Turn a key off or permanently delete it. `purge=false` (default) revokes the key
+                                 while preserving audit history; `purge=true` permanently deletes the key row from
+                                 the database (`apikey.deleted` audit event). Needs `settings.manage` and signed-in person.
 ```
 
 ## 5. Destructive endpoints and the confirmation token
@@ -1537,5 +1558,4 @@ describes the design as though it were the build is the failure this list exists
   inventory (**R6**).
 - **Bulk destructive endpoints.** There is no "sign out these 50". Sign-out exists only as a
   settlement step inside a confirmed run.
-- **Upload of `.session` files over HTTP** in the MVP. Import reads a local path — one fewer
-  route by which credentials cross a boundary.
+- **Upload of `.session` files over HTTP:** Built for authenticated same-network LAN partner accounts import (`POST /api/v1/imports/upload` and `POST /api/v1/imports/push`) requiring explicit `imports.run` scope and staged safely outside the vault into `deliveries/` before atomic verification. Unauthenticated or public internet uploads remain strictly forbidden.

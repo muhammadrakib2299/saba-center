@@ -104,12 +104,31 @@ def create_key(
     )
 
 
-@router.delete("/{key_id}", response_model=ApiKeyOut)
-def revoke_key(
+@router.post("/{key_id}/revoke", response_model=ApiKeyOut)
+def revoke_key_explicit(
     key_id: int,
     session: Session = Depends(db_session),
     principal: Principal = Depends(require_claimed),
     _: Principal = Depends(require_permission("settings.manage")),
 ) -> ApiKeyOut:
     """Turn a key off. Immediate — the next request it makes is refused and written down."""
+    return _out(api_keys.revoke(session, key_id, actor=principal.username))
+
+
+@router.delete("/{key_id}")
+def delete_or_revoke_key(
+    key_id: int,
+    purge: bool = False,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_claimed),
+    _: Principal = Depends(require_permission("settings.manage")),
+):
+    """Turn a key off or permanently delete it.
+
+    If purge=True, the key is permanently removed from the database.
+    If purge=False, the key is revoked (marked revoked_at) so its history remains.
+    """
+    if purge:
+        api_keys.delete_key(session, key_id, actor=principal.username)
+        return {"ok": True, "id": key_id, "deleted": True}
     return _out(api_keys.revoke(session, key_id, actor=principal.username))

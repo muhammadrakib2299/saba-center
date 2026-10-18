@@ -30,6 +30,7 @@ from .api.routes import (
     health,
     imports,
     me,
+    network,
     ops,
     sales,
     sellers,
@@ -235,22 +236,29 @@ class LoopbackOnly:
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "http":
-            host = next(
-                (value for key, value in scope.get("headers", ()) if key == b"host"), b""
-            ).decode("latin-1")
+            headers = dict(scope.get("headers", ()))
+            host = headers.get(b"host", b"").decode("latin-1")
+            has_api_key = bool(
+                headers.get(b"x-api-key")
+                or b"bearer " in headers.get(b"authorization", b"").lower()
+            )
+            path = str(scope.get("path") or "/")
             if not host_allowed(host):
-                response = errors.problem(
-                    status=403,
-                    code="request.csrf",
-                    title="That request was blocked",
-                    detail=(
-                        "This app only answers on 127.0.0.1. A request arrived with a "
-                        "different host header."
-                    ),
-                    instance=str(scope.get("path") or "/"),
-                )
-                await response(scope, receive, send)
-                return
+                if has_api_key and path.startswith("/api/v1/"):
+                    pass
+                else:
+                    response = errors.problem(
+                        status=403,
+                        code="request.csrf",
+                        title="That request was blocked",
+                        detail=(
+                            "This app only answers on 127.0.0.1 or local network (WiFi). A request arrived with a "
+                            "different host header."
+                        ),
+                        instance=path,
+                    )
+                    await response(scope, receive, send)
+                    return
         await self.app(scope, receive, send)
 
 
@@ -484,6 +492,7 @@ def create_app() -> FastAPI:
     app.include_router(tglab.router, prefix=api_prefix)
     app.include_router(window.router, prefix=api_prefix)
     app.include_router(device_permissions.router, prefix=api_prefix)
+    app.include_router(network.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the

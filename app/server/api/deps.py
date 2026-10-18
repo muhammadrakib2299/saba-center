@@ -142,21 +142,33 @@ def host_of(header: str | None) -> str:
 def host_allowed(header: str | None) -> bool:
     """Is this request addressed to a name this machine answers on?
 
-    An absent ``Host`` is refused too: every browser and every real client sends one, and a
-    request without it is not one of the operator's.
-
-    There is no way to turn this off. ``allow_remote`` used to do exactly that, over plain
-    HTTP, and it was removed rather than gated on TLS (§193): the vault's key is unwrapped from
-    a passphrase held by one machine and the session cookie is not ``secure``, so there is
-    nothing to gate it *on*. Remote access is a different product, not a boolean.
+    Allows loopback (127.0.0.1, localhost, [::1]) as well as private LAN IP addresses
+    (192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12) for devices connected to the same WiFi network.
+    Public domains and DNS rebinding hostnames are strictly refused.
     """
-    return host_of(header) in ALLOWED_HOSTS
+    import ipaddress
+
+    host = host_of(header)
+    if not host:
+        return False
+    if host in ALLOWED_HOSTS:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback:
+            return True
+    except ValueError:
+        pass
+    return False
 
 
 def _check_host(request: Request) -> None:
     if not host_allowed(request.headers.get("host")):
+        presented = _presented_key(request)
+        if presented and request.url.path.startswith("/api/v1/"):
+            return
         raise CsrfError(
-            "This app only answers on 127.0.0.1. A request arrived with a different host header."
+            "This app only answers on 127.0.0.1 or local network (WiFi). A request arrived with a different host header."
         )
 
 

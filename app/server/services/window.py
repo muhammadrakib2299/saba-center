@@ -142,3 +142,32 @@ def close_app_window(hwnd: int | None = None) -> dict[str, Any]:
     user32.PostMessageW(target, WM_CLOSE, 0, 0)
     log.info("window.closed", hwnd=target)
     return {"ok": True, "hwnd": target, "action": "closed"}
+
+
+def stop_project(hwnd: int | None = None) -> dict[str, Any]:
+    """Gracefully stop the entire project: close the app window and shut down the server."""
+    import os
+    import signal
+    import threading
+    import time
+
+    from .. import serving
+
+    # 1. Post close to application window if open
+    window_res = close_app_window(hwnd)
+
+    # 2. Schedule server termination
+    def _shutdown_bg() -> None:
+        time.sleep(0.4)
+        log.info("project.stopping_server")
+        serving.stop_server()
+        time.sleep(2.5)
+        # Fallback termination if process didn't exit
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+        except Exception:
+            os._exit(0)
+
+    threading.Thread(target=_shutdown_bg, name="tgsell-server-stop", daemon=True).start()
+    log.info("project.stop_scheduled")
+    return {"ok": True, "action": "stopping_project", "window": window_res}

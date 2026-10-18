@@ -10,6 +10,7 @@ inbox/
 quarantine/
 exports/
 backups/
+deliveries/
 *.session
 *.session-journal
 *.dead_session

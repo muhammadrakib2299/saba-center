@@ -73,6 +73,8 @@ import { SalesPage } from "./features/sales/SalesPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TgLabPage } from "./features/tglab/TgLabPage";
 import { Tooltip } from "./components/tooltip";
+import { AppFooter } from "./components/AppFooter";
+
 
 type NavItem = {
   to: string;
@@ -565,6 +567,7 @@ function Shell() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </main>
+          <AppFooter />
         </div>
       </div>
 
@@ -717,97 +720,42 @@ function SafeModeIndicator() {
 }
 
 /**
- * Desktop Window Controls for Chromium / Desktop application mode.
+ * Project Exit & Stop Control.
  *
- * Integrated directly into the project UI (top-right corner):
- * - Minimize (─): Minimizes the Chromium desktop application window to the taskbar.
- * - Resize / Maximize (□ / ❐): Toggles between maximized/fullscreen and restored window.
- * - Close (✕): Prompts with a confirmation modal before closing the window or application.
+ * Dedicated clean stop trigger in the top-right header:
+ * - Close (✕): Prompts with a confirmation modal before cleanly stopping the
+ *   entire project (server process, background tasks, and application window).
  */
 function DesktopWindowControls() {
   const [confirmExit, setConfirmExit] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+  const [isStopping, setIsStopping] = useState(false);
   const toast = useToast();
 
-  // Track fullscreen changes (e.g. F11 or programmatic)
-  useEffect(() => {
-    const handleFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener("fullscreenchange", handleFsChange);
-    return () => document.removeEventListener("fullscreenchange", handleFsChange);
-  }, []);
-
-  // Minimize Window Handler
-  const handleMinimize = useCallback(() => {
-    api.systemWindowMinimize().catch(() => {});
-    window.blur();
-    toast.info("Window Minimized", "Restorable from your Windows taskbar.");
-  }, [toast]);
-
-  // Maximize / Restore / Fullscreen Toggle Handler
-  const handleToggleResize = useCallback(() => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {
-        api.systemWindowMaximize().catch(() => {});
-      });
-    } else {
-      document.exitFullscreen().catch(() => {
-        api.systemWindowMaximize().catch(() => {});
-      });
-    }
-  }, []);
-
-  // Close Window Handler
+  // Stop Project Handler (Clean server shutdown + window termination)
   const handleConfirmClose = useCallback(() => {
     setConfirmExit(false);
-    // 1. Post native close to OS window
-    api.systemWindowClose().catch(() => {});
-    // 2. Browser standard window.close()
-    window.close();
+    setIsStopping(true);
+    toast.info("Stopping TG Sell Automations...", "Server and background workers are shutting down.");
+    // 1. Post stop to backend to terminate server & close window
+    api.systemStop().catch(() => {
+      api.systemWindowClose().catch(() => {});
+    });
+    // 2. Close window or redirect after brief delay
     setTimeout(() => {
-      window.location.href = "about:blank";
-    }, 300);
-  }, []);
+      window.close();
+    }, 1200);
+  }, [toast]);
 
   return (
     <>
-      <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-line/60">
-        {/* 1. Minimize Button */}
-        <Tooltip tip="Minimize window (─)">
-          <button
-            type="button"
-            onClick={handleMinimize}
-            className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink transition-colors"
-            aria-label="Minimize application"
-          >
-            <Icon.Minus size={13} {...ICON} />
-          </button>
-        </Tooltip>
-
-        {/* 2. Resize / Maximize Button */}
-        <Tooltip tip={isFullscreen ? "Restore window (❐)" : "Maximize window (□)"}>
-          <button
-            type="button"
-            onClick={handleToggleResize}
-            className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink transition-colors"
-            aria-label="Maximize or restore application"
-          >
-            {isFullscreen ? (
-              <Icon.Minimize2 size={13} {...ICON} />
-            ) : (
-              <Icon.Maximize2 size={13} {...ICON} />
-            )}
-          </button>
-        </Tooltip>
-
-        {/* 3. Close Button */}
-        <Tooltip tip="Close TG Sell application (✕)">
+      <div className="flex items-center ml-1 pl-1.5 border-l border-line/60">
+        {/* Project Close / Stop Button */}
+        <Tooltip tip="Stop TG Sell Automations (✕)">
           <button
             type="button"
             onClick={() => setConfirmExit(true)}
             className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-bad-soft hover:text-bad transition-colors"
-            aria-label="Close application"
+            aria-label="Stop TG Sell Automations"
           >
             <Icon.Close size={14} {...ICON} />
           </button>
@@ -816,22 +764,35 @@ function DesktopWindowControls() {
 
       {confirmExit && (
         <ConfirmDialog
-          title="Exit TG Sell Automations?"
+          title="Stop TG Sell Automations?"
           tone="danger"
-          icon={<Icon.LogOut size={16} {...ICON} />}
+          icon={<Icon.Power size={16} {...ICON} />}
           body={
             <>
-              Are you sure you want to close this TG Sell application window?
+              Are you sure you want to stop TG Sell Automations?
               <span className="mt-2 block text-muted">
-                Background workers and Telegram session monitors will continue running on the server. You can reopen the project anytime by running <code className="font-mono text-ink">start.bat</code>.
+                This will cleanly stop all background workers, Telegram session monitors, and the server process. You can restart the project anytime by running <code className="font-mono text-ink">start.bat</code>.
               </span>
             </>
           }
-          confirmLabel="Close window"
-          cancelLabel="Stay in app"
+          confirmLabel="Stop project"
+          cancelLabel="Keep running"
           onConfirm={handleConfirmClose}
           onCancel={() => setConfirmExit(false)}
         />
+      )}
+
+      {isStopping && (
+        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-black/90 backdrop-blur-md text-ink animate-in fade-in duration-200">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-bad-soft text-bad mb-3 shadow-lg shadow-bad/10 animate-pulse">
+            <Icon.Power size={26} {...ICON} />
+          </div>
+          <h2 className="text-xl font-semibold tracking-tight text-ink">TG Sell Automations Stopped</h2>
+          <p className="mt-1.5 text-sm text-muted">Server process, background tasks, and Telegram sessions have been stopped.</p>
+          <p className="mt-4 text-xs font-mono text-muted/70 bg-sunken px-3 py-1.5 rounded-md border border-line">
+            Run <span className="text-brand">start.bat</span> anytime to start the project again.
+          </p>
+        </div>
       )}
     </>
   );

@@ -440,6 +440,19 @@ export const api = {
       body: JSON.stringify({ source_path, note }),
     }),
   imports: () => request<ImportSummary[]>("/imports"),
+  /** Incoming deliveries received via WiFi or API awaiting operator review */
+  incomingDeliveries: (status?: string) =>
+    request<IncomingDelivery[]>(`/imports/incoming${qs({ status })}`),
+  acceptIncomingDelivery: (id: string) =>
+    request<{ ok: boolean; delivery_id: string; task_id: number; status: string; source_path: string }>(
+      `/imports/incoming/${id}/accept`,
+      { method: "POST" },
+    ),
+  deleteIncomingDelivery: (id: string) =>
+    request<{ ok: boolean; delivery_id: string; deleted: boolean }>(
+      `/imports/incoming/${id}`,
+      { method: "DELETE" },
+    ),
   /** Unfinished import runs + their live task, for reconnecting after a refresh. */
   activeImports: () => request<ActiveImport[]>("/imports/active"),
   /** The folders beside the deliveries already imported, newest first — to pick, not type. */
@@ -963,7 +976,11 @@ export const api = {
    *  fetched again — the caller must show it before it is dropped. */
   createApiKey: (body: { name: string; scopes: string[]; expires_in_days: number | null }) =>
     request<ApiKeyMinted>("/api-keys", { method: "POST", body: JSON.stringify(body) }),
-  revokeApiKey: (id: number) => request<ApiKeyRow>(`/api-keys/${id}`, { method: "DELETE" }),
+  revokeApiKey: (id: number) => request<ApiKeyRow>(`/api-keys/${id}/revoke`, { method: "POST" }),
+  deleteApiKey: (id: number) =>
+    request<{ ok: boolean; id: number; deleted: boolean }>(`/api-keys/${id}?purge=true`, {
+      method: "DELETE",
+    }),
 
   /** Who pays most for each country right now, independent of what is in stock. */
   bestPrices: (params: { country?: string; max_age_hours?: number } = {}) =>
@@ -1052,6 +1069,9 @@ export const api = {
     request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
   systemWindowClose: () =>
     request<{ ok: boolean; action?: string }>("/system/window/close", { method: "POST" }),
+  systemStop: () =>
+    request<{ ok: boolean; action?: string }>("/system/window/stop", { method: "POST" }),
+
 
   // --- Device Permissions & System Capabilities (First-Run Permission Setup) ---
   getDevicePermissions: () =>
@@ -1065,9 +1085,43 @@ export const api = {
     request<{ ok: boolean; completed: boolean }>("/system/permissions/reset", {
       method: "POST",
     }),
+
+  // --- Network Telemetry & Local WiFi Connection Info ------------------------
+  networkInfo: () => request<NetworkInfo>("/system/network-info"),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
+
+export type NetworkInfo = {
+  lan_ip: string;
+  port: number;
+  lan_url: string;
+  local_url: string;
+  hostname: string;
+  wifi_connected: boolean;
+  upload_endpoint: string;
+  push_endpoint: string;
+};
+
+export type IncomingDelivery = {
+  id: string;
+  filename: string;
+  note: string;
+  sender: string;
+  sender_ip: string;
+  size_bytes: number;
+  file_count: number;
+  sessions_count: number;
+  json_count: number;
+  pairs_count: number;
+  preview_items: string[];
+  received_at: string;
+  status: "pending" | "accepted" | "rejected";
+  task_id: number | null;
+  accepted_at: string | null;
+  accepted_by: string | null;
+  zip_path: string;
+};
 
 export type DeviceInfo = {
   os: string;

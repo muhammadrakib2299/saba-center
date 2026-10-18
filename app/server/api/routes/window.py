@@ -31,5 +31,11 @@ def maximize_or_restore() -> dict[str, Any]:
 
 @router.post("/close")
 def close_window() -> dict[str, Any]:
-    """Gracefully close the application window."""
-    return window.close_app_window()
+    """Gracefully close the application window and stop the project."""
+    return window.stop_project()
+
+
+@router.post("/stop")
+def stop_project() -> dict[str, Any]:
+    """Gracefully stop the TG Sell Automations server and close the application window."""
+    return window.stop_project()

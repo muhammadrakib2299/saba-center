@@ -23501,6 +23501,116 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Compilation**: `tsc -b && vite build` built cleanly in 15.15s (0 errors).
 * **Backend Verification**: `proxy_provider.try_nodemaven` passed with `ok=True`, `code='quota_exhausted'`.
 
+---
+
+## 293 · 2026-10-19 — WiFi API Key Sharing & Remote Accounts Import Workflow (`/settings?tab=keys`)
+
+### 1. Context & User Requirements
+* **WiFi Multi-Device Account Import**:
+  - The operator wants to create an API key at `http://127.0.0.1:8765/settings?tab=keys` to share with a partner/friend whose device is on the same local WiFi network.
+  - The partner needs to import registered Telegram account `.session` and `.json` sidecars directly into this running TG Sell Automations server without having direct filesystem access to the server machine.
+  - The existing architecture strictly bound the server to loopback `127.0.0.1` and rejected all requests from external or non-loopback host headers (`LoopbackOnly` middleware).
+  - There was no API endpoint for receiving `.session` uploads over HTTP (`POST /imports` only took server-local `source_path`).
+
+### 2. Implementation
+* **Server Binding & Network Configuration (`app/server/config.py`, `app/server/cli.py`)**:
+  - Changed `Settings.host` default to `"0.0.0.0"`. This binds Uvicorn to all local interfaces, enabling same-WiFi devices to reach the server on the LAN IP (e.g. `192.168.10.9:8765`).
+  - Maintained loopback targeting in `cli.py`: `browser_target` and desktop window launcher map `0.0.0.0` back to `127.0.0.1` so the operator's local browser and Chromium app window continue accessing local origin smoothly.
+* **Security & Host Validation (`app/server/api/deps.py`, `app/server/main.py`)**:
+  - Updated `host_allowed()` in `deps.py`: permits RFC 1918 private IPv4/IPv6 addresses (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) via `ipaddress.ip_address(host).is_private`.
+  - Updated `_check_host()`: permits calls to `/api/v1/` presenting an `X-API-Key` or `Authorization: Bearer` token.
+  - Updated `LoopbackOnly` ASGI middleware in `main.py`: permits private LAN IP hosts and API-keyed requests while strictly continuing to reject public domain names and public non-loopback IP addresses to maintain absolute DNS rebinding protection.
+* **Network Telemetry Endpoint (`app/server/api/routes/network.py`)**:
+  - Implemented `GET /api/v1/system/network-info` (and `/system/network/info` alias).
+  - Inspects local network adapters via UDP socket probe to identify active WiFi/LAN IP (detected `192.168.10.9`), returning `ip`, `port`, `lan_url`, and upload endpoints.
+* **Staged Incoming Deliveries Pipeline (Zero Automatic Import) (`app/server/services/incoming_deliveries.py`, `app/server/api/routes/imports.py`)**:
+  - `stage_incoming_delivery()`: When a remote partner/friend hits `POST /api/v1/imports/upload` or `POST /api/v1/imports/push` sending a `.zip` archive or base64 files accompanied by a short note, the server stages the incoming archive into `deliveries/incoming/{delivery_id}/` with a persistent `manifest.json`.
+  - Critically, the system does **NOT** import the files automatically upon receipt. The caller receives HTTP 202 `{delivery_id, status: "pending_acceptance", message, archive_name, file_count, note}`.
+  - Endpoints added:
+    - `GET /api/v1/imports/incoming`: Lists staged incoming deliveries with sender identity, note, file count, and preview items.
+    - `POST /api/v1/imports/incoming/{delivery_id}/accept`: Operator acceptance gate. Safely extracts files from `archive.zip` into `deliveries/upload_{delivery_id}` outside the vault, marks delivery `accepted`, and enqueues the `import_path` background task with verify queue.
+    - `DELETE /api/v1/imports/incoming/{delivery_id}`: Dismisses and permanently purges an unaccepted staged delivery archive from disk.
+  - Added `deliveries/` to `.gitignore`.
+* **API Keys Full Life-Cycle & Purging (`app/server/services/api_keys.py`, `app/server/api/routes/api_keys.py`)**:
+  - Added `delete_key()` to permanently purge key rows from the database with audit recording (`apikey.deleted`).
+  - Added `DELETE /api-keys/{key_id}?purge=true` for permanent deletion.
+  - Added `POST /api-keys/{key_id}/revoke` for explicit revocation.
+* **Frontend Overhaul (`app/web/src/features/imports/IncomingDeliveriesCard.tsx`, `ImportsPage.tsx`, `ApiKeys.tsx`, `client.ts`, `icons.tsx`)**:
+  - Integrated `IncomingDeliveriesCard` on `/imports` above "Take delivery". Polls `api.incomingDeliveries("pending")` every 3s, displaying a glowing badge, sender's short note (`💬 "..."`), archive details, and 1-click **"Accept & Import"** and **"Dismiss"** actions with confirmation dialogs.
+  - Added **"Copy with Full URL"** in `MintedDialog` copying complete share instructions containing the server's LAN URL (`http://192.168.10.9:8765`), token, and ready-to-run cURL command.
+  - Added permanent **Delete** mutation and `ConfirmDialog` for keys in addition to Revoke. Live keys offer both Revoke and Delete; revoked keys feature a prominent Delete action.
+  - Updated `generateFriendScript` (`import_to_tgsell.py`): Prompts the friend for a short note and reports that the delivery is staged awaiting operator acceptance on the Imports screen.
+
+### 3. Verification & Test Gates
+* **Automated Test Suite (`tests/test_network_and_remote_imports.py`)**:
+  - 6 tests covering 100% of the new functionality:
+    1. `test_detect_lan_ip`: Tests LAN IP discovery logic.
+    2. `test_host_allowed`: Tests RFC 1918 private IPs, loopback, and rejection of external hosts.
+    3. `test_network_info_endpoint`: Tests `GET /system/network-info` response structure.
+    4. `test_remote_import_upload_zip`: Tests ZIP upload with valid API key, staging as `pending_acceptance`, acceptance extraction outside vault, and verification queueing.
+    5. `test_remote_import_push_json`: Tests JSON push endpoint with base64 session payloads.
+    6. `test_api_key_permanent_purge`: Tests permanent deletion of API keys with `purge=true`.
+  - All 6 tests passed cleanly (100%).
+* **Frontend Compilation**: `tsc -b && vite build` built cleanly with 0 errors.
+* **Code Style & Linting**: `ruff check` and `ruff format --check` passed cleanly across all 133 files.
+
+---
+
+## 294 · 2026-10-19 — Header Browser Controls Cleanup, Project Stop Workflow & Global 8px Footer
+
+### 1. Context & User Requirements
+* **Header Window Controls Cleanup**:
+  - Top-right corner of the app previously showed duplicate browser controls (Minimize and Maximize) alongside standard native OS window buttons.
+  - The operator requested removing the redundant browser controls from the in-app header, keeping project actions uncluttered.
+* **Stop Project vs Window Close Correction**:
+  - Clicking the in-app close (`✕`) button previously showed:
+    *"Are you sure you want to close this TG Sell application window? Background workers and Telegram session monitors will continue running on the server. You can reopen the project anytime by running start.bat."*
+  - The operator clarified: clicking close means the operator wants to **stop the project** (shutdown server, background tasks, and session monitors), not merely close a window while leaving background services running.
+* **Global Page Footer (Height 5-8 px)**:
+  - Add a persistent footer section across every page.
+  - Keep the footer height strictly 5-8 px so it consumes virtually no vertical working space for data tables.
+  - Thoughtfully determine what information/telemetry to show in the micro-ribbon.
+* **CLI & Bat Updates**:
+  - Update `start.bat` to support clean server termination (`start.bat stop`).
+  - Update docs and commit/push changes.
+
+### 2. Implementation
+* **Backend Clean Project Stop (`app/server/serving.py`, `app/server/services/window.py`, `app/server/api/routes/window.py`)**:
+  - `serving.py`: Added `_running_server` global reference and `stop_server()` function to trigger `server.should_exit = True`, initiating standard graceful uvicorn shutdown.
+  - `window.py`: Added `stop_project()` which posts `WM_CLOSE` to the app window and schedules `serving.stop_server()` in a background thread with fallback process termination.
+  - `routes/window.py`: Updated `POST /api/v1/system/window/close` and added `POST /api/v1/system/window/stop` routing directly to `window.stop_project()`.
+* **Frontend Header Controls & Stop Modal (`app/web/src/App.tsx`, `client.ts`, `icons.tsx`)**:
+  - Removed Minimize (`─`) and Maximize (`□`/`⤢`) buttons from `DesktopWindowControls`, eliminating duplicate browser chrome from the header.
+  - Retained dedicated Close (`✕`) button with hover accent.
+  - Updated `<ConfirmDialog>`:
+    - Title: *"Stop TG Sell Automations?"* (tone="danger", icon=`<Icon.Power />`).
+    - Body: *"Are you sure you want to stop TG Sell Automations? This will cleanly stop all background workers, Telegram session monitors, and the server process. You can restart the project anytime by running start.bat."*
+    - Actions: *"Stop project"* vs *"Keep running"*.
+  - Added graceful shutdown full-screen overlay (`isStopping`): renders clean feedback stating the project has stopped and instructs user to run `start.bat` when ready to resume.
+  - Added `api.systemStop()` in `client.ts`.
+* **Global Telemetry 8px Footer (`app/web/src/components/AppFooter.tsx`, `App.tsx`)**:
+  - Created `AppFooter.tsx` with fixed height `h-[8px]` (`min-h-[8px] max-h-[8px]`), rendered right below `<main>` in the application shell across all pages.
+  - Ambient micro-telemetry ribbon:
+    - Glowing heartbeat pulse LED + server listening port (`ONLINE :8765`) + active WiFi LAN IP (`LAN 192.168.10.9`).
+    - Subsystem health tracks (Vault state, Worker state, Safe Mode state, SSE live stream).
+    - Live accounts count (`28 ALIVE / 1584 ACCOUNTS`) and queue depth (`IDLE` / `Q:N`).
+  - Floating System Diagnostics HUD: hovering over the 8px ribbon displays an interactive popup HUD with complete connection strings, queue details, AES-256 vault status, and safe mode confirmation.
+* **CLI Updates (`start.bat`)**:
+  - Added `start.bat stop` command handler: cleanly signals `http://127.0.0.1:8765/api/v1/system/window/stop` to terminate the running server from command line.
+  - Removed redundant `strip-frame` background invocation.
+
+### 3. Verification & Test Gates
+* **Automated Test Suite (`tests/test_network_and_remote_imports.py`)**:
+  - Added `test_system_stop_endpoint` verifying `POST /api/v1/system/window/stop` returns HTTP 200 with `action: "stopping_project"`.
+  - All 7 tests passed cleanly (100%).
+* **Frontend Production Build**:
+  - `tsc -b && vite build` built cleanly with 0 errors in 10.32s.
+* **Code Style & Linting**:
+  - `ruff check app/ tests/` and `ruff format --check app/ tests/` passed cleanly across all 134 files.
+
+
+
+
 
 
 

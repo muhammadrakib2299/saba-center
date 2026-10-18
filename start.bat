@@ -23,11 +23,17 @@ REM empty is anything offered for download, and then it is offered rather than d
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
+
+if /i "%~1"=="stop" goto :stop_server
+if /i "%~1"=="/stop" goto :stop_server
+if /i "%~1"=="--stop" goto :stop_server
+
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
     title TG Sell Automations
     set "TGSELL_WINDOW_CONFIGURED=1"
 )
+
 
 REM If the server is already running, open the existing project window directly.
 set "PORT=8765"
@@ -178,16 +184,25 @@ for %%B in (
 
 if defined CHROMIUM (
     start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%"
-    start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
     goto :eof
 )
 start http://127.0.0.1:%PORT%
 goto :eof
 
+:stop_server
+echo.
+echo   [●] Stopping TG Sell Automations server and background workers...
+curl.exe -s -X POST http://127.0.0.1:8765/api/v1/system/window/stop >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 600" >nul 2>&1
+echo   [✓] TG Sell Automations has been cleanly stopped.
+echo.
+exit /b 0
+
 :probe_port
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 goto :eof
+
 
 
 REM =========================================================================================

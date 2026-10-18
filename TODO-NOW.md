@@ -9,6 +9,28 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-18 — TG Lab Desktop Workbench: Edge-to-Edge Layout, Margin Elimination & Direct Phone Search
+
+`[x]` **Topbar Cleanup & Margin/Padding Elimination (`/tglab`)**:
+   - Removed subtitle text (`"Search inventory accounts, launch interactive mobile & web environments, and grab real-time Telegram OTP codes."`) and decorative icon from `PageHeader`.
+   - Enabled `<PageFill flush>` removing the outer 12-16px margin/padding gaps between sidebar, topbar, and workbench content.
+   - Converted layout into a high-density, native Desktop Workbench:
+     1. Top Control Ribbon with instant phone search, quick-select account pills, and softwares status indicators.
+     2. Left Console (380px) with account identity card, glowing 777000 OTP Code reader, and 1-click Cloud 2FA Password reveal.
+     3. Right Multi-Client Stage with tabbed views for Telegram Portable (v7.3.1.0), Telegram Desktop, Telegram Web, and Telegram Android.
+
+`[x]` **Direct Phone Number Search (+971524696311)**:
+   - Updated `_apply` query filter in `app/server/services/inventory.py` to extract digits from query (`+971524696311` -> `971524696311`) and match against `Account.phone`.
+   - Updated frontend search input in `TgLabPage.tsx` with `handleDirectSearch` to auto-clean, lookup via `api.account`, and instantly select on typing/pasting or pressing Enter.
+
+`[x]` **Test Gates & Verification**:
+   - Backend verification: `AccountFilter(q="+5978942416")` matched DB account phone `5978942416` (100%).
+   - Backend lint/format: `ruff check` and `ruff format --check` passed across 125 files.
+   - Frontend build: `tsc -b && vite build` built cleanly in 18.39s (0 errors).
+   - Frontend unit tests: `npm test` passed 16/16 tests (100%).
+
+---
+
 ## 2026-10-18 — Telegram Softwares Suite Integration: Portable Desktop, Setup Installer, Android APK & Web Launchers
 
 `[x]` **Softwares Suite Discovery & Integration (`tools/softwares`)**:

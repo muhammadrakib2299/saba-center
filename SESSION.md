@@ -23273,6 +23273,31 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Compilation**: `tsc -b && vite build` built cleanly in 14.03s (0 errors).
 * **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
 
+---
+
+## 287 · 2026-10-18 — TG Lab Desktop Workbench: Edge-to-Edge Layout, Margin Elimination & Direct Phone Search
+
+### 1. Context & User Requirements
+* Topbar cleanup on `/tglab`:
+  - Removed subtitle sentence (`"Search inventory accounts, launch interactive mobile & web environments, and grab real-time Telegram OTP codes."`).
+  - Removed decorative `<Icon.Lab>` icon and bulky tools bar, producing an ultra-clean single-row native titlebar.
+* Eliminated margin, padding, and whitespace between topbar, sidebar, and content area:
+  - Enabled `<PageFill flush>` to remove the outer 12-16px app gutter and allow the workbench layout to meet the rail and header seamlessly.
+* Converted the page to a true native Desktop Workbench architecture:
+  - **Top Control Ribbon**: Direct search field with clear and instant search buttons, quick-pick account pills with active indicators, and compact software status indicators.
+  - **Left Workstation Console (380px)**: Active account identity card (flag, mono phone, 1-click copy, availability badge), live high-contrast 777000 OTP Code console (instant copy, live refresh with timer, full message inspector), and 1-click Cloud 2FA Password reveal.
+  - **Right Multi-Client Stage**: Edge-to-edge tabbed viewport featuring Telegram Portable (v7.3.1.0 standalone native executable), Telegram Desktop, Telegram Web (Web A & Web K popup launchers), and authentic Android smartphone simulator.
+* Direct Phone Number Search (+971524696311):
+  - In `app/server/services/inventory.py`: updated `_apply` query filter so phone search extracts digits from query (`+971524696311` -> `971524696311`) and searches `Account.phone.like("%971524696311%")` in addition to raw string, enabling instant direct phone searches with leading `+`, spaces, or dashes.
+  - In `app/web/src/features/tglab/TgLabPage.tsx`: added `handleDirectSearch` workflow: on typing or pasting `+971524696311` or pressing Enter, cleans digits and auto-selects the account immediately (including direct fallback to `api.account` if not on the first page).
+
+### 2. Verification & Test Gates
+* **Backend Normalization Tests**: Verified `AccountFilter(q="+5978942416")` and `AccountFilter(q="+597 894 2416")` match `5978942416` in `data/app.db` with 100% precision.
+* **Backend Lint & Format**: `ruff check` and `ruff format --check` passed cleanly on all 125 files.
+* **Frontend Compilation**: `tsc -b && vite build` built cleanly in 18.39s (0 errors).
+* **Frontend Unit Tests**: `npm test` (`inventorySnapshot.test.mjs`) passed 16/16 tests (100%).
+
+
 
 
 

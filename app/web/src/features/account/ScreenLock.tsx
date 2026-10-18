@@ -214,111 +214,170 @@ export function ScreenLockScreen() {
   const ready = usePassword ? password.length > 0 : pin.length === PIN_LENGTH;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 bg-rail px-6 text-rail-ink">
-      <div className="flex items-center gap-3">
-        <BrandMark size={30} />
-        <p className="font-mono text-2xs uppercase tracking-[0.14em] text-rail-muted">
-          Screen locked
-        </p>
-      </div>
+    <div className="flex h-full flex-col items-center justify-center p-4 sm:p-6 bg-app select-none overflow-y-auto">
+      <div className="w-full max-w-[360px] flex flex-col items-center my-auto">
+        {/* Security Status & Brand Mark */}
+        <div className="flex flex-col items-center text-center mb-5">
+          <BrandMark size={50} className="mb-3" />
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-line shadow-xs">
+            <Icon.Lock size={12} {...ICON} className="text-accent" />
+            <span className="font-mono text-2xs uppercase tracking-wider text-muted font-medium">
+              Workstation Locked
+            </span>
+          </div>
+        </div>
 
-      <div className="text-center">
-        <p className="text-5xl font-semibold leading-none tracking-tight tabular-nums">
-          {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-        </p>
-        <p className="mt-1.5 text-sm text-rail-muted">
-          {now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
-        </p>
-      </div>
-
-      <form
-        className="w-full max-w-[280px]"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) unlock.mutate();
-        }}
-      >
-        {/* Nobody's name. A locked screen that says whose desk it is has told a passer-by
-            something for nothing; the PIN does not need to know who is typing it either. */}
-        {usePassword ? (
-          <input
-            autoFocus
-            type="password"
-            autoComplete="current-password"
-            aria-label="Password"
-            placeholder="Password"
-            value={password}
-            onChange={(event) => {
-              setError(null);
-              setPassword(event.target.value);
-            }}
-            className={cx(
-              inputClass,
-              "h-[40px] border-rail-line bg-rail-raised text-center text-md",
-              "text-rail-ink placeholder:text-rail-muted focus:border-rail-accent focus:shadow-none",
-            )}
-          />
-        ) : (
-          <PinInput
-            autoFocus
-            aria-label="PIN"
-            placeholder="PIN"
-            value={pin}
-            onChange={(next) => {
-              setError(null);
-              setPin(next);
-            }}
-            className={cx(
-              inputClass,
-              "h-[40px] border-rail-line bg-rail-raised text-center font-mono text-xl",
-              "tracking-[0.4em] text-rail-ink placeholder:tracking-normal placeholder:text-rail-muted",
-              "focus:border-rail-accent focus:shadow-none",
-            )}
-          />
-        )}
-
-        {error && (
-          <p
-            role="alert"
-            className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-sm text-bad"
-          >
-            <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-            {error}
+        {/* Clock Display */}
+        <div className="text-center mb-6">
+          <p className="text-5xl sm:text-6xl font-mono font-bold tracking-tight text-ink tabular-nums leading-none">
+            {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </p>
-        )}
+          <p className="mt-2 font-mono text-2xs uppercase tracking-widest text-muted">
+            {now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" })}
+          </p>
+        </div>
 
-        <Button
-          variant="primary"
-          size="lg"
-          className="mt-3 w-full"
-          type="submit"
-          loading={unlock.isPending}
-          disabled={!ready}
-        >
-          Unlock
-        </Button>
-      </form>
+        {/* Unlock Card */}
+        <div className="w-full rounded-2xl border border-line bg-surface p-6 shadow-pop">
+          <form
+            className="w-full flex flex-col items-center"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (ready) unlock.mutate();
+            }}
+          >
+            {usePassword ? (
+              <div className="w-full">
+                <Field label="Account Password">
+                  <input
+                    autoFocus
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="Enter password"
+                    value={password}
+                    onChange={(event) => {
+                      setError(null);
+                      setPassword(event.target.value);
+                    }}
+                    className={cx(
+                      inputClass,
+                      "h-[42px] border-line bg-sunken/40 text-center text-md",
+                      "text-ink placeholder:text-muted focus:border-accent focus:shadow-none w-full",
+                    )}
+                  />
+                </Field>
+              </div>
+            ) : (
+              <div className="w-full flex flex-col items-center gap-3">
+                <div className="relative w-full flex justify-center py-1">
+                  {/* Visual 5-PIN bubbles */}
+                  <div className="flex items-center gap-2.5">
+                    {Array.from({ length: PIN_LENGTH }).map((_, idx) => {
+                      const filled = idx < pin.length;
+                      const active = idx === pin.length;
+                      return (
+                        <div
+                          key={idx}
+                          className={cx(
+                            "h-12 w-10 rounded-xl border flex items-center justify-center transition-all duration-150",
+                            filled
+                              ? "border-accent bg-accent-soft/40 shadow-xs"
+                              : active
+                                ? "border-accent ring-2 ring-accent/30 bg-surface"
+                                : "border-line bg-sunken/40",
+                          )}
+                        >
+                          {filled ? (
+                            <span className="h-3.5 w-3.5 rounded-full bg-accent" />
+                          ) : (
+                            <span className="h-2 w-2 rounded-full bg-line" />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {/* Real transparent input capturing keyboard/numpad */}
+                  <input
+                    autoFocus
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={PIN_LENGTH}
+                    value={pin}
+                    onChange={(event) => {
+                      setError(null);
+                      const next = event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH);
+                      setPin(next);
+                      if (next.length === PIN_LENGTH) {
+                        api.unlockScreen({ pin: next }).then(
+                          (result) => {
+                            setError(null);
+                            setPin("");
+                            queryClient.setQueryData(["session"], result);
+                            queryClient.invalidateQueries();
+                          },
+                          (err) => {
+                            setPin("");
+                            setError(problemOf(err)?.detail ?? "Incorrect PIN.");
+                          },
+                        );
+                      }
+                    }}
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                    aria-label="PIN"
+                  />
+                </div>
+                <p className="text-2xs font-mono text-faint tracking-wider">
+                  Enter 5-digit workstation PIN
+                </p>
+              </div>
+            )}
 
-      <div className="flex flex-col items-center gap-2">
+            {error && (
+              <p
+                role="alert"
+                className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-bad bg-bad-soft px-3 py-1.5 rounded-lg w-full"
+              >
+                <Icon.Alert size={12} {...ICON} className="shrink-0" />
+                {error}
+              </p>
+            )}
+
+            <Button
+              variant="primary"
+              size="lg"
+              className="mt-4 w-full"
+              type="submit"
+              loading={unlock.isPending}
+              disabled={!ready}
+            >
+              Unlock Workspace
+            </Button>
+
+            <button
+              type="button"
+              className="press mt-3 text-xs text-muted hover:text-ink transition-colors"
+              onClick={() => {
+                setError(null);
+                setPin("");
+                setPassword("");
+                setUsePassword((current) => !current);
+              }}
+            >
+              {usePassword ? "Use 5-digit PIN instead" : "Unlock with Password instead"}
+            </button>
+          </form>
+        </div>
+
+        {/* Sign out link */}
         <button
           type="button"
-          className="press text-sm text-rail-muted hover:text-rail-ink"
-          onClick={() => {
-            setError(null);
-            setPin("");
-            setPassword("");
-            setUsePassword((current) => !current);
-          }}
-        >
-          {usePassword ? "Use your PIN instead" : "Forgotten it? Use your password"}
-        </button>
-        <button
-          type="button"
-          className="press text-xs text-rail-muted/70 hover:text-rail-ink disabled:opacity-50"
+          className="press mt-4 text-xs text-muted hover:text-bad transition-colors flex items-center gap-1.5"
           disabled={signOut.isPending}
           onClick={() => signOut.mutate()}
         >
-          {signOut.isPending ? "Signing out…" : "Sign out"}
+          <Icon.LogOut size={12} {...ICON} />
+          <span>{signOut.isPending ? "Signing out…" : "Sign out of workstation"}</span>
         </button>
       </div>
     </div>

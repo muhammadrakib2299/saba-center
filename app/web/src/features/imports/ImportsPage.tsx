@@ -81,8 +81,8 @@ export function ImportsPage() {
         title="Imports"
       />
 
-      <PageFill>
-        <div className="flex h-full min-h-0 flex-col gap-3">
+      <PageFill flush className="scroll-area flex-1 flex flex-col p-2.5 sm:p-3 gap-2.5 sm:gap-3">
+        <div className="flex min-h-0 flex-col gap-2.5 sm:gap-3 flex-1">
           {/* ------------------------------------------------------------ wizard
               Bounded and scrolling inside itself: the review table and the health scan can
               both grow past a laptop screen, and the history below must not be pushed off

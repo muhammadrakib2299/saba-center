@@ -122,7 +122,7 @@ type Step = {
   hint: string;
 };
 
-/** The two-column door. `steps` is drawn only when there is more than one of them. */
+/** Clean, modern desktop security frame */
 function GateFrame({
   session,
   title,
@@ -130,157 +130,100 @@ function GateFrame({
   icon,
   steps,
   current,
-  aside,
   children,
+  maxWidth = "max-w-[460px]",
 }: {
   session: Session;
   title: string;
-  /** One or two sentences under the title. The screen's whole explanation. */
-  lead: ReactNode;
+  lead?: ReactNode;
   icon: ReactNode;
   steps?: Step[];
-  /** The `key` of the step being asked for now. Everything before it reads as done. */
   current?: string;
-  /** What the dark column says this door is for. */
-  aside: ReactNode;
+  aside?: ReactNode;
   children: ReactNode;
+  maxWidth?: string;
 }) {
   const showSteps = (steps?.length ?? 0) > 1;
   return (
-    <div className="h-full overflow-y-auto bg-app">
-      <div className="flex min-h-full items-center justify-center p-3 sm:p-6">
-        {/* A floor under the card, not a fixed height. The code step is one field and a
-            button: at the full width and its own natural height it drew a letterbox, and the
-            widest screen here — the owner's six fields — is taller than the floor anyway, so
-            one number keeps every face the same shape. */}
-        <div className="panel dialog-in w-full max-w-[840px] overflow-hidden p-0">
-          <div className="md:grid md:min-h-[482px] md:grid-cols-[288px_1fr]">
-            {/* The binding. Same paper as the rail, in both themes, so the door is
-                recognisably the front of this app rather than a generic form. The hairline
-                earns its place at night, where the rail and the page are two dark greens a
-                few points apart. */}
-            <aside className="flex flex-col gap-5 border-b border-rail-line bg-rail p-5 sm:p-6 md:border-b-0 md:border-r md:p-7">
-              <div className="flex items-center gap-3">
-                <BrandMark size={36} />
-                <div className="min-w-0">
-                  <p className="truncate text-md font-semibold leading-tight text-rail-ink">
-                    TG Sell Automations
-                  </p>
-                  <p className="truncate font-mono text-2xs uppercase leading-tight tracking-[0.06em] text-rail-muted">
-                    Inventory · prices · sales
-                  </p>
-                </div>
-              </div>
-
-              <p className="hidden text-sm leading-relaxed text-rail-muted md:block">{aside}</p>
-
-              {showSteps && (
-                <div className="hidden md:block">
-                  <StepRail steps={steps!} current={current} />
-                </div>
-              )}
-
-              {/* One line, and only facts: where this is listening and what is looking at
-                  it. The old two-line version spent its first sentence on a promise the
-                  address itself already makes. */}
-              <div className="mt-auto hidden items-center gap-2 border-t border-rail-line pt-4 md:flex">
-                <Icon.Secure size={13} {...ICON} className="shrink-0 text-rail-muted" />
-                {/* No `truncate`: a longer device name should wrap rather than vanish. */}
-                <p className="text-xs leading-snug text-rail-muted">
-                  {[`${session.client_ip || "127.0.0.1"} only`, session.device]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-            </aside>
-
-            <section className="flex flex-col justify-center p-5 sm:p-8">
-              {showSteps && (
-                <div className="mb-5 md:hidden">
-                  <StepDots steps={steps!} current={current} />
-                </div>
-              )}
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
-                  {icon}
-                </span>
-                <h1 className="text-lg font-semibold leading-tight text-ink">{title}</h1>
-              </div>
-              <div className="mt-3 text-base leading-relaxed text-muted">{lead}</div>
-              {children}
-            </section>
+    <div className="h-full overflow-y-auto bg-app select-none flex items-center justify-center p-4 sm:p-6">
+      <div className={cx("w-full flex flex-col items-center my-auto transition-all", maxWidth)}>
+        {/* Brand Header */}
+        <div className="flex flex-col items-center text-center mb-5">
+          <BrandMark size={50} className="mb-3" />
+          <h2 className="text-xl font-bold tracking-tight text-ink">TG Sell Automation</h2>
+          <div className="mt-1.5 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-line shadow-xs">
+            <span className="flex h-2 w-2 rounded-full bg-good animate-pulse" />
+            <span className="font-mono text-2xs uppercase tracking-wider text-muted font-medium">
+              Secure Local Node
+            </span>
           </div>
         </div>
+
+        {/* Security Card */}
+        <div className="w-full rounded-2xl border border-line bg-surface p-6 sm:p-8 shadow-pop">
+          {showSteps && (
+            <div className="mb-5 pb-3.5 border-b border-line">
+              <StepPills steps={steps!} current={current} />
+            </div>
+          )}
+
+          <div className="flex items-center gap-3 mb-2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent shadow-xs">
+              {icon}
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold leading-tight text-ink">{title}</h1>
+              {lead && <p className="text-xs text-muted leading-relaxed mt-0.5">{lead}</p>}
+            </div>
+          </div>
+
+          <div className="mt-4">{children}</div>
+        </div>
+
+        {/* Minimal Clean Footer */}
+        <p className="mt-5 text-center font-mono text-2xs text-faint">
+          TG Sell • Local Automation Engine • {session.client_ip || "127.0.0.1"}
+        </p>
       </div>
     </div>
   );
 }
 
-/** How far along, as a list. The dark column's version. */
-function StepRail({ steps, current }: { steps: Step[]; current?: string }) {
+function StepPills({ steps, current }: { steps: Step[]; current?: string }) {
   const at = Math.max(0, steps.findIndex((step) => step.key === current));
   return (
-    <ol className="space-y-0">
+    <div className="flex items-center gap-1.5">
       {steps.map((step, index) => {
         const done = index < at;
         const now = index === at;
         return (
-          <li key={step.key} className="flex gap-2.5">
-            <div className="flex flex-col items-center">
-              <span
-                className={cx(
-                  "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full font-mono text-2xs font-semibold",
-                  done
-                    ? "bg-rail-accent text-rail"
-                    : now
-                      ? "bg-rail-accent text-rail"
-                      : "border border-rail-line text-rail-muted",
-                )}
-              >
-                {done ? <Icon.Check size={12} {...ICON} strokeWidth={2.5} /> : index + 1}
-              </span>
-              {index < steps.length - 1 && (
-                <span
-                  className={cx("my-1 w-px flex-1", done ? "bg-rail-accent" : "bg-rail-line")}
-                />
+          <div
+            key={step.key}
+            className={cx(
+              "flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all",
+              now
+                ? "bg-accent-soft text-accent font-semibold"
+                : done
+                  ? "bg-good-soft/70 text-good"
+                  : "bg-sunken/40 text-faint",
+            )}
+          >
+            <span
+              className={cx(
+                "flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-2xs font-mono font-semibold",
+                now
+                  ? "bg-accent text-accent-ink"
+                  : done
+                    ? "bg-good text-good-ink"
+                    : "bg-line text-faint",
               )}
-            </div>
-            <div className={cx("min-w-0", index < steps.length - 1 && "pb-3")}>
-              <p
-                className={cx(
-                  "text-sm font-medium leading-[22px]",
-                  now ? "text-rail-ink" : done ? "text-rail-muted" : "text-rail-muted",
-                )}
-              >
-                {step.label}
-              </p>
-              {now && <p className="text-xs leading-snug text-rail-muted">{step.hint}</p>}
-            </div>
-          </li>
+            >
+              {done ? <Icon.Check size={10} {...ICON} strokeWidth={3} /> : index + 1}
+            </span>
+            <span className="truncate">{step.label}</span>
+          </div>
         );
       })}
-    </ol>
-  );
-}
-
-/** The same fact in one line, for a window too narrow for the dark column. */
-function StepDots({ steps, current }: { steps: Step[]; current?: string }) {
-  const at = Math.max(0, steps.findIndex((step) => step.key === current));
-  return (
-    <div className="flex items-center gap-2">
-      {steps.map((step, index) => (
-        <div key={step.key} className="flex flex-1 items-center gap-2">
-          <span
-            className={cx(
-              "h-[3px] flex-1 rounded-full",
-              index <= at ? "bg-accent" : "bg-line",
-            )}
-          />
-        </div>
-      ))}
-      <span className="shrink-0 font-mono text-2xs uppercase tracking-[0.08em] text-muted">
-        {at + 1}/{steps.length} · {steps[at]?.label}
-      </span>
     </div>
   );
 }
@@ -356,15 +299,10 @@ function SignInScreen({
       title="Sign in"
       steps={locked ? [SIGN_IN_STEP, VAULT_STEP] : [SIGN_IN_STEP]}
       current="who"
-      aside={
-        locked
-          ? "Two keys, two jobs. Your password says who you are; the vault key opens the machine's secrets. You are asked for them one at a time."
-          : "Your password says who you are. The vault is already open on this machine, so it is the only thing asked for."
-      }
-      lead="Your username or email, and your password. Every attempt is written down."
+      lead="Enter your account credentials to access the workspace."
     >
       <form
-        className="mt-4 space-y-3"
+        className="mt-4 space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) submit.mutate();
@@ -374,6 +312,7 @@ function SignInScreen({
           <input
             autoFocus
             autoComplete="username"
+            placeholder="Username or email"
             className={cx(inputClass, FIELD)}
             value={identifier}
             onChange={(event) => setIdentifier(event.target.value)}
@@ -383,6 +322,7 @@ function SignInScreen({
           <SecretInput
             capsHint
             autoComplete="current-password"
+            placeholder="Password"
             className={FIELD}
             value={password}
             onChange={setPassword}
@@ -392,7 +332,7 @@ function SignInScreen({
         <Button
           variant="primary"
           size="lg"
-          className="w-full"
+          className="w-full mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
@@ -400,10 +340,6 @@ function SignInScreen({
           {locked ? "Continue" : "Sign in"}
         </Button>
       </form>
-      <p className="mt-4 border-t border-line pt-3 text-xs text-faint">
-        Forgotten it? An owner resets it on Users, or{" "}
-        <code className="font-mono">tgsell users reset-password</code>.
-      </p>
     </GateFrame>
   );
 }
@@ -442,23 +378,17 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       title="Open the vault"
       steps={[SIGN_IN_STEP, VAULT_STEP]}
       current="vault"
-      aside="The vault key is not your password, and it belongs to this machine rather than to you. It is what decrypts the store — session files, proxies, tokens — and one person opening it opens it for the whole app."
-      lead={
-        <>
-          The vault key chosen when this installation was set up. Without it the app can read
-          nothing sensitive.
-        </>
-      }
+      lead="Enter your vault passphrase to unlock encrypted connections and session data."
     >
       {identity && (
         <Settled>
           <span>
-            <span className="font-mono font-semibold">{identity}</span> — password accepted
+            <span className="font-mono font-semibold">{identity}</span> — credentials verified
           </span>
         </Settled>
       )}
       <form
-        className="mt-4 space-y-3"
+        className="mt-4 space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) submit.mutate();
@@ -466,13 +396,14 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       >
         <Field
           label="Vault key"
-          hint="At least 8 characters."
-          error={short ? "At least 8 characters." : null}
+          hint="At least 8 characters"
+          error={short ? "At least 8 characters" : null}
         >
           <SecretInput
             autoFocus
             capsHint
             autoComplete="off"
+            placeholder="Vault key"
             className={FIELD}
             value={passphrase}
             onChange={(next) => {
@@ -485,7 +416,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         <Button
           variant="primary"
           size="lg"
-          className="w-full"
+          className="w-full mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={!ready}
@@ -494,21 +425,12 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         </Button>
         <button
           type="button"
-          className="press w-full text-center text-sm text-muted hover:text-ink"
+          className="press w-full text-center text-xs text-muted hover:text-ink pt-1"
           onClick={() => restart.mutate()}
         >
-          Not you? Start over
+          Switch account
         </button>
       </form>
-      {/* This screen allows five wrong keys and then a hard stop until the app is restarted,
-          and writes every one of them down. Someone *remembering* a key should not be
-          spending that budget, so they are pointed at the reader that costs nothing. */}
-      <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-faint">
-        Trying to remember it? This screen allows five wrong keys and then a restart. Testing a
-        guess costs nothing from the machine itself:{" "}
-        <code className="font-mono">python scripts/check_vault_key.py</code>. There is no way to
-        reset it — that is the point of it.
-      </p>
     </GateFrame>
   );
 }
@@ -549,14 +471,13 @@ function CodeScreen({
     <GateFrame
       session={session}
       icon={<Icon.Secure size={16} {...ICON} />}
-      title="Enter your code"
+      title="Two-factor verification"
       steps={steps}
       current="code"
-      aside="A code from your phone, so a stolen password is not a way in. A recovery code works instead, once each."
-      lead="Open your authenticator app and enter the 6-digit code. Lost your phone? Enter one of your recovery codes instead."
+      lead="Enter the 6-digit security code from your authenticator app or recovery codes."
     >
       <form
-        className="mt-4 space-y-3"
+        className="mt-4 space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (code.trim()) verify.mutate();
@@ -567,8 +488,8 @@ function CodeScreen({
             autoFocus
             inputMode="text"
             autoComplete="one-time-code"
-            placeholder="123456"
-            className={cx(inputClass, "h-[38px] text-center font-mono text-lg tracking-[0.3em]")}
+            placeholder="000000"
+            className={cx(inputClass, "h-[42px] text-center font-mono text-xl tracking-[0.35em]")}
             value={code}
             onChange={(event) => {
               setError(null);
@@ -580,16 +501,16 @@ function CodeScreen({
         <Button
           variant="primary"
           size="lg"
-          className="w-full"
+          className="w-full mt-2"
           type="submit"
           loading={verify.isPending}
           disabled={code.trim().length < 6}
         >
-          Verify
+          Verify & Continue
         </Button>
         <button
           type="button"
-          className="press w-full text-center text-sm text-muted hover:text-ink"
+          className="press w-full text-center text-xs text-muted hover:text-ink pt-1"
           onClick={() => api.logout().finally(() => queryClient.invalidateQueries())}
         >
           Start over
@@ -609,8 +530,6 @@ function UnlockScreen({ session }: { session: Session }) {
     mutationFn: () => api.unlock(passphrase),
     onSuccess: (result) => {
       setError(null);
-      // The key was accepted. If a second factor is now required, stay on this screen — the
-      // session refetch flips it to the code step; otherwise we are in.
       if (!result.twofa_required) queryClient.invalidateQueries();
       else queryClient.setQueryData(["session"], result);
     },
@@ -621,12 +540,11 @@ function UnlockScreen({ session }: { session: Session }) {
     <GateFrame
       session={session}
       icon={<Icon.Lock size={16} {...ICON} />}
-      title="Unlock the vault"
-      aside="Nobody has claimed this installation yet, so the vault key is still the whole sign-in. The screen inside invites you to become its owner."
-      lead="The vault key decrypts the stored secrets. Without it the app can read nothing sensitive. Nobody has an account here yet, so it is also the whole sign-in — for now."
+      title="Unlock workspace"
+      lead="Enter the vault passphrase to unlock encrypted storage and connections."
     >
       <form
-        className="mt-4 space-y-3"
+        className="mt-4 space-y-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           submit.mutate();
@@ -637,6 +555,7 @@ function UnlockScreen({ session }: { session: Session }) {
             autoFocus
             capsHint
             autoComplete="current-password"
+            placeholder="Vault key"
             className={FIELD}
             value={passphrase}
             onChange={setPassphrase}
@@ -646,12 +565,12 @@ function UnlockScreen({ session }: { session: Session }) {
         <Button
           variant="primary"
           size="lg"
-          className="w-full"
+          className="w-full mt-2"
           type="submit"
           loading={submit.isPending}
           disabled={passphrase.trim().length < 8}
         >
-          Unlock
+          Unlock Workspace
         </Button>
       </form>
     </GateFrame>
@@ -768,9 +687,9 @@ function SetupScreen({ session }: { session: Session }) {
   const lead = useMemo(
     () =>
       ({
-        owner: "You become the owner: the one account that may do everything, including add other people later.",
-        vault: "One key encrypts every secret this app stores. It is not your password, and there is no way to recover it.",
-        done: "Nothing has been written yet. Check both, then create them.",
+        owner: "Create the primary administrator account for this workstation.",
+        vault: "Choose a strong vault passphrase to encrypt local credentials and sessions.",
+        done: "Review the initial configuration before creating the workspace.",
       })[step],
     [step],
   );
@@ -780,14 +699,14 @@ function SetupScreen({ session }: { session: Session }) {
       session={session}
       icon={<Icon.Vault size={16} {...ICON} />}
       title={
-        { owner: "Create the owner account", vault: "Choose the vault key", done: "Ready to create" }[
+        { owner: "Create owner account", vault: "Set vault passphrase", done: "Review & create" }[
           step
         ]
       }
       steps={SETUP_STEPS}
       current={step}
-      aside="Nothing has been set up on this machine yet. Two things are made here, once: the person who signs in, and the key that encrypts what the app stores."
       lead={lead}
+      maxWidth={step === "owner" ? "max-w-[540px]" : "max-w-[460px]"}
     >
       {step === "owner" && (
         <form

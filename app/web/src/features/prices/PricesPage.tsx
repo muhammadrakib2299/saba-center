@@ -416,17 +416,19 @@ export function PricesPage() {
           The *Needs a look* strip that stood here for an afternoon (§170) is gone at the
           operator's request: the parser reads the lines it listed, and an alert about a line
           the parser has since learned retires itself on the next pass (§172). */}
-      <PageFill className="flex min-h-0 flex-col gap-3">
+      <PageFill flush className="flex min-h-0 flex-1 flex-col">
         {!connected && !sellers.isLoading && (
-          <Panel
-            title="No Telegram account is connected"
-            icon={<Icon.Alert size={13} {...ICON} />}
-          >
-            <p className="text-sm leading-relaxed text-muted">
-              Prices are read through your own Telegram account — that is how the hourly sync and
-              the refresh button work. Until one is connected they can only be pasted in by hand.
-            </p>
-          </Panel>
+          <div className="border-b border-line bg-surface p-2.5 sm:p-3">
+            <Panel
+              title="No Telegram account is connected"
+              icon={<Icon.Alert size={13} {...ICON} />}
+            >
+              <p className="text-sm leading-relaxed text-muted">
+                Prices are read through your own Telegram account — that is how the hourly sync and
+                the refresh button work. Until one is connected they can only be pasted in by hand.
+              </p>
+            </Panel>
+          </div>
         )}
 
         <Panel
@@ -458,10 +460,10 @@ export function PricesPage() {
              no rows at all — the page's whole answer, gone, on the one screen size the
              operator actually uses. The floor is about seven rows; below that the window
              scrolls, which is the right thing to give up. */
-          className="min-h-[400px] flex-1"
+          className="min-h-[400px] flex-1 rounded-none border-x-0 border-t-0 shadow-none"
           busy={prices.isFetching}
           tourId="prices-matrix"
-          >
+        >
           <DataTable
             id="prices"
             rows={shownRows}
@@ -520,12 +522,14 @@ export function PricesPage() {
 
         {/* Why the numbers above are what they are: what moved, and what one country has
             done. A fixed band, so the matrix keeps every pixel the window can spare. */}
-        <PricePulse
-          countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
-          country={chartIso}
-          onCountry={setChartIso}
-          live={live}
-        />
+        <div className="shrink-0 border-t border-line bg-surface/50 p-2 sm:p-2.5">
+          <PricePulse
+            countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
+            country={chartIso}
+            onCountry={setChartIso}
+            live={live}
+          />
+        </div>
       </PageFill>
 
       {listing && (

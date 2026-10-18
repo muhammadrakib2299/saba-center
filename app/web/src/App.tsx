@@ -772,7 +772,7 @@ function Sidebar({
         // The rail's edge is drawn by `.rail-edge` rather than a border, so the open page's
         // tab can lie over it and read as attached to the page (styles.css).
         className={cx(
-          "rail-edge flex shrink-0 flex-col bg-rail text-rail-ink transition-all duration-200 z-50",
+          "rail-edge flex shrink-0 flex-col bg-rail text-rail-ink transition-all duration-200 z-50 select-none",
           /* On mobile: off-canvas drawer that slides out */
           "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-[240px] max-md:shadow-2xl",
           mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full",
@@ -781,10 +781,10 @@ function Sidebar({
           collapsed ? "md:w-[60px]" : "md:w-[216px]",
         )}
       >
-        {/* The brand block is the same height as a page's topbar, so the two form one band. */}
+        {/* The brand block is the same height as a page's topbar, so the two form one seamless band. */}
         <div
           className={cx(
-            "flex h-[56px] shrink-0 items-center border-b border-rail-line",
+            "flex h-[50px] sm:h-[52px] shrink-0 items-center border-b border-rail-line select-none",
             collapsed
               ? "justify-between md:justify-center px-3.5 md:px-2"
               : "justify-between pl-3.5 pr-2",
@@ -1003,7 +1003,7 @@ function NavRow({
           }
           className={({ isActive }) =>
             cx(
-              "press relative flex h-[34px] items-center gap-2.5 text-base font-medium",
+              "press relative flex h-[34px] items-center gap-2.5 text-base font-medium select-none",
               collapsed ? "justify-start px-2.5 md:justify-center md:px-0" : "px-2.5",
               isActive
                 ? "tab"

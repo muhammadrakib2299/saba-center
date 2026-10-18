@@ -208,155 +208,143 @@ export function DashboardPage() {
         // country worth running — is still on "Where the money is" below.
       />
 
-      <PageFill className="scroll-area">
-        {/* Flow, then scroll — not fit-to-viewport. The dashboard used to be `h-full` with the
-            panels squeezed into whatever the screen had left, so a short laptop screen hid the
-            bottom with no way to reach it. It now grows to its natural height and the page
-            scrolls when that exceeds the viewport. */}
-        <div className="flex min-h-full flex-col gap-3">
+      <PageFill flush className="scroll-area flex-1">
+        <div className="flex min-h-full flex-col">
           {showChecklist && onboarding.data && (
-            <GettingStarted
-              data={onboarding.data}
-              onHide={() => {
-                setChecklistHidden(true);
-                setHidden(true);
-              }}
-            />
+            <div className="border-b border-line bg-surface/30 px-3 sm:px-4 py-2.5">
+              <GettingStarted
+                data={onboarding.data}
+                onHide={() => {
+                  setChecklistHidden(true);
+                  setHidden(true);
+                }}
+              />
+            </div>
           )}
 
           {/* ------------------------------------------------------- tiles */}
-          {dashboard.isLoading || stats.isLoading ? (
-            <SkeletonTiles count={5} />
-          ) : (
-            <Grid cols={5}>
-              <Stat
-                label="Sellable now"
-                value={stats.data?.by_availability.sellable ?? 0}
-                tone="good"
-                icon={<Icon.Inventory size={13} {...ICON} />}
-                breakdown={[
-                  // Deliberately not a subset of the headline: these are the other states
-                  // stock can be in. Labelling them as parts of "sellable" would be a
-                  // breakdown that does not add up, which is worse than none.
-                  { label: "Not yet verified", value: stats.data?.by_availability.unverified ?? 0 },
-                  {
-                    label: "Held back",
-                    value:
-                      (stats.data?.by_availability.held ?? 0) +
-                      (stats.data?.by_availability.locked_2fa ?? 0),
-                    tone: "warn",
-                  },
-                  { label: "Alive in total", value: dashboard.data?.alive ?? 0, tone: "good" },
-                ]}
-                onClick={() => navigate("/inventory?availability=sellable")}
-              />
-              <Stat
-                label="Stock is worth"
-                value={money(overview.data?.expected_total_cents)}
-                tone="accent"
-                icon={<Icon.Money size={13} {...ICON} />}
-                sub="each country routed to whoever pays most"
-                loading={overview.isLoading}
-                onClick={() => navigate("/inventory")}
-              />
-              {/* Received today, not agreed today.
-                  This showed every sale of the last 24 hours added together, which on a tile
-                  reading "Earned" is a claim about money in hand — and at this end of a day
-                  most of those sales are still inside a verification window the buyer can
-                  refuse. The headline is now the confirmed half; the rest is named as what
-                  it is, one line below, rather than folded in silently. */}
-              <Stat
-                label="Received today"
-                value={money(dashboard.data?.verified_today_cents)}
-                tone="good"
-                icon={<Icon.Up size={13} {...ICON} />}
-                delta={weekDelta}
-                breakdown={[
-                  { label: "Sold today", value: dashboard.data?.sold_today ?? 0 },
-                  {
-                    label: "Awaiting confirmation",
-                    value: money(
-                      (dashboard.data?.earned_today_cents ?? 0) -
-                        (dashboard.data?.verified_today_cents ?? 0),
-                    ),
-                    tone:
-                      (dashboard.data?.earned_today_cents ?? 0) >
-                      (dashboard.data?.verified_today_cents ?? 0)
+          <div className="border-b border-line bg-surface/40 px-3 sm:px-4 py-2.5 sm:py-3">
+            {dashboard.isLoading || stats.isLoading ? (
+              <SkeletonTiles count={5} />
+            ) : (
+              <Grid cols={5}>
+                <Stat
+                  label="Sellable now"
+                  value={stats.data?.by_availability.sellable ?? 0}
+                  tone="good"
+                  icon={<Icon.Inventory size={13} {...ICON} />}
+                  breakdown={[
+                    { label: "Not yet verified", value: stats.data?.by_availability.unverified ?? 0 },
+                    {
+                      label: "Held back",
+                      value:
+                        (stats.data?.by_availability.held ?? 0) +
+                        (stats.data?.by_availability.locked_2fa ?? 0),
+                      tone: "warn",
+                    },
+                    { label: "Alive in total", value: dashboard.data?.alive ?? 0, tone: "good" },
+                  ]}
+                  onClick={() => navigate("/inventory?availability=sellable")}
+                />
+                <Stat
+                  label="Stock is worth"
+                  value={money(overview.data?.expected_total_cents)}
+                  tone="accent"
+                  icon={<Icon.Money size={13} {...ICON} />}
+                  sub="each country routed to whoever pays most"
+                  loading={overview.isLoading}
+                  onClick={() => navigate("/inventory")}
+                />
+                <Stat
+                  label="Received today"
+                  value={money(dashboard.data?.verified_today_cents)}
+                  tone="good"
+                  icon={<Icon.Up size={13} {...ICON} />}
+                  delta={weekDelta}
+                  breakdown={[
+                    { label: "Sold today", value: dashboard.data?.sold_today ?? 0 },
+                    {
+                      label: "Awaiting confirmation",
+                      value: money(
+                        (dashboard.data?.earned_today_cents ?? 0) -
+                          (dashboard.data?.verified_today_cents ?? 0),
+                      ),
+                      tone:
+                        (dashboard.data?.earned_today_cents ?? 0) >
+                        (dashboard.data?.verified_today_cents ?? 0)
+                          ? "warn"
+                          : undefined,
+                    },
+                    {
+                      label: "This week, received",
+                      value: `${dashboard.data?.sold_week ?? 0} · ${money(dashboard.data?.verified_week_cents)}`,
+                    },
+                  ]}
+                  chart={<Sparkline values={daily.points.map((point) => point.value)} height={22} />}
+                  onClick={() => navigate("/sales")}
+                />
+                <Stat
+                  label="Price age"
+                  value={
+                    overview.data?.price_age_seconds !== null &&
+                    overview.data?.price_age_seconds !== undefined ? (
+                      <Age seconds={overview.data.price_age_seconds} />
+                    ) : (
+                      "—"
+                    )
+                  }
+                  icon={<Icon.Clock size={13} {...ICON} />}
+                  loading={overview.isLoading}
+                  sub={
+                    unpriced.length
+                      ? `${plural(unpriced.length, "country", "countries")} ${
+                          unpriced.length === 1 ? "holds" : "hold"
+                        } stock with no usable price`
+                      : "every country with stock is priced"
+                  }
+                  onClick={() => navigate("/prices")}
+                />
+                <Stat
+                  label="Needs attention"
+                  value={
+                    (dashboard.data?.needs_attention ?? 0) +
+                    (dashboard.data?.unreviewed_unknowns ?? 0)
+                  }
+                  tone={
+                    (dashboard.data?.needs_attention ?? 0) > 0
+                      ? "bad"
+                      : (dashboard.data?.unreviewed_unknowns ?? 0) > 0
                         ? "warn"
-                        : undefined,
-                  },
-                  {
-                    label: "This week, received",
-                    value: `${dashboard.data?.sold_week ?? 0} · ${money(dashboard.data?.verified_week_cents)}`,
-                  },
-                ]}
-                chart={<Sparkline values={daily.points.map((point) => point.value)} height={22} />}
-                onClick={() => navigate("/sales")}
-              />
-              <Stat
-                label="Price age"
-                value={
-                  overview.data?.price_age_seconds !== null &&
-                  overview.data?.price_age_seconds !== undefined ? (
-                    <Age seconds={overview.data.price_age_seconds} />
-                  ) : (
-                    "—"
-                  )
-                }
-                icon={<Icon.Clock size={13} {...ICON} />}
-                loading={overview.isLoading}
-                sub={
-                  unpriced.length
-                    ? `${plural(unpriced.length, "country", "countries")} ${
-                        unpriced.length === 1 ? "holds" : "hold"
-                      } stock with no usable price`
-                    : "every country with stock is priced"
-                }
-                onClick={() => navigate("/prices")}
-              />
-              <Stat
-                label="Needs attention"
-                value={
-                  (dashboard.data?.needs_attention ?? 0) +
-                  (dashboard.data?.unreviewed_unknowns ?? 0)
-                }
-                tone={
-                  (dashboard.data?.needs_attention ?? 0) > 0
-                    ? "bad"
-                    : (dashboard.data?.unreviewed_unknowns ?? 0) > 0
-                      ? "warn"
-                      : "good"
-                }
-                icon={<Icon.Alert size={13} {...ICON} />}
-                breakdown={[
-                  {
-                    label: "Flagged in a run",
-                    value: dashboard.data?.needs_attention ?? 0,
-                    tone: (dashboard.data?.needs_attention ?? 0) > 0 ? "bad" : undefined,
-                  },
-                  {
-                    label: "Replies unread",
-                    value: dashboard.data?.unreviewed_unknowns ?? 0,
-                    tone: (dashboard.data?.unreviewed_unknowns ?? 0) > 0 ? "warn" : undefined,
-                  },
-                  {
-                    label: "Unconfirmed money",
-                    value: money(dashboard.data?.unverified_money_cents),
-                  },
-                ]}
-                /* The tile counts *offers* — flagged in a run, replies nobody has read — and
-                   sent the operator to an unfiltered list of *accounts*, which cannot filter
-                   by either. The runs board is where a flagged offer and an unread reply
-                   both live, and it is one screen rather than a haystack (§198). */
-                onClick={() => navigate("/runs")}
-              />
-            </Grid>
-          )}
+                        : "good"
+                  }
+                  icon={<Icon.Alert size={13} {...ICON} />}
+                  breakdown={[
+                    {
+                      label: "Flagged in a run",
+                      value: dashboard.data?.needs_attention ?? 0,
+                      tone: (dashboard.data?.needs_attention ?? 0) > 0 ? "bad" : undefined,
+                    },
+                    {
+                      label: "Replies unread",
+                      value: dashboard.data?.unreviewed_unknowns ?? 0,
+                      tone: (dashboard.data?.unreviewed_unknowns ?? 0) > 0 ? "warn" : undefined,
+                    },
+                    {
+                      label: "Unconfirmed money",
+                      value: money(dashboard.data?.unverified_money_cents),
+                    },
+                  ]}
+                  onClick={() => navigate("/runs")}
+                />
+              </Grid>
+            )}
+          </div>
 
           {/* ------------------------------------------------ the two columns */}
-          <div
-            className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr] lg:min-h-[480px]"
-          >
+          <div className="flex-1 p-2.5 sm:p-3 md:p-3.5">
+            <div
+              className="grid min-h-0 grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-[1.45fr_1fr] 2xl:grid-cols-[1.5fr_1fr] lg:min-h-[480px]"
+            >
             {/* left */}
             <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
               <Panel
@@ -590,8 +578,9 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
-      </PageFill>
-    </Page>
+      </div>
+    </PageFill>
+  </Page>
   );
 }
 

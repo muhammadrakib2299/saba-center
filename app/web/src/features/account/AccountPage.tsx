@@ -75,60 +75,62 @@ export function AccountPage() {
   return (
     <Page>
       <PageHeader title="My account" />
-      <PageFill className="scroll-area">
-        <div className="flex min-h-full flex-col gap-3">
-          {!sessionUser ? (
+      <PageFill flush className="scroll-area flex-1 flex flex-col">
+        {!sessionUser ? (
+          <div className="p-3">
             <EmptySeat />
-          ) : (
-            <section className="panel flex flex-col overflow-hidden">
-              {me.isLoading || !me.data ? (
-                <div className="p-4">
-                  {me.error ? (
-                    <Callout tone="bad">
-                      {problemOf(me.error)?.detail ?? "Your account could not be read."}
-                    </Callout>
+          </div>
+        ) : (
+          <section className="flex flex-col flex-1 min-h-0">
+            {me.isLoading || !me.data ? (
+              <div className="p-4">
+                {me.error ? (
+                  <Callout tone="bad">
+                    {problemOf(me.error)?.detail ?? "Your account could not be read."}
+                  </Callout>
+                ) : (
+                  <SkeletonText lines={4} />
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="bg-surface/50 border-b border-border/70">
+                  <IdentityBand user={me.data} device={session?.device ?? ""} />
+                </div>
+                <Tabs
+                  value={tab}
+                  onChange={setTab}
+                  tabs={[
+                    {
+                      value: "profile",
+                      label: "Profile",
+                      icon: <Icon.Account size={12} {...ICON} />,
+                    },
+                    {
+                      value: "security",
+                      label: "Security",
+                      icon: <Icon.Lock size={12} {...ICON} />,
+                    },
+                    {
+                      value: "activity",
+                      label: "Login activity",
+                      icon: <Icon.SignIn size={12} {...ICON} />,
+                    },
+                  ]}
+                />
+                <div className="flex-1 p-3 sm:p-4">
+                  {tab === "profile" ? (
+                    <ProfileTab user={me.data} />
+                  ) : tab === "security" ? (
+                    <SecurityTab user={me.data} />
                   ) : (
-                    <SkeletonText lines={4} />
+                    <ActivityTab />
                   )}
                 </div>
-              ) : (
-                <>
-                  <IdentityBand user={me.data} device={session?.device ?? ""} />
-                  <Tabs
-                    value={tab}
-                    onChange={setTab}
-                    tabs={[
-                      {
-                        value: "profile",
-                        label: "Profile",
-                        icon: <Icon.Account size={12} {...ICON} />,
-                      },
-                      {
-                        value: "security",
-                        label: "Security",
-                        icon: <Icon.Lock size={12} {...ICON} />,
-                      },
-                      {
-                        value: "activity",
-                        label: "Login activity",
-                        icon: <Icon.SignIn size={12} {...ICON} />,
-                      },
-                    ]}
-                  />
-                  <div className="bg-app p-3">
-                    {tab === "profile" ? (
-                      <ProfileTab user={me.data} />
-                    ) : tab === "security" ? (
-                      <SecurityTab user={me.data} />
-                    ) : (
-                      <ActivityTab />
-                    )}
-                  </div>
-                </>
-              )}
-            </section>
-          )}
-        </div>
+              </>
+            )}
+          </section>
+        )}
       </PageFill>
     </Page>
   );

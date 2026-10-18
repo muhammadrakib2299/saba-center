@@ -179,19 +179,19 @@
    on a panel) so the three inks stay three distinct steps. Text is never dimmed with opacity —
    that takes it off this table. */
 
-/* --- light: modern high-clarity studio palette (default, and what "system" resolves to by day) --- */
+/* --- light: modern high-clarity studio palette (solid non-white executive desktop palette) --- */
 :root,
 :root[data-theme="light"] {
-  --c-app: #f1f4f9;
-  --c-surface: #ffffff;
-  --c-raised: #ffffff;
-  --c-sunken: #e8edf4;
-  --c-line: #d8e1ec;
-  --c-line-strong: #bac7d5;
+  --c-app: #e6ebf2;
+  --c-surface: #edf2f8;
+  --c-raised: #f7f9fc;
+  --c-sunken: #d8e2ed;
+  --c-line: #cbd5e2;
+  --c-line-strong: #a8b8cc;
 
   --c-ink: #0a0f1d;
-  --c-muted: #3d4a5d;
-  --c-faint: #627289;
+  --c-muted: #334155;
+  --c-faint: #64748b;
   --c-inverse: #ffffff;
 
   --c-accent: #0284c7;
@@ -212,20 +212,20 @@
   --c-info: #4f46e5;
   --c-info-soft: #eef2ff;
   --c-neutral: #56657a;
-  --c-neutral-soft: #eef2f7;
+  --c-neutral-soft: #e2e8f0;
 
-  /* Sleek modern light rail in light theme */
-  --c-rail: #ffffff;
-  --c-rail-raised: #f0f4f9;
-  --c-rail-line: #dce3ed;
-  --c-rail-ink: #0a0f1d;
-  --c-rail-muted: #56657a;
-  --c-rail-accent: #0284c7;
+  /* Executive solid slate-navy docked rail in light theme */
+  --c-rail: #192231;
+  --c-rail-raised: #232f42;
+  --c-rail-line: #2d3b52;
+  --c-rail-ink: #f8fafc;
+  --c-rail-muted: #94a3b8;
+  --c-rail-accent: #38bdf8;
 
-  --shadow-panel: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-  --shadow-pop: 0 10px 25px -4px rgba(15, 23, 42, 0.10), 0 4px 6px -2px rgba(15, 23, 42, 0.05);
-  --shadow-float: 0 20px 40px -8px rgba(15, 23, 42, 0.16), 0 8px 16px -4px rgba(15, 23, 42, 0.08);
-  --scrim: rgba(15, 23, 42, 0.55);
+  --shadow-panel: 0 1px 3px 0 rgba(15, 23, 42, 0.08), 0 1px 2px -1px rgba(15, 23, 42, 0.05);
+  --shadow-pop: 0 10px 25px -4px rgba(15, 23, 42, 0.12), 0 4px 6px -2px rgba(15, 23, 42, 0.06);
+  --shadow-float: 0 20px 40px -8px rgba(15, 23, 42, 0.18), 0 8px 16px -4px rgba(15, 23, 42, 0.10);
+  --scrim: rgba(15, 23, 42, 0.65);
 
   color-scheme: light;
 }
@@ -596,8 +596,8 @@
      default is a grey slab that belongs to no design. Firefox is told once on :root and
      inherits; WebKit needs the pseudo-elements. */
   *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 7px;
+    height: 7px;
   }
   *::-webkit-scrollbar-track {
     background: transparent;
@@ -605,20 +605,16 @@
   *::-webkit-scrollbar-thumb {
     background: var(--c-line-strong);
     border-radius: 999px;
-    /* The border is the padding: it keeps the thumb clear of the track edge without a
-       second element, and `content-box` is what stops the border painting solid. */
-    border: 3px solid transparent;
+    border: 1px solid transparent;
     background-clip: content-box;
-    /* A 20k-row table would otherwise give a thumb a few pixels tall — technically correct
-       and impossible to grab. */
-    min-height: 42px;
+    min-height: 32px;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: var(--c-faint);
+    background: var(--c-muted);
     background-clip: content-box;
   }
   *::-webkit-scrollbar-thumb:active {
-    background: var(--c-muted);
+    background: var(--c-ink);
     background-clip: content-box;
   }
   *::-webkit-scrollbar-corner {
@@ -1385,3 +1381,169 @@
     opacity: 0.45;
   }
 }
+
+/* ----------------------------------------------------------------- Robot Sentinel Surveillance Animations */
+@keyframes saba-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes saba-beacon {
+  0%, 100% {
+    opacity: 0.8;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
+    filter: drop-shadow(0 0 4px #00e5ff);
+  }
+}
+
+@keyframes saba-signalWave {
+  0% {
+    r: 3px;
+    opacity: 0.9;
+    stroke-width: 1.2px;
+  }
+  100% {
+    r: 8.5px;
+    opacity: 0;
+    stroke-width: 0.4px;
+  }
+}
+
+@keyframes saba-pupilActivityMonitor {
+  0%, 10% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  13%, 26% {
+    transform: translate(-2.3px, -0.4px) scale(0.96);
+  }
+  29%, 40% {
+    transform: translate(-1.8px, 1.8px) scale(1);
+  }
+  43%, 58% {
+    transform: translate(2.3px, -0.3px) scale(0.96);
+  }
+  61%, 73% {
+    transform: translate(0px, 2.2px) scale(1.08);
+  }
+  76%, 86% {
+    transform: translate(1.8px, -1.8px) scale(0.96);
+  }
+  89%, 94% {
+    transform: translate(0px, 0px) scale(1.15);
+  }
+  96% {
+    transform: translate(0px, 0px) scale(1, 0.1);
+  }
+  98%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+
+@keyframes saba-eyesBlink {
+  0%, 93%, 97%, 100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes saba-reticleLeft {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes saba-reticleRight {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes saba-lensGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 1px rgba(0, 229, 255, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 3px rgba(0, 229, 255, 0.75));
+  }
+}
+
+@keyframes saba-scanBeam {
+  0%, 22% {
+    transform: translateY(18px);
+    opacity: 0;
+  }
+  26% {
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.95;
+  }
+  70%, 100% {
+    transform: translateY(46px);
+    opacity: 0;
+  }
+}
+
+@keyframes saba-frameGlow {
+  0%, 100% {
+    stroke-opacity: 0.85;
+  }
+  50% {
+    stroke-opacity: 1;
+    filter: drop-shadow(0 0 3.5px rgba(0, 229, 255, 0.45));
+  }
+}
+
+.anim-body {
+  animation: saba-float 3.5s ease-in-out infinite;
+  transform-origin: 32px 32px;
+}
+.anim-beacon {
+  animation: saba-beacon 2s ease-in-out infinite;
+  transform-origin: 32px 7px;
+}
+.anim-wave {
+  animation: saba-signalWave 2s cubic-bezier(0.1, 0.4, 0.7, 1) infinite;
+  transform-origin: 32px 7px;
+}
+.anim-eyes-blink {
+  animation: saba-eyesBlink 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transform-origin: 32px 32px;
+}
+.anim-pupil {
+  animation: saba-pupilActivityMonitor 6s cubic-bezier(0.3, 0, 0.1, 1) infinite;
+}
+.anim-reticle-left {
+  animation: saba-reticleLeft 12s linear infinite;
+  transform-origin: 26px 32px;
+}
+.anim-reticle-right {
+  animation: saba-reticleRight 12s linear infinite;
+  transform-origin: 38px 32px;
+}
+.anim-socket {
+  animation: saba-lensGlow 3s ease-in-out infinite;
+}
+.anim-beam {
+  animation: saba-scanBeam 4s ease-in-out infinite;
+}
+.anim-frame {
+  animation: saba-frameGlow 4s ease-in-out infinite;
+}
+

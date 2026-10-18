@@ -148,109 +148,119 @@ export function BuyersPage() {
         }
       />
 
-      <PageFill className="scroll-area">
+      <PageFill flush className="scroll-area flex-1 flex flex-col">
         {buyers.isLoading ? (
-          <Grid cols={2}>
-            {[1, 2].map((index) => (
-              <Panel key={index} title="Loading" loading skeleton={<SkeletonText lines={6} />}>
-                <span />
-              </Panel>
-            ))}
-          </Grid>
-        ) : buyers.isError ? (
-          <Panel
-            title="Could not load buyers"
-            error={buyers.error}
-            onRetry={() => buyers.refetch()}
-          >
-            <span />
-          </Panel>
-        ) : rows.length === 0 ? (
-          <EmptyState
-            title={fromAccount ? "No buyer matches" : "No buyers configured"}
-            hint={
-              fromAccount
-                ? "No buyer is reachable through that account. Choose Any account to see them all."
-                : "Add your first buyer bot with the '+ Add Buyer' button above."
-            }
-            icon={<Icon.Buyers size={22} {...ICON} />}
-            action={
-              <Button variant="primary" onClick={() => setAddModalOpen(true)}>
-                <Icon.Plus size={13} {...ICON} />
-                Add Buyer Profile
-              </Button>
-            }
-          />
-        ) : (
-          <div data-tour="buyers-grid" className="flex flex-col gap-3">
-            <Grid cols={4}>
-              <Stat label="Total Buyers" value={all.length} icon={<Icon.Buyers size={14} {...ICON} />} />
-              <Stat
-                label="Reachable Routes"
-                value={`${reachable} of ${all.length}`}
-                icon={<Icon.Link size={14} {...ICON} />}
-                tone={reachable ? "good" : "warn"}
-              />
-              <Stat
-                label="Quoting Active"
-                value={quoting}
-                icon={<Icon.Prices size={14} {...ICON} />}
-                tone={quoting ? "accent" : "neutral"}
-              />
-              <Stat
-                label="Live Selling Allowed"
-                value={live}
-                icon={<Icon.Sell size={14} {...ICON} />}
-                tone={live ? "good" : "neutral"}
-              />
-            </Grid>
-
-            {all.length > 0 && reachable === 0 && (
-              <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
-                No connected account has been scanned yet, so nothing here is proven reachable.
-                Connect a Telegram account, or run a sync on one, and its buyers appear below.
-              </Callout>
-            )}
-
-            {pickedAccount === null && defaultAccount && rows.length < all.length && (
-              <p className="px-1 text-xs text-muted">
-                Showing what{" "}
-                <span className="font-medium text-ink">
-                  {defaultAccount.label || defaultAccount.phone_masked}
-                </span>{" "}
-                can reach — the connected account. {all.length - rows.length} other{" "}
-                {all.length - rows.length === 1 ? "buyer is" : "buyers are"} hidden.{" "}
-                <button
-                  type="button"
-                  className="font-medium text-accent hover:underline"
-                  onClick={() => setPickedAccount("")}
-                >
-                  Show every buyer
-                </button>
-              </p>
-            )}
-
-            {shared > 0 && (
-              <p className="px-1 text-xs text-faint">
-                {shared} {shared === 1 ? "buyer is" : "buyers are"} reachable from more than one
-                account — shown once, with every route listed on the card.
-              </p>
-            )}
-
+          <div className="p-3">
             <Grid cols={2}>
-              {rows.map((buyer) => (
-                <BuyerCard
-                  key={buyer.key}
-                  buyer={buyer}
-                  selectedAccount={fromAccount}
-                  onMarkers={() => setMarkerBuyerKey(buyer.key)}
-                  onDetails={() => setDetailsBuyer(buyer)}
-                  onHealth={() => setHealthBuyer(buyer)}
-                  onEdit={() => setEditBuyer(buyer)}
-                  onDelete={() => setDeleteBuyerCandidate(buyer)}
-                />
+              {[1, 2].map((index) => (
+                <Panel key={index} title="Loading" loading skeleton={<SkeletonText lines={6} />}>
+                  <span />
+                </Panel>
               ))}
             </Grid>
+          </div>
+        ) : buyers.isError ? (
+          <div className="p-3">
+            <Panel
+              title="Could not load buyers"
+              error={buyers.error}
+              onRetry={() => buyers.refetch()}
+            >
+              <span />
+            </Panel>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-3">
+            <EmptyState
+              title={fromAccount ? "No buyer matches" : "No buyers configured"}
+              hint={
+                fromAccount
+                  ? "No buyer is reachable through that account. Choose Any account to see them all."
+                  : "Add your first buyer bot with the '+ Add Buyer' button above."
+              }
+              icon={<Icon.Buyers size={22} {...ICON} />}
+              action={
+                <Button variant="primary" onClick={() => setAddModalOpen(true)}>
+                  <Icon.Plus size={13} {...ICON} />
+                  Add Buyer Profile
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <div data-tour="buyers-grid" className="flex flex-col flex-1 min-h-0">
+            <div className="border-b border-border/70 bg-surface/40 p-2 sm:p-2.5 md:p-3 shrink-0">
+              <Grid cols={4}>
+                <Stat label="Total Buyers" value={all.length} icon={<Icon.Buyers size={14} {...ICON} />} />
+                <Stat
+                  label="Reachable Routes"
+                  value={`${reachable} of ${all.length}`}
+                  icon={<Icon.Link size={14} {...ICON} />}
+                  tone={reachable ? "good" : "warn"}
+                />
+                <Stat
+                  label="Quoting Active"
+                  value={quoting}
+                  icon={<Icon.Prices size={14} {...ICON} />}
+                  tone={quoting ? "accent" : "neutral"}
+                />
+                <Stat
+                  label="Live Selling Allowed"
+                  value={live}
+                  icon={<Icon.Sell size={14} {...ICON} />}
+                  tone={live ? "good" : "neutral"}
+                />
+              </Grid>
+            </div>
+
+            <div className="flex-1 p-2 sm:p-2.5 md:p-3 space-y-2.5 sm:space-y-3">
+              {all.length > 0 && reachable === 0 && (
+                <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
+                  No connected account has been scanned yet, so nothing here is proven reachable.
+                  Connect a Telegram account, or run a sync on one, and its buyers appear below.
+                </Callout>
+              )}
+
+              {pickedAccount === null && defaultAccount && rows.length < all.length && (
+                <p className="px-1 text-xs text-muted">
+                  Showing what{" "}
+                  <span className="font-medium text-ink">
+                    {defaultAccount.label || defaultAccount.phone_masked}
+                  </span>{" "}
+                  can reach — the connected account. {all.length - rows.length} other{" "}
+                  {all.length - rows.length === 1 ? "buyer is" : "buyers are"} hidden.{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-accent hover:underline"
+                    onClick={() => setPickedAccount("")}
+                  >
+                    Show every buyer
+                  </button>
+                </p>
+              )}
+
+              {shared > 0 && (
+                <p className="px-1 text-xs text-faint">
+                  {shared} {shared === 1 ? "buyer is" : "buyers are"} reachable from more than one
+                  account — shown once, with every route listed on the card.
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 3xl:grid-cols-4 gap-2.5 sm:gap-3">
+                {rows.map((buyer) => (
+                  <BuyerCard
+                    key={buyer.key}
+                    buyer={buyer}
+                    selectedAccount={fromAccount}
+                    onMarkers={() => setMarkerBuyerKey(buyer.key)}
+                    onDetails={() => setDetailsBuyer(buyer)}
+                    onHealth={() => setHealthBuyer(buyer)}
+                    onEdit={() => setEditBuyer(buyer)}
+                    onDelete={() => setDeleteBuyerCandidate(buyer)}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </PageFill>

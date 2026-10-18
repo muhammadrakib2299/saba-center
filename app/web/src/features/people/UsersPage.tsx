@@ -75,12 +75,8 @@ export function UsersPage() {
           ) : undefined
         }
       />
-      <PageFill>
-        <Panel fill bodyClassName="p-0">
-          <div className="scroll-area min-h-0 flex-1 p-3">
-            <PeopleTab />
-          </div>
-        </Panel>
+      <PageFill flush className="flex flex-col flex-1 min-h-0">
+        <PeopleTab />
       </PageFill>
       {creating && <CreateUserDialog onClose={() => setCreating(false)} />}
     </Page>
@@ -225,8 +221,8 @@ function PeopleTab() {
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border/70 bg-surface/40 shrink-0 select-none">
         <SearchInput
           className="w-full sm:w-60"
           value={q}
@@ -265,7 +261,7 @@ function PeopleTab() {
           {total} {total === 1 ? "person" : "people"}
         </span>
       </div>
-      <Panel fill bodyClassName="p-0">
+      <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none flex-1 min-h-0">
         <DataTable
           id="users"
           rows={rows}

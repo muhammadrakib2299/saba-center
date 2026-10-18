@@ -733,27 +733,10 @@ export function SalesPage() {
         }
       />
 
-      {/* Natural flow, so the page scrolls (like the dashboard) instead of cramming the stats,
-          the charts and the table into one viewport. `PageFill` already scrolls on overflow; the
-          previous `grid h-full … minmax(0,1fr)` fought it — everything was forced to fit, which
-          left the table a handful of rows tall and nothing ever overflowed to scroll. */}
-      <PageFill>
-        <div className="flex flex-col gap-3">
-          {/* Four tiles, the width of the page, and each one a door (§266).
-              Asked 2026-09-18: "make it more informative and more useful and user friendly".
-              Each figure keeps its one question — how many, how much is in, how much is still
-              coming, how much will not — and draws the answer to the question it raises under
-              it. Pressing a tile opens its slice of the table below (the segments above do the
-              same, and both show the same state); pressing the open one again goes back to all.
-              Every figure is set against the same length of time just before this window.
-
-              Kept from before, on purpose: *Paid under quote* is not a tile (§199 — its honest
-              answer was always $0.00; a short sale still warms its own row and prints its Paid
-              amber), and *Not stated* is not a tile (§218 — the Sales tile says `N name no
-              amount` when there are any, and `?status=unstated` still narrows to them). The
-              average is back only as a line under *Verified*, and over the one population that
-              makes it honest: confirmed sales whose buyer named an amount (§169's objection was
-              an average over two). */}
+      {/* Natural flow, so the page scrolls instead of cramming the stats,
+          the charts and the table into one viewport. */}
+      <PageFill flush className="scroll-area flex-1">
+        <div className="border-b border-border/70 bg-surface/40 p-2 sm:p-2.5 md:p-3 shrink-0">
           <Grid cols={4}>
             <Stat
               label="Sales"
@@ -905,8 +888,10 @@ export function SalesPage() {
               }
             />
           </Grid>
+        </div>
 
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.6fr_1fr]">
+        <div className="flex-1 p-2.5 sm:p-3 md:p-3.5 space-y-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-[1.6fr_1fr] 2xl:grid-cols-[1.8fr_1fr]">
             <Panel
               title="Revenue by day"
               icon={<Icon.Sales size={13} {...ICON} />}

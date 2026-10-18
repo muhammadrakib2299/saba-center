@@ -323,7 +323,7 @@ export function RunsPage() {
   const inFlight = live.reduce((sum, run) => sum + Math.max(run.candidate_count - run.done, 0), 0);
   const booked = live.reduce((sum, run) => sum + run.booked_cents, 0);
 
-  const grid = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
+  const grid = "grid gap-2.5 sm:gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5";
 
   return (
     <Page>
@@ -351,23 +351,22 @@ export function RunsPage() {
         }
       />
 
-      {/* `scroll-area` for the reserved gutter, the way every other page that scrolls
-          internally does it — the padding is already `PageFill`'s. */}
-      <PageFill className="scroll-area">
-        {board.isError ? (
-          <ErrorState error={board.error} onRetry={() => board.refetch()} />
-        ) : board.isLoading ? (
-          <SkeletonTiles count={3} />
-        ) : runs.length === 0 ? (
-          <EmptyState
-            icon={<Icon.Sell size={18} {...ICON} />}
-            title="No selling workflow has run yet"
-            hint="Tick accounts on Inventory, pick a buyer and a connected Telegram account, and start one. Several can run at once — one per connected account — and each gets a card here."
-          />
-        ) : (
-          <div className="space-y-4">
-            {live.length > 0 && (
-              <div className={grid}>
+      <PageFill flush className="scroll-area flex-1">
+        <div className="p-2.5 sm:p-3 md:p-3.5 space-y-3.5 min-h-full">
+          {board.isError ? (
+            <ErrorState error={board.error} onRetry={() => board.refetch()} />
+          ) : board.isLoading ? (
+            <SkeletonTiles count={3} />
+          ) : runs.length === 0 ? (
+            <EmptyState
+              icon={<Icon.Sell size={18} {...ICON} />}
+              title="No selling workflow has run yet"
+              hint="Tick accounts on Inventory, pick a buyer and a connected Telegram account, and start one. Several can run at once — one per connected account — and each gets a card here."
+            />
+          ) : (
+            <div className="space-y-4">
+              {live.length > 0 && (
+                <div className={grid}>
                 {live.map((run) => (
                   <RunTile
                     key={run.id}
@@ -409,7 +408,8 @@ export function RunsPage() {
             )}
           </div>
         )}
-      </PageFill>
+      </div>
+    </PageFill>
 
       {openId !== null && !Number.isNaN(openId) && (
         /* Minimising here just closes it. On this page there is nothing to minimise *to* —

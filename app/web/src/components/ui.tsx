@@ -50,7 +50,7 @@ export { cx };
  *  The window itself never scrolls — that difference is most of what makes this feel like
  *  an application rather than a document. */
 export function Page({ children }: { children: ReactNode }) {
-  return <div className="flex h-full min-h-0 flex-col">{children}</div>;
+  return <div className="flex h-full min-h-0 flex-col select-none">{children}</div>;
 }
 
 /** What the shell wants drawn at the right-hand end of every page header: help, the
@@ -107,30 +107,22 @@ export function PageHeader({
 }) {
   const global = useContext(HeaderToolsContext);
   return (
-    <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
-      <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-2.5 px-3 sm:px-4 py-2">
+    <header className="shrink-0 border-b border-line bg-surface select-none" data-tour={tourId}>
+      <div className="flex min-h-[50px] sm:min-h-[52px] flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {global.mobileNav && (
             <button
               type="button"
               onClick={global.mobileNav.toggle}
-              className="press inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[6px] text-muted hover:bg-sunken hover:text-ink md:hidden"
+              className="press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px] text-muted hover:bg-sunken hover:text-ink md:hidden"
               aria-label="Toggle navigation menu"
             >
               <Icon.Menu size={18} {...ICON} />
             </button>
           )}
-          {/* The title, drawn.
-              It was `sr-only` from 2026-09-02: the rail names the page two hundred pixels to
-              the left, so a heading repeating that word earned nothing. What changed is that
-              the space beside it now carries page state — the live-runs button — and a chip
-              floating alone at the left edge of an unlabelled bar has nothing to be *beside*.
-              The title is what makes the row read as this page's own, so it is back.
-              It stays the document's `h1` either way: a screen reader has no rail to look at. */}
           <h1 className="shrink-0 text-sm sm:text-base font-semibold tracking-[-0.01em] text-ink">
             {title}
           </h1>
-          {/* Only the connected-account page draws anything here now: a breadcrumb. */}
           {subtitle && (
             <div className="min-w-0">
               <p className="truncate text-xs sm:text-base leading-tight text-muted">{subtitle}</p>
@@ -150,7 +142,7 @@ export function PageHeader({
         </div>
       </div>
       {tools && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken px-3 sm:px-4 py-1.5 overflow-x-auto scroll-x">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken/80 px-3 sm:px-4 py-1.5 overflow-x-auto scroll-x">
           {tools}
         </div>
       )}
@@ -161,34 +153,23 @@ export function PageHeader({
 /** A scrolling region. Use when content genuinely grows; prefer `PageFill`. */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cx("scroll-area min-h-0 flex-1 bg-app p-2 sm:p-3 md:p-3.5", className)}>{children}</div>
+    <div className={cx("scroll-area min-h-0 flex-1 bg-app", className)}>{children}</div>
   );
 }
 
-/** A region that fills the window exactly. Whatever is inside scrolls, not the page. */
+/** A region that fills the window exactly. Whatever is inside scrolls, not the page.
+ *  Default flush: true to eliminate dead margin/padding gaps with the sidebar and topbar,
+ *  providing a unified edge-to-edge desktop application surface. */
 export function PageFill({
   children,
   className,
-  flush,
+  flush = true,
 }: {
   children: ReactNode;
   className?: string;
-  /** Drop the gutter and let the content meet the frame.
-   *
-   *  For a page that is **one panel filling the window** — Inventory is the case. The 12px
-   *  gutter is right when a page is a set of cards floating on the background; on a single
-   *  full-height table it is a stripe of empty app colour between the table's own border and
-   *  the rail, the topbar and the status strip, which reads as a misalignment rather than as
-   *  breathing room. A class cannot do this: `cx` is a plain join, so `p-3 p-0` leaves both in
-   *  the list and the winner is whichever Tailwind emitted last. */
+  /** Drop the gutter and let the content meet the frame (defaults to true for desktop app docking). */
   flush?: boolean;
 }) {
-  // Vertical scroll is the default now, not opt-in. A page whose content grows past the
-  // viewport — a tall preview, a long form on a short laptop screen — scrolls rather than
-  // clipping silently, which is exactly the "content I cannot reach" the fixed `overflow-hidden`
-  // caused. The page body never scrolls *horizontally*: anything genuinely too wide (a table, a
-  // matrix) carries its own `scroll-x`. Pages that fill and scroll internally still pass
-  // `scroll-area` to keep their reserved gutter.
   return (
     <div
       className={cx(
@@ -205,9 +186,7 @@ export function PageFill({
 /** The status strip at the bottom of the window. Always visible, never scrolls. */
 export function Footer({ left, right }: { left?: ReactNode; right?: ReactNode }) {
   return (
-    <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-4 text-xs text-muted">
-      {/* The bar is a fixed 26px. Without `nowrap` the left group wrapped to a second line
-          inside it and spilled over the right group — two overlapping strings at 390px. */}
+    <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-3 sm:px-4 text-xs text-muted select-none">
       <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
         {left}
       </div>
@@ -350,11 +329,11 @@ export function Grid({
     1: "grid-cols-1",
     2: "grid-cols-1 md:grid-cols-2",
     3: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
-    4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
-    5: "grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-5",
-    6: "grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
+    4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-4",
+    5: "grid-cols-1 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-5",
+    6: "grid-cols-1 min-[520px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
   } as const;
-  return <div className={cx("grid gap-2 sm:gap-3", map[cols], className)}>{children}</div>;
+  return <div className={cx("grid gap-2 sm:gap-2.5", map[cols], className)}>{children}</div>;
 }
 
 /** Two columns that each fill the height and scroll on their own. */
@@ -1858,15 +1837,283 @@ export function SecretInput({
  * Shared by the rail's head and the gate, which is the whole reason it lives here rather
  * than beside one of them.
  */
-export function BrandMark({ size = 30 }: { size?: number }) {
+export function BrandMark({
+  size = 30,
+  className,
+  interactive = true,
+}: {
+  size?: number;
+  className?: string;
+  interactive?: boolean;
+}) {
+  const id = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const leftPupilRef = useRef<SVGGElement>(null);
+  const rightPupilRef = useRef<SVGGElement>(null);
+  const isHoveredRef = useRef(false);
+
+  useEffect(() => {
+    if (!interactive) return;
+
+    let rafId: number | null = null;
+    let idleTimeout: ReturnType<typeof setTimeout> | null = null;
+    let typingTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const setPupilTransform = (
+      x: number,
+      y: number,
+      scale = 1,
+      transition = "transform 90ms cubic-bezier(0.2, 0.8, 0.4, 1)",
+    ) => {
+      const transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${scale})`;
+      if (leftPupilRef.current) {
+        leftPupilRef.current.style.transition = transition;
+        leftPupilRef.current.style.transform = transform;
+      }
+      if (rightPupilRef.current) {
+        rightPupilRef.current.style.transition = transition;
+        rightPupilRef.current.style.transform = transform;
+      }
+    };
+
+    const clearPupilTransform = () => {
+      if (leftPupilRef.current) {
+        leftPupilRef.current.style.transition = "transform 400ms ease-out";
+        leftPupilRef.current.style.transform = "";
+      }
+      if (rightPupilRef.current) {
+        rightPupilRef.current.style.transition = "transform 400ms ease-out";
+        rightPupilRef.current.style.transform = "";
+      }
+    };
+
+    const resetIdleTimer = () => {
+      if (idleTimeout) clearTimeout(idleTimeout);
+      idleTimeout = setTimeout(() => {
+        if (!isHoveredRef.current) {
+          clearPupilTransform();
+        }
+      }, 3200);
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (isHoveredRef.current) return;
+      if (typingTimeout) return;
+
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const el = containerRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+
+        const dx = e.clientX - centerX;
+        const dy = e.clientY - centerY;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist === 0) return;
+
+        // Map screen distance to max 2.25px pupil offset within the 64x64 SVG space
+        const factor = Math.min(dist / 220, 1);
+        const maxOffset = 2.25;
+        const offset = factor * maxOffset;
+        const angle = Math.atan2(dy, dx);
+
+        const targetX = Math.cos(angle) * offset;
+        const targetY = Math.sin(angle) * offset;
+
+        setPupilTransform(targetX, targetY, 1);
+        resetIdleTimer();
+      });
+    };
+
+    const handleKeyDown = () => {
+      if (isHoveredRef.current) return;
+
+      // When operator types on keyboard, eyes glance down at input activity
+      setPupilTransform(0, 2.1, 1.08, "transform 60ms ease-out");
+      resetIdleTimer();
+
+      if (typingTimeout) clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(() => {
+        typingTimeout = null;
+      }, 650);
+    };
+
+    window.addEventListener("pointermove", handlePointerMove, { passive: true });
+    window.addEventListener("keydown", handleKeyDown, { passive: true });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (idleTimeout) clearTimeout(idleTimeout);
+      if (typingTimeout) clearTimeout(typingTimeout);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [interactive]);
+
+  const handleMouseEnter = () => {
+    isHoveredRef.current = true;
+    if (leftPupilRef.current && rightPupilRef.current) {
+      leftPupilRef.current.style.transition = "transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)";
+      rightPupilRef.current.style.transition = "transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)";
+      leftPupilRef.current.style.transform = "translate(0px, 0px) scale(1.18)";
+      rightPupilRef.current.style.transform = "translate(0px, 0px) scale(1.18)";
+    }
+  };
+
+  const handleMouseLeave = () => {
+    isHoveredRef.current = false;
+    if (leftPupilRef.current && rightPupilRef.current) {
+      leftPupilRef.current.style.transition = "transform 350ms ease-out";
+      rightPupilRef.current.style.transition = "transform 350ms ease-out";
+      leftPupilRef.current.style.transform = "";
+      rightPupilRef.current.style.transform = "";
+    }
+  };
+
+  // Safe DOM IDs without colons for SVG urls
+  const safeId = id.replace(/:/g, "_");
+  const gradId = `saba-g-${safeId}`;
+  const headClipId = `head-clip-${safeId}`;
+  const leftLensId = `left-lens-${safeId}`;
+  const rightLensId = `right-lens-${safeId}`;
+  const beamGradId = `beam-grad-${safeId}`;
+
   return (
-    <img
-      src="/saba_logo.svg"
-      alt="Saba"
-      aria-hidden="true"
-      className="shrink-0 select-none object-contain rounded-[6px] drop-shadow-[0_0_8px_rgba(0,229,255,0.35)]"
+    <div
+      ref={containerRef}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className={cx(
+        "relative shrink-0 select-none flex items-center justify-center transition-transform duration-200 hover:scale-105",
+        className,
+      )}
       style={{ width: size, height: size }}
-    />
+      title="Saba Autonomous Security Sentinel"
+    >
+      <svg
+        viewBox="0 0 64 64"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="w-full h-full object-contain drop-shadow-[0_2px_8px_rgba(2,132,199,0.3)]"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="64" y2="64">
+            <stop offset="0%" stopColor="#00e5ff" />
+            <stop offset="50%" stopColor="#1de9b6" />
+            <stop offset="100%" stopColor="#c860ff" />
+          </linearGradient>
+
+          <clipPath id={headClipId}>
+            <rect x="16" y="18" width="32" height="28" rx="5" />
+          </clipPath>
+
+          <clipPath id={leftLensId}>
+            <circle cx="26" cy="32" r="5" />
+          </clipPath>
+          <clipPath id={rightLensId}>
+            <circle cx="38" cy="32" r="5" />
+          </clipPath>
+
+          <linearGradient id={beamGradId} x1="16" y1="0" x2="48" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#00e5ff" stopOpacity="0" />
+            <stop offset="50%" stopColor="#00e5ff" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#1de9b6" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* Outer Circle Frame with subtle glow */}
+        <circle
+          className="anim-frame"
+          cx="32"
+          cy="32"
+          r="30"
+          fill="#040a14"
+          stroke={`url(#${gradId})`}
+          strokeWidth="2"
+        />
+
+        {/* Robot Group with Floating Animation */}
+        <g className="anim-body">
+          {/* Antenna Pole */}
+          <line x1="32" y1="12" x2="32" y2="8" stroke="#00e5ff" strokeWidth="2" strokeLinecap="round" />
+
+          {/* Radiating antenna radar wave */}
+          <circle className="anim-wave" cx="32" cy="7" r="3" fill="none" stroke="#00e5ff" strokeWidth="1" />
+
+          {/* Antenna Tip with Glowing Beacon Pulse */}
+          <circle className="anim-beacon" cx="32" cy="7" r="3" fill="#00e5ff" />
+
+          {/* Robot Head Shell */}
+          <rect
+            x="16"
+            y="18"
+            width="32"
+            height="28"
+            rx="5"
+            fill="#060e1c"
+            stroke={`url(#${gradId})`}
+            strokeWidth="1.5"
+            opacity="0.95"
+          />
+
+          {/* Laser Scanner Beam Sweeping across visor */}
+          <g clipPath={`url(#${headClipId})`}>
+            <line className="anim-beam" x1="16" y1="0" x2="48" y2="0" stroke={`url(#${beamGradId})`} strokeWidth="1.5" />
+          </g>
+
+          {/* Eyes Monitoring Assembly with Blinking */}
+          <g className="anim-eyes-blink">
+            {/* Left Eye: Sclera + Rotating HUD Reticle */}
+            <circle className="anim-socket" cx="26" cy="32" r="5" fill="#00e5ff" opacity="0.92" />
+            <circle
+              className="anim-reticle-left"
+              cx="26"
+              cy="32"
+              r="6.2"
+              fill="none"
+              stroke="#00e5ff"
+              strokeWidth="0.5"
+              strokeDasharray="2 1.5"
+              opacity="0.45"
+            />
+
+            {/* Right Eye: Sclera + Rotating HUD Reticle */}
+            <circle className="anim-socket" cx="38" cy="32" r="5" fill="#1de9b6" opacity="0.92" />
+            <circle
+              className="anim-reticle-right"
+              cx="38"
+              cy="32"
+              r="6.2"
+              fill="none"
+              stroke="#1de9b6"
+              strokeWidth="0.5"
+              strokeDasharray="2 1.5"
+              opacity="0.45"
+            />
+
+            {/* Left Pupil (Active Monitoring Tracking clipped to lens) */}
+            <g clipPath={`url(#${leftLensId})`}>
+              <g ref={leftPupilRef} className="anim-pupil" style={{ transformOrigin: "26px 32px" }}>
+                <circle cx="26" cy="32" r="2.1" fill="#040a14" />
+                <circle cx="25.2" cy="31.2" r="0.75" fill="#ffffff" opacity="0.9" />
+              </g>
+            </g>
+
+            {/* Right Pupil (Active Monitoring Tracking clipped to lens) */}
+            <g clipPath={`url(#${rightLensId})`}>
+              <g ref={rightPupilRef} className="anim-pupil" style={{ transformOrigin: "38px 32px" }}>
+                <circle cx="38" cy="32" r="2.1" fill="#040a14" />
+                <circle cx="37.2" cy="31.2" r="0.75" fill="#ffffff" opacity="0.9" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
   );
 }
 

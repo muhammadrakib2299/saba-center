@@ -624,9 +624,27 @@ def browser_target(host: str) -> str:
     return "127.0.0.1" if host in {"", "0.0.0.0", "::"} else host
 
 
-def _find_chromium() -> str | None:
-    """Find an installed Chromium-based browser to run the app in desktop application mode."""
-    # (1) Windows registry: authoritative and independent of PATH
+def _find_chromium_candidates() -> list[str]:
+    """Find all potential Chromium-based binaries in order of preference."""
+    candidates: list[str] = []
+
+    # (0) Explicit environment override: TGSELL_CHROMIUM_PATH
+    custom_path = os.environ.get("TGSELL_CHROMIUM_PATH")
+    if custom_path and Path(custom_path).is_file():
+        candidates.append(str(custom_path))
+
+    # (1) Common portable / disk root locations (requires complete distribution with chrome.dll)
+    portable_candidates = [
+        Path(r"D:\chromium.exe"),
+        Path(r"D:\chromium\chrome.exe"),
+        Path(r"C:\chromium.exe"),
+        Path(r"C:\chromium\chrome.exe"),
+    ]
+    for p in portable_candidates:
+        if p.is_file() and (p.parent / "chrome.dll").is_file():
+            candidates.append(str(p))
+
+    # (2) Windows registry: authoritative installed applications
     if sys.platform == "win32":
         try:
             import winreg
@@ -642,13 +660,13 @@ def _find_chromium() -> str | None:
                         with winreg.OpenKey(root, subkey) as key:
                             val, _ = winreg.QueryValueEx(key, "")
                             if val and Path(val).is_file():
-                                return str(val)
+                                candidates.append(str(val))
                     except OSError:
                         pass
         except ImportError:
             pass
 
-        # (2) Standard Windows install locations
+        # (3) Standard Windows install locations
         win_candidates = [
             # Google Chrome
             Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
@@ -696,7 +714,7 @@ def _find_chromium() -> str | None:
         ]
         for candidate in win_candidates:
             if candidate.is_file():
-                return str(candidate)
+                candidates.append(str(candidate))
 
     elif sys.platform == "darwin":
         mac_candidates = [
@@ -707,9 +725,9 @@ def _find_chromium() -> str | None:
         ]
         for candidate in mac_candidates:
             if candidate.is_file():
-                return str(candidate)
+                candidates.append(str(candidate))
 
-    # (3) PATH search (Linux or custom Windows/macOS)
+    # (4) PATH search (Linux or custom Windows/macOS)
     for exe in (
         "chrome",
         "google-chrome",
@@ -721,31 +739,49 @@ def _find_chromium() -> str | None:
     ):
         found = shutil.which(exe)
         if found:
-            return found
+            candidates.append(found)
 
-    return None
+    # Deduplicate while preserving priority order
+    seen: set[str] = set()
+    unique_candidates: list[str] = []
+    for c in candidates:
+        norm = os.path.normcase(os.path.abspath(c)) if os.path.isabs(c) else c
+        if norm not in seen:
+            seen.add(norm)
+            unique_candidates.append(c)
+
+    return unique_candidates
+
+
+def _find_chromium() -> str | None:
+    """Find an installed Chromium-based browser to run the app in desktop application mode."""
+    candidates = _find_chromium_candidates()
+    return candidates[0] if candidates else None
 
 
 def _open_desktop_app(url: str) -> bool:
-    """Launch the app inside a dedicated Chromium desktop app window (--app=URL)."""
-    binary = _find_chromium()
-    if not binary:
-        return False
-    try:
-        creationflags = 0
-        if sys.platform == "win32":
-            creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
-                subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+    """Launch the app inside a dedicated Chromium desktop app window (--app=URL).
+
+    Tries all detected candidates in order. If a candidate fails to launch (e.g. missing
+    companion DLLs / WinError 14001), gracefully attempts the next available browser.
+    """
+    for binary in _find_chromium_candidates():
+        try:
+            creationflags = 0
+            if sys.platform == "win32":
+                creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+                    subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+                )
+            subprocess.Popen(
+                [binary, f"--app={url}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creationflags,
             )
-        subprocess.Popen(
-            [binary, f"--app={url}"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=creationflags,
-        )
-        return True
-    except Exception:
-        return False
+            return True
+        except Exception:
+            continue
+    return False
 
 
 def _open_when_listening(

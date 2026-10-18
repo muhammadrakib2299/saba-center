@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     """Open the app in Chromium desktop application mode (frameless standalone window).
     Defaults to True, opening alongside the browser tab or on its own if open_browser is disabled."""
 
+    chromium_path: Path | None = None
+    """Optional explicit path to a Chromium binary (e.g. Chrome, Edge, Brave, or custom chromium.exe).
+    If set, overrides automatic detection."""
+
     worker_enabled: bool = True
     """Run the durable worker inside this process. Only the suite turns it off.
 

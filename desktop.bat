@@ -17,7 +17,14 @@ if errorlevel 1 (
 REM Server is already up - locate Chromium and launch in app mode
 set "CHROMIUM="
 
-REM (1) Check Chrome
+REM (0) Check explicit environment override
+if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
+
+REM (1) Check portable / local Chromium distributions (requires chrome.dll)
+if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
+if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
+
+REM (2) Check Chrome
 for %%C in (
     "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
     "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"

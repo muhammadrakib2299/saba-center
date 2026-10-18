@@ -1003,6 +1003,16 @@ export const api = {
     request<{ ok: boolean; killed_count: number; message: string }>("/tglab/kill-telegram", {
       method: "POST",
     }),
+
+  // --- Desktop Application Window Controls (Frameless Chromium Mode) -----------
+  systemWindowMinimize: () =>
+    request<{ ok: boolean; action?: string }>("/system/window/minimize", { method: "POST" }),
+  systemWindowMaximize: () =>
+    request<{ ok: boolean; action?: string }>("/system/window/maximize", { method: "POST" }),
+  systemWindowStripFrame: () =>
+    request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
+  systemWindowClose: () =>
+    request<{ ok: boolean; action?: string }>("/system/window/close", { method: "POST" }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---

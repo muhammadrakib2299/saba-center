@@ -793,6 +793,18 @@ def _open_desktop_app(url: str) -> bool:
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
             )
+
+            # Strip native OS title bar and browser window controls so they don't show
+            def _strip_frame_bg() -> None:
+                for _ in range(10):
+                    time.sleep(0.5)
+                    from .services import window
+
+                    res = window.strip_window_frame()
+                    if res.get("ok"):
+                        break
+
+            threading.Thread(target=_strip_frame_bg, name="tgsell-strip-frame", daemon=True).start()
             return True
         except Exception:
             continue

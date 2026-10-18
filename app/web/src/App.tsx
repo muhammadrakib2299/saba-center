@@ -33,7 +33,7 @@ import * as Icon from "./components/icons";
 import { ICON } from "./components/icons";
 import { NotificationBell } from "./components/notifications";
 import { ThemeProvider, useTheme } from "./components/theme";
-import { ToastProvider } from "./components/toast";
+import { ToastProvider, useToast } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
 import {
   Banner,
@@ -297,6 +297,11 @@ function Shell() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, []);
 
+  // Strip native OS window frame if running in Chromium desktop app mode
+  useEffect(() => {
+    api.systemWindowStripFrame().catch(() => {});
+  }, []);
+
   // Ctrl+B, the shortcut every editor uses for exactly this.
   useHotkey("ctrl+b", (event) => {
     event.preventDefault();
@@ -495,7 +500,7 @@ function Shell() {
           <SafeModeIndicator />
           <HelpMenu />
           <NotificationBell />
-          <ExitProjectButton />
+          <DesktopWindowControls />
           {/* The theme and the lock used to sit here as well as nowhere else. They are
               machine-level controls, not page tools, so they now live once — at the foot of
               the rail, beside the frame they belong to. */}
@@ -712,22 +717,102 @@ function SafeModeIndicator() {
 }
 
 /**
- * Top-right close cross icon button to exit or close the application with a confirmation modal.
+ * Desktop Window Controls for Chromium / Desktop application mode.
+ *
+ * Integrated directly into the project UI (top-right corner):
+ * - Minimize (─): Minimizes the Chromium desktop application window to the taskbar.
+ * - Resize / Maximize (□ / ❐): Toggles between maximized/fullscreen and restored window.
+ * - Close (✕): Prompts with a confirmation modal before closing the window or application.
  */
-function ExitProjectButton() {
+function DesktopWindowControls() {
   const [confirmExit, setConfirmExit] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+  const toast = useToast();
+
+  // Track fullscreen changes (e.g. F11 or programmatic)
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+  }, []);
+
+  // Minimize Window Handler
+  const handleMinimize = useCallback(() => {
+    api.systemWindowMinimize().catch(() => {});
+    window.blur();
+    toast.info("Window Minimized", "Restorable from your Windows taskbar.");
+  }, [toast]);
+
+  // Maximize / Restore / Fullscreen Toggle Handler
+  const handleToggleResize = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {
+        api.systemWindowMaximize().catch(() => {});
+      });
+    } else {
+      document.exitFullscreen().catch(() => {
+        api.systemWindowMaximize().catch(() => {});
+      });
+    }
+  }, []);
+
+  // Close Window Handler
+  const handleConfirmClose = useCallback(() => {
+    setConfirmExit(false);
+    // 1. Post native close to OS window
+    api.systemWindowClose().catch(() => {});
+    // 2. Browser standard window.close()
+    window.close();
+    setTimeout(() => {
+      window.location.href = "about:blank";
+    }, 300);
+  }, []);
 
   return (
     <>
-      <Tooltip tip="Close TG Sell application">
-        <IconButton
-          label="Close TG Sell"
-          onClick={() => setConfirmExit(true)}
-          className="text-muted hover:text-bad hover:bg-bad-soft"
-        >
-          <Icon.X size={15} {...ICON} />
-        </IconButton>
-      </Tooltip>
+      <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-line/60">
+        {/* 1. Minimize Button */}
+        <Tooltip tip="Minimize window (─)">
+          <button
+            type="button"
+            onClick={handleMinimize}
+            className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink transition-colors"
+            aria-label="Minimize application"
+          >
+            <Icon.Minus size={13} {...ICON} />
+          </button>
+        </Tooltip>
+
+        {/* 2. Resize / Maximize Button */}
+        <Tooltip tip={isFullscreen ? "Restore window (❐)" : "Maximize window (□)"}>
+          <button
+            type="button"
+            onClick={handleToggleResize}
+            className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink transition-colors"
+            aria-label="Maximize or restore application"
+          >
+            {isFullscreen ? (
+              <Icon.Minimize2 size={13} {...ICON} />
+            ) : (
+              <Icon.Maximize2 size={13} {...ICON} />
+            )}
+          </button>
+        </Tooltip>
+
+        {/* 3. Close Button */}
+        <Tooltip tip="Close TG Sell application (✕)">
+          <button
+            type="button"
+            onClick={() => setConfirmExit(true)}
+            className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-bad-soft hover:text-bad transition-colors"
+            aria-label="Close application"
+          >
+            <Icon.Close size={14} {...ICON} />
+          </button>
+        </Tooltip>
+      </div>
 
       {confirmExit && (
         <ConfirmDialog
@@ -744,13 +829,7 @@ function ExitProjectButton() {
           }
           confirmLabel="Close window"
           cancelLabel="Stay in app"
-          onConfirm={() => {
-            setConfirmExit(false);
-            window.close();
-            setTimeout(() => {
-              window.location.href = "about:blank";
-            }, 300);
-          }}
+          onConfirm={handleConfirmClose}
           onCancel={() => setConfirmExit(false)}
         />
       )}

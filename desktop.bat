@@ -52,6 +52,7 @@ for %%B in (
 
 if defined CHROMIUM (
     start "" "%CHROMIUM%" --app="http://127.0.0.1:8765"
+    start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:8765/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
     exit /b 0
 )
 

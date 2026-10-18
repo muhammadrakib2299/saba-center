@@ -29,7 +29,6 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
   // Selected permission set: default to ALL permissions so user has full capabilities
   const [selected, setSelected] = useState<Set<string>>(() => new Set(DEFAULT_SELECTED_PERMISSIONS));
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
-  const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -117,14 +116,12 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
       showToast("Device permissions saved successfully!");
       setTimeout(() => {
         onComplete();
-      }, 500);
+      }, 400);
     },
     onError: (err) => {
       showToast(`Error saving permissions: ${err instanceof Error ? err.message : String(err)}`);
     },
   });
-
-  const deviceInfo = permissionsQuery.data?.device_info;
 
   // Window control helpers
   const handleMinimize = () => {
@@ -141,56 +138,40 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
 
   // Filtered capability groups
   const filteredGroups = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return CAPABILITY_GROUPS.map((group) => {
-      if (categoryFilter && group.name !== categoryFilter) return null;
-      const matchingItems = group.items.filter((item) => {
-        if (!q) return true;
-        return (
-          item.name.toLowerCase().includes(q) ||
-          item.desc.toLowerCase().includes(q) ||
-          item.category.toLowerCase().includes(q)
-        );
-      });
-      if (matchingItems.length === 0) return null;
-      return {
-        ...group,
-        items: matchingItems,
-      };
-    }).filter(Boolean) as typeof CAPABILITY_GROUPS;
-  }, [search, categoryFilter]);
+    return CAPABILITY_GROUPS.filter((group) => {
+      if (!categoryFilter) return true;
+      return group.name === categoryFilter;
+    });
+  }, [categoryFilter]);
 
   return (
-    <div className="min-h-screen bg-app text-ink flex flex-col font-sans select-none">
-      {/* Top Bar Header */}
-      <header className="h-[64px] bg-gradient-to-r from-[#111f36] to-[#1a3354] text-white flex items-center justify-between px-5 sm:px-8 border-b border-[#244169] shadow-sm select-none">
-        <div className="flex items-center gap-3">
-          <BrandMark size={36} />
-          <div>
-            <div className="font-bold text-base tracking-tight leading-tight flex items-center gap-2">
-              Saba Desktop Setup
-              <span className="text-[10px] font-semibold uppercase tracking-wider bg-accent-blue/20 text-accent-blue border border-accent-blue/40 px-2 py-0.5 rounded-full">
-                First-Run
-              </span>
+    <div className="min-h-screen bg-app text-ink flex flex-col font-sans select-none p-4 sm:p-6 lg:p-8">
+      <div className="w-[min(1080px,100%)] mx-auto flex flex-col gap-5 flex-1">
+        {/* Clean, Simple Top Header Area (No clunky top bar) */}
+        <div className="flex items-center justify-between pb-1">
+          <div className="flex items-center gap-3">
+            <BrandMark size={32} />
+            <div>
+              <div className="font-bold text-base tracking-tight text-ink flex items-center gap-2">
+                First-Run Permission Setup
+                <span className="text-[10px] font-semibold uppercase tracking-wider bg-accent-blue/15 text-accent-blue border border-accent-blue/30 px-2 py-0.5 rounded-full">
+                  Device Access
+                </span>
+              </div>
+              <div className="text-xs text-muted">
+                Configure application capabilities and system access on this machine
+              </div>
             </div>
-            <div className="text-xs text-white/70 font-normal">Secure first-run capability configuration</div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex items-center gap-2 text-xs text-white/80 bg-white/10 px-3 py-1.5 rounded-full border border-white/15">
-            <span>Setup wizard</span>
-            <b className="text-white font-mono">01 / 03</b>
           </div>
 
-          {/* Desktop Window Controls */}
-          <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-lg p-0.5">
+          {/* Clean Desktop Window Controls */}
+          <div className="flex items-center gap-1 bg-surface border border-line rounded-lg p-0.5 shadow-2xs">
             <button
               type="button"
               title="Minimize window"
               aria-label="Minimize"
               onClick={handleMinimize}
-              className="w-7 h-7 flex items-center justify-center rounded hover:bg-white/15 text-white/80 hover:text-white transition-colors"
+              className="w-7 h-7 flex items-center justify-center rounded hover:bg-sunken text-muted hover:text-ink transition-colors"
             >
               <Icon.Minus size={13} {...ICON} />
             </button>
@@ -199,7 +180,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
               title="Maximize or restore"
               aria-label="Maximize"
               onClick={handleMaximize}
-              className="w-7 h-7 flex items-center justify-center rounded hover:bg-white/15 text-white/80 hover:text-white transition-colors"
+              className="w-7 h-7 flex items-center justify-center rounded hover:bg-sunken text-muted hover:text-ink transition-colors"
             >
               <Icon.Maximize size={12} {...ICON} />
             </button>
@@ -208,157 +189,23 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
               title="Close window"
               aria-label="Close"
               onClick={handleClose}
-              className="w-7 h-7 flex items-center justify-center rounded hover:bg-bad/80 text-white/80 hover:text-white transition-colors"
+              className="w-7 h-7 flex items-center justify-center rounded hover:bg-bad/80 hover:text-white text-muted transition-colors"
             >
               <Icon.X size={13} {...ICON} />
             </button>
           </div>
         </div>
-      </header>
 
-      {/* Main 2-Column Layout */}
-      <div className="w-[min(1240px,calc(100%-32px))] mx-auto my-6 grid grid-cols-1 md:grid-cols-[270px_minmax(0,1fr)] gap-6 flex-1 items-start">
-        {/* Left Setup Rail */}
-        <aside className="bg-surface border border-line rounded-2xl p-5 shadow-sm flex flex-col gap-5 sticky top-6">
-          <div>
-            <h3 className="font-semibold text-sm text-ink mb-1">Before you sign in</h3>
-            <p className="text-xs text-muted leading-relaxed">
-              Configure and approve the system access permissions this desktop app can request on this machine.
-            </p>
-          </div>
-
-          {/* Stepper */}
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => setCurrentStep(1)}
-              className={cx(
-                "flex items-start gap-3 p-3 rounded-xl text-left transition-all w-full",
-                currentStep === 1
-                  ? "bg-accent-blue/10 border border-accent-blue/30 text-accent-blue font-semibold shadow-xs"
-                  : "text-muted hover:bg-sunken hover:text-ink border border-transparent"
-              )}
-            >
-              <span
-                className={cx(
-                  "w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 font-bold",
-                  currentStep === 1
-                    ? "bg-accent-blue text-white shadow-sm"
-                    : "border border-line bg-surface text-muted"
-                )}
-              >
-                1
-              </span>
-              <div className="text-xs">
-                <div className="font-semibold text-ink">Permissions</div>
-                <div className="text-[11px] text-muted font-normal">Choose device capabilities</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCurrentStep(2)}
-              className={cx(
-                "flex items-start gap-3 p-3 rounded-xl text-left transition-all w-full",
-                currentStep === 2
-                  ? "bg-accent-blue/10 border border-accent-blue/30 text-accent-blue font-semibold shadow-xs"
-                  : "text-muted hover:bg-sunken hover:text-ink border border-transparent"
-              )}
-            >
-              <span
-                className={cx(
-                  "w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 font-bold",
-                  currentStep === 2
-                    ? "bg-accent-blue text-white shadow-sm"
-                    : "border border-line bg-surface text-muted"
-                )}
-              >
-                2
-              </span>
-              <div className="text-xs">
-                <div className="font-semibold text-ink">Review & confirm</div>
-                <div className="text-[11px] text-muted font-normal">Check sensitive access</div>
-              </div>
-            </button>
-
-            <div className="flex items-start gap-3 p-3 rounded-xl text-left w-full opacity-60 cursor-not-allowed">
-              <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 font-bold border border-line bg-surface text-muted">
-                3
-              </span>
-              <div className="text-xs">
-                <div className="font-medium text-ink">Login & Dashboard</div>
-                <div className="text-[11px] text-muted">Continue to your account</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Real Device Info Widget */}
-          <div className="bg-sunken/70 border border-line rounded-xl p-3.5 flex flex-col gap-2 text-xs">
-            <div className="flex items-center justify-between border-b border-line/60 pb-2">
-              <span className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Devices size={13} {...ICON} className="text-accent-blue" />
-                Detected Device
-              </span>
-              <span
-                className={cx(
-                  "text-[10px] px-2 py-0.5 rounded-full font-medium",
-                  deviceInfo?.is_admin
-                    ? "bg-emerald-500/15 text-emerald-600 border border-emerald-500/30"
-                    : "bg-blue-500/10 text-accent-blue border border-blue-500/20"
-                )}
-              >
-                {deviceInfo?.is_admin ? "Administrator" : "Standard"}
-              </span>
-            </div>
-
-            <div className="space-y-1.5 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-muted">OS / Host</span>
-                <span className="font-mono text-ink font-medium text-right truncate max-w-[140px]">
-                  {deviceInfo?.os} ({deviceInfo?.architecture})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Machine</span>
-                <span className="font-mono text-ink font-medium text-right truncate max-w-[140px]">
-                  {deviceInfo?.machine}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted">User Account</span>
-                <span className="font-mono text-ink font-medium">{deviceInfo?.username}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Display</span>
-                <span className="font-mono text-ink font-medium">{deviceInfo?.screen_resolution}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Privacy Note */}
-          <div className="bg-sunken/40 border border-line rounded-xl p-3.5 text-[11px] text-muted leading-relaxed mt-auto">
-            <div className="font-semibold text-ink flex items-center gap-1 mb-1">
-              <Icon.Lock size={12} {...ICON} className="text-accent-blue" />
-              Privacy & Security First
-            </div>
-            Grant the access needed for high-speed automations. You can review choices on your Account page at any time.
-            Windows OS security safeguards remain active.
-          </div>
-        </aside>
-
-        {/* Right Content Pane */}
+        {/* Main Content Card (Clean & Professional) */}
         <main className="bg-surface border border-line rounded-2xl p-6 sm:p-8 shadow-sm flex flex-col gap-6">
           <div>
-            <div className="text-[11px] font-bold text-accent-blue tracking-wider uppercase mb-1">
-              First-run permission setup
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink mb-2">
+            <h1 className="text-2xl font-bold tracking-tight text-ink mb-1.5">
               Choose your permissions
             </h1>
             <p className="text-xs sm:text-sm text-muted max-w-2xl leading-relaxed">
-              Before the login screen appears, configure which capabilities Saba Desktop may use. You can toggle
-              individual permissions or select <strong className="text-ink">“Allow all access”</strong> to empower all
-              desktop automations seamlessly.
+              Before the login screen appears, review which capabilities Saba Desktop may use. You can enable
+              permissions individually or choose <strong className="text-ink">“Allow all access”</strong> to select
+              every capability for review.
             </p>
           </div>
 
@@ -370,7 +217,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
           </Callout>
 
           {/* Bulk "Allow all access" Card */}
-          <section className="bg-gradient-to-r from-accent-blue/10 via-surface to-accent-blue/5 border border-accent-blue/30 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+          <section className="bg-gradient-to-r from-accent-blue/10 via-surface to-accent-blue/5 border border-accent-blue/30 rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <h3 className="font-bold text-sm text-ink">Allow all access</h3>
@@ -411,47 +258,42 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
             </div>
           </section>
 
-          {/* Toolbar: Search, Category Filter, and Expand/Collapse */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[200px]">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted">
-                <Icon.Search size={14} {...ICON} />
-              </span>
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search capabilities (e.g. Administrator, Screen, Process)..."
-                className="w-full bg-surface border border-line rounded-xl pl-9 pr-8 py-2 text-xs text-ink placeholder:text-muted focus:outline-none focus:border-accent-blue transition-colors"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink text-xs"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="bg-surface border border-line rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent-blue"
-            >
-              <option value="">All Categories ({CAPABILITY_GROUPS.length})</option>
+          {/* Clean Category Navigation Bar (No Search Bar) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter("")}
+                className={cx(
+                  "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                  !categoryFilter
+                    ? "bg-accent-blue text-white shadow-2xs"
+                    : "bg-sunken text-muted hover:text-ink hover:bg-line/50"
+                )}
+              >
+                All categories ({CAPABILITY_GROUPS.length})
+              </button>
               {CAPABILITY_GROUPS.map((g) => (
-                <option key={g.name} value={g.name}>
-                  {g.name} ({g.items.length})
-                </option>
+                <button
+                  key={g.name}
+                  type="button"
+                  onClick={() => setCategoryFilter(categoryFilter === g.name ? "" : g.name)}
+                  className={cx(
+                    "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                    categoryFilter === g.name
+                      ? "bg-accent-blue text-white shadow-2xs"
+                      : "bg-sunken text-muted hover:text-ink hover:bg-line/50"
+                  )}
+                >
+                  {g.name}
+                </button>
               ))}
-            </select>
+            </div>
 
             <button
               type="button"
               onClick={toggleExpandAll}
-              className="px-3 py-2 text-xs font-medium text-muted hover:text-ink bg-sunken hover:bg-line/70 border border-line rounded-xl transition-colors"
+              className="px-3 py-1.5 text-xs font-medium text-muted hover:text-ink bg-sunken hover:bg-line/70 border border-line rounded-lg transition-colors"
             >
               {collapsedGroups.size > 0 ? "Expand all" : "Collapse all"}
             </button>
@@ -558,7 +400,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
                   Permission Review & Confirmation
                 </h3>
                 <span className="text-xs font-semibold bg-accent-blue text-white px-2.5 py-0.5 rounded-full">
-                  Step 2 of 2
+                  Confirmation Step
                 </span>
               </div>
 

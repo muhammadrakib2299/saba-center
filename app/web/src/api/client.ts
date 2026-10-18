@@ -1013,9 +1013,46 @@ export const api = {
     request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
   systemWindowClose: () =>
     request<{ ok: boolean; action?: string }>("/system/window/close", { method: "POST" }),
+
+  // --- Device Permissions & System Capabilities (First-Run Permission Setup) ---
+  getDevicePermissions: () =>
+    request<DevicePermissionsResponse>("/system/permissions"),
+  saveDevicePermissions: (permissions: string[], all_access?: boolean) =>
+    request<DevicePermissionsResponse>("/system/permissions", {
+      method: "POST",
+      body: JSON.stringify({ permissions, all_access: !!all_access }),
+    }),
+  resetDevicePermissions: () =>
+    request<{ ok: boolean; completed: boolean }>("/system/permissions/reset", {
+      method: "POST",
+    }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
+
+export type DeviceInfo = {
+  os: string;
+  os_version: string;
+  machine: string;
+  username: string;
+  platform: string;
+  architecture: string;
+  is_admin: boolean;
+  python_version: string;
+  screen_resolution?: string;
+  status: string;
+};
+
+export type DevicePermissionsResponse = {
+  completed: boolean;
+  all_access: boolean;
+  granted_permissions: string[];
+  total_count: number;
+  granted_count: number;
+  sensitive_count: number;
+  completed_at: string | null;
+  device_info: DeviceInfo;
+};
 
 export type TgLabSoftwaresResponse = {
   softwares_root: string | null;

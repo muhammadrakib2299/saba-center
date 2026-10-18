@@ -54,9 +54,10 @@ import { ROLE_LABEL, ROLE_TONE, useCan } from "./session";
 import { ScreenLockCard } from "./ScreenLock";
 import { TwoFactorCard } from "./TwoFactor";
 import { Tooltip } from "../../components/tooltip";
+import { DevicePermissionsTab } from "./DevicePermissionsTab";
 
-type Tab = "profile" | "security" | "activity";
-const TABS: Tab[] = ["profile", "security", "activity"];
+type Tab = "profile" | "security" | "activity" | "permissions";
+const TABS: Tab[] = ["profile", "security", "activity", "permissions"];
 
 export function AccountPage() {
   useTicker(30_000);
@@ -77,8 +78,9 @@ export function AccountPage() {
       <PageHeader title="My account" />
       <PageFill flush className="scroll-area flex-1 flex flex-col">
         {!sessionUser ? (
-          <div className="p-3">
+          <div className="p-3 flex flex-col gap-4">
             <EmptySeat />
+            <DevicePermissionsTab />
           </div>
         ) : (
           <section className="flex flex-col flex-1 min-h-0">
@@ -116,15 +118,22 @@ export function AccountPage() {
                       label: "Login activity",
                       icon: <Icon.SignIn size={12} {...ICON} />,
                     },
+                    {
+                      value: "permissions",
+                      label: "Device permissions",
+                      icon: <Icon.ShieldCheck size={12} {...ICON} />,
+                    },
                   ]}
                 />
                 <div className="flex-1 p-3 sm:p-4">
                   {tab === "profile" ? (
-                    <ProfileTab user={me.data} />
+                    <ProfileTab user={me.data} onGoToPermissions={() => setTab("permissions")} />
                   ) : tab === "security" ? (
                     <SecurityTab user={me.data} />
-                  ) : (
+                  ) : tab === "activity" ? (
                     <ActivityTab />
+                  ) : (
+                    <DevicePermissionsTab />
                   )}
                 </div>
               </>
@@ -306,7 +315,7 @@ function EmptySeat() {
 
 /* ===================================================================== profile */
 
-function ProfileTab({ user }: { user: User }) {
+function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions?: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const initial = useMemo(
@@ -441,6 +450,22 @@ function ProfileTab({ user }: { user: User }) {
           </p>
         </Panel>
         <PermissionsPanel user={user} />
+        <Panel title="Device access" icon={<Icon.ShieldCheck size={13} {...ICON} />}>
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <div>
+              <div className="font-semibold text-ink flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-good"></span>
+                Device Capabilities Granted
+              </div>
+              <div className="text-[11px] text-muted">Real hardware & OS access on this machine (Read-only)</div>
+            </div>
+            {onGoToPermissions && (
+              <Button variant="default" size="sm" onClick={onGoToPermissions}>
+                View all →
+              </Button>
+            )}
+          </div>
+        </Panel>
       </div>
     </div>
   );

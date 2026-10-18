@@ -44,11 +44,17 @@ import {
 } from "../../components/ui";
 import { EMPTY_OWNER, OwnerFields, ownerReady, type OwnerForm } from "./Claim";
 import { ScreenLockScreen } from "./ScreenLock";
+import { FirstRunPermissionsScreen } from "../setup/FirstRunPermissionsScreen";
 
 /* ============================================================== the face picker */
 
 export function Gate({ children }: { children: ReactNode }) {
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
+  const devicePermissions = useQuery({
+    queryKey: ["device-permissions"],
+    queryFn: api.getDevicePermissions,
+    staleTime: 60_000,
+  });
 
   // What the person typed at step one, and whether this browser was asked for the vault key.
   // Neither is on the wire — `user` is null until a session exists — and both are what make
@@ -101,6 +107,20 @@ export function Gate({ children }: { children: ReactNode }) {
   }
 
   if (!state.authenticated) {
+    // First-run permission setup: must complete before showing any login/vault screen
+    const permissionsCompleted = devicePermissions.data?.completed ?? false;
+    if (!permissionsCompleted && !devicePermissions.isLoading && !devicePermissions.isError) {
+      return (
+        <FirstRunPermissionsScreen
+          session={state}
+          onComplete={() => {
+            void devicePermissions.refetch();
+            void session.refetch();
+          }}
+        />
+      );
+    }
+
     if (!state.initialised) return <SetupScreen session={state} />;
     if (state.vault_required) return <VaultScreen session={state} identity={identity} />;
     if (state.twofa_required)

@@ -318,3 +318,43 @@ def reveal_apk() -> dict[str, Any]:
         }
 
     return {"ok": True, "path": apk_path}
+
+
+def open_isolated_folder(phone: str) -> dict[str, Any]:
+    """Open the isolated portable profile directory for an account in Windows File Explorer."""
+    settings = get_settings()
+    clean_phone = phone.strip().lstrip("+")
+    workdir = settings.data_dir / "telegram_portable" / clean_phone
+    workdir.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        subprocess.Popen(["explorer.exe", str(workdir)])
+        return {
+            "ok": True,
+            "path": str(workdir),
+            "message": f"Opened profile directory for +{clean_phone} in File Explorer.",
+        }
+    return {"ok": True, "path": str(workdir)}
+
+
+def kill_telegram_processes() -> dict[str, Any]:
+    """Terminate running Telegram.exe processes."""
+    pids = _get_running_telegram_pids()
+    killed = 0
+    if sys.platform == "win32" and pids:
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/IM", "Telegram.exe"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            killed = len(pids)
+        except Exception:
+            pass
+    return {
+        "ok": True,
+        "killed_count": killed,
+        "message": f"Terminated {killed} running Telegram process(es)."
+        if killed
+        else "No running Telegram processes found.",
+    }

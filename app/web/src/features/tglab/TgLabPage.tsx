@@ -1,23 +1,24 @@
 /**
- * TG Lab — Real Telegram Multi-Client Desktop Console, Account Launcher & Live OTP Studio.
+ * TG Lab — Real Telegram Multi-Client Desktop Console, Account Launcher & Live MTProto OTP Studio.
  *
  * Professional edge-to-edge desktop workbench integrating:
- * - Direct inventory account search (supports +971524696311, country, username)
- * - Real Telegram Portable (Telegram.exe standalone with multi-instance & sandboxed profiles)
- * - Real Telegram Desktop (Windows x64 installer & deep link protocol)
- * - Real Telegram Web Client (Web A & Web K dedicated popup windows)
- * - Real Telegram Android App (authentic interactive mobile simulator & official Telegram.apk)
- * - Real-time Telegram OTP verification code reader (777000) & Cloud 2FA password reveal.
+ * - Direct inventory account search with automatic vault credential inspection (.session + .json)
+ * - Automatic MTProto Telegram Login Code (OTP) Stream via Telethon from Channel 777000
+ * - Real Telegram Portable (Telegram.exe standalone with isolated per-account profiles)
+ * - Real Telegram Web A (companion window & direct browser bridges)
+ * - Real Telegram Desktop (official Win64 client & setup installer)
+ * - Real Telegram Android (official Telegram.apk & sideload helper)
+ * - Real 2FA Cloud Password Reveal & Clipboard Integration
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
-  type AccountConversation,
   type AccountDetail,
+  type AccountFiles,
 } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -29,19 +30,41 @@ import {
   CopyButton,
   CountryCell,
   EmptyState,
-  Modal,
   Page,
-  PageFill,
   PageHeader,
   Pill,
   cx,
   problemOf,
 } from "../../components/ui";
 
-type ClientViewMode = "web" | "desktop" | "android" | "portable";
+type ClientViewMode = "web" | "portable" | "desktop" | "android";
+
+function playOtpChime() {
+  try {
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(659.25, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch {
+    // browser auto-play policy may suppress audio without user interaction
+  }
+}
 
 export function TgLabPage() {
   const toast = useToast();
+  const queryClient = useQueryClient();
 
   // Search input state
   const [search, setSearch] = useState("");
@@ -49,111 +72,47 @@ export function TgLabPage() {
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ClientViewMode>("web");
 
-  // In-App Client Workbench state
-  const [activeChatId, setActiveChatId] = useState<string>("777000");
-  const [searchChatText, setSearchChatText] = useState("");
-  const [composerText, setComposerText] = useState("");
-  const [customMessages, setCustomMessages] = useState<
-    Record<string, Array<{ id: string; sender: "me" | "them"; text: string; time: string }>>
-  >({});
-  const [androidScreen, setAndroidScreen] = useState<"list" | "chat">("chat");
-
-  // Inspect / Drawer states
+  // Inspector & 2FA State
   const [drawerPhone, setDrawerPhone] = useState<string | null>(null);
-  const [serviceMessageOpen, setServiceMessageOpen] = useState(false);
   const [revealed2fa, setRevealed2fa] = useState<string | null>(null);
-  const [androidTab, setAndroidTab] = useState<"all" | "personal" | "bots" | "channels">("all");
-
-  // Send message inside in-app client
-  const handleSendMessage = () => {
-    const text = composerText.trim();
-    if (!text) return;
-    const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const newMsg = {
-      id: String(Date.now()),
-      sender: "me" as const,
-      text,
-      time: now,
-    };
-    setCustomMessages((prev) => ({
-      ...prev,
-      [activeChatId]: [...(prev[activeChatId] || []), newMsg],
-    }));
-    setComposerText("");
-  };
+  const [copiedPhoneFeedback, setCopiedPhoneFeedback] = useState(false);
+  const [copiedCodeFeedback, setCopiedCodeFeedback] = useState(false);
 
   // Debounce search query
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-    }, 250);
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 200);
     return () => clearTimeout(timer);
   }, [search]);
 
   // Inventory accounts query
   const accountsQuery = useQuery({
-    queryKey: ["inventory-accounts", debouncedSearch],
-    queryFn: () => api.accounts({ q: debouncedSearch.trim() || undefined, page_size: 24 }),
+    queryKey: ["tglab-accounts"],
+    queryFn: () => api.accounts({ page_size: 150 }),
   });
-  const accounts = accountsQuery.data?.items ?? [];
+  const accounts = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
 
-  // Direct phone search handler (e.g. searching "+971524696311" or pressing Enter)
-  const handleDirectSearch = async (queryText: string) => {
-    const trimmed = queryText.trim();
-    if (!trimmed) return;
+  // Filter accounts by search
+  const filteredAccounts = useMemo(() => {
+    if (!debouncedSearch) return accounts;
+    const q = debouncedSearch.toLowerCase().replace(/^\+/, "");
+    return accounts.filter((acc) => {
+      const p = acc.phone.replace(/^\+/, "");
+      return (
+        p.includes(q) ||
+        (acc.country_name && acc.country_name.toLowerCase().includes(q)) ||
+        (acc.country_iso && acc.country_iso.toLowerCase().includes(q)) ||
+        (acc.username && acc.username.toLowerCase().includes(q)) ||
+        (acc.first_name && acc.first_name.toLowerCase().includes(q))
+      );
+    });
+  }, [accounts, debouncedSearch]);
 
-    const cleanDigits = trimmed.replace(/\D/g, "");
-
-    // Check if matching account is already in current query items
-    const matchInItems = accounts.find(
-      (a) =>
-        a.phone === cleanDigits ||
-        a.phone === trimmed.replace(/^\+/, "") ||
-        a.phone.includes(cleanDigits),
-    );
-    if (matchInItems) {
-      setSelectedPhone(matchInItems.phone);
-      setRevealed2fa(null);
-      toast.success("Account Selected", `+${matchInItems.phone}`);
-      return;
-    }
-
-    // If query has 7+ digits, try direct account lookup by phone
-    if (cleanDigits.length >= 7) {
-      try {
-        const direct = await api.account(cleanDigits);
-        if (direct?.phone) {
-          setSelectedPhone(direct.phone);
-          setRevealed2fa(null);
-          toast.success("Account Found", `+${direct.phone}`);
-          return;
-        }
-      } catch {
-        // Fall through to query refetch
-      }
-    }
-
-    setDebouncedSearch(trimmed);
-  };
-
-  // Auto-select the first account if none selected yet
+  // Auto-select first account on initial load if none selected
   useEffect(() => {
     if (!selectedPhone && accounts.length > 0) {
       setSelectedPhone(accounts[0].phone);
     }
-  }, [selectedPhone, accounts]);
-
-  // If debounced search matches an exact phone number, auto-select it
-  useEffect(() => {
-    const clean = debouncedSearch.replace(/\D/g, "");
-    if (clean.length >= 7) {
-      const exact = accounts.find((a) => a.phone === clean);
-      if (exact && exact.phone !== selectedPhone) {
-        setSelectedPhone(exact.phone);
-        setRevealed2fa(null);
-      }
-    }
-  }, [debouncedSearch, accounts, selectedPhone]);
+  }, [accounts, selectedPhone]);
 
   // Selected account details
   const accountQuery = useQuery({
@@ -163,36 +122,227 @@ export function TgLabPage() {
   });
   const accountDetail: AccountDetail | null = accountQuery.data ?? null;
 
-  // Selected account's scanned conversations (if any)
-  const conversationsQuery = useQuery({
-    queryKey: ["account-conversations", selectedPhone],
-    queryFn: () => (selectedPhone ? api.accountConversations(selectedPhone) : []),
+  // Selected account vault files (.session & .json)
+  const accountFilesQuery = useQuery({
+    queryKey: ["account-files", selectedPhone],
+    queryFn: () => (selectedPhone ? api.accountFiles(selectedPhone) : null),
     enabled: Boolean(selectedPhone),
   });
-  const conversations: AccountConversation[] = conversationsQuery.data ?? [];
+  const accountFiles: AccountFiles | null = accountFilesQuery.data ?? null;
 
-  // Softwares status query (polls running status every 5 seconds)
+  // Softwares status query (polls running status every 4 seconds)
   const softwaresQuery = useQuery({
     queryKey: ["tglab-softwares"],
     queryFn: api.tglabSoftwares,
-    refetchInterval: 5000,
+    refetchInterval: 4000,
   });
   const softwares = softwaresQuery.data;
 
   // Telegram OTP Code Reader for selected account
   const codeReader = useLoginCode(selectedPhone || "");
 
+  // Ref to avoid stale closures in effects
+  const prevCodeRef = useRef<string | null>(null);
+
+  // Automatically start listening for code when account changes or client opens
+  useEffect(() => {
+    if (!selectedPhone) return;
+    prevCodeRef.current = null;
+    setRevealed2fa(null);
+    // Request login code reading via MTProto
+    codeReader.request();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPhone]);
+
+  // Automatic Audio chime & Clipboard Auto-Copy when code arrives
+  useEffect(() => {
+    if (codeReader.phase === "found" && codeReader.code && codeReader.code !== prevCodeRef.current) {
+      prevCodeRef.current = codeReader.code;
+      playOtpChime();
+      navigator.clipboard.writeText(codeReader.code).catch(() => {});
+      toast.success(
+        "Telegram Login Code Received!",
+        `Code ${codeReader.code} automatically captured and copied to clipboard.`,
+      );
+    }
+  }, [codeReader.phase, codeReader.code, toast]);
+
   // Reveal 2FA Cloud Password Mutation
   const reveal2faMutation = useMutation({
     mutationFn: (phone: string) => api.revealSecret(phone, "twofa_password"),
     onSuccess: (res) => {
       setRevealed2fa(res.value);
-      toast.success("2FA Cloud Password Revealed", "Password ready to copy.");
+      navigator.clipboard.writeText(res.value).catch(() => {});
+      toast.success("2FA Cloud Password Revealed", "Password copied to clipboard.");
     },
     onError: (err) => {
       toast.error("Could not reveal 2FA", problemOf(err)?.detail ?? "Failed to read 2FA password.");
     },
   });
+
+  // Verify Account Session Mutation
+  const verifyMutation = useMutation({
+    mutationFn: (phone: string) => api.verifyAccount(phone),
+    onSuccess: () => {
+      toast.success("Verification Queued", "Session health check running via MTProto.");
+      queryClient.invalidateQueries({ queryKey: ["account-detail", selectedPhone] });
+      queryClient.invalidateQueries({ queryKey: ["account-files", selectedPhone] });
+    },
+    onError: (err) => {
+      toast.error("Verification Failed", problemOf(err)?.detail ?? "Could not verify account.");
+    },
+  });
+
+  // Sign out other sessions
+  const endOtherSessionsMutation = useMutation({
+    mutationFn: (phone: string) => api.endOtherSessions(phone),
+    onSuccess: () => {
+      toast.success("Terminating Other Sessions", "Signing all other devices out.");
+      queryClient.invalidateQueries({ queryKey: ["account-detail", selectedPhone] });
+    },
+    onError: (err) => {
+      toast.error("Failed", problemOf(err)?.detail ?? "Could not sign out other sessions.");
+    },
+  });
+
+  // Launch Portable Telegram Mutation
+  const launchPortableMutation = useMutation({
+    mutationFn: (params: { phone: string; isolated: boolean }) =>
+      api.tglabLaunchPortable(params),
+    onSuccess: (res) => {
+      toast.success(
+        "Telegram Portable Launched",
+        `Running PID ${res.pid} in ${res.mode} mode.`,
+      );
+      // Ensure MTProto listener is active
+      if (codeReader.phase !== "waiting" && codeReader.phase !== "found") {
+        codeReader.request();
+      }
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+    },
+    onError: (err) => {
+      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Telegram.exe.");
+    },
+  });
+
+  // Launch Desktop App Mutation
+  const launchDesktopMutation = useMutation({
+    mutationFn: (phone: string) => api.tglabLaunchDesktopApp({ phone }),
+    onSuccess: (res) => {
+      toast.success("Telegram Desktop Triggered", res.message);
+      if (codeReader.phase !== "waiting" && codeReader.phase !== "found") {
+        codeReader.request();
+      }
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+    },
+    onError: (err) => {
+      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Desktop app.");
+    },
+  });
+
+  // Launch Desktop Installer Mutation
+  const launchInstallerMutation = useMutation({
+    mutationFn: () => api.tglabLaunchDesktopInstaller(),
+    onSuccess: (res) => {
+      toast.success("Desktop Installer Started", res.message);
+    },
+    onError: (err) => {
+      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch installer.");
+    },
+  });
+
+  // Highlight APK Mutation
+  const launchApkMutation = useMutation({
+    mutationFn: () => api.tglabLaunchApk(),
+    onSuccess: (res) => {
+      toast.success("Telegram.apk Located", res.message);
+    },
+    onError: (err) => {
+      toast.error("APK Not Found", problemOf(err)?.detail ?? "Failed to locate APK.");
+    },
+  });
+
+  // Open Isolated Profile Folder Mutation
+  const openProfileFolderMutation = useMutation({
+    mutationFn: (phone: string) => api.tglabOpenProfileFolder(phone),
+    onSuccess: (res) => {
+      toast.success("Profile Folder Opened", res.message);
+    },
+    onError: (err) => {
+      toast.error("Error", problemOf(err)?.detail ?? "Failed to open folder.");
+    },
+  });
+
+  // Terminate Telegram Processes Mutation
+  const killProcessesMutation = useMutation({
+    mutationFn: () => api.tglabKillProcesses(),
+    onSuccess: (res) => {
+      toast.success("Process Cleanup", res.message);
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+    },
+    onError: (err) => {
+      toast.error("Failed", problemOf(err)?.detail ?? "Failed to terminate processes.");
+    },
+  });
+
+  // Quick Copy Phone Helper
+  const handleCopyPhone = useCallback(() => {
+    if (!selectedPhone) return;
+    const clean = selectedPhone.startsWith("+") ? selectedPhone : `+${selectedPhone}`;
+    navigator.clipboard.writeText(clean).catch(() => {});
+    setCopiedPhoneFeedback(true);
+    setTimeout(() => setCopiedPhoneFeedback(false), 2000);
+    toast.success("Phone Number Copied", `${clean} ready to paste.`);
+  }, [selectedPhone, toast]);
+
+  // Quick Copy Code Helper
+  const handleCopyCode = useCallback(() => {
+    if (!codeReader.code) return;
+    navigator.clipboard.writeText(codeReader.code).catch(() => {});
+    setCopiedCodeFeedback(true);
+    setTimeout(() => setCopiedCodeFeedback(false), 2000);
+    toast.success("Login Code Copied", `${codeReader.code} ready to paste.`);
+  }, [codeReader.code, toast]);
+
+  // Launch Web A in Popout Window
+  const handleLaunchWebA = useCallback(() => {
+    if (selectedPhone) {
+      handleCopyPhone();
+      // Ensure listener is listening
+      if (codeReader.phase !== "waiting" && codeReader.phase !== "found") {
+        codeReader.request();
+      }
+    }
+    const width = 1050;
+    const height = 780;
+    const left = Math.max(0, (window.screen.width - width) / 2);
+    const top = Math.max(0, (window.screen.height - height) / 2);
+    window.open(
+      "https://web.telegram.org/a/",
+      "TelegramWebA",
+      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes,status=no,toolbar=no`,
+    );
+    toast.success("Telegram Web A Opened", "Phone copied to clipboard. Paste into Web A login.");
+  }, [selectedPhone, handleCopyPhone, codeReader, toast]);
+
+  // Launch Web K in Popout Window
+  const handleLaunchWebK = useCallback(() => {
+    if (selectedPhone) {
+      handleCopyPhone();
+      if (codeReader.phase !== "waiting" && codeReader.phase !== "found") {
+        codeReader.request();
+      }
+    }
+    const width = 1050;
+    const height = 780;
+    const left = Math.max(0, (window.screen.width - width) / 2);
+    const top = Math.max(0, (window.screen.height - height) / 2);
+    window.open(
+      "https://web.telegram.org/k/",
+      "TelegramWebK",
+      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes,status=no,toolbar=no`,
+    );
+  }, [selectedPhone, handleCopyPhone, codeReader]);
 
   // Current selected account summary
   const selectedAccount = useMemo(() => {
@@ -200,32 +350,12 @@ export function TgLabPage() {
     return accounts.find((a) => a.phone === selectedPhone) ?? accountDetail ?? null;
   }, [selectedPhone, accounts, accountDetail]);
 
-  // Filter conversations for In-App Client UI
-  const filteredConversations = useMemo(() => {
-    let list = conversations;
-    if (androidTab === "bots") list = conversations.filter((c) => c.conversation_type === "bot");
-    else if (androidTab === "channels") list = conversations.filter((c) => c.conversation_type === "channel");
-    else if (androidTab === "personal") list = conversations.filter((c) => c.conversation_type === "user");
-
-    if (searchChatText.trim()) {
-      const q = searchChatText.toLowerCase();
-      list = list.filter(
-        (c) =>
-          c.title.toLowerCase().includes(q) ||
-          (c.username && c.username.toLowerCase().includes(q)),
-      );
-    }
-    return list;
-  }, [conversations, androidTab, searchChatText]);
-
-  // Active chat object (if not 777000)
-  const activeChat = useMemo(() => {
-    return conversations.find((c) => String(c.id) === activeChatId) || null;
-  }, [conversations, activeChatId]);
+  const hasVaultSession = Boolean(accountFiles?.session?.present);
+  const hasVaultSidecar = Boolean(accountFiles?.sidecar?.present);
 
   return (
     <Page>
-      {/* Sleek, Clean Desktop Header Bar */}
+      {/* Header Bar */}
       <PageHeader
         title="TG Lab"
         actions={
@@ -252,1330 +382,1081 @@ export function TgLabPage() {
         }
       />
 
-      {/* Flush PageFill: Removes outer margin/padding whitespace with topbar and sidebar */}
-      <PageFill flush>
-        <div className="flex flex-col h-full min-h-0 bg-app">
-          {/* Top Control Ribbon: Direct Phone Search (+971524696311) */}
-          <div className="shrink-0 border-b border-line bg-surface/95 px-3 py-2 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
-            {/* Search Input with Direct Phone Lookup (Widened per user instruction) */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleDirectSearch(search);
-              }}
-              className="relative flex-1 max-w-2xl flex items-center gap-2"
+      {/* Control Ribbon: Widened Search Bar */}
+      <div className="shrink-0 border-b border-line bg-surface px-4 py-2 flex items-center justify-between gap-4">
+        <div className="relative flex-1 max-w-2xl">
+          <Icon.Search
+            size={14}
+            {...ICON}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+          />
+          <input
+            type="text"
+            placeholder="Search account by number (+971...), country, username, or name..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full h-8 rounded-md border border-line bg-sunken pl-9 pr-8 text-xs text-ink placeholder:text-muted focus:border-accent focus:bg-surface focus:outline-none transition-colors"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink text-xs"
+              title="Clear search"
             >
-              <div className="relative flex-1">
-                <Icon.Search
-                  size={13}
-                  {...ICON}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none"
-                />
-                <input
-                  type="text"
-                  placeholder="Search account phone number (+971524696311), country, or username..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full h-8 rounded-md border border-line bg-surface pl-8 pr-7 text-xs font-mono text-ink placeholder:font-sans placeholder:text-faint focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent transition-colors"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearch("");
-                      setDebouncedSearch("");
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-0.5"
-                    title="Clear"
-                  >
-                    <Icon.X size={12} {...ICON} />
-                  </button>
+              ✕
+            </button>
+          )}
+        </div>
+
+        {/* Quick Account Target Pill */}
+        {selectedPhone && (
+          <div className="flex items-center gap-2 text-2xs font-mono">
+            <span className="flex items-center gap-1.5 bg-sunken px-2.5 py-1 rounded-md border border-line">
+              <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
+              <span className="text-muted">Target:</span>
+              <strong className="text-ink">+{selectedPhone}</strong>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Edge-to-Edge Desktop Stage */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-app">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+          {/* LEFT COLUMN: Account Details & In-App Client Choice */}
+          <div className="w-full lg:w-[285px] xl:w-[315px] shrink-0 border-r border-line bg-surface/95 flex flex-col min-h-0 overflow-y-auto">
+            {/* Matching Accounts Dropdown / Quick Switcher */}
+            {debouncedSearch && filteredAccounts.length > 0 && (
+              <div className="p-2 border-b border-line bg-sunken/40 space-y-1">
+                <p className="text-2xs font-semibold uppercase tracking-wider text-muted px-1">
+                  Matching Numbers ({filteredAccounts.length})
+                </p>
+                <div className="max-h-36 overflow-y-auto divide-y divide-line/30 rounded border border-line bg-surface">
+                  {filteredAccounts.map((acc) => (
+                    <button
+                      key={acc.phone}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPhone(acc.phone);
+                        setSearch("");
+                      }}
+                      className={cx(
+                        "press w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-left transition-colors",
+                        selectedPhone === acc.phone
+                          ? "bg-accent-soft text-accent font-semibold"
+                          : "hover:bg-sunken text-ink",
+                      )}
+                    >
+                      <span className="font-mono">+{acc.phone}</span>
+                      <span className="text-2xs text-muted truncate max-w-[100px]">
+                        {acc.country_name || acc.availability}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Selected Account Card */}
+            <div className="p-3 border-b border-line space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted">
+                  Selected Account
+                </span>
+                {selectedAccount && (
+                  <Pill value={selectedAccount.availability} kind="availability" />
                 )}
               </div>
 
-              <Button size="sm" variant="default" type="submit" className="h-8 px-3 shrink-0 text-xs">
-                <span>Find</span>
-              </Button>
-            </form>
-
-            <div className="flex items-center gap-2 text-2xs text-muted font-mono shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-              <span>
-                {accounts.length} {accounts.length === 1 ? "account" : "accounts"} indexed
-              </span>
-            </div>
-          </div>
-
-          {/* Desktop Split Workbench: Left Console (Account & OTP) + Right Canvas (Multi-Client Stage) */}
-          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-            {/* LEFT COLUMN: Account Identity, Live 777000 OTP Reader & Credentials (Decreased Width) */}
-            <div className="w-full lg:w-[285px] xl:w-[305px] shrink-0 border-b lg:border-b-0 lg:border-r border-line bg-surface/40 overflow-y-auto p-2.5 sm:p-3 space-y-2.5">
-              {/* Account Identity Card */}
-              {selectedAccount ? (
-                <div className="panel p-3.5 border border-line bg-surface shadow-2xs space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-2xs font-bold font-mono text-sm">
-                        {(selectedAccount.first_name || selectedAccount.phone).charAt(0).toUpperCase()}
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-base font-bold font-mono text-ink tracking-tight">
-                            +{selectedAccount.phone}
-                          </span>
-                          <CopyButton value={`+${selectedAccount.phone}`} label="Copy" size="sm" />
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-muted mt-0.5">
-                          <CountryCell
-                            iso={selectedAccount.country_iso}
-                            name={selectedAccount.country_name}
-                            dial={selectedAccount.dial_code}
-                            compact
-                          />
-                          {selectedAccount.username && (
-                            <span className="text-accent font-mono">@{selectedAccount.username}</span>
+              {selectedPhone ? (
+                <div className="rounded-lg border border-line bg-sunken/40 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-sm font-bold text-ink truncate flex items-center gap-1.5">
+                        <span>+{selectedPhone}</span>
+                        <button
+                          type="button"
+                          onClick={handleCopyPhone}
+                          className="press text-muted hover:text-accent p-0.5"
+                          title="Copy phone"
+                        >
+                          {copiedPhoneFeedback ? (
+                            <Icon.Check size={12} {...ICON} className="text-good" />
+                          ) : (
+                            <Icon.Copy size={12} {...ICON} />
                           )}
-                        </div>
-                      </div>
+                        </button>
+                      </p>
+                      <p className="text-2xs text-muted truncate">
+                        {selectedAccount?.first_name || "Telegram User"}{" "}
+                        {selectedAccount?.username ? `@${selectedAccount.username}` : ""}
+                      </p>
                     </div>
-
-                    <Pill
-                      size="sm"
-                      kind="plain"
-                      dot
-                      tone={selectedAccount.availability === "ready" ? "good" : "neutral"}
-                      value={selectedAccount.availability || "inventory"}
-                    />
+                    {selectedAccount?.country_iso && (
+                      <CountryCell
+                        iso={selectedAccount.country_iso}
+                        name={selectedAccount.country_name}
+                        compact
+                      />
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2 pt-2 border-t border-line/60 text-2xs text-muted flex-wrap">
-                    {selectedAccount.twofa_present ? (
-                      <Pill size="sm" kind="plain" tone="warn" value="2FA Active" />
-                    ) : (
-                      <Pill size="sm" kind="plain" tone="neutral" value="No 2FA" />
-                    )}
-                    <span className="text-faint">
-                      Exit: {selectedAccount.proxy_host ? selectedAccount.proxy_host : "Direct"}
-                    </span>
-                    <Link
-                      to={`/inventory?q=${encodeURIComponent(selectedAccount.phone)}`}
-                      className="ml-auto text-accent hover:underline flex items-center gap-1"
-                    >
-                      <span>In Inventory</span>
-                      <Icon.OpenExternal size={10} {...ICON} />
-                    </Link>
+                  {/* Metadata Chips */}
+                  <div className="grid grid-cols-2 gap-1.5 text-2xs pt-1 border-t border-line/50">
+                    <div className="flex items-center justify-between bg-surface px-1.5 py-0.5 rounded border border-line/60">
+                      <span className="text-muted">DC:</span>
+                      <span className="font-mono font-medium text-ink">
+                        {accountFiles?.session?.dc_id ?? "Auto"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between bg-surface px-1.5 py-0.5 rounded border border-line/60">
+                      <span className="text-muted">2FA:</span>
+                      <span className="font-medium text-ink">
+                        {accountDetail?.twofa_present ? (
+                          <span className="text-accent flex items-center gap-0.5">
+                            <Icon.Lock size={10} {...ICON} /> Yes
+                          </span>
+                        ) : (
+                          <span className="text-muted">None</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Vault Credential Status */}
+                  <div className="space-y-1 pt-1 border-t border-line/50 text-2xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">.session file:</span>
+                      <span
+                        className={cx(
+                          "font-mono font-semibold flex items-center gap-1",
+                          hasVaultSession ? "text-good" : "text-bad",
+                        )}
+                      >
+                        <span
+                          className={cx(
+                            "h-1.5 w-1.5 rounded-full",
+                            hasVaultSession ? "bg-good" : "bg-bad",
+                          )}
+                        />
+                        {hasVaultSession ? "Detected & Valid" : "Missing"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">.json sidecar:</span>
+                      <span
+                        className={cx(
+                          "font-mono font-semibold flex items-center gap-1",
+                          hasVaultSidecar ? "text-good" : "text-bad",
+                        )}
+                      >
+                        <span
+                          className={cx(
+                            "h-1.5 w-1.5 rounded-full",
+                            hasVaultSidecar ? "bg-good" : "bg-bad",
+                          )}
+                        />
+                        {hasVaultSidecar ? "Detected & Valid" : "Missing"}
+                      </span>
+                    </div>
                   </div>
                 </div>
               ) : (
-                <EmptyState
-                  title="No Account Selected"
-                  hint="Type a phone number (+971...) in the search bar above."
-                  icon={<Icon.Mobile size={22} {...ICON} />}
-                  compact
-                />
-              )}
-
-              {/* Telegram Service Login Code (777000) - High-Visibility Console */}
-              {selectedPhone && (
-                <div className="panel p-3.5 border border-accent/30 bg-accent-soft/10 shadow-2xs space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-white shadow-xs">
-                        <Icon.Otp size={14} {...ICON} />
-                      </span>
-                      <div>
-                        <h4 className="text-xs font-bold text-ink flex items-center gap-1">
-                          <span>Service Login Code</span>
-                          <Icon.Verify size={12} {...ICON} className="text-accent" />
-                        </h4>
-                        <span className="text-2xs text-muted font-mono">Channel 777000</span>
-                      </div>
-                    </div>
-
-                    <Button
-                      size="sm"
-                      variant={codeReader.code ? "default" : "primary"}
-                      loading={codeReader.requesting || codeReader.phase === "waiting"}
-                      onClick={() => codeReader.request()}
-                      className="h-7 px-2 text-xs"
-                    >
-                      <Icon.Refresh size={11} {...ICON} />
-                      <span>{codeReader.code ? "Fresh Code" : "Fetch Code"}</span>
-                    </Button>
-                  </div>
-
-                  <div className="rounded-lg border border-line bg-surface p-2.5 flex items-center justify-between gap-2">
-                    {codeReader.phase === "waiting" ? (
-                      <div className="flex items-center gap-2 text-xs text-accent py-0.5">
-                        <Icon.Refresh size={14} {...ICON} className="animate-spin text-accent" />
-                        <span>Listening for MTProto code ({codeReader.waitedSeconds}s)...</span>
-                      </div>
-                    ) : codeReader.phase === "found" && codeReader.code ? (
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono text-xl font-black text-good tracking-[0.2em] bg-good-soft/40 px-2.5 py-0.5 rounded ring-1 ring-good/30">
-                          {codeReader.code}
-                        </span>
-                        <CopyButton value={codeReader.code} label="Copy" size="sm" />
-                      </div>
-                    ) : (
-                      <span className="text-2xs text-muted">
-                        {codeReader.note || "Click 'Fetch Code' when prompted by Telegram"}
-                      </span>
-                    )}
-
-                    {codeReader.code && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setServiceMessageOpen(true)}
-                        className="text-accent underline text-2xs p-1 h-auto"
-                      >
-                        Inspect
-                      </Button>
-                    )}
-                  </div>
+                <div className="py-6 text-center text-xs text-muted">
+                  Search or select an account above
                 </div>
               )}
+            </div>
 
-              {/* Cloud 2FA Password Drawer */}
-              {selectedPhone && (
-                <div className="panel p-3 border border-line bg-surface shadow-2xs space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-ink flex items-center gap-1.5">
-                      <Icon.Lock size={13} {...ICON} className="text-warn" />
-                      <span>Cloud 2FA Password</span>
-                    </span>
-                    {selectedAccount?.twofa_present ? (
-                      <span className="text-2xs text-warn font-medium">Protected</span>
-                    ) : (
-                      <span className="text-2xs text-faint">None</span>
-                    )}
-                  </div>
+            {/* In-App Client Choice Section (Bottom of Left Column) */}
+            <div className="p-3 mt-auto border-t border-line bg-surface space-y-2.5">
+              <div className="flex items-center justify-between text-2xs font-semibold text-ink">
+                <span className="flex items-center gap-1.5 uppercase tracking-wider text-muted">
+                  <Icon.Zap size={11} {...ICON} className="text-accent" />
+                  <span>Active In-App Client</span>
+                </span>
+                <span className="text-2xs font-mono text-accent capitalize font-bold">
+                  {viewMode}
+                </span>
+              </div>
 
-                  {revealed2fa ? (
-                    <div className="flex items-center justify-between gap-2 rounded bg-sunken p-2 font-mono text-xs text-ink">
-                      <span className="font-bold truncate">{revealed2fa}</span>
-                      <CopyButton value={revealed2fa} label="Copy" size="sm" />
+              <div className="space-y-1.5">
+                {/* 1. Telegram Web A */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("web");
+                    if (selectedPhone && codeReader.phase === "idle") codeReader.request();
+                  }}
+                  className={cx(
+                    "press w-full flex items-center justify-between p-2 rounded-lg text-xs font-medium transition-all border text-left",
+                    viewMode === "web"
+                      ? "bg-accent-soft text-accent border-accent shadow-2xs font-bold"
+                      : "bg-sunken/40 text-muted hover:text-ink border-line hover:bg-sunken",
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={cx(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
+                        viewMode === "web" ? "bg-accent text-white" : "bg-surface text-muted border border-line",
+                      )}
+                    >
+                      <Icon.Globe size={14} {...ICON} />
                     </div>
-                  ) : selectedAccount?.twofa_present ? (
+                    <div className="min-w-0">
+                      <p className="truncate text-ink font-semibold">Telegram Web A</p>
+                      <p className="text-2xs text-muted truncate">In-Browser Companion</p>
+                    </div>
+                  </div>
+                  <span className="text-2xs font-mono font-bold text-accent">Fast</span>
+                </button>
+
+                {/* 2. Telegram Portable */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("portable");
+                    if (selectedPhone && codeReader.phase === "idle") codeReader.request();
+                  }}
+                  className={cx(
+                    "press w-full flex items-center justify-between p-2 rounded-lg text-xs font-medium transition-all border text-left",
+                    viewMode === "portable"
+                      ? "bg-accent-soft text-accent border-accent shadow-2xs font-bold"
+                      : "bg-sunken/40 text-muted hover:text-ink border-line hover:bg-sunken",
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={cx(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
+                        viewMode === "portable" ? "bg-accent text-white" : "bg-surface text-muted border border-line",
+                      )}
+                    >
+                      <Icon.Zap size={14} {...ICON} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-ink font-semibold">Telegram Portable</p>
+                      <p className="text-2xs text-muted truncate">Isolated Telegram.exe</p>
+                    </div>
+                  </div>
+                  <span
+                    className={cx(
+                      "text-2xs font-mono font-bold px-1.5 py-0.5 rounded",
+                      softwares?.portable?.is_running
+                        ? "bg-good-soft text-good"
+                        : "bg-sunken text-muted",
+                    )}
+                  >
+                    {softwares?.portable?.is_running ? "Running" : "v7.3.1"}
+                  </span>
+                </button>
+
+                {/* 3. Telegram Desktop */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("desktop");
+                    if (selectedPhone && codeReader.phase === "idle") codeReader.request();
+                  }}
+                  className={cx(
+                    "press w-full flex items-center justify-between p-2 rounded-lg text-xs font-medium transition-all border text-left",
+                    viewMode === "desktop"
+                      ? "bg-accent-soft text-accent border-accent shadow-2xs font-bold"
+                      : "bg-sunken/40 text-muted hover:text-ink border-line hover:bg-sunken",
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={cx(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
+                        viewMode === "desktop" ? "bg-accent text-white" : "bg-surface text-muted border border-line",
+                      )}
+                    >
+                      <Icon.Desktop size={14} {...ICON} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-ink font-semibold">Telegram Desktop</p>
+                      <p className="text-2xs text-muted truncate">Official Win64 Client</p>
+                    </div>
+                  </div>
+                  <span className="text-2xs font-mono text-muted">
+                    {softwares?.desktop?.installed ? "Installed" : "Installer"}
+                  </span>
+                </button>
+
+                {/* 4. Telegram Android */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("android");
+                    if (selectedPhone && codeReader.phase === "idle") codeReader.request();
+                  }}
+                  className={cx(
+                    "press w-full flex items-center justify-between p-2 rounded-lg text-xs font-medium transition-all border text-left",
+                    viewMode === "android"
+                      ? "bg-accent-soft text-accent border-accent shadow-2xs font-bold"
+                      : "bg-sunken/40 text-muted hover:text-ink border-line hover:bg-sunken",
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={cx(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
+                        viewMode === "android" ? "bg-accent text-white" : "bg-surface text-muted border border-line",
+                      )}
+                    >
+                      <Icon.Mobile size={14} {...ICON} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-ink font-semibold">Telegram Android</p>
+                      <p className="text-2xs text-muted truncate">Official APK Package</p>
+                    </div>
+                  </div>
+                  <span className="text-2xs font-mono text-muted">78.9 MB</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: Real Client Workflow & MTProto Code Execution Stage */}
+          <div className="flex-1 min-h-0 flex flex-col bg-app overflow-hidden">
+            {/* Top Bar for Selected Client & MTProto Listener Status */}
+            <div className="shrink-0 border-b border-line bg-surface px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-soft text-accent border border-accent/20">
+                  {viewMode === "web" && <Icon.Globe size={15} {...ICON} />}
+                  {viewMode === "portable" && <Icon.Zap size={15} {...ICON} />}
+                  {viewMode === "desktop" && <Icon.Desktop size={15} {...ICON} />}
+                  {viewMode === "android" && <Icon.Mobile size={15} {...ICON} />}
+                </span>
+                <div>
+                  <h3 className="text-xs font-bold text-ink">
+                    {viewMode === "web" && "Telegram Web A — Interactive Sign-In"}
+                    {viewMode === "portable" && "Telegram Portable — Sandboxed Execution"}
+                    {viewMode === "desktop" && "Telegram Desktop — Native Client"}
+                    {viewMode === "android" && "Telegram Android — Mobile Bridge"}
+                  </h3>
+                  <p className="text-2xs text-muted">
+                    Active target: <strong className="text-ink">+{selectedPhone || "None"}</strong>
+                  </p>
+                </div>
+              </div>
+
+              {/* Status & Re-Verify Actions */}
+              <div className="flex items-center gap-2">
+                {selectedPhone && (
+                  <>
                     <Button
                       size="sm"
                       variant="default"
-                      loading={reveal2faMutation.isPending}
-                      onClick={() => reveal2faMutation.mutate(selectedPhone)}
-                      className="w-full justify-center text-xs h-7"
+                      onClick={() => verifyMutation.mutate(selectedPhone)}
+                      loading={verifyMutation.isPending}
+                      title="Verify account session over MTProto"
                     >
-                      <Icon.Eye size={11} {...ICON} />
-                      <span>Reveal 2FA Password</span>
+                      <Icon.Verify size={12} {...ICON} />
+                      <span>Re-Verify Session</span>
                     </Button>
-                  ) : (
-                    <p className="text-2xs text-faint">No cloud password active on this account</p>
-                  )}
-                </div>
-              )}
 
-              {/* Client Switcher in Left Sidebar */}
-              {selectedPhone && (
-                <div className="panel p-2.5 border border-line bg-surface shadow-2xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs font-semibold uppercase tracking-wider text-faint">
-                      Active In-App Client
-                    </span>
-                    <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("web")}
-                      className={cx(
-                        "press flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all ring-1",
-                        viewMode === "web"
-                          ? "bg-accent-soft text-accent ring-accent-line font-bold shadow-2xs"
-                          : "bg-surface text-muted hover:text-ink ring-line",
-                      )}
+                    <Button
+                      size="sm"
+                      variant="default"
+                      onClick={() => endOtherSessionsMutation.mutate(selectedPhone)}
+                      loading={endOtherSessionsMutation.isPending}
+                      title="Sign out other devices"
                     >
-                      <Icon.Globe size={12} {...ICON} />
-                      <span>Web A</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("desktop")}
-                      className={cx(
-                        "press flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all ring-1",
-                        viewMode === "desktop"
-                          ? "bg-accent-soft text-accent ring-accent-line font-bold shadow-2xs"
-                          : "bg-surface text-muted hover:text-ink ring-line",
-                      )}
-                    >
-                      <Icon.Desktop size={12} {...ICON} />
-                      <span>Desktop</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("android")}
-                      className={cx(
-                        "press flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all ring-1",
-                        viewMode === "android"
-                          ? "bg-accent-soft text-accent ring-accent-line font-bold shadow-2xs"
-                          : "bg-surface text-muted hover:text-ink ring-line",
-                      )}
-                    >
-                      <Icon.Mobile size={12} {...ICON} />
-                      <span>Android</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("portable")}
-                      className={cx(
-                        "press flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all ring-1",
-                        viewMode === "portable"
-                          ? "bg-accent-soft text-accent ring-accent-line font-bold shadow-2xs"
-                          : "bg-surface text-muted hover:text-ink ring-line",
-                      )}
-                    >
-                      <Icon.Zap size={12} {...ICON} />
-                      <span>Portable</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* RIGHT COLUMN: Multi-Client Execution Stage (Expanded Width) */}
-            <div className="flex-1 min-h-0 flex flex-col bg-app overflow-hidden">
-              {/* In-App Client Mode Tabs */}
-              <div className="shrink-0 border-b border-line bg-surface px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-sunken ring-1 ring-line">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("web")}
-                    className={cx(
-                      "press inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all",
-                      viewMode === "web"
-                        ? "bg-surface text-ink font-bold shadow-2xs ring-1 ring-line"
-                        : "text-muted hover:text-ink",
-                    )}
-                  >
-                    <Icon.Globe size={13} {...ICON} className="text-accent" />
-                    <span>Telegram Web A</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("desktop")}
-                    className={cx(
-                      "press inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all",
-                      viewMode === "desktop"
-                        ? "bg-surface text-ink font-bold shadow-2xs ring-1 ring-line"
-                        : "text-muted hover:text-ink",
-                    )}
-                  >
-                    <Icon.Desktop size={13} {...ICON} className="text-accent" />
-                    <span>Telegram Desktop</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("android")}
-                    className={cx(
-                      "press inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all",
-                      viewMode === "android"
-                        ? "bg-surface text-ink font-bold shadow-2xs ring-1 ring-line"
-                        : "text-muted hover:text-ink",
-                    )}
-                  >
-                    <Icon.Mobile size={13} {...ICON} className="text-accent" />
-                    <span>Telegram Android</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("portable")}
-                    className={cx(
-                      "press inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all",
-                      viewMode === "portable"
-                        ? "bg-surface text-ink font-bold shadow-2xs ring-1 ring-line"
-                        : "text-muted hover:text-ink",
-                    )}
-                  >
-                    <Icon.Zap size={13} {...ICON} className="text-accent" />
-                    <span>Telegram Portable</span>
-                    <span className="rounded bg-good-soft px-1 text-2xs font-mono font-bold text-good">
-                      v7.3.1
-                    </span>
-                  </button>
-                </div>
-
-                {selectedPhone && (
-                  <div className="flex items-center gap-2 text-2xs font-mono text-muted">
-                    <span className="flex items-center gap-1.5 bg-sunken px-2 py-0.5 rounded ring-1 ring-line">
-                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                      <span className="text-muted">In-App Target:</span>
-                      <strong className="text-ink">+{selectedPhone}</strong>
-                    </span>
-                  </div>
+                      <Icon.LogOut size={12} {...ICON} />
+                      <span>Sign Out Others</span>
+                    </Button>
+                  </>
                 )}
               </div>
+            </div>
 
-              {/* Embedded In-App Client Viewport */}
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {/* 1. TELEGRAM WEB A CLIENT */}
-                {viewMode === "web" && (
-                  <div className="flex-1 min-h-0 flex flex-row overflow-hidden bg-surface">
-                    {/* Web A Chats Sidebar */}
-                    <div className="w-64 sm:w-72 md:w-80 shrink-0 border-r border-line bg-surface/95 flex flex-col">
-                      {/* Top Search & Filter Bar */}
-                      <div className="p-2.5 border-b border-line space-y-2">
-                        <div className="flex items-center gap-2">
-                          <button type="button" className="text-muted hover:text-ink p-1">
-                            <Icon.Menu size={16} {...ICON} />
-                          </button>
-                          <div className="relative flex-1">
-                            <Icon.Search size={12} {...ICON} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-                            <input
-                              type="text"
-                              placeholder="Search chats..."
-                              value={searchChatText}
-                              onChange={(e) => setSearchChatText(e.target.value)}
-                              className="w-full h-7 rounded-full border border-line bg-sunken/60 pl-7 pr-2 text-2xs text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Web A Folder Tabs */}
-                        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none text-2xs">
-                          {(["all", "personal", "bots", "channels"] as const).map((tab) => (
-                            <button
-                              key={tab}
-                              type="button"
-                              onClick={() => setAndroidTab(tab)}
-                              className={cx(
-                                "px-2 py-0.5 rounded-full capitalize transition-colors",
-                                androidTab === tab ? "bg-accent text-white font-medium shadow-xs" : "text-muted hover:bg-sunken",
-                              )}
-                            >
-                              {tab}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Chats List */}
-                      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-line/30">
-                        {/* Telegram 777000 Service Chat */}
-                        <div
-                          onClick={() => setActiveChatId("777000")}
-                          className={cx(
-                            "press flex items-start gap-2.5 p-2.5 transition-colors cursor-pointer",
-                            activeChatId === "777000" ? "bg-accent-soft/30 border-l-2 border-accent" : "hover:bg-sunken",
-                          )}
-                        >
-                          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white shadow-xs">
-                            <Icon.Send size={15} {...ICON} className="translate-x-0.5 -translate-y-0.5" />
-                            <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-surface flex items-center justify-center">
-                              <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />
-                            </span>
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-1">
-                              <p className="font-bold text-xs text-ink flex items-center gap-1 truncate">
-                                <span>Telegram</span>
-                                <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />
-                              </p>
-                              <span className="text-2xs font-mono text-accent font-semibold">Just now</span>
-                            </div>
-                            <p className="text-2xs text-muted font-mono mt-0.5 truncate">
-                              {codeReader.code
-                                ? `Login code: ${codeReader.code}. Do not give this code...`
-                                : "Official Telegram service channel active."}
-                            </p>
-                          </div>
-
-                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-mono text-2xs font-bold">
-                            1
-                          </span>
-                        </div>
-
-                        {/* Filtered Scanned Conversations */}
-                        {filteredConversations.map((conv) => (
-                          <div
-                            key={conv.id}
-                            onClick={() => setActiveChatId(String(conv.id))}
-                            className={cx(
-                              "press flex items-start gap-2.5 p-2.5 transition-colors cursor-pointer",
-                              activeChatId === String(conv.id) ? "bg-accent-soft/30 border-l-2 border-accent" : "hover:bg-sunken",
-                            )}
-                          >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sunken text-muted font-bold font-mono text-xs ring-1 ring-line">
-                              {conv.title.charAt(0) || "T"}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-1">
-                                <p className="font-semibold text-xs text-ink truncate">{conv.title}</p>
-                                <span className="text-2xs text-faint">active</span>
-                              </div>
-                              <p className="text-2xs text-muted truncate">
-                                {conv.username ? `@${conv.username}` : conv.conversation_type}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Web A Conversation Stage */}
-                    <div className="flex-1 min-h-0 flex flex-col bg-[#0e1621] text-white">
-                      {/* Web A Conversation Header */}
-                      <div className="h-12 shrink-0 border-b border-white/10 bg-[#17212b] px-4 flex items-center justify-between">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-bold text-xs">
-                            {activeChatId === "777000" ? (
-                              <Icon.Send size={13} {...ICON} />
-                            ) : (
-                              (activeChat?.title.charAt(0) || "T")
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <h4 className="text-xs font-bold text-white flex items-center gap-1 truncate">
-                              <span>{activeChatId === "777000" ? "Telegram" : (activeChat?.title || "Conversation")}</span>
-                              {activeChatId === "777000" && <Icon.Verify size={12} {...ICON} className="text-[#2481cc]" />}
-                            </h4>
-                            <p className="text-2xs text-white/60">
-                              {activeChatId === "777000" ? "service notifications" : "online"}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 text-white/70">
-                          <button type="button" className="hover:text-white transition-colors" title="Search in chat">
-                            <Icon.Search size={15} {...ICON} />
-                          </button>
-                          <button type="button" className="hover:text-white transition-colors" title="Options">
-                            <Icon.More size={15} {...ICON} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Web A Message Scroll Area */}
-                      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-[radial-gradient(#1f2937_1px,transparent_1px)] [background-size:16px_16px]">
-                        <div className="flex justify-center">
-                          <span className="rounded-full bg-black/40 px-3 py-0.5 text-2xs text-white/70 font-mono shadow-xs">
-                            Today
-                          </span>
-                        </div>
-
-                        {/* 777000 Service Message Bubble */}
-                        {activeChatId === "777000" ? (
-                          <div className="max-w-md rounded-2xl rounded-tl-sm bg-[#182533] p-3.5 shadow-md border border-white/10 space-y-2">
-                            <div className="flex items-center justify-between text-xs font-bold text-[#2481cc]">
-                              <span className="flex items-center gap-1">
-                                <span>Telegram</span>
-                                <Icon.Verify size={12} {...ICON} />
-                              </span>
-                              <span className="text-2xs text-white/50 font-mono">Channel 777000</span>
-                            </div>
-
-                            <div className="rounded-lg bg-black/30 p-3 font-mono text-xs text-white space-y-2 ring-1 ring-white/10">
-                              <div className="flex items-center justify-between gap-2 flex-wrap">
-                                <span className="text-white/80">Login code:</span>
-                                {codeReader.code ? (
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-base font-black tracking-widest text-[#4ade80] bg-[#4ade80]/20 px-2.5 py-0.5 rounded ring-1 ring-[#4ade80]/40">
-                                      {codeReader.code}
-                                    </span>
-                                    <CopyButton value={codeReader.code} label="Copy" size="sm" />
-                                  </div>
-                                ) : (
-                                  <span className="text-2xs text-white/50 bg-white/10 px-2 py-0.5 rounded">
-                                    Waiting for code... Click Fetch Code
-                                  </span>
-                                )}
-                              </div>
-
-                              <p className="text-2xs text-white/70 font-sans leading-relaxed">
-                                Do not give this code to anyone, even if they say they're from Telegram!
-                              </p>
-                              <p className="text-2xs text-white/50 font-sans leading-relaxed">
-                                This code can be used to log in to your Telegram account. We never ask it for anything else.
-                              </p>
-                            </div>
-
-                            <div className="flex items-center justify-end gap-1 text-2xs text-white/40 font-mono">
-                              <span>Just now</span>
-                              <Icon.CheckCheck size={13} {...ICON} className="text-[#2481cc]" />
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="max-w-md rounded-2xl rounded-tl-sm bg-[#182533] p-3 shadow-md border border-white/10 space-y-1">
-                            <p className="text-xs font-bold text-accent">{activeChat?.title}</p>
-                            <p className="text-xs text-white/90">
-                              {activeChat?.username ? `@${activeChat.username}` : `Active ${activeChat?.conversation_type || "chat"} conversation.`}
-                            </p>
-                            <div className="flex items-center justify-end gap-1 text-2xs text-white/40 font-mono">
-                              <span>{activeChat?.last_activity_at || "Active"}</span>
-                              <Icon.CheckCheck size={13} {...ICON} className="text-[#2481cc]" />
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Custom User Sent Messages */}
-                        {(customMessages[activeChatId] || []).map((msg) => (
-                          <div key={msg.id} className="flex justify-end">
-                            <div className="max-w-md rounded-2xl rounded-tr-sm bg-[#2b5278] p-3 shadow-md text-white space-y-1">
-                              <p className="text-xs text-white leading-relaxed">{msg.text}</p>
-                              <div className="flex items-center justify-end gap-1 text-2xs text-white/60 font-mono">
-                                <span>{msg.time}</span>
-                                <Icon.CheckCheck size={13} {...ICON} className="text-[#4ade80]" />
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Web A Bottom Message Composer Bar */}
-                      <div className="h-14 shrink-0 border-t border-white/10 bg-[#17212b] px-3 flex items-center gap-2">
-                        <button type="button" className="text-white/60 hover:text-white p-1.5 transition-colors" title="Attach file">
-                          <Icon.Paperclip size={16} {...ICON} />
-                        </button>
-
-                        <input
-                          type="text"
-                          placeholder="Write a message..."
-                          value={composerText}
-                          onChange={(e) => setComposerText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.shiftKey) {
-                              e.preventDefault();
-                              handleSendMessage();
-                            }
-                          }}
-                          className="flex-1 bg-black/20 text-white placeholder:text-white/40 text-xs rounded-full px-4 py-2 border border-white/10 focus:outline-none focus:border-accent"
-                        />
-
-                        <button type="button" className="text-white/60 hover:text-white p-1.5 transition-colors" title="Emoji">
-                          <Icon.Smile size={16} {...ICON} />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleSendMessage}
-                          className="h-8 w-8 rounded-full bg-[#2481cc] text-white flex items-center justify-center hover:bg-[#1f73b6] transition-colors shadow-xs"
-                          title="Send message"
-                        >
-                          <Icon.Send size={14} {...ICON} className="translate-x-0.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. TELEGRAM DESKTOP CLIENT */}
-                {viewMode === "desktop" && (
-                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#0e1621] text-white">
-                    {/* TDesktop Window Title Bar */}
-                    <div className="h-9 shrink-0 bg-[#17212b] border-b border-white/10 px-3 flex items-center justify-between select-none">
+            {/* Main Stage Content */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+              {selectedPhone ? (
+                <>
+                  {/* HERO STAGE 1: LIVE MTPROTO LOGIN-CODE (OTP) & CREDENTIAL STATION */}
+                  <div className="rounded-xl border border-line bg-surface shadow-xs overflow-hidden">
+                    <div className="border-b border-line bg-sunken/40 px-4 py-2.5 flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#2481cc] text-white text-2xs font-bold">
-                          TG
-                        </span>
-                        <span className="text-xs font-semibold text-white/90">
-                          Telegram Desktop — +{selectedPhone}
-                        </span>
-                        <span className="flex items-center gap-1 text-2xs text-[#4ade80] font-mono ml-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] animate-pulse" />
-                          <span>Connected</span>
-                        </span>
-                      </div>
-
-                      {/* Desktop Window Controls */}
-                      <div className="flex items-center gap-2 text-white/50">
-                        <button type="button" className="hover:text-white p-1 text-xs font-mono">─</button>
-                        <button type="button" className="hover:text-white p-1 text-xs font-mono">□</button>
-                        <button type="button" className="hover:text-red-400 p-1 text-xs font-mono">✕</button>
-                      </div>
-                    </div>
-
-                    {/* TDesktop Split Workbench */}
-                    <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-                      {/* Left Sidebar */}
-                      <div className="w-64 sm:w-72 md:w-80 shrink-0 border-r border-white/10 bg-[#17212b]/95 flex flex-col">
-                        <div className="p-2 border-b border-white/10 flex items-center gap-2">
-                          <Icon.Menu size={16} {...ICON} className="text-white/60" />
-                          <div className="relative flex-1">
-                            <Icon.Search size={12} {...ICON} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/40" />
-                            <input
-                              type="text"
-                              placeholder="Search"
-                              value={searchChatText}
-                              onChange={(e) => setSearchChatText(e.target.value)}
-                              className="w-full h-7 rounded bg-black/30 border border-white/10 pl-7 pr-2 text-2xs text-white placeholder:text-white/40 focus:outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        {/* TDesktop Chat Items */}
-                        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-white/5">
-                          <div
-                            onClick={() => setActiveChatId("777000")}
+                        <span className="relative flex h-2.5 w-2.5">
+                          <span
                             className={cx(
-                              "press flex items-start gap-2.5 p-2.5 transition-colors cursor-pointer",
-                              activeChatId === "777000" ? "bg-[#2b5278]" : "hover:bg-white/5",
+                              "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75",
+                              codeReader.phase === "found"
+                                ? "bg-good"
+                                : codeReader.phase === "waiting"
+                                  ? "bg-accent"
+                                  : "bg-muted",
                             )}
-                          >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white">
-                              <Icon.Send size={15} {...ICON} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-xs text-white flex items-center gap-1 truncate">
-                                  <span>Telegram</span>
-                                  <Icon.Verify size={10} {...ICON} className="text-[#2481cc]" />
-                                </span>
-                                <span className="text-2xs text-white/50">Just now</span>
-                              </div>
-                              <p className="text-2xs text-white/70 truncate mt-0.5">
-                                {codeReader.code ? `Login code: ${codeReader.code}` : "Service notification"}
-                              </p>
-                            </div>
-                            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-mono text-2xs font-bold">
-                              1
-                            </span>
-                          </div>
-
-                          {filteredConversations.map((conv) => (
-                            <div
-                              key={conv.id}
-                              onClick={() => setActiveChatId(String(conv.id))}
-                              className={cx(
-                                "press flex items-start gap-2.5 p-2.5 transition-colors cursor-pointer",
-                                activeChatId === String(conv.id) ? "bg-[#2b5278]" : "hover:bg-white/5",
-                              )}
-                            >
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white font-bold text-xs">
-                                {conv.title.charAt(0) || "T"}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-semibold text-xs text-white truncate">{conv.title}</span>
-                                  <span className="text-2xs text-white/40">active</span>
-                                </div>
-                                <p className="text-2xs text-white/60 truncate">
-                                  {conv.username ? `@${conv.username}` : conv.conversation_type}
-                                </p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                          />
+                          <span
+                            className={cx(
+                              "relative inline-flex rounded-full h-2.5 w-2.5",
+                              codeReader.phase === "found"
+                                ? "bg-good"
+                                : codeReader.phase === "waiting"
+                                  ? "bg-accent"
+                                  : "bg-muted",
+                            )}
+                          />
+                        </span>
+                        <h4 className="text-xs font-bold text-ink">
+                          Live MTProto Telegram Login Code Receiver (OTP)
+                        </h4>
                       </div>
 
-                      {/* Right TDesktop Chat Canvas */}
-                      <div className="flex-1 min-h-0 flex flex-col bg-[#0e1621]">
-                        {/* Header */}
-                        <div className="h-11 shrink-0 border-b border-white/10 bg-[#17212b] px-4 flex items-center justify-between">
-                          <div>
-                            <h4 className="text-xs font-bold text-white flex items-center gap-1">
-                              <span>{activeChatId === "777000" ? "Telegram" : (activeChat?.title || "Conversation")}</span>
-                              {activeChatId === "777000" && <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />}
-                            </h4>
-                            <p className="text-2xs text-white/50">
-                              {activeChatId === "777000" ? "service notifications" : "last seen recently"}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 text-white/60">
-                            <Icon.Search size={15} {...ICON} />
-                            <Icon.More size={15} {...ICON} />
-                          </div>
-                        </div>
-
-                        {/* Message Canvas with Doodle Wallpaper */}
-                        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-[radial-gradient(#1f2937_1px,transparent_1px)] [background-size:16px_16px]">
-                          {activeChatId === "777000" ? (
-                            <div className="max-w-md rounded-xl bg-[#182533] p-3.5 shadow-md border border-white/10 space-y-2">
-                              <div className="flex items-center justify-between text-xs font-bold text-[#2481cc]">
-                                <span>Telegram Official</span>
-                                <span className="text-2xs text-white/40 font-mono">Channel 777000</span>
-                              </div>
-                              <div className="rounded bg-black/40 p-2.5 font-mono text-xs text-white space-y-2">
-                                <p className="text-white/80">
-                                  Login code:{" "}
-                                  {codeReader.code ? (
-                                    <strong className="text-base text-[#4ade80] bg-[#4ade80]/20 px-2 py-0.5 rounded">
-                                      {codeReader.code}
-                                    </strong>
-                                  ) : (
-                                    <span className="text-2xs text-white/40">Waiting for code...</span>
-                                  )}
-                                </p>
-                                <p className="text-2xs text-white/60 font-sans">
-                                  Do not give this code to anyone, even if they say they're from Telegram!
-                                </p>
-                              </div>
-                              {codeReader.code && (
-                                <div className="flex justify-end">
-                                  <CopyButton value={codeReader.code} label="Copy Code" size="sm" />
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="max-w-md rounded-xl bg-[#182533] p-3 shadow-md border border-white/10 space-y-1">
-                              <p className="text-xs font-bold text-accent">{activeChat?.title}</p>
-                              <p className="text-xs text-white/90">
-                                {activeChat?.username ? `@${activeChat.username}` : `Active ${activeChat?.conversation_type || "chat"} conversation.`}
-                              </p>
-                            </div>
-                          )}
-
-                          {(customMessages[activeChatId] || []).map((msg) => (
-                            <div key={msg.id} className="flex justify-end">
-                              <div className="max-w-md rounded-xl bg-[#2b5278] p-3 text-white space-y-1">
-                                <p className="text-xs">{msg.text}</p>
-                                <div className="flex items-center justify-end gap-1 text-2xs text-white/60 font-mono">
-                                  <span>{msg.time}</span>
-                                  <Icon.CheckCheck size={12} {...ICON} className="text-[#4ade80]" />
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Bottom Composer */}
-                        <div className="h-12 shrink-0 border-t border-white/10 bg-[#17212b] px-3 flex items-center gap-2">
-                          <Icon.Smile size={16} {...ICON} className="text-white/50" />
-                          <input
-                            type="text"
-                            placeholder="Write a message..."
-                            value={composerText}
-                            onChange={(e) => setComposerText(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && !e.shiftKey) {
-                                e.preventDefault();
-                                handleSendMessage();
-                              }
-                            }}
-                            className="flex-1 bg-transparent text-white placeholder:text-white/40 text-xs focus:outline-none"
-                          />
-                          <Icon.Paperclip size={16} {...ICON} className="text-white/50" />
-                          <button
-                            type="button"
-                            onClick={handleSendMessage}
-                            className="h-7 w-7 rounded-full bg-[#2481cc] text-white flex items-center justify-center hover:bg-[#1f73b6]"
-                          >
-                            <Icon.Send size={13} {...ICON} />
-                          </button>
-                        </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xs font-mono text-muted">
+                          Source: <strong className="text-ink">Channel 777000 (.session)</strong>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="default"
+                          onClick={() => codeReader.request()}
+                          loading={codeReader.requesting}
+                          title="Refresh / restart listener"
+                        >
+                          <Icon.Refresh size={11} {...ICON} />
+                          <span>Fetch Fresh Code</span>
+                        </Button>
                       </div>
                     </div>
-                  </div>
-                )}
 
-                {/* 3. TELEGRAM ANDROID CLIENT */}
-                {viewMode === "android" && (
-                  <div className="flex-1 min-h-0 overflow-y-auto p-4 flex items-center justify-center bg-app">
-                    <div className="w-full max-w-[420px] rounded-[36px] border-[5px] border-line-strong bg-surface shadow-2xl overflow-hidden ring-1 ring-black/15 flex flex-col h-[680px]">
-                      {/* Android Notch & Status Bar */}
-                      <div className="bg-[#1f2937] text-white px-5 pt-2.5 pb-2 flex items-center justify-between text-2xs font-mono select-none">
-                        <span>10:48</span>
-                        <div className="h-3.5 w-16 rounded-full bg-black/50 flex items-center justify-center">
-                          <span className="h-1.5 w-1.5 rounded-full bg-black/80" />
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Icon.Zap size={10} {...ICON} />
-                          <span>98%</span>
-                        </div>
-                      </div>
-
-                      {/* Official Telegram Android Header Bar */}
-                      <div className="bg-[#2481cc] text-white px-3.5 py-2.5 flex items-center justify-between shadow-sm select-none">
-                        <div className="flex items-center gap-2.5">
-                          {androidScreen === "chat" ? (
-                            <button
-                              type="button"
-                              onClick={() => setAndroidScreen("list")}
-                              className="text-white hover:text-white/80 p-0.5"
-                              title="Back to chat list"
-                            >
-                              <Icon.ChevronLeft size={18} {...ICON} />
-                            </button>
-                          ) : (
-                            <Icon.Menu size={16} {...ICON} />
+                    <div className="p-4 space-y-3">
+                      {/* STATE A: CODE ARRIVED */}
+                      {codeReader.phase === "found" && codeReader.code && (
+                        <div
+                          className={cx(
+                            "rounded-lg border p-4 text-center transition-all",
+                            codeReader.codeIsStale
+                              ? "border-warn/40 bg-warn-soft/20 text-warn"
+                              : "border-good/40 bg-good-soft/25 text-good shadow-sm",
                           )}
-                          <div>
-                            <h3 className="text-xs font-bold tracking-tight">
-                              {androidScreen === "chat"
-                                ? (activeChatId === "777000" ? "Telegram" : (activeChat?.title || "Conversation"))
-                                : "Telegram"}
-                            </h3>
-                            {androidScreen === "chat" && (
-                              <p className="text-2xs text-white/70">
-                                {activeChatId === "777000" ? "service notifications" : "online"}
-                              </p>
-                            )}
-                          </div>
-                        </div>
+                        >
+                          <p className="text-2xs uppercase tracking-wider font-semibold opacity-90">
+                            Telegram Login Verification Code Arrived
+                          </p>
 
-                        <div className="flex items-center gap-2.5">
-                          <Icon.Search size={14} {...ICON} />
-                          <Icon.More size={14} {...ICON} />
-                        </div>
-                      </div>
-
-                      {/* Android Tab Folders (if on list screen) */}
-                      {androidScreen === "list" && (
-                        <div className="bg-[#2481cc] text-white/80 px-2 flex items-center justify-between text-2xs font-medium border-t border-white/10 select-none">
-                          {(["all", "personal", "bots", "channels"] as const).map((tab) => (
-                            <button
-                              key={tab}
-                              type="button"
-                              onClick={() => setAndroidTab(tab)}
-                              className={cx(
-                                "flex-1 py-1.5 text-center capitalize transition-colors relative",
-                                androidTab === tab ? "text-white font-bold" : "hover:text-white",
-                              )}
-                            >
-                              <span>{tab}</span>
-                              {tab === "all" && (
-                                <span className="ml-1 rounded-full bg-white/20 px-1 text-2xs font-mono">1</span>
-                              )}
-                              {androidTab === tab && (
-                                <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-white rounded-full" />
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Android Body Screen */}
-                      {androidScreen === "list" ? (
-                        <div className="flex-1 min-h-0 overflow-y-auto bg-surface divide-y divide-line/40 relative">
-                          {/* 777000 Telegram Chat Item */}
-                          <div
-                            onClick={() => {
-                              setActiveChatId("777000");
-                              setAndroidScreen("chat");
-                            }}
-                            className="press flex items-start gap-2.5 p-3 hover:bg-sunken transition-colors cursor-pointer"
-                          >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white shadow-xs">
-                              <Icon.Send size={15} {...ICON} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between">
-                                <p className="font-bold text-xs text-ink flex items-center gap-1">
-                                  <span>Telegram</span>
-                                  <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />
-                                </p>
-                                <span className="text-2xs text-accent font-mono">Just now</span>
-                              </div>
-                              <p className="text-2xs text-muted truncate mt-0.5">
-                                {codeReader.code ? `Login code: ${codeReader.code}` : "Service channel active"}
-                              </p>
-                            </div>
-                            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-mono text-2xs font-bold">
-                              1
-                            </span>
-                          </div>
-
-                          {/* Scanned Conversations */}
-                          {filteredConversations.map((conv) => (
-                            <div
-                              key={conv.id}
-                              onClick={() => {
-                                setActiveChatId(String(conv.id));
-                                setAndroidScreen("chat");
-                              }}
-                              className="press flex items-start gap-2.5 p-3 hover:bg-sunken transition-colors cursor-pointer"
-                            >
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sunken text-muted font-bold text-xs ring-1 ring-line">
-                                {conv.title.charAt(0) || "T"}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between">
-                                  <p className="font-semibold text-xs text-ink truncate">{conv.title}</p>
-                                  <span className="text-2xs text-faint">active</span>
-                                </div>
-                                <p className="text-2xs text-muted truncate">
-                                  {conv.username ? `@${conv.username}` : conv.conversation_type}
-                                </p>
-                              </div>
-                            </div>
-                          ))}
-
-                          {/* Android FAB Pencil */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveChatId("777000");
-                              setAndroidScreen("chat");
-                            }}
-                            className="press absolute right-4 bottom-4 h-12 w-12 rounded-full bg-[#2481cc] text-white flex items-center justify-center shadow-lg hover:bg-[#1f73b6] transition-all"
-                            title="Open Active Chat"
-                          >
-                            <Icon.Pencil size={18} {...ICON} />
-                          </button>
-                        </div>
-                      ) : (
-                        /* Android Chat Screen */
-                        <div className="flex-1 min-h-0 flex flex-col bg-[#e6ebf0] dark:bg-[#0e1621]">
-                          {/* Messages list */}
-                          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-                            {activeChatId === "777000" ? (
-                              <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-surface dark:bg-[#182533] p-3 shadow-xs border border-line space-y-1.5">
-                                <div className="flex items-center justify-between text-xs font-bold text-[#2481cc]">
-                                  <span>Telegram</span>
-                                  <span className="text-2xs text-muted font-mono">777000</span>
-                                </div>
-                                <div className="rounded bg-sunken dark:bg-black/40 p-2 font-mono text-xs text-ink space-y-1">
-                                  <p>
-                                    Login code:{" "}
-                                    {codeReader.code ? (
-                                      <strong className="text-base text-good bg-good-soft px-2 py-0.5 rounded">
-                                        {codeReader.code}
-                                      </strong>
-                                    ) : (
-                                      <span className="text-2xs text-muted">Waiting for code...</span>
-                                    )}
-                                  </p>
-                                  <p className="text-2xs text-muted font-sans leading-relaxed">
-                                    Do not give this code to anyone, even if they say they're from Telegram!
-                                  </p>
-                                </div>
-                                {codeReader.code && (
-                                  <div className="flex justify-end pt-0.5">
-                                    <CopyButton value={codeReader.code} label="Copy" size="sm" />
-                                  </div>
+                          {/* 5-Digit Display in Individual Monospace Blocks */}
+                          <div className="flex items-center justify-center gap-2 sm:gap-3 my-3">
+                            {codeReader.code.split("").map((digit, i) => (
+                              <span
+                                key={i}
+                                className={cx(
+                                  "flex h-14 w-11 sm:h-16 sm:w-13 items-center justify-center rounded-lg border text-3xl sm:text-4xl font-mono font-bold shadow-xs select-all",
+                                  codeReader.codeIsStale
+                                    ? "border-warn/50 bg-surface text-warn"
+                                    : "border-good/50 bg-surface text-good ring-2 ring-good/20",
                                 )}
-                              </div>
-                            ) : (
-                              <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-surface dark:bg-[#182533] p-3 shadow-xs border border-line">
-                                <p className="text-xs font-bold text-accent">{activeChat?.title}</p>
-                                <p className="text-xs text-ink mt-0.5">
-                                  {activeChat?.username ? `@${activeChat.username}` : `Active ${activeChat?.conversation_type || "chat"} conversation.`}
-                                </p>
-                              </div>
-                            )}
-
-                            {(customMessages[activeChatId] || []).map((msg) => (
-                              <div key={msg.id} className="flex justify-end">
-                                <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#effdde] dark:bg-[#2b5278] p-2.5 text-xs text-ink shadow-xs">
-                                  <p>{msg.text}</p>
-                                  <div className="flex items-center justify-end gap-1 text-2xs text-muted mt-0.5 font-mono">
-                                    <span>{msg.time}</span>
-                                    <Icon.CheckCheck size={11} {...ICON} className="text-accent" />
-                                  </div>
-                                </div>
-                              </div>
+                              >
+                                {digit}
+                              </span>
                             ))}
                           </div>
 
-                          {/* Android Bottom Message Input */}
-                          <div className="bg-surface border-t border-line p-2 flex items-center gap-1.5">
-                            <button type="button" className="text-muted hover:text-ink p-1">
-                              <Icon.Smile size={16} {...ICON} />
-                            </button>
-                            <input
-                              type="text"
-                              placeholder="Message"
-                              value={composerText}
-                              onChange={(e) => setComposerText(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && !e.shiftKey) {
-                                  e.preventDefault();
-                                  handleSendMessage();
-                                }
-                              }}
-                              className="flex-1 text-xs bg-sunken rounded-full px-3 py-1.5 focus:outline-none text-ink"
-                            />
-                            <button type="button" className="text-muted hover:text-ink p-1">
-                              <Icon.Paperclip size={16} {...ICON} />
-                            </button>
+                          <div className="flex items-center justify-center gap-3 flex-wrap">
                             <button
                               type="button"
-                              onClick={handleSendMessage}
-                              className="h-8 w-8 rounded-full bg-[#2481cc] text-white flex items-center justify-center"
+                              onClick={handleCopyCode}
+                              className="press inline-flex items-center gap-1.5 rounded-lg bg-good px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-good/90 transition-all"
                             >
-                              <Icon.Send size={13} {...ICON} />
+                              {copiedCodeFeedback ? (
+                                <Icon.Check size={14} {...ICON} />
+                              ) : (
+                                <Icon.Copy size={14} {...ICON} />
+                              )}
+                              <span>
+                                {copiedCodeFeedback ? "Copied to Clipboard!" : "Copy 5-Digit Code"}
+                              </span>
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() => codeReader.request()}
+                              className="press inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-sunken transition-all"
+                            >
+                              <Icon.Refresh size={13} {...ICON} />
+                              <span>Listen for Next Code</span>
+                            </button>
+
+                            <span className="text-2xs font-mono text-muted">
+                              Age: {codeReader.codeAgeSeconds}s
+                              {codeReader.codeIsStale && " (Stale - Telegram codes expire in 2m)"}
+                            </span>
+                          </div>
+
+                          <p className="text-2xs text-muted mt-2">
+                            {codeReader.note || "Code read directly from account service chat."} Automatically copied to your clipboard.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* STATE B: LISTENING FOR CODE */}
+                      {codeReader.phase === "waiting" && (
+                        <div className="rounded-lg border border-accent/40 bg-accent-soft/20 p-4 text-center space-y-3">
+                          <div className="flex items-center justify-center gap-2 text-accent font-semibold text-xs">
+                            <Icon.Spinner size={16} {...ICON} className="animate-spin" />
+                            <span>Listening to Telegram MTProto Channel 777000...</span>
+                          </div>
+
+                          <p className="text-xs text-ink max-w-lg mx-auto">
+                            Go to your Telegram client ({viewMode}), start sign in, and enter{" "}
+                            <strong className="font-mono text-accent">+{selectedPhone}</strong>.
+                            The 5-digit verification code will automatically arrive here!
+                          </p>
+
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleCopyPhone}
+                              className="press inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink shadow-2xs hover:bg-sunken"
+                            >
+                              <Icon.Copy size={13} {...ICON} />
+                              <span>Copy Phone (+{selectedPhone})</span>
+                            </button>
+
+                            <span className="font-mono text-xs text-muted bg-surface px-2 py-1 rounded border border-line">
+                              {codeReader.waitedSeconds}s elapsed
+                            </span>
                           </div>
                         </div>
                       )}
 
-                      {/* Android Bottom Navigation Bar */}
-                      <div className="bg-surface border-t border-line py-2 flex items-center justify-around text-muted select-none">
-                        <button
-                          type="button"
-                          onClick={() => setAndroidScreen(androidScreen === "chat" ? "list" : "chat")}
-                          className="hover:text-ink text-xs font-mono"
-                        >
-                          ◀
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAndroidScreen("list")}
-                          className="hover:text-ink text-xs font-mono"
-                        >
-                          ●
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAndroidScreen("chat")}
-                          className="hover:text-ink text-xs font-mono"
-                        >
-                          ■
-                        </button>
+                      {/* STATE C: IDLE OR TIMED OUT */}
+                      {(codeReader.phase === "idle" ||
+                        codeReader.phase === "none" ||
+                        codeReader.phase === "failed") && (
+                        <div className="rounded-lg border border-line bg-sunken/40 p-3.5 flex items-center justify-between gap-3 flex-wrap">
+                          <div className="space-y-0.5">
+                            <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                              <Icon.Clock size={13} {...ICON} className="text-muted" />
+                              <span>
+                                {codeReader.phase === "none"
+                                  ? "No Code Received in Last Attempt"
+                                  : codeReader.phase === "failed"
+                                    ? "Listener Issue"
+                                    : "Listener Ready for Sign-In"}
+                              </span>
+                            </p>
+                            <p className="text-2xs text-muted">
+                              {codeReader.note ||
+                                "Telegram sends a login code only when you enter this phone number into Telegram Web, Portable, or Desktop."}
+                            </p>
+                          </div>
+
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => codeReader.request()}
+                            loading={codeReader.requesting}
+                          >
+                            <Icon.Play size={12} {...ICON} />
+                            <span>Start Listening for Code</span>
+                          </Button>
+                        </div>
+                      )}
+
+                      {/* 2FA CLOUD PASSWORD BAR */}
+                      <div className="rounded-lg border border-line bg-sunken/30 p-2.5 flex items-center justify-between gap-3 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded bg-surface border border-line text-muted">
+                            <Icon.Lock size={12} {...ICON} />
+                          </span>
+                          <div>
+                            <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                              <span>Two-Factor Authentication (2FA)</span>
+                              {accountDetail?.twofa_present ? (
+                                <span className="text-2xs font-semibold text-accent bg-accent-soft px-1.5 rounded">
+                                  Password Protected
+                                </span>
+                              ) : (
+                                <span className="text-2xs text-muted">None</span>
+                              )}
+                            </p>
+                            <p className="text-2xs text-muted">
+                              {accountDetail?.twofa_present
+                                ? "If Telegram prompts for a cloud password after the OTP, use this."
+                                : "This account does not require a 2FA cloud password."}
+                            </p>
+                          </div>
+                        </div>
+
+                        {accountDetail?.twofa_present && (
+                          <div>
+                            {revealed2fa ? (
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-xs font-bold text-good bg-surface px-2 py-1 rounded border border-line">
+                                  {revealed2fa}
+                                </span>
+                                <CopyButton value={revealed2fa} label="Copy 2FA" />
+                              </div>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="default"
+                                onClick={() =>
+                                  selectedPhone && reveal2faMutation.mutate(selectedPhone)
+                                }
+                                loading={reveal2faMutation.isPending}
+                              >
+                                <Icon.Eye size={11} {...ICON} />
+                                <span>Reveal 2FA Password</span>
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
-                )}
 
-                {/* 4. TELEGRAM PORTABLE CLIENT */}
-                {viewMode === "portable" && (
-                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#0e1621] text-white">
-                    {/* Standalone Portable Instance Banner */}
-                    <div className="bg-surface border-b border-line px-4 py-2 flex items-center justify-between gap-3 text-ink">
-                      <div className="flex items-center gap-2">
-                        <Icon.Zap size={14} {...ICON} className="text-accent" />
-                        <span className="text-xs font-bold">
-                          Telegram Desktop Portable v7.3.1 (Standalone exe)
-                        </span>
-                        <span className="rounded bg-good-soft px-1.5 py-0.5 text-2xs font-mono font-bold text-good">
-                          Sandboxed Isolated Profile Active
-                        </span>
+                  {/* STAGE 2: REAL CLIENT EXECUTION WORKSPACE */}
+                  {/* WORKFLOW A: TELEGRAM PORTABLE */}
+                  {viewMode === "portable" && (
+                    <div className="rounded-xl border border-line bg-surface p-4 space-y-4">
+                      <div className="flex items-center justify-between border-b border-line pb-3">
+                        <div className="space-y-0.5">
+                          <h4 className="text-xs font-bold text-ink flex items-center gap-2">
+                            <span>Official Telegram Portable (Telegram.exe)</span>
+                            <span className="rounded bg-good-soft px-1.5 py-0.5 text-2xs font-mono font-bold text-good">
+                              v7.3.1 Standalone
+                            </span>
+                          </h4>
+                          <p className="text-2xs text-muted">
+                            Launches with an isolated, dedicated per-account profile directory:{" "}
+                            <span className="font-mono text-ink">
+                              data/telegram_portable/{selectedPhone}
+                            </span>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={cx(
+                              "px-2 py-0.5 rounded text-2xs font-mono font-bold flex items-center gap-1",
+                              softwares?.portable?.is_running
+                                ? "bg-good-soft text-good"
+                                : "bg-sunken text-muted border border-line",
+                            )}
+                          >
+                            <span
+                              className={cx(
+                                "h-1.5 w-1.5 rounded-full",
+                                softwares?.portable?.is_running
+                                  ? "bg-good animate-pulse"
+                                  : "bg-muted",
+                              )}
+                            />
+                            {softwares?.portable?.is_running
+                              ? `Running (${softwares.portable.running_pids.length} process)`
+                              : "Not Running"}
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-2xs text-muted font-mono truncate hidden sm:inline">
-                        Path: {softwares?.portable.path || "tools/softwares/Telegram-portable/Telegram.exe"}
-                      </span>
-                    </div>
 
-                    {/* Portable Client Body (re-using the desktop client workbench) */}
-                    <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-                      {/* Left Sidebar */}
-                      <div className="w-64 sm:w-72 md:w-80 shrink-0 border-r border-white/10 bg-[#17212b]/95 flex flex-col">
-                        <div className="p-2 border-b border-white/10 flex items-center gap-2">
-                          <Icon.Menu size={16} {...ICON} className="text-white/60" />
-                          <div className="relative flex-1">
-                            <Icon.Search size={12} {...ICON} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/40" />
-                            <input
-                              type="text"
-                              placeholder="Search"
-                              value={searchChatText}
-                              onChange={(e) => setSearchChatText(e.target.value)}
-                              className="w-full h-7 rounded bg-black/30 border border-white/10 pl-7 pr-2 text-2xs text-white placeholder:text-white/40 focus:outline-none"
+                      {/* Action Triggers */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (selectedPhone) {
+                              launchPortableMutation.mutate({
+                                phone: selectedPhone,
+                                isolated: true,
+                              });
+                            }
+                          }}
+                          disabled={launchPortableMutation.isPending}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-accent bg-accent-soft/30 hover:bg-accent-soft/50 text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-accent">
+                            <Icon.Zap size={14} {...ICON} />
+                            <span>Launch Isolated Portable</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Dedicated data folder for +{selectedPhone}. Multi-instance safe.
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (selectedPhone) {
+                              openProfileFolderMutation.mutate(selectedPhone);
+                            }
+                          }}
+                          disabled={openProfileFolderMutation.isPending}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-line bg-sunken/40 hover:bg-sunken text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                            <Icon.Document size={14} {...ICON} className="text-accent" />
+                            <span>Open Profile Folder</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Inspect session tdata in Windows File Explorer.
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => killProcessesMutation.mutate()}
+                          disabled={killProcessesMutation.isPending}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-line bg-sunken/40 hover:bg-bad-soft/30 text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-bad">
+                            <Icon.Close size={14} {...ICON} />
+                            <span>Kill Telegram.exe</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Terminate any hanging background Telegram processes.
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Step-by-Step Interactive Workflow Instructions */}
+                      <div className="rounded-lg border border-line bg-sunken/30 p-3 space-y-2">
+                        <p className="text-2xs font-semibold uppercase tracking-wider text-muted">
+                          How Sign-In Works For This Account
+                        </p>
+                        <ol className="text-2xs text-ink space-y-1 list-decimal list-inside">
+                          <li>Click <strong>Launch Isolated Portable</strong> above.</li>
+                          <li>In the Telegram Portable window, click <strong>Start Messaging</strong>.</li>
+                          <li>
+                            Paste <strong className="font-mono text-accent">+{selectedPhone}</strong>{" "}
+                            (click{" "}
+                            <button
+                              type="button"
+                              onClick={handleCopyPhone}
+                              className="underline text-accent"
+                            >
+                              copy phone
+                            </button>
+                            ).
+                          </li>
+                          <li>
+                            Telegram sends the 5-digit verification code to the active session →{" "}
+                            <strong className="text-good">
+                              The code automatically streams into the box above!
+                            </strong>
+                          </li>
+                          <li>Paste the 5-digit code. If asked for 2FA, use the Cloud Password revealed above.</li>
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* WORKFLOW B: TELEGRAM WEB A */}
+                  {viewMode === "web" && (
+                    <div className="rounded-xl border border-line bg-surface p-4 space-y-4">
+                      <div className="flex items-center justify-between border-b border-line pb-3">
+                        <div className="space-y-0.5">
+                          <h4 className="text-xs font-bold text-ink flex items-center gap-2">
+                            <span>Telegram Web A — Browser Companion</span>
+                            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-2xs font-mono font-bold text-accent">
+                              Official Web Client
+                            </span>
+                          </h4>
+                          <p className="text-2xs text-muted">
+                            Open official Web A or Web K in a companion window with automatic phone copy and MTProto OTP synchronization.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={handleLaunchWebA}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-accent bg-accent-soft/30 hover:bg-accent-soft/50 text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-accent">
+                            <Icon.OpenExternal size={14} {...ICON} />
+                            <span>Launch Web A Companion</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Opens sized window (1050x780), auto-copies phone, and starts OTP listener.
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleLaunchWebK}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-line bg-sunken/40 hover:bg-sunken text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                            <Icon.Globe size={14} {...ICON} className="text-accent" />
+                            <span>Launch Web K Companion</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Alternate official Telegram web client interface.
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleCopyPhone}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-line bg-sunken/40 hover:bg-sunken text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                            <Icon.Copy size={14} {...ICON} />
+                            <span>Copy Phone (+{selectedPhone})</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Quickly copy phone number to paste into Web A.
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Web Companion Assistant Instructions */}
+                      <div className="rounded-lg border border-line bg-sunken/30 p-3 space-y-2">
+                        <p className="text-2xs font-semibold uppercase tracking-wider text-muted">
+                          Web A Login Sequence
+                        </p>
+                        <ol className="text-2xs text-ink space-y-1 list-decimal list-inside">
+                          <li>Click <strong>Launch Web A Companion</strong> above.</li>
+                          <li>On the Web A screen, select <em>Log in by phone number</em>.</li>
+                          <li>Paste <strong className="font-mono text-accent">+{selectedPhone}</strong> and click Next.</li>
+                          <li>Telegram will send the verification code to this session.</li>
+                          <li>
+                            <strong className="text-good">
+                              The 5-digit code will appear automatically in the Hero Box above!
+                            </strong>
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* WORKFLOW C: TELEGRAM DESKTOP */}
+                  {viewMode === "desktop" && (
+                    <div className="rounded-xl border border-line bg-surface p-4 space-y-4">
+                      <div className="flex items-center justify-between border-b border-line pb-3">
+                        <div className="space-y-0.5">
+                          <h4 className="text-xs font-bold text-ink flex items-center gap-2">
+                            <span>Telegram Desktop (Windows Client)</span>
+                          </h4>
+                          <p className="text-2xs text-muted">
+                            Installed:{" "}
+                            {softwares?.desktop?.installed ? (
+                              <span className="text-good font-semibold">
+                                Yes ({softwares.desktop.installed_path})
+                              </span>
+                            ) : (
+                              <span className="text-muted">Not detected in AppData</span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (selectedPhone) launchDesktopMutation.mutate(selectedPhone);
+                          }}
+                          disabled={launchDesktopMutation.isPending}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-accent bg-accent-soft/30 hover:bg-accent-soft/50 text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-accent">
+                            <Icon.Desktop size={14} {...ICON} />
+                            <span>Launch Desktop App</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Launches installed Telegram.exe or triggers tg:// deep-link protocol.
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => launchInstallerMutation.mutate()}
+                          disabled={launchInstallerMutation.isPending}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-line bg-sunken/40 hover:bg-sunken text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                            <Icon.Download size={14} {...ICON} className="text-accent" />
+                            <span>Run Desktop Installer</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Start td-setup-win-x64-7.3.1.exe setup wizard.
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* WORKFLOW D: TELEGRAM ANDROID */}
+                  {viewMode === "android" && (
+                    <div className="rounded-xl border border-line bg-surface p-4 space-y-4">
+                      <div className="flex items-center justify-between border-b border-line pb-3">
+                        <div className="space-y-0.5">
+                          <h4 className="text-xs font-bold text-ink flex items-center gap-2">
+                            <span>Telegram Android (Official APK Package)</span>
+                            <span className="rounded bg-sunken px-1.5 py-0.5 text-2xs font-mono text-muted">
+                              78.9 MB
+                            </span>
+                          </h4>
+                          <p className="text-2xs text-muted">
+                            Path: <span className="font-mono text-ink">{softwares?.android?.apk_path || "tools/softwares/Telegram.apk"}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => launchApkMutation.mutate()}
+                          disabled={launchApkMutation.isPending}
+                          className="press flex flex-col items-start gap-1 p-3 rounded-lg border border-accent bg-accent-soft/30 hover:bg-accent-soft/50 text-left transition-all"
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-accent">
+                            <Icon.Document size={14} {...ICON} />
+                            <span>Highlight Telegram.apk in Explorer</span>
+                          </span>
+                          <span className="text-2xs text-muted">
+                            Selects APK file in Windows File Explorer for sideloading or emulator install.
+                          </span>
+                        </button>
+
+                        <div className="p-3 rounded-lg border border-line bg-sunken/40 space-y-1">
+                          <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                            <Icon.Command size={14} {...ICON} className="text-accent" />
+                            <span>ADB Sideload Command</span>
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <code className="text-2xs font-mono text-muted bg-surface px-2 py-0.5 rounded border border-line flex-1 truncate">
+                              adb install -r &quot;tools/softwares/Telegram.apk&quot;
+                            </code>
+                            <CopyButton
+                              value="adb install -r tools/softwares/Telegram.apk"
+                              label="Copy ADB"
                             />
                           </div>
                         </div>
+                      </div>
+                    </div>
+                  )}
 
-                        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-white/5">
-                          <div
-                            onClick={() => setActiveChatId("777000")}
+                  {/* STAGE 3: VAULT ASSETS & MTPROTO SESSION DIAGNOSTICS */}
+                  <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-line pb-2.5">
+                      <div className="space-y-0.5">
+                        <h4 className="text-xs font-bold text-ink flex items-center gap-1.5">
+                          <Icon.Shield size={13} {...ICON} className="text-good" />
+                          <span>Vault Credentials & MTProto Session Integrity</span>
+                        </h4>
+                        <p className="text-2xs text-muted">
+                          Direct verification of database credentials that drive the automatic OTP listener.
+                        </p>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant="default"
+                        onClick={() => setDrawerPhone(selectedPhone)}
+                      >
+                        <Icon.Scan size={11} {...ICON} />
+                        <span>Inspect in Drawer</span>
+                      </Button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-2xs">
+                      {/* .session Info */}
+                      <div className="rounded-lg border border-line bg-sunken/30 p-2.5 space-y-1.5">
+                        <p className="font-semibold text-ink flex items-center justify-between">
+                          <span className="font-mono">+{selectedPhone}.session</span>
+                          <span
                             className={cx(
-                              "press flex items-start gap-2.5 p-2.5 transition-colors cursor-pointer",
-                              activeChatId === "777000" ? "bg-[#2b5278]" : "hover:bg-white/5",
+                              "font-mono font-bold",
+                              hasVaultSession ? "text-good" : "text-bad",
                             )}
                           >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white">
-                              <Icon.Send size={15} {...ICON} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-xs text-white flex items-center gap-1 truncate">
-                                  <span>Telegram</span>
-                                  <Icon.Verify size={10} {...ICON} className="text-[#2481cc]" />
-                                </span>
-                                <span className="text-2xs text-white/50">Just now</span>
-                              </div>
-                              <p className="text-2xs text-white/70 truncate mt-0.5">
-                                {codeReader.code ? `Login code: ${codeReader.code}` : "Service notification"}
-                              </p>
-                            </div>
-                            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2481cc] text-white font-mono text-2xs font-bold">
-                              1
+                            {hasVaultSession ? "VALID (256-bit AuthKey)" : "MISSING"}
+                          </span>
+                        </p>
+                        <div className="text-muted space-y-0.5">
+                          <p>Path: <span className="font-mono text-ink">{accountFiles?.session?.path || "vault"}</span></p>
+                          <p>
+                            Size:{" "}
+                            <span className="font-mono text-ink">
+                              {accountFiles?.session?.size
+                                ? `${(accountFiles.session.size / 1024).toFixed(1)} KB`
+                                : "N/A"}
                             </span>
-                          </div>
-
-                          {filteredConversations.map((conv) => (
-                            <div
-                              key={conv.id}
-                              onClick={() => setActiveChatId(String(conv.id))}
-                              className={cx(
-                                "press flex items-start gap-2.5 p-2.5 transition-colors cursor-pointer",
-                                activeChatId === String(conv.id) ? "bg-[#2b5278]" : "hover:bg-white/5",
-                              )}
-                            >
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white font-bold text-xs">
-                                {conv.title.charAt(0) || "T"}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-semibold text-xs text-white truncate">{conv.title}</span>
-                                  <span className="text-2xs text-white/40">active</span>
-                                </div>
-                                <p className="text-2xs text-white/60 truncate">
-                                  {conv.username ? `@${conv.username}` : conv.conversation_type}
-                                </p>
-                              </div>
-                            </div>
-                          ))}
+                          </p>
+                          <p>
+                            DC ID:{" "}
+                            <span className="font-mono text-ink">
+                              DC {accountFiles?.session?.dc_id ?? "Auto"}
+                            </span>
+                          </p>
+                          <p>
+                            Server:{" "}
+                            <span className="font-mono text-ink">
+                              {accountFiles?.session?.server_address || "Telegram Official MTProto"}
+                            </span>
+                          </p>
                         </div>
                       </div>
 
-                      {/* Right Chat Canvas */}
-                      <div className="flex-1 min-h-0 flex flex-col bg-[#0e1621]">
-                        <div className="h-11 shrink-0 border-b border-white/10 bg-[#17212b] px-4 flex items-center justify-between">
-                          <div>
-                            <h4 className="text-xs font-bold text-white flex items-center gap-1">
-                              <span>{activeChatId === "777000" ? "Telegram" : (activeChat?.title || "Conversation")}</span>
-                              {activeChatId === "777000" && <Icon.Verify size={11} {...ICON} className="text-[#2481cc]" />}
-                            </h4>
-                            <p className="text-2xs text-white/50">
-                              {activeChatId === "777000" ? "service notifications" : "last seen recently"}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 text-white/60">
-                            <Icon.Search size={15} {...ICON} />
-                            <Icon.More size={15} {...ICON} />
-                          </div>
-                        </div>
-
-                        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-[radial-gradient(#1f2937_1px,transparent_1px)] [background-size:16px_16px]">
-                          {activeChatId === "777000" ? (
-                            <div className="max-w-md rounded-xl bg-[#182533] p-3.5 shadow-md border border-white/10 space-y-2">
-                              <div className="flex items-center justify-between text-xs font-bold text-[#2481cc]">
-                                <span>Telegram Official</span>
-                                <span className="text-2xs text-white/40 font-mono">Channel 777000</span>
-                              </div>
-                              <div className="rounded bg-black/40 p-2.5 font-mono text-xs text-white space-y-2">
-                                <p className="text-white/80">
-                                  Login code:{" "}
-                                  {codeReader.code ? (
-                                    <strong className="text-base text-[#4ade80] bg-[#4ade80]/20 px-2 py-0.5 rounded">
-                                      {codeReader.code}
-                                    </strong>
-                                  ) : (
-                                    <span className="text-2xs text-white/40">Waiting for code...</span>
-                                  )}
-                                </p>
-                                <p className="text-2xs text-white/60 font-sans">
-                                  Do not give this code to anyone, even if they say they're from Telegram!
-                                </p>
-                              </div>
-                              {codeReader.code && (
-                                <div className="flex justify-end">
-                                  <CopyButton value={codeReader.code} label="Copy Code" size="sm" />
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="max-w-md rounded-xl bg-[#182533] p-3 shadow-md border border-white/10 space-y-1">
-                              <p className="text-xs font-bold text-accent">{activeChat?.title}</p>
-                              <p className="text-xs text-white/90">
-                                {activeChat?.username ? `@${activeChat.username}` : `Active ${activeChat?.conversation_type || "chat"} conversation.`}
-                              </p>
-                            </div>
-                          )}
-
-                          {(customMessages[activeChatId] || []).map((msg) => (
-                            <div key={msg.id} className="flex justify-end">
-                              <div className="max-w-md rounded-xl bg-[#2b5278] p-3 text-white space-y-1">
-                                <p className="text-xs">{msg.text}</p>
-                                <div className="flex items-center justify-end gap-1 text-2xs text-white/60 font-mono">
-                                  <span>{msg.time}</span>
-                                  <Icon.CheckCheck size={12} {...ICON} className="text-[#4ade80]" />
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="h-12 shrink-0 border-t border-white/10 bg-[#17212b] px-3 flex items-center gap-2">
-                          <Icon.Smile size={16} {...ICON} className="text-white/50" />
-                          <input
-                            type="text"
-                            placeholder="Write a message..."
-                            value={composerText}
-                            onChange={(e) => setComposerText(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && !e.shiftKey) {
-                                e.preventDefault();
-                                handleSendMessage();
-                              }
-                            }}
-                            className="flex-1 bg-transparent text-white placeholder:text-white/40 text-xs focus:outline-none"
-                          />
-                          <Icon.Paperclip size={16} {...ICON} className="text-white/50" />
-                          <button
-                            type="button"
-                            onClick={handleSendMessage}
-                            className="h-7 w-7 rounded-full bg-[#2481cc] text-white flex items-center justify-center hover:bg-[#1f73b6]"
+                      {/* .json Sidecar Info */}
+                      <div className="rounded-lg border border-line bg-sunken/30 p-2.5 space-y-1.5">
+                        <p className="font-semibold text-ink flex items-center justify-between">
+                          <span className="font-mono">+{selectedPhone}.json</span>
+                          <span
+                            className={cx(
+                              "font-mono font-bold",
+                              hasVaultSidecar ? "text-good" : "text-bad",
+                            )}
                           >
-                            <Icon.Send size={13} {...ICON} />
-                          </button>
+                            {hasVaultSidecar ? "VALID (Fingerprint Ready)" : "MISSING"}
+                          </span>
+                        </p>
+                        <div className="text-muted space-y-0.5">
+                          <p>Path: <span className="font-mono text-ink">{accountFiles?.sidecar?.path || "vault"}</span></p>
+                          <p>
+                            App ID:{" "}
+                            <span className="font-mono text-ink">
+                              {String(accountFiles?.sidecar?.mapped?.app_id ?? accountDetail?.api_id ?? "Default")}
+                            </span>
+                          </p>
+                          <p>
+                            Device:{" "}
+                            <span className="text-ink">
+                              {String(
+                                accountFiles?.sidecar?.mapped?.device ??
+                                  accountDetail?.device_fingerprint?.device_model ??
+                                  "Android Device",
+                              )}
+                            </span>
+                          </p>
+                          <p>
+                            OS / SDK:{" "}
+                            <span className="text-ink">
+                              Android {String(accountFiles?.sidecar?.mapped?.system_version ?? "13")} (SDK{" "}
+                              {String(accountFiles?.sidecar?.mapped?.sdk ?? "33")})
+                            </span>
+                          </p>
                         </div>
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </PageFill>
-
-      {/* Telegram 777000 Service Notification Message Modal */}
-      {serviceMessageOpen && (
-        <Modal
-          title="Official Telegram Service Notification"
-          subtitle="Direct MTProto security message dispatched by Telegram Datacenter"
-          icon={<Icon.Verify size={18} {...ICON} className="text-accent" />}
-          width="md"
-          onClose={() => setServiceMessageOpen(false)}
-          footer={
-            <div className="flex items-center justify-between w-full">
-              <span className="text-2xs text-muted font-mono">Channel: 777000</span>
-              <Button variant="default" onClick={() => setServiceMessageOpen(false)}>
-                Close
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="rounded-xl border border-line bg-accent-soft/20 p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-                  <Icon.Verify size={14} {...ICON} className="text-[#2481cc]" />
-                  <span>Telegram</span>
-                </span>
-                <span className="text-2xs text-faint font-mono">Today</span>
-              </div>
-
-              <div className="rounded-lg bg-surface p-3 font-mono text-xs text-ink leading-relaxed space-y-2 ring-1 ring-line">
-                <p>
-                  Login code:{" "}
-                  <strong className="text-good font-bold text-base tracking-widest bg-good-soft px-2 py-0.5 rounded">
-                    {codeReader.code || "•••••"}
-                  </strong>
-                </p>
-                <p className="text-2xs text-muted">
-                  Do not give this code to anyone, even if they say they're from Telegram!
-                </p>
-                <p className="text-2xs text-faint">
-                  This code can be used to log in to your Telegram account. We never ask it for anything else.
-                </p>
-              </div>
-
-              {codeReader.code && (
-                <div className="flex justify-end pt-1">
-                  <CopyButton value={codeReader.code} label="Copy 5-Digit Code" size="sm" />
-                </div>
+                </>
+              ) : (
+                <EmptyState
+                  icon={<Icon.Zap size={28} {...ICON} />}
+                  title="Select an Account to Begin"
+                  hint="Search by phone number on the left to launch clients and stream login codes automatically."
+                />
               )}
             </div>
           </div>
-        </Modal>
-      )}
+        </div>
+      </div>
 
       {/* Account Drawer Inspector */}
       {drawerPhone && (

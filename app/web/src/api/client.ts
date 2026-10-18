@@ -994,6 +994,15 @@ export const api = {
     request<{ ok: boolean; path: string; message: string }>("/tglab/open-folder", {
       method: "POST",
     }),
+  tglabOpenProfileFolder: (phone: string) =>
+    request<{ ok: boolean; path: string; message: string }>("/tglab/open-profile-folder", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    }),
+  tglabKillProcesses: () =>
+    request<{ ok: boolean; killed_count: number; message: string }>("/tglab/kill-telegram", {
+      method: "POST",
+    }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---

@@ -76,3 +76,27 @@ def open_softwares_folder(_: str = Depends(require_operator)) -> dict[str, Any]:
         return softwares.reveal_softwares_folder()
     except Exception as exc:
         raise ValidationError(str(exc)) from exc
+
+
+class OpenProfileIn(BaseModel):
+    phone: str
+
+
+@router.post("/open-profile-folder")
+def open_profile_folder(
+    payload: OpenProfileIn, _: str = Depends(require_operator)
+) -> dict[str, Any]:
+    """Open the account's isolated portable data directory in Windows File Explorer."""
+    try:
+        return softwares.open_isolated_folder(phone=payload.phone)
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@router.post("/kill-telegram")
+def kill_telegram(_: str = Depends(require_operator)) -> dict[str, Any]:
+    """Terminate running Telegram.exe processes."""
+    try:
+        return softwares.kill_telegram_processes()
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc

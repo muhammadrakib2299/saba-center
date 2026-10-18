@@ -42,7 +42,6 @@ import {
   markScreenOpened,
   ConfirmDialog,
   Dropdown,
-  Footer,
   HeaderToolsContext,
   IconButton,
   Kbd,
@@ -469,10 +468,10 @@ function Shell() {
             type="button"
             onClick={() => setPalette(true)}
             data-tour="search"
-            className="press hidden h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-sm text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
+            className="press inline-flex h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-sm text-muted hover:bg-sunken hover:text-ink"
           >
             <Icon.Search size={13} {...ICON} />
-            <span className="w-[200px] text-left">Search or jump…</span>
+            <span className="w-[140px] sm:w-[200px] text-left truncate">Search or jump…</span>
             <Kbd>Ctrl K</Kbd>
           </button>
         </Tooltip>
@@ -548,7 +547,6 @@ function Shell() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </main>
-          <StatusBar />
         </div>
       </div>
 
@@ -814,21 +812,27 @@ function Sidebar({
         </div>
 
         <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2.5 md:px-2" : "px-2.5")}>
-          {groups.map((group, index) => (
-            <div key={group.label} className={index > 0 ? "mt-4" : undefined}>
-              {collapsed ? (
-                <>
-                  <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted md:hidden">
-                    {group.label}
-                  </p>
-                  {index > 0 && <div className="mx-2 mb-2 hidden md:block border-t border-rail-line" />}
-                </>
-              ) : (
-                <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted">
-                  {group.label}
-                </p>
-              )}
-              <ul className="space-y-[2px]">
+          {groups.map((group, index) => {
+            const showLabel = Boolean(group.label && group.label.toLowerCase() !== "trade");
+            return (
+              <div key={group.label || index} className={index > 0 ? "mt-4" : undefined}>
+                {showLabel ? (
+                  collapsed ? (
+                    <>
+                      <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted md:hidden">
+                        {group.label}
+                      </p>
+                      {index > 0 && <div className="mx-2 mb-2 hidden md:block border-t border-rail-line" />}
+                    </>
+                  ) : (
+                    <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted">
+                      {group.label}
+                    </p>
+                  )
+                ) : (
+                  collapsed && index > 0 ? <div className="mx-2 mb-2 hidden md:block border-t border-rail-line" /> : null
+                )}
+                <ul className="space-y-[2px]">
                 {group.items.map((item) => (
                   <NavRow
                     key={item.to}
@@ -841,8 +845,9 @@ function Sidebar({
                 ))}
               </ul>
             </div>
-          ))}
-        </div>
+          );
+        })}
+      </div>
 
         <RailFoot
           collapsed={collapsed}
@@ -1186,63 +1191,7 @@ function ThemeButton() {
   );
 }
 
-/* =================================================================== status bar */
 
-/**
- * The footer, reduced to what is *true about this connection*.
- *
- * It used to carry Worker / Safe mode / tasks / notifications / Ctrl-K / version — a row of
- * app telemetry in a strip nobody reads for it. The two facts that matter are surfaced where
- * they belong: safe-mode-off already raises the banner across the top (`SystemBanner`), and
- * notifications live in the bell. What is left here is the session: who is connected, from
- * where, on what — real request data, never invented. A loopback address has no city, so its
- * honest label is "Local"; the same fields carry a real client if this is ever put behind a
- * proxy.
- */
-function StatusBar() {
-  const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 60_000 });
-  const data = session.data;
-  const parts = [
-    data?.device,
-    data?.client_label && `${data.client_label === "Local" ? "Local session" : data.client_label}`,
-  ].filter(Boolean);
-
-  return (
-    <Footer
-      left={
-        <Tooltip tip="This session is private to your machine." focusable>
-          <span className="flex items-center gap-1.5">
-            <Icon.Secure size={11} {...ICON} className="text-good" />
-            <span className="text-muted">
-              {data?.user ? (
-                <>
-                  Signed in as <span className="text-ink">{data.user.username}</span> ·{" "}
-                  {ROLE_LABEL[data.user.role]}
-                </>
-              ) : (
-                "Private session"
-              )}
-            </span>
-          </span>
-        </Tooltip>
-      }
-      right={
-        parts.length > 0 ? (
-          <span className="flex items-center gap-1.5 text-faint">
-            {data?.device && <span>{data.device}</span>}
-            {data?.device && data?.client_label && <span className="text-line-strong">·</span>}
-            {data?.client_label && (
-              <span className="inline-flex items-center gap-1">
-                <Icon.Globe size={10} {...ICON} />
-                {data.client_label === "Local" ? "Local (127.0.0.1)" : data.client_label}
-              </span>
-            )}
-          </span>
-        ) : null
-      }
-    />
-  );
-}
 
 // `permissionsOf` is what the rail and the routes read; exported for the palette's tests.
 export { permissionsOf };

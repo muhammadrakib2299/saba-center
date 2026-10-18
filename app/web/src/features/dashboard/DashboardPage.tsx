@@ -201,7 +201,7 @@ export function DashboardPage() {
   return (
     <Page>
       <PageHeader
-        title="Dashboard"
+        title={<h1 className="sr-only">Dashboard</h1>}
         // No actions. *Prices* and *Plan a run* were both a click to a page the rail already
         // reaches in one, so the header spent its most valuable corner repeating the
         // navigation. The route into a run that is *not* duplicated — straight from the

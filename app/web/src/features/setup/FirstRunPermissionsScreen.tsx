@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { BrandMark, Button, Callout, cx } from "../../components/ui";
+import { BrandMark, Button, cx } from "../../components/ui";
 import {
   CAPABILITY_GROUPS,
   ALL_CAPABILITIES,
@@ -145,96 +145,74 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
   }, [categoryFilter]);
 
   return (
-    <div className="min-h-screen bg-app text-ink flex flex-col font-sans select-none p-4 sm:p-6 lg:p-8">
-      <div className="w-[min(1080px,100%)] mx-auto flex flex-col gap-5 flex-1">
-        {/* Clean, Simple Top Header Area (No clunky top bar) */}
-        <div className="flex items-center justify-between pb-1">
-          <div className="flex items-center gap-3">
-            <BrandMark size={32} />
-            <div>
-              <div className="font-bold text-base tracking-tight text-ink flex items-center gap-2">
-                First-Run Permission Setup
-                <span className="text-[10px] font-semibold uppercase tracking-wider bg-accent-blue/15 text-accent-blue border border-accent-blue/30 px-2 py-0.5 rounded-full">
-                  Device Access
-                </span>
-              </div>
-              <div className="text-xs text-muted">
-                Configure application capabilities and system access on this machine
-              </div>
-            </div>
-          </div>
-
-          {/* Clean Desktop Window Controls */}
-          <div className="flex items-center gap-1 bg-surface border border-line rounded-lg p-0.5 shadow-2xs">
-            <button
-              type="button"
-              title="Minimize window"
-              aria-label="Minimize"
-              onClick={handleMinimize}
-              className="w-7 h-7 flex items-center justify-center rounded hover:bg-sunken text-muted hover:text-ink transition-colors"
-            >
-              <Icon.Minus size={13} {...ICON} />
-            </button>
-            <button
-              type="button"
-              title="Maximize or restore"
-              aria-label="Maximize"
-              onClick={handleMaximize}
-              className="w-7 h-7 flex items-center justify-center rounded hover:bg-sunken text-muted hover:text-ink transition-colors"
-            >
-              <Icon.Maximize size={12} {...ICON} />
-            </button>
-            <button
-              type="button"
-              title="Close window"
-              aria-label="Close"
-              onClick={handleClose}
-              className="w-7 h-7 flex items-center justify-center rounded hover:bg-bad/80 hover:text-white text-muted transition-colors"
-            >
-              <Icon.X size={13} {...ICON} />
-            </button>
+    <div className="h-screen max-h-screen w-screen bg-app text-ink flex flex-col font-sans select-none overflow-hidden">
+      {/* Pinned Top Bar (Compact, Clean Header with Window Controls) */}
+      <header className="shrink-0 h-12 bg-surface border-b border-line px-5 flex items-center justify-between z-20 shadow-2xs">
+        <div className="flex items-center gap-2.5">
+          <BrandMark size={24} />
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-xs sm:text-sm text-ink tracking-tight">
+              First-Run Permission Setup
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider bg-accent-blue/15 text-accent-blue border border-accent-blue/30 px-2 py-0.5 rounded-full">
+              Device Access
+            </span>
           </div>
         </div>
 
-        {/* Main Content Card (Clean & Professional) */}
-        <main className="bg-surface border border-line rounded-2xl p-6 sm:p-8 shadow-sm flex flex-col gap-6">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-ink mb-1.5">
-              Choose your permissions
-            </h1>
-            <p className="text-xs sm:text-sm text-muted max-w-2xl leading-relaxed">
-              Before the login screen appears, review which capabilities Saba Desktop may use. You can enable
-              permissions individually or choose <strong className="text-ink">“Allow all access”</strong> to select
-              every capability for review.
-            </p>
-          </div>
+        {/* Clean Desktop Window Controls */}
+        <div className="flex items-center gap-1 bg-sunken/60 border border-line rounded-lg p-0.5 shadow-2xs">
+          <button
+            type="button"
+            title="Minimize window"
+            aria-label="Minimize"
+            onClick={handleMinimize}
+            className="w-6 h-6 flex items-center justify-center rounded hover:bg-surface text-muted hover:text-ink transition-colors"
+          >
+            <Icon.Minus size={12} {...ICON} />
+          </button>
+          <button
+            type="button"
+            title="Maximize or restore"
+            aria-label="Maximize"
+            onClick={handleMaximize}
+            className="w-6 h-6 flex items-center justify-center rounded hover:bg-surface text-muted hover:text-ink transition-colors"
+          >
+            <Icon.Maximize size={11} {...ICON} />
+          </button>
+          <button
+            type="button"
+            title="Close window"
+            aria-label="Close"
+            onClick={handleClose}
+            className="w-6 h-6 flex items-center justify-center rounded hover:bg-bad/80 hover:text-white text-muted transition-colors"
+          >
+            <Icon.X size={12} {...ICON} />
+          </button>
+        </div>
+      </header>
 
-          <Callout tone="info" className="text-xs">
-            <span className="font-semibold block mb-0.5 text-accent-blue">You are in full control</span>
-            These app-level capability permissions authorize automation workflows (Telegram portable clients, MTProto
-            session streaming, process management, and browser automation). Sensitive operations still respect native
-            Windows security constraints.
-          </Callout>
-
-          {/* Bulk "Allow all access" Card */}
-          <section className="bg-gradient-to-r from-accent-blue/10 via-surface to-accent-blue/5 border border-accent-blue/30 rounded-xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h3 className="font-bold text-sm text-ink">Allow all access</h3>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-accent-blue text-white shadow-xs">
-                  Recommended for full workflows
+      {/* Scrollable Middle Content Area with Custom Scrollbar */}
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-area px-4 sm:px-6 py-4">
+        <div className="w-[min(1080px,100%)] mx-auto flex flex-col gap-4">
+          {/* Compact "Allow all access" Toggle Bar (Small width and height) */}
+          <section className="bg-surface border border-accent-blue/30 rounded-xl px-4 py-2 flex items-center justify-between gap-3 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-6 h-6 rounded-md bg-accent-blue/10 text-accent-blue flex items-center justify-center font-bold text-xs flex-shrink-0">
+                ✓
+              </span>
+              <div className="min-w-0 flex items-center gap-2">
+                <span className="font-bold text-xs text-ink">Allow all access</span>
+                <span className="text-[10px] text-muted">
+                  (Grant all 40 capabilities across all categories)
                 </span>
               </div>
-              <p className="text-xs text-muted max-w-lg leading-relaxed">
-                Select all 40 capabilities at once. Grants full device automations for MTProto sessions, process
-                monitoring, and isolated portable instances.
-              </p>
             </div>
 
-            <div className="flex items-center gap-3 self-end sm:self-center">
+            <div className="flex items-center gap-2.5 flex-shrink-0">
               <span
                 className={cx(
-                  "text-xs font-bold px-2 py-1 rounded-md",
+                  "text-[10px] font-bold px-2 py-0.5 rounded",
                   isAllSelected
                     ? "text-emerald-700 bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-400"
                     : isNoneSelected
@@ -242,7 +220,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
                     : "text-amber-700 bg-amber-100 dark:bg-amber-950 dark:text-amber-400"
                 )}
               >
-                {isAllSelected ? "All Granted" : isNoneSelected ? "Off" : "Partial (Active)"}
+                {isAllSelected ? "All Granted" : isNoneSelected ? "Off" : "Partial"}
               </span>
 
               {/* Styled Switch */}
@@ -253,19 +231,19 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
                   checked={isAllSelected}
                   onChange={(e) => handleToggleAll(e.target.checked)}
                 />
-                <div className="w-12 h-6 bg-line peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-line after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent-blue shadow-inner"></div>
+                <div className="w-10 h-5 bg-line peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-line after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-accent-blue shadow-inner"></div>
               </label>
             </div>
           </section>
 
-          {/* Clean Category Navigation Bar (No Search Bar) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          {/* Clean Category Navigation Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-surface/60 border border-line rounded-xl px-3 py-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setCategoryFilter("")}
                 className={cx(
-                  "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                  "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors",
                   !categoryFilter
                     ? "bg-accent-blue text-white shadow-2xs"
                     : "bg-sunken text-muted hover:text-ink hover:bg-line/50"
@@ -279,7 +257,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
                   type="button"
                   onClick={() => setCategoryFilter(categoryFilter === g.name ? "" : g.name)}
                   className={cx(
-                    "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                    "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors",
                     categoryFilter === g.name
                       ? "bg-accent-blue text-white shadow-2xs"
                       : "bg-sunken text-muted hover:text-ink hover:bg-line/50"
@@ -293,14 +271,14 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
             <button
               type="button"
               onClick={toggleExpandAll}
-              className="px-3 py-1.5 text-xs font-medium text-muted hover:text-ink bg-sunken hover:bg-line/70 border border-line rounded-lg transition-colors"
+              className="px-2.5 py-1 text-xs font-medium text-muted hover:text-ink bg-sunken hover:bg-line/70 border border-line rounded-lg transition-colors"
             >
               {collapsedGroups.size > 0 ? "Expand all" : "Collapse all"}
             </button>
           </div>
 
           {/* Capability Groups Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {filteredGroups.map((group) => {
               const isCollapsed = collapsedGroups.has(group.name);
               const groupEnabledCount = group.items.filter((item) => selected.has(item.name)).length;
@@ -312,7 +290,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
                   className="bg-surface border border-line rounded-xl overflow-hidden shadow-2xs flex flex-col"
                 >
                   {/* Group Header */}
-                  <div className="bg-sunken/60 border-b border-line px-4 py-3 flex items-center justify-between">
+                  <div className="bg-sunken/60 border-b border-line px-3.5 py-2.5 flex items-center justify-between">
                     <div>
                       <div className="font-bold text-xs text-ink flex items-center gap-2">
                         {group.name}
@@ -337,9 +315,9 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
                         title={isCollapsed ? "Expand group" : "Collapse group"}
                       >
                         {isCollapsed ? (
-                          <Icon.ChevronDown size={14} {...ICON} />
+                          <Icon.ChevronDown size={13} {...ICON} />
                         ) : (
-                          <Icon.ChevronUp size={14} {...ICON} />
+                          <Icon.ChevronUp size={13} {...ICON} />
                         )}
                       </button>
                     </div>
@@ -347,26 +325,26 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
 
                   {/* Group Items */}
                   {!isCollapsed && (
-                    <div className="divide-y divide-line/60 px-3 py-1 flex-1">
+                    <div className="divide-y divide-line/60 px-3 py-0.5 flex-1">
                       {group.items.map((cap) => {
                         const isChecked = selected.has(cap.name);
                         return (
                           <label
                             key={cap.id}
                             className={cx(
-                              "flex items-center justify-between gap-3 py-2.5 px-2 rounded-lg cursor-pointer transition-colors",
+                              "flex items-center justify-between gap-3 py-2 px-1.5 rounded-lg cursor-pointer transition-colors",
                               isChecked ? "hover:bg-accent-blue/5" : "hover:bg-sunken/50 opacity-80"
                             )}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-7 h-7 rounded-lg bg-accent-blue/10 text-accent-blue flex items-center justify-center font-mono text-xs font-bold flex-shrink-0 border border-accent-blue/20">
+                              <span className="w-6 h-6 rounded-md bg-accent-blue/10 text-accent-blue flex items-center justify-center font-mono text-xs font-bold flex-shrink-0 border border-accent-blue/20">
                                 {cap.icon}
                               </span>
                               <div className="min-w-0">
-                                <div className="text-xs font-semibold text-ink flex items-center gap-1.5 flex-wrap">
+                                <div className="text-xs font-semibold text-ink flex items-center gap-1.5 flex-wrap leading-tight">
                                   <span>{cap.name}</span>
                                   {cap.sensitive && (
-                                    <span className="text-[9px] px-1.5 py-0.2 rounded font-medium bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                                    <span className="text-[9px] px-1 py-0.2 rounded font-medium bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
                                       High Impact
                                     </span>
                                   )}
@@ -393,52 +371,51 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
 
           {/* Step 2 Review & Confirmation Drawer */}
           {currentStep === 2 && (
-            <div className="bg-sunken/60 border border-accent-blue/40 rounded-xl p-5 flex flex-col gap-4 animate-in fade-in duration-200">
-              <div className="flex items-center justify-between border-b border-line pb-3">
-                <h3 className="font-bold text-sm text-ink flex items-center gap-2">
-                  <Icon.ShieldCheck size={16} {...ICON} className="text-accent-blue" />
+            <div className="bg-sunken/60 border border-accent-blue/40 rounded-xl p-4 flex flex-col gap-3 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between border-b border-line pb-2.5">
+                <h3 className="font-bold text-xs text-ink flex items-center gap-2">
+                  <Icon.ShieldCheck size={14} {...ICON} className="text-accent-blue" />
                   Permission Review & Confirmation
                 </h3>
-                <span className="text-xs font-semibold bg-accent-blue text-white px-2.5 py-0.5 rounded-full">
+                <span className="text-[10px] font-semibold bg-accent-blue text-white px-2 py-0.5 rounded-full">
                   Confirmation Step
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="bg-surface border border-line rounded-lg p-3 flex justify-between items-center">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="bg-surface border border-line rounded-lg p-2.5 flex justify-between items-center">
                   <span className="text-muted">Total Capabilities Selected:</span>
-                  <b className="font-mono text-ink text-sm">
+                  <b className="font-mono text-ink text-xs">
                     {selectedCount} / {allCount}
                   </b>
                 </div>
 
-                <div className="bg-surface border border-line rounded-lg p-3 flex justify-between items-center">
+                <div className="bg-surface border border-line rounded-lg p-2.5 flex justify-between items-center">
                   <span className="text-muted">High-Impact Capabilities:</span>
-                  <b className="font-mono text-amber-600 dark:text-amber-400 text-sm">{sensitiveCount}</b>
+                  <b className="font-mono text-amber-600 dark:text-amber-400 text-xs">{sensitiveCount}</b>
                 </div>
               </div>
 
               {sensitiveCount > 0 && (
-                <div className="bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg p-3.5 text-xs leading-relaxed flex items-start gap-2.5">
-                  <Icon.Alert size={16} {...ICON} className="flex-shrink-0 mt-0.5 text-amber-600" />
+                <div className="bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg p-2.5 text-xs leading-relaxed flex items-start gap-2">
+                  <Icon.Alert size={14} {...ICON} className="flex-shrink-0 mt-0.5 text-amber-600" />
                   <div>
                     <strong className="block font-semibold mb-0.5">High-Impact Capabilities Selected</strong>
-                    You have enabled sensitive access including Administrator operations, Command execution, Process
-                    control, and Registry access. These allow the desktop app to manage portable processes and automated
-                    sessions cleanly without interruptions.
+                    Sensitive capabilities (Administrator, Command execution, Process control, Registry) allow the
+                    desktop app to manage portable processes and automated sessions cleanly without interruptions.
                   </div>
                 </div>
               )}
 
               {/* Category Breakdown Badges */}
-              <div className="flex flex-wrap gap-2 pt-1">
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {CAPABILITY_GROUPS.map((g) => {
                   const cnt = g.items.filter((item) => selected.has(item.name)).length;
                   return (
                     <span
                       key={g.name}
                       className={cx(
-                        "text-[11px] px-2.5 py-1 rounded-lg border font-medium",
+                        "text-[10px] px-2 py-0.5 rounded-md border font-medium",
                         cnt > 0
                           ? "bg-surface border-line text-ink"
                           : "bg-sunken border-line/50 text-muted opacity-60"
@@ -451,68 +428,65 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
               </div>
             </div>
           )}
-
-          {/* Bottom Action Footer */}
-          <div className="border-t border-line pt-5 flex flex-col sm:flex-row items-center justify-between gap-4 mt-2">
-            <div>
-              <div className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                <span>
-                  {selectedCount} of {allCount} capabilities selected
-                </span>
-              </div>
-              <div className="text-[11px] text-muted">You can adjust or inspect these choices on the Account page.</div>
-            </div>
-
-            <div className="flex items-center gap-3 w-full sm:w-auto">
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => {
-                  setSelected(new Set());
-                  showToast("Cleared all choices.");
-                }}
-                disabled={saveMutation.isPending}
-              >
-                Reset choices
-              </Button>
-
-              {currentStep === 1 ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setCurrentStep(2)}
-                  className="flex items-center gap-1.5"
-                >
-                  Review permissions →
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => saveMutation.mutate()}
-                  disabled={saveMutation.isPending}
-                  className="flex items-center gap-1.5 bg-accent-blue hover:bg-accent-blue/90"
-                >
-                  {saveMutation.isPending ? (
-                    <>
-                      <Icon.Spinner size={12} {...ICON} className="animate-spin" />
-                      Saving choices...
-                    </>
-                  ) : (
-                    <>Confirm & continue to login →</>
-                  )}
-                </Button>
-              )}
-            </div>
-          </div>
-        </main>
+        </div>
       </div>
+
+      {/* Pinned Bottom Action Footer (Always visible, Never cut off) */}
+      <footer className="shrink-0 bg-surface border-t border-line px-5 sm:px-8 py-3 flex items-center justify-between z-20 shadow-md">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span className="text-xs font-semibold text-ink">
+            {selectedCount} of {allCount} capabilities selected
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <Button
+            variant="default"
+            size="sm"
+            onClick={() => {
+              setSelected(new Set());
+              showToast("Cleared all choices.");
+            }}
+            disabled={saveMutation.isPending}
+          >
+            Reset
+          </Button>
+
+          {currentStep === 1 ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setCurrentStep(2)}
+              className="flex items-center gap-1.5 text-xs"
+            >
+              Review permissions →
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => saveMutation.mutate()}
+              disabled={saveMutation.isPending}
+              className="flex items-center gap-1.5 bg-accent-blue hover:bg-accent-blue/90 text-xs"
+            >
+              {saveMutation.isPending ? (
+                <>
+                  <Icon.Spinner size={12} {...ICON} className="animate-spin" />
+                  Saving choices...
+                </>
+              ) : (
+                <>Confirm & continue to login →</>
+              )}
+            </Button>
+          )}
+        </div>
+      </footer>
 
       {/* Toast popup */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 bg-[#111f36] text-white px-4 py-2.5 rounded-xl shadow-lg border border-white/10 text-xs z-50 flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2">
-          <Icon.Check size={14} {...ICON} className="text-emerald-400" />
+        <div className="fixed bottom-14 right-6 bg-[#111f36] text-white px-3.5 py-2 rounded-xl shadow-lg border border-white/10 text-xs z-50 flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2">
+          <Icon.Check size={13} {...ICON} className="text-emerald-400" />
           <span>{toastMessage}</span>
         </div>
       )}

@@ -72,6 +72,7 @@ import { AccountDetailPage } from "./features/profile/AccountDetailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { SalesPage } from "./features/sales/SalesPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { TgLabPage } from "./features/tglab/TgLabPage";
 import { Tooltip } from "./components/tooltip";
 
 type NavItem = {
@@ -96,6 +97,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
       { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "sellable", key: "i" },
+      { to: "/runs", label: "Live run", icon: Icon.LiveRun, key: "r" },
       { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
     ],
   },
@@ -120,6 +122,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // Telegram accounts and the proxies imported accounts dial through. The address stays
       // `/profile`, so every link, notice and bookmark to it still lands.
       { to: "/profile", label: "Connects", icon: Icon.Phone, key: "u" },
+      { to: "/tglab", label: "TG Lab", icon: Icon.Lab, key: "l" },
       // Who can sign in, and how they are grouped. They had a group of their own for a day;
       // the operator put them here, between the accounts the app sells from and the
       // settings. Drawn only for someone who may read them — a member sees no such rows
@@ -533,6 +536,7 @@ function Shell() {
                   operator back on Overview, Back left the page entirely, and there was no
                   way to send anyone "look at this account's buyer history". */}
               <Route path="/profile/:phone/:tab" element={<AccountDetailPage />} />
+              <Route path="/tglab" element={<TgLabPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route
                 path="/users"

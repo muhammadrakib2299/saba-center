@@ -14,7 +14,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -622,28 +624,142 @@ def browser_target(host: str) -> str:
     return "127.0.0.1" if host in {"", "0.0.0.0", "::"} else host
 
 
-def _open_when_listening(host: str, port: int, timeout: float = 60.0) -> None:
-    """Open the UI in a browser, but only once the port actually answers.
+def _find_chromium() -> str | None:
+    """Find an installed Chromium-based browser to run the app in desktop application mode."""
+    # (1) Windows registry: authoritative and independent of PATH
+    if sys.platform == "win32":
+        try:
+            import winreg
 
-    ``run.cmd`` used to do this itself, on the line *before* the one that starts the server --
-    a race it loses on every cold start. Uvicorn imports FastAPI, SQLAlchemy and Telethon,
-    ``lifespan`` then applies any pending migration, reclaims stale leases, runs settlement
-    recovery, seeds the buyers and backfills channel handles, and only after all of that is
-    the port bound. **Measured on this laptop: 7.26 s from launch to the port answering** --
-    so the browser sat on *connection refused* for seven seconds, not the one or two the
-    estimate assumed, and that was with the virtualenv already built.
+            subkeys = [
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe",
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe",
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\brave.exe",
+            ]
+            for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                for subkey in subkeys:
+                    try:
+                        with winreg.OpenKey(root, subkey) as key:
+                            val, _ = winreg.QueryValueEx(key, "")
+                            if val and Path(val).is_file():
+                                return str(val)
+                    except OSError:
+                        pass
+        except ImportError:
+            pass
 
-    Nothing was broken, which is what made it bad: the app's first impression was an error
-    page, and the remedy is to already know to press F5. On the machine `start.bat` was
-    written for, nobody knows that.
+        # (2) Standard Windows install locations
+        win_candidates = [
+            # Google Chrome
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "Google"
+            / "Chrome"
+            / "Application"
+            / "chrome.exe",
+            Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
+            / "Google"
+            / "Chrome"
+            / "Application"
+            / "chrome.exe",
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Google"
+            / "Chrome"
+            / "Application"
+            / "chrome.exe",
+            # Microsoft Edge
+            Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
+            / "Microsoft"
+            / "Edge"
+            / "Application"
+            / "msedge.exe",
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "Microsoft"
+            / "Edge"
+            / "Application"
+            / "msedge.exe",
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Microsoft"
+            / "Edge"
+            / "Application"
+            / "msedge.exe",
+            # Brave
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "BraveSoftware"
+            / "Brave-Browser"
+            / "Application"
+            / "brave.exe",
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "BraveSoftware"
+            / "Brave-Browser"
+            / "Application"
+            / "brave.exe",
+        ]
+        for candidate in win_candidates:
+            if candidate.is_file():
+                return str(candidate)
 
-    Only the server can know when it is ready, so the wait lives here. The launcher has
-    nothing to test but the clock, and a `timeout /t 5` would be both slower than the fast
-    case and still wrong on the slow one.
+    elif sys.platform == "darwin":
+        mac_candidates = [
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+            Path("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+            Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        ]
+        for candidate in mac_candidates:
+            if candidate.is_file():
+                return str(candidate)
 
-    A thread, not a second process: *one process, one port, one log* is the design
-    (**ARCHITECTURE §1**) and ``_single_instance`` exists to enforce it. Daemon, so a server
-    that stops before it ever binds is not held open by a thread still counting.
+    # (3) PATH search (Linux or custom Windows/macOS)
+    for exe in (
+        "chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "msedge",
+        "brave",
+        "chromium",
+        "chromium-browser",
+    ):
+        found = shutil.which(exe)
+        if found:
+            return found
+
+    return None
+
+
+def _open_desktop_app(url: str) -> bool:
+    """Launch the app inside a dedicated Chromium desktop app window (--app=URL)."""
+    binary = _find_chromium()
+    if not binary:
+        return False
+    try:
+        creationflags = 0
+        if sys.platform == "win32":
+            creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+            )
+        subprocess.Popen(
+            [binary, f"--app={url}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _open_when_listening(
+    host: str,
+    port: int,
+    timeout: float = 60.0,
+    open_browser: bool = True,
+    open_desktop_app: bool = True,
+) -> None:
+    """Open the UI once the port actually answers.
+
+    When both open_browser and open_desktop_app are enabled, opens both a standard web
+    browser tab and a dedicated Chromium desktop app window. If Chromium is not found,
+    it falls back cleanly to opening the standard web browser.
     """
     target = browser_target(host)
     url = f"http://{target}:{port}"
@@ -659,7 +775,16 @@ def _open_when_listening(host: str, port: int, timeout: float = 60.0) -> None:
             except OSError:
                 time.sleep(0.25)
                 continue
-            webbrowser.open(url)
+
+            opened_app = False
+            if open_desktop_app:
+                opened_app = _open_desktop_app(url)
+
+            if open_browser:
+                webbrowser.open(url)
+            elif not opened_app:
+                # Fallback to standard browser if desktop app mode was desired but failed
+                webbrowser.open(url)
             return
         # A start this slow has something else wrong with it, and a browser that never opened
         # is otherwise indistinguishable from one the operator closed. Say which happened.
@@ -677,9 +802,14 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host = settings.host
     with _single_instance(settings):
         print(f"http://{host}:{settings.port}")
-        # `--open` is the launcher's wish; TGSELL_OPEN_BROWSER is the operator's answer to it.
-        if args.open and settings.open_browser:
-            _open_when_listening(host, settings.port)
+        # `--open` is the launcher's wish; TGSELL_OPEN_BROWSER / TGSELL_OPEN_DESKTOP_APP is the operator's answer to it.
+        if args.open and (settings.open_browser or settings.open_desktop_app):
+            _open_when_listening(
+                host,
+                settings.port,
+                open_browser=settings.open_browser,
+                open_desktop_app=settings.open_desktop_app,
+            )
         serving.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
     return 0
 

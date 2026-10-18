@@ -110,6 +110,7 @@ nobody — `run.cmd` and the bell say so.
 | `TGSELL_HOST` | `127.0.0.1` | |
 | `TGSELL_PORT` | `8765` | |
 | `TGSELL_OPEN_BROWSER` | `true` | `serve --open` (what `start.bat` and `run.cmd` pass) opens the app in the operator's own browser once the port answers — **one tab per start**. The app never starts a browser of its own and never closes this one. `false` leaves the browser alone, for whoever keeps a tab open. |
+| `TGSELL_OPEN_DESKTOP_APP` | `true` | `serve --open` (what `start.bat` and `run.cmd` pass) launches the app in a dedicated Chromium Desktop Application window (`--app=http://127.0.0.1:8765`) using Google Chrome, Microsoft Edge, or Brave. Frameless, with no omnibox or tabs, behaving like a native desktop app. Falls back to standard browser if Chromium is absent. `false` disables opening the desktop app window. |
 | `TGSELL_WORKER_ENABLED` | `true` | Run the durable worker in this process. **Only the test suite turns it off** — a background loop polling the same lease table turns an explicit `run_once` into a race, which is how CI once failed on a slow runner while every workstation stayed green. |
 | `TGSELL_SESSION_TTL_MINUTES` | `60` | **UI.** How long an authenticated UI session lasts. |
 

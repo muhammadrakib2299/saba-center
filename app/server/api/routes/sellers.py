@@ -21,6 +21,7 @@ from ...infra.db import utcnow
 from ...infra.models import (
     AccountConversation,
     Buyer,
+    BuyerBalanceRow,
     BuyerChannel,
     ConversationScan,
     SellerAccount,
@@ -50,6 +51,7 @@ from ..schemas import (
     FirstSyncOut,
     HistorySyncRequest,
     Page,
+    SellerBuyerBalance,
     SellerCodeRequest,
     SellerDeleteOut,
     SellerHistoryOut,
@@ -100,7 +102,37 @@ def _reaches(session: Session, row: SellerAccount) -> list[SellerReachOut]:
     ]
 
 
+def _seller_balances(session: Session, row: SellerAccount) -> tuple[int, list[SellerBuyerBalance]]:
+    """Calculates the current balances held with buyer bots through this connected Telegram session."""
+    balance_rows = session.execute(
+        select(BuyerBalanceRow, Buyer)
+        .join(Buyer, Buyer.id == BuyerBalanceRow.buyer_id)
+        .where(BuyerBalanceRow.seller_account_id == row.id)
+        .order_by(BuyerBalanceRow.fetched_at.desc())
+    ).all()
+    seen: set[int] = set()
+    items: list[SellerBuyerBalance] = []
+    total = 0
+    for b_row, buyer in balance_rows:
+        if b_row.buyer_id in seen:
+            continue
+        seen.add(b_row.buyer_id)
+        bal = int(b_row.balance_cents or 0)
+        total += bal
+        items.append(
+            SellerBuyerBalance(
+                buyer_key=buyer.key,
+                buyer_name=buyer.display_name,
+                balance_cents=bal,
+                account_id=b_row.account_id,
+                fetched_at=b_row.fetched_at,
+            )
+        )
+    return total, items
+
+
 def _to_out(session: Session, row: SellerAccount) -> SellerOut:
+    tot_bal, bal_items = _seller_balances(session, row)
     return SellerOut.from_row(
         row,
         now=utcnow(),
@@ -109,6 +141,8 @@ def _to_out(session: Session, row: SellerAccount) -> SellerOut:
         ),
         buyers_reached=_reaches(session, row),
         history=history_service.counts_for(session, row),
+        total_balance_cents=tot_bal,
+        buyer_balances=bal_items,
     )
 
 

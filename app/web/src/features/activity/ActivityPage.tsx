@@ -480,41 +480,25 @@ export function ActivityPage() {
                 icon: <Icon.ActivityLog size={12} {...ICON} />,
               },
               {
-                value: "reports",
-                label: "Audit Reports",
-                icon: <Icon.Report size={12} {...ICON} />,
-              },
-              {
                 value: "exits",
                 label: "Proxy Exits History",
                 icon: <Icon.Globe size={12} {...ICON} />,
               },
+              {
+                value: "reports",
+                label: "Audit Reports",
+                icon: <Icon.Report size={12} {...ICON} />,
+              },
             ]}
           />
 
-          {tab === "reports" ? (
-            <div className="scroll-area min-h-0 flex-1">
-              <AuditReportsTab
-                actionLabels={ACTION_WORDS}
-                onNavigateToAuditLog={(filter) => {
-                  const nextParams = new URLSearchParams(search);
-                  nextParams.delete("tab");
-                  setSearch(nextParams);
-                  if (filter?.action) {
-                    const action = filter.action;
-                    setFilters((prev) => ({ ...prev, action }));
-                  }
-                  if (filter?.entity) {
-                    const entity = filter.entity;
-                    setFilters((prev) => ({ ...prev, entity_type: entity }));
-                  }
-                  setPage(1);
-                }}
-              />
-            </div>
-          ) : tab === "exits" ? (
+          {tab === "exits" ? (
             <div className="scroll-area min-h-0 flex-1 p-3">
               <ExitsPanel />
+            </div>
+          ) : tab === "reports" ? (
+            <div className="scroll-area min-h-0 flex-1">
+              <AuditReportsTab />
             </div>
           ) : (
             <DataTable

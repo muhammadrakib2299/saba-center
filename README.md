@@ -537,10 +537,16 @@ Making the repository public would enable real branch protection, and **must not
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
 ├── scripts/                  # secret scan, merge gate, benchmarks, the demo instance
-├── start.bat  run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
+├── start.bat  desktop.bat  run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
 ├── SESSION.md                # the running build log, newest section last
 └── README.md
 ```
+
+### Running the application
+
+* **`start.bat`**: Starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, and opens **both** the standard web browser and a dedicated, frameless **Chromium Desktop Application window** (`--app=http://127.0.0.1:8765`).
+* **`desktop.bat`**: Directly launches the Chromium Desktop Application window. If the server is not yet running, it delegates to `start.bat`.
+
 
 ## The one rule
 

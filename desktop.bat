@@ -1,0 +1,47 @@
+@echo off
+REM Open TG Sell Automations in Chromium Desktop Application Mode.
+REM If the server is already listening, launches the standalone desktop window immediately.
+REM If the server is not yet running, runs start.bat to bootstrap and launch.
+setlocal
+cd /d "%~dp0"
+title TG Sell Desktop App
+
+REM Check if port 8765 is listening
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if errorlevel 1 (
+    echo Starting TG Sell server...
+    call "%~dp0start.bat"
+    exit /b %errorlevel%
+)
+
+REM Server is already up - locate Chromium and launch in app mode
+set "CHROMIUM="
+
+REM (1) Check Chrome
+for %%C in (
+    "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+    "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+    "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+) do if not defined CHROMIUM if exist "%%~fC" set "CHROMIUM=%%~fC"
+
+REM (2) Check Edge
+for %%E in (
+    "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+    "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+    "%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"
+) do if not defined CHROMIUM if exist "%%~fE" set "CHROMIUM=%%~fE"
+
+REM (3) Check Brave
+for %%B in (
+    "%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe"
+    "%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"
+) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
+
+if defined CHROMIUM (
+    start "" "%CHROMIUM%" --app="http://127.0.0.1:8765"
+    exit /b 0
+)
+
+REM Fallback to default browser
+start http://127.0.0.1:8765
+exit /b 0

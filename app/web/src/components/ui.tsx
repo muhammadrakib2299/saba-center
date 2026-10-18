@@ -1860,13 +1860,13 @@ export function SecretInput({
  */
 export function BrandMark({ size = 30 }: { size?: number }) {
   return (
-    <span
+    <img
+      src="/saba_logo.svg"
+      alt="Saba"
       aria-hidden="true"
-      className="flex shrink-0 select-none items-center justify-center rounded-[6px] bg-accent font-mono font-semibold leading-none text-accent-ink shadow-sm"
-      style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.58)) }}
-    >
-      №
-    </span>
+      className="shrink-0 select-none object-contain rounded-[6px] drop-shadow-[0_0_8px_rgba(0,229,255,0.35)]"
+      style={{ width: size, height: size }}
+    />
   );
 }
 
@@ -2722,6 +2722,8 @@ export function Modal({
   subtitle,
   onClose,
   onMinimize,
+  onFullscreen,
+  isFullscreen,
   head,
   children,
   footer,
@@ -2740,18 +2742,28 @@ export function Modal({
    *  so an operator with something live on screen leaves it open and cannot use the page
    *  underneath. Minimising says out loud what closing only implied. */
   onMinimize?: () => void;
+  onFullscreen?: () => void;
+  isFullscreen?: boolean;
   /** Drawn full width under the title, above the scrolling body. For the one line that has to
    *  stay put while the body moves — a progress bar over a list that scrolls past it. */
   head?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  width?: "sm" | "md" | "lg" | "xl";
+  width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "full";
   icon?: ReactNode;
   bodyClassName?: string;
   tone?: "danger";
 }) {
   const box = useDismiss(onClose);
-  const max = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }[width];
+  const max = {
+    sm: "max-w-sm",
+    md: "max-w-lg",
+    lg: "max-w-2xl",
+    xl: "max-w-4xl",
+    "2xl": "max-w-5xl",
+    "3xl": "max-w-6xl",
+    full: "max-w-[96vw]",
+  }[width];
 
   return createPortal(
     <div
@@ -2766,7 +2778,12 @@ export function Modal({
         aria-label={title}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className={cx("float dialog-in flex max-h-[94vh] sm:max-h-[88vh] w-full flex-col overflow-hidden mx-auto", max)}
+        className={cx(
+          "float dialog-in flex w-full flex-col overflow-hidden mx-auto transition-all duration-200",
+          isFullscreen
+            ? "fixed inset-2 sm:inset-4 z-50 h-[calc(100vh-16px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-[16px] shadow-2xl"
+            : cx("max-h-[94vh] sm:max-h-[88vh]", max),
+        )}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-line px-3.5 py-3 sm:px-4 sm:py-3.5">
           <div className="flex min-w-0 items-start gap-3">
@@ -2787,14 +2804,27 @@ export function Modal({
               )}
             </div>
           </div>
-          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5">
+          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-1">
             {onMinimize && (
               <IconButton
                 label="Minimize"
-                title="Put it away and keep it running — it waits at the bottom of the screen"
+                title="Minimize dialog"
                 onClick={onMinimize}
               >
-                <Icon.Minimize size={14} {...ICON} />
+                <Icon.Minus size={14} {...ICON} />
+              </IconButton>
+            )}
+            {onFullscreen && (
+              <IconButton
+                label={isFullscreen ? "Exit Fullscreen" : "Fullscreen View"}
+                title={isFullscreen ? "Exit Fullscreen" : "Fullscreen View"}
+                onClick={onFullscreen}
+              >
+                {isFullscreen ? (
+                  <Icon.ExitFullscreen size={13} {...ICON} />
+                ) : (
+                  <Icon.Fullscreen size={13} {...ICON} />
+                )}
               </IconButton>
             )}
             <IconButton label="Close" onClick={onClose}>

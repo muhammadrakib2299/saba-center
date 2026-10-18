@@ -355,6 +355,14 @@ export function AccountDetailPage() {
           {/* Quick Actions & Live Controls */}
           {data && (
             <div className="flex flex-wrap items-center gap-2">
+              {/* Current Balance Display */}
+              <div className="flex items-center gap-1.5 rounded-lg border border-good/25 bg-good/10 px-3 py-1 shadow-2xs">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted">Balance:</span>
+                <span className="font-mono text-sm font-bold text-good">
+                  {money(data.total_balance_cents ?? 0)}
+                </span>
+              </div>
+
               {/* Real-Time Auto Refresh Ticker Selector */}
               <Dropdown
                 width={190}

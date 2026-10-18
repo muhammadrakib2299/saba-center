@@ -98,9 +98,11 @@ import {
   Lock,
   LockOpen,
   LogOut,
+  Maximize2,
   Megaphone,
   Menu,
   MessageSquare,
+  Minimize2,
   Minus,
   Monitor,
   Moon,
@@ -236,6 +238,7 @@ export const Reset = RotateCcw;
 export const More = Ellipsis;
 export const Delete = Trash2;
 export const OpenExternal = SquareArrowOutUpRight;
+export const LiveRun = Zap;
 export const Link = Link2;
 export const Columns = Columns3;
 export const Density = Rows3;
@@ -249,6 +252,10 @@ export const SortAsc = ArrowDownAZ;
 /** Put a dialog away without ending what it is watching. A single rule rather than an OS
  *  window glyph: this is not a window, and drawing it like one promises a title bar. */
 export const Minimize = Minus;
+export const Fullscreen = Maximize2;
+export const ExitFullscreen = Minimize2;
+export const Maximize = Maximize2;
+export { Maximize2, Minimize2 };
 export const SortDesc = ArrowUpAZ;
 
 /* ------------------------------------------------------------------ meaning */
@@ -280,9 +287,12 @@ export {
   Hourglass,
   Wand2,
   Banknote,
+  Bot,
 };
 export const Secure = ShieldCheck;
 export const Shield = ShieldCheck;
+export const ShieldCheckIcon = ShieldCheck;
+export { ShieldCheck };
 export const Insecure = ShieldAlert;
 export const Money = DollarSign;
 export const Up = TrendingUp;

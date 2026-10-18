@@ -2322,6 +2322,15 @@ export type SellerRow = {
   /** Price-channel posts on record from the channels this account follows. */
   history_posts: number;
   history_synced_at: string | null;
+  /** Mirrored live balance with buyer bots credited to this connected account */
+  total_balance_cents?: number;
+  buyer_balances?: {
+    buyer_key: string;
+    buyer_name: string;
+    balance_cents: number;
+    account_id?: number | null;
+    fetched_at?: string | null;
+  }[];
 };
 
 /** What deleting a connected account removed, and where its session file went. */

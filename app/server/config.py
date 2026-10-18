@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     accounts started no process at all). Off is for whoever keeps a tab open and would rather
     each ``start.bat`` did not add another."""
 
+    open_desktop_app: bool = True
+    """Open the app in Chromium desktop application mode (frameless standalone window).
+    Defaults to True, opening alongside the browser tab or on its own if open_browser is disabled."""
+
     worker_enabled: bool = True
     """Run the durable worker inside this process. Only the suite turns it off.
 

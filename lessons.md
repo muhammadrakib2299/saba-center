@@ -234,3 +234,20 @@ assumed, and what to do differently next time.
 - **Edit a file of secrets without seeing them.** Masked reads, values carried over line for
   line, and proof by comparison — the reader's values and the app's loaded settings, before and
   after — so nothing secret entered the session's output and nothing changed by accident.
+
+## 15. Chromium Desktop Application Mode & Streamlined Operator Confirmations
+
+- **Chromium standalone `--app` mode bridges web and desktop without heavy runtimes.** Electron adds
+  150MB+ bundle overhead and runtime complexity. On Windows 10/11, Google Chrome or Microsoft Edge
+  is already present. Launching with `--app=http://127.0.0.1:8765` provides a native, frameless
+  window with no browser omnibox or tabs, retaining PWA branding with custom icons.
+- **Support both workflows when operators work across tools.** Opening both the dedicated Chromium
+  Desktop App window and the standard browser tab simultaneously gives immediate multi-display
+  convenience. `TGSELL_OPEN_DESKTOP_APP` and `TGSELL_OPEN_BROWSER` ensure each is individually toggleable.
+- **Streamline confirmation modals when intent is already clear.** Forcing operators to manually
+  type long names (e.g. "TG-LioN | API") on routine switches creates unnecessary friction. A clear
+  "Yes, enable" vs "Cancel" dialog provides full confirmation safety without repetitive fatigue.
+- **Always provide a detached shortcut.** Adding `desktop.bat` in the root folder allows operators
+  to re-open the desktop app window instantly if closed, without restarting or disturbing the
+  background server process.
+

@@ -45,13 +45,13 @@ import {
   Page,
   PageFill,
   PageHeader,
-  Panel,
   Pill,
   RelativeTime,
   SkeletonTiles,
   Tabs,
   cx,
   inputClass,
+  money,
   problemOf,
   selectClass,
   useTicker,
@@ -226,8 +226,9 @@ export function ProfilePage() {
         }
       />
 
-      <PageFill>
-        <Panel fill bodyClassName="p-0">
+      <PageFill flush className="flex flex-col">
+        {/* Pinned Tab Bar - always visible, never scrolls out of view */}
+        <div className="shrink-0 border-b border-line bg-surface/80 px-3 sm:px-4 backdrop-blur-xs">
           <Tabs
             value={tab}
             onChange={setTab}
@@ -235,20 +236,23 @@ export function ProfilePage() {
               {
                 value: "accounts",
                 label: "Telegram Accounts",
-                icon: <Icon.Phone size={12} {...ICON} />,
+                icon: <Icon.Phone size={13} {...ICON} />,
+                count: rows.length > 0 ? rows.length : undefined,
               },
               {
                 value: "proxy",
-                label: "Proxy",
-                icon: <Icon.Globe size={12} {...ICON} />,
-                count: deadExits,
+                label: "Proxy Gateways & Pools",
+                icon: <Icon.Globe size={13} {...ICON} />,
+                count: deadExits > 0 ? deadExits : undefined,
               },
             ]}
           />
-          <div className="scroll-area min-h-0 flex-1 p-3">
-            {tab === "proxy" ? (
-              <ProxyTab onConnectProvider={(vendor) => setConnectingProvider(vendor ?? true)} />
-            ) : (
+        </div>
+
+        <div className="scroll-area min-h-0 flex-1 p-3 sm:p-4">
+          {tab === "proxy" ? (
+            <ProxyTab onConnectProvider={(vendor) => setConnectingProvider(vendor ?? true)} />
+          ) : (
               /* No width cap. Buyers — the other card page — has none, and neither do the five
                  table pages; Profile capped at 1200px and the account page it opens at 1100px,
                  so clicking View shifted the content 50px and narrowed it by 100 (§132).
@@ -315,7 +319,6 @@ export function ProfilePage() {
               </div>
             )}
           </div>
-        </Panel>
       </PageFill>
 
       {connecting && (
@@ -465,45 +468,78 @@ function AccountCard({
 
   return (
     <section className="panel flex min-w-0 flex-col overflow-hidden">
-      <div className="flex items-start gap-3 p-3.5">
-        <SellerAvatar seller={seller} />
+      <div className="flex items-start justify-between gap-3 p-3.5">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          <SellerAvatar seller={seller} />
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p className="truncate text-base font-semibold text-ink">
-              {seller.label || seller.phone_masked}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-base font-semibold text-ink">
+                {seller.label || seller.phone_masked}
+              </p>
+              <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
+            </div>
+            <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-muted">
+              {seller.username ? <span>@{seller.username}</span> : <span className="text-faint">no username</span>}
+              <span className="text-faint">·</span>
+              <span className="font-mono text-faint">{seller.phone_masked}</span>
+              {seller.telegram_user_id ? (
+                <>
+                  <span className="text-faint">·</span>
+                  <span className="font-mono text-faint">id {seller.telegram_user_id}</span>
+                </>
+              ) : null}
             </p>
-            <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line">
+                <Icon.Prices size={10} {...ICON} />
+                {ROLE_LABEL[seller.role]}
+              </span>
+              {/* Only worth a badge where there is more than one account: on a single-account
+                  machine every run already speaks through it, and the word would be noise. */}
+              {multiple && seller.is_default && (
+                <Tooltip tip="Prices, buyer books and any run started without picking an account go through this one." focusable>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25"
+                  >
+                    <Icon.Check size={10} {...ICON} />
+                    default
+                  </span>
+                </Tooltip>
+              )}
+            </div>
           </div>
-          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-muted">
-            {seller.username ? <span>@{seller.username}</span> : <span className="text-faint">no username</span>}
-            <span className="text-faint">·</span>
-            <span className="font-mono text-faint">{seller.phone_masked}</span>
-            {seller.telegram_user_id ? (
-              <>
-                <span className="text-faint">·</span>
-                <span className="font-mono text-faint">id {seller.telegram_user_id}</span>
-              </>
-            ) : null}
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line">
-              <Icon.Prices size={10} {...ICON} />
-              {ROLE_LABEL[seller.role]}
-            </span>
-            {/* Only worth a badge where there is more than one account: on a single-account
-                machine every run already speaks through it, and the word would be noise. */}
-            {multiple && seller.is_default && (
-              <Tooltip tip="Prices, buyer books and any run started without picking an account go through this one." focusable>
-                <span
-                  className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25"
-                >
-                  <Icon.Check size={10} {...ICON} />
-                  default
-                </span>
-              </Tooltip>
-            )}
-          </div>
+        </div>
+
+        {/* Current Balance Display */}
+        <div className="flex flex-col items-end shrink-0 pl-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Current Balance</span>
+          <Tooltip
+            tip={
+              seller.buyer_balances && seller.buyer_balances.length > 0 ? (
+                <div className="space-y-1 p-0.5 text-xs">
+                  <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
+                    Buyer Balances
+                  </p>
+                  {seller.buyer_balances.map((b) => (
+                    <div key={b.buyer_key} className="flex justify-between gap-4 font-mono">
+                      <span className="text-white/80">{b.buyer_name}:</span>
+                      <span className="font-bold text-good">+{money(b.balance_cents)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                "Live balance credited by buyer bots for this connected Telegram session"
+              )
+            }
+          >
+            <div className="mt-0.5 flex items-center gap-1 rounded-md border border-good/25 bg-good/10 px-2.5 py-1 shadow-2xs cursor-help">
+              <Icon.Money size={13} {...ICON} className="text-good shrink-0" />
+              <span className="font-mono text-sm font-bold text-good">
+                {money(seller.total_balance_cents ?? 0)}
+              </span>
+            </div>
+          </Tooltip>
         </div>
       </div>
 

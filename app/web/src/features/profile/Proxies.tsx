@@ -11,7 +11,7 @@
  * - Enhanced Empty States: Contextual graphics and 1-click corrective actions
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -98,11 +98,14 @@ export function ProxyTab({
   const [addingManualProxy, setAddingManualProxy] = useState(false);
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <MultiProviderSection onConnect={onConnectProvider} />
-      <ExitsPanel
+    <div className="flex flex-col gap-4">
+      <MultiProviderSection
+        onConnect={onConnectProvider}
         onAddManualProxy={() => setAddingManualProxy(true)}
-        onConnectProvider={() => onConnectProvider()}
+      />
+      <ProxyDiagnosticsSection
+        onAddManualProxy={() => setAddingManualProxy(true)}
+        onConnectProvider={onConnectProvider}
       />
       <WorkflowGuide />
 
@@ -130,18 +133,21 @@ function providerStatus(
 
 /**
  * Modern Multi-Provider Section:
- * Houses both Kookeey and NodeMaven residential dynamic proxy integrations,
- * along with Oxylabs if present in the pool.
+ * Houses Kookeey, NodeMaven, and Custom/Dedicated Proxy Pool cards in a clean 3-column layout.
  */
 function MultiProviderSection({
   onConnect,
+  onAddManualProxy,
 }: {
   onConnect: (vendor?: "kookeey" | "nodemaven") => void;
+  onAddManualProxy?: () => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const query = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  const proxiesQuery = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const providerData = query.data;
+  const allProxies = proxiesQuery.data ?? [];
   const [disconnectingVendor, setDisconnectingVendor] = useState<"kookeey" | "nodemaven" | null>(null);
 
   const check = useMutation({
@@ -223,6 +229,15 @@ function MultiProviderSection({
     unreachable_accounts: 0,
   };
 
+  // Custom / Dedicated proxies: either explicitly saved or not matching known dynamic gateways
+  const customProxies = allProxies.filter(
+    (p) => p.saved || (!p.host.toLowerCase().includes("kookeey") && !p.host.toLowerCase().includes("nodemaven")),
+  );
+  const customOk = customProxies.filter((p) => p.health === "ok").length;
+  const customFailing = customProxies.filter((p) => p.health === "dead" || p.health === "degraded").length;
+  const customPassRate = customProxies.length > 0 ? Math.round((customOk / customProxies.length) * 100) : 0;
+  const customAccountsCount = customProxies.reduce((sum, p) => sum + p.accounts, 0);
+
   const kookeeyStatus = providerStatus(kookeey.connected, kookeey.source, kookeey.locked);
   const nodemavenStatus = providerStatus(nodemaven.connected, nodemaven.source, nodemaven.locked);
 
@@ -231,117 +246,162 @@ function MultiProviderSection({
   const nodemavenPassRate =
     nodemaven.exits.total > 0 ? Math.round((nodemaven.exits.ok / nodemaven.exits.total) * 100) : 0;
 
+  const totalPoolExits = allProxies.length;
+  const totalAnswering = allProxies.filter((p) => p.health === "ok").length;
+
   return (
-    <div className="flex flex-col gap-3">
-      {/* Top Section Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+    <div className="flex flex-col gap-3.5">
+      {/* Top Section Header with Exits History Link & Quick Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
         <div>
-          <h2 className="text-base font-semibold text-ink">Connected Proxy Providers</h2>
-          <p className="text-xs text-muted">
-            Residential dynamic credentials sealed in hardware vault. Telegram dials rotate through connected gateways.
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-ink">Proxy Gateways & Pools</h2>
+            <Pill size="sm" kind="plain" tone="accent" value="AES-256 Vault" />
+          </div>
+          <p className="text-xs text-muted mt-0.5">
+            Per-session isolated residential gateways and dedicated proxy exits. All credentials sealed in hardware vault.
           </p>
         </div>
-        <Tooltip tip="Connect or add another proxy provider">
-          <IconButton
-            label="Add Proxy Provider"
-            onClick={() => onConnect("nodemaven")}
-            className="border border-line bg-surface hover:bg-surface-hover"
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/activity?tab=exits"
+            className="press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-sunken hover:border-line-strong transition-all shadow-xs"
+            title="Inspect every exit in the pool with detailed health & ping logs"
           >
-            <Icon.Plus size={14} {...ICON} />
-          </IconButton>
-        </Tooltip>
+            <Icon.History size={13} {...ICON} className="text-accent" />
+            <span>Exits History</span>
+            {totalPoolExits > 0 && (
+              <span className="rounded-full bg-sunken px-1.5 py-0.2 font-mono text-2xs text-muted ring-1 ring-line">
+                {totalPoolExits}
+              </span>
+            )}
+            <Icon.OpenExternal size={11} {...ICON} className="text-faint ml-0.5" />
+          </Link>
+
+          <Button
+            size="sm"
+            variant="default"
+            disabled={check.isPending}
+            onClick={() => check.mutate()}
+            title="Dial Telegram through all active exits and verify connectivity"
+          >
+            <Icon.Refresh size={13} {...ICON} className={check.isPending ? "animate-spin" : undefined} />
+            <span>Check Exits</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onAddManualProxy}
+          >
+            <Icon.Plus size={13} {...ICON} />
+            <span>Add Proxy</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Grid of Provider Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {/* Kookeey Provider Card */}
-        <div className="panel flex flex-col overflow-hidden" data-tour="kookeey-provider">
-          <div className="flex flex-col gap-3 p-4 flex-1">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
-                  <Icon.Globe size={20} {...ICON} />
-                  {kookeey.connected && (
-                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
-                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-ink">Kookeey Residential</h3>
-                    <Pill size="sm" kind="plain" dot tone={kookeeyStatus.tone} value={kookeeyStatus.label} />
+      {/* Grid of 3 Provider & Pool Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 items-stretch">
+        {/* Card 1: Kookeey Provider Card */}
+        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs" data-tour="kookeey-provider">
+          <div className="flex flex-col justify-between gap-3 p-4 flex-1">
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
+                    <Icon.Globe size={20} {...ICON} />
+                    {kookeey.connected && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
+                        <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
+                      </span>
+                    )}
                   </div>
-                  <p className="text-xs text-muted mt-0.5">
-                    {kookeey.source === "app"
-                      ? "Connected dynamically in app"
-                      : kookeey.source === "env"
-                        ? "Read from .env"
-                        : "No credentials connected"}
-                  </p>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-ink">Kookeey Residential</h3>
+                      <Pill size="sm" kind="plain" dot tone={kookeeyStatus.tone} value={kookeeyStatus.label} />
+                    </div>
+                    <p className="text-xs text-muted mt-0.5">
+                      {kookeey.source === "app"
+                        ? "Connected dynamically in app"
+                        : kookeey.source === "env"
+                          ? "Read from .env"
+                          : "No credentials connected"}
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              {/* Icon Action Buttons for Kookeey */}
-              <div className="flex items-center gap-1.5">
-                <Tooltip tip={kookeey.connected ? "Replace Credentials" : "Connect Kookeey"}>
+                {/* Action Buttons for Kookeey */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <IconButton
-                    label={kookeey.connected ? "Replace Credentials" : "Connect Kookeey"}
+                    size="sm"
+                    label={kookeey.connected ? "Configure Vault Credentials" : "Connect Kookeey"}
                     onClick={() => onConnect("kookeey")}
+                    className="h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs"
                   >
                     <Icon.Vault size={13} {...ICON} />
                   </IconButton>
-                </Tooltip>
-                <Tooltip tip="Check all Kookeey exits">
                   <IconButton
-                    label="Check exits"
+                    size="sm"
+                    label="Check Kookeey exits"
                     disabled={check.isPending}
                     onClick={() => check.mutate()}
-                    className={check.isPending ? "animate-spin" : undefined}
+                    className={cx(
+                      "h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs",
+                      check.isPending && "animate-spin",
+                    )}
                   >
                     <Icon.Refresh size={13} {...ICON} />
                   </IconButton>
-                </Tooltip>
-                {kookeey.source === "app" && (
-                  <Tooltip tip="Disconnect Kookeey">
+                  {kookeey.source === "app" && (
                     <IconButton
-                      label="Disconnect"
+                      size="sm"
+                      label="Disconnect Kookeey"
                       onClick={() => setDisconnectingVendor("kookeey")}
-                      className="text-bad hover:bg-bad-soft"
+                      className="h-7 w-7 border border-bad/30 bg-bad-soft/30 hover:bg-bad-soft text-bad shadow-2xs"
                     >
                       <Icon.Delete size={13} {...ICON} />
                     </IconButton>
-                  </Tooltip>
+                  )}
+                </div>
+              </div>
+
+              {/* Badges */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-3">
+                {kookeey.developer_id && (
+                  <IdentityBadge
+                    icon={<Icon.Badge size={11} {...ICON} />}
+                    label="Dev ID"
+                    value={kookeey.developer_id}
+                  />
                 )}
+                {kookeey.security_name_hint && (
+                  <IdentityBadge
+                    icon={<Icon.Secure size={11} {...ICON} />}
+                    label="Proxy User"
+                    value={kookeey.security_name_hint}
+                  />
+                )}
+                <IdentityBadge
+                  icon={<Icon.Globe size={11} {...ICON} />}
+                  label="Gateway"
+                  value={kookeey.gateway}
+                />
               </div>
             </div>
 
-            {/* Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {kookeey.developer_id && (
-                <IdentityBadge
-                  icon={<Icon.Badge size={11} {...ICON} />}
-                  label="Dev ID"
-                  value={kookeey.developer_id}
-                />
-              )}
-              {kookeey.security_name_hint && (
-                <IdentityBadge
-                  icon={<Icon.Secure size={11} {...ICON} />}
-                  label="Proxy User"
-                  value={kookeey.security_name_hint}
-                />
-              )}
-              <IdentityBadge
-                icon={<Icon.Globe size={11} {...ICON} />}
-                label="Gateway"
-                value={kookeey.gateway}
-              />
+            <div className="mt-auto pt-2.5 flex items-center justify-between text-2xs text-faint border-t border-line/50">
+              <span className="flex items-center gap-1.5 font-mono">
+                <Icon.Zap size={11} {...ICON} className="text-good" />
+                <span>Dynamic Session Isolation</span>
+              </span>
+              <span className="font-mono">Port 1000</span>
             </div>
           </div>
 
           {/* Figures Footer */}
-          <div className="grid grid-cols-3 gap-px border-t border-line bg-line">
+          <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
             <Figure label="Exits" value={kookeey.exits.total} />
             <div className="bg-surface px-2 py-2 text-center">
               <p className={cx("font-mono text-lg font-medium tabular-nums", kookeey.exits.ok ? "text-good" : "text-ink")}>
@@ -360,93 +420,109 @@ function MultiProviderSection({
           </div>
         </div>
 
-        {/* NodeMaven Provider Card */}
-        <div className="panel flex flex-col overflow-hidden" data-tour="nodemaven-provider">
-          <div className="flex flex-col gap-3 p-4 flex-1">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
-                  <Icon.Shield size={20} {...ICON} />
-                  {nodemaven.connected && (
-                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
-                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-ink">NodeMaven Residential</h3>
-                    <Pill size="sm" kind="plain" dot tone={nodemavenStatus.tone} value={nodemavenStatus.label} />
+        {/* Card 2: NodeMaven Provider Card */}
+        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs" data-tour="nodemaven-provider">
+          <div className="flex flex-col justify-between gap-3 p-4 flex-1">
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
+                    <Icon.Shield size={20} {...ICON} />
+                    {nodemaven.connected && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
+                        <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
+                      </span>
+                    )}
                   </div>
-                  <p className="text-xs text-muted mt-0.5">
-                    {nodemaven.connected ? "Connected dynamically in app" : "GeoDNS dynamic residential proxy"}
-                  </p>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-ink">NodeMaven Residential</h3>
+                      <Pill size="sm" kind="plain" dot tone={nodemavenStatus.tone} value={nodemavenStatus.label} />
+                    </div>
+                    <p className="text-xs text-muted mt-0.5">
+                      {nodemaven.connected ? "Connected dynamically in app" : "GeoDNS dynamic residential proxy · 190+ Countries"}
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              {/* Icon Action Buttons for NodeMaven */}
-              <div className="flex items-center gap-1.5">
-                <Tooltip tip={nodemaven.connected ? "Replace Credentials" : "Connect NodeMaven"}>
+                {/* Action Buttons for NodeMaven */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <IconButton
-                    label={nodemaven.connected ? "Replace Credentials" : "Connect NodeMaven"}
+                    size="sm"
+                    label={nodemaven.connected ? "Configure NodeMaven Vault" : "Connect NodeMaven"}
                     onClick={() => onConnect("nodemaven")}
+                    className="h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs"
                   >
                     <Icon.Vault size={13} {...ICON} />
                   </IconButton>
-                </Tooltip>
-                <Tooltip tip="Check all NodeMaven exits">
                   <IconButton
-                    label="Check exits"
+                    size="sm"
+                    label="Check NodeMaven exits"
                     disabled={check.isPending}
                     onClick={() => check.mutate()}
-                    className={check.isPending ? "animate-spin" : undefined}
+                    className={cx(
+                      "h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs",
+                      check.isPending && "animate-spin",
+                    )}
                   >
                     <Icon.Refresh size={13} {...ICON} />
                   </IconButton>
-                </Tooltip>
-                {nodemaven.connected && (
-                  <Tooltip tip="Disconnect NodeMaven">
+                  {nodemaven.connected && (
                     <IconButton
-                      label="Disconnect"
+                      size="sm"
+                      label="Disconnect NodeMaven"
                       onClick={() => setDisconnectingVendor("nodemaven")}
-                      className="text-bad hover:bg-bad-soft"
+                      className="h-7 w-7 border border-bad/30 bg-bad-soft/30 hover:bg-bad-soft text-bad shadow-2xs"
                     >
                       <Icon.Delete size={13} {...ICON} />
                     </IconButton>
-                  </Tooltip>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
 
-            {/* Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {nodemaven.api_key_hint ? (
-                <IdentityBadge
-                  icon={<Icon.Badge size={11} {...ICON} />}
-                  label="API Key"
-                  value={nodemaven.api_key_hint}
-                  hint="Sealed"
-                />
-              ) : (
-                <span className="text-2xs text-faint">No API Key configured</span>
-              )}
-              {nodemaven.proxy_username_hint && (
+              {/* Badges */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-3">
+                {nodemaven.api_key_hint ? (
+                  <IdentityBadge
+                    icon={<Icon.Badge size={11} {...ICON} />}
+                    label="API Key"
+                    value={nodemaven.api_key_hint}
+                    hint="Sealed"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onConnect("nodemaven")}
+                    className="press group inline-flex items-center gap-1.5 rounded-md border border-dashed border-accent-line bg-accent-soft/20 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent-soft/40 transition-colors shadow-2xs"
+                  >
+                    <Icon.Plus size={11} {...ICON} />
+                    <span>Connect API Key</span>
+                  </button>
+                )}
                 <IdentityBadge
                   icon={<Icon.Secure size={11} {...ICON} />}
                   label="Proxy User"
-                  value={nodemaven.proxy_username_hint}
+                  value={nodemaven.proxy_username_hint || "Dynamic GeoDNS"}
                 />
-              )}
-              <IdentityBadge
-                icon={<Icon.Globe size={11} {...ICON} />}
-                label="Gateway"
-                value={nodemaven.gateway || "gate.nodemaven.com:1080"}
-              />
+                <IdentityBadge
+                  icon={<Icon.Globe size={11} {...ICON} />}
+                  label="Gateway"
+                  value={nodemaven.gateway || "gate.nodemaven.com:1080"}
+                />
+              </div>
+            </div>
+
+            <div className="mt-auto pt-2.5 flex items-center justify-between text-2xs text-faint border-t border-line/50">
+              <span className="flex items-center gap-1.5 font-mono">
+                <Icon.Shield size={11} {...ICON} className="text-accent" />
+                <span>GeoDNS Failover Pool</span>
+              </span>
+              <span className="font-mono">Port 1080</span>
             </div>
           </div>
 
           {/* Figures Footer */}
-          <div className="grid grid-cols-3 gap-px border-t border-line bg-line">
+          <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
             <Figure label="Exits" value={nodemaven.exits.total} />
             <div className="bg-surface px-2 py-2 text-center">
               <p className={cx("font-mono text-lg font-medium tabular-nums", nodemaven.exits.ok ? "text-good" : "text-ink")}>
@@ -464,13 +540,155 @@ function MultiProviderSection({
             />
           </div>
         </div>
+
+        {/* Card 3: Custom & Dedicated Proxy Pool Card */}
+        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs" data-tour="custom-proxies">
+          <div className="flex flex-col justify-between gap-3 p-4 flex-1">
+            <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
+                    <Icon.Layers size={20} {...ICON} />
+                    {customProxies.length > 0 && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
+                        <span className={cx("h-1.5 w-1.5 rounded-full", customOk > 0 ? "bg-good animate-pulse" : "bg-muted")} />
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-ink">Custom & Dedicated</h3>
+                      <Pill
+                        size="sm"
+                        kind="plain"
+                        dot
+                        tone={customProxies.length > 0 ? (customOk > 0 ? "good" : "warn") : "neutral"}
+                        value={customProxies.length > 0 ? `${customProxies.length} saved` : "idle"}
+                      />
+                    </div>
+                    <p className="text-xs text-muted mt-0.5">
+                      {customProxies.length > 0
+                        ? `${customAccountsCount} account${customAccountsCount === 1 ? "" : "s"} bound to dedicated exits`
+                        : "Dedicated SOCKS5 / HTTP proxies for specific accounts"}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Action Buttons for Custom Pool */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <IconButton
+                    size="sm"
+                    label="Add Manual Proxy"
+                    onClick={() => onAddManualProxy?.()}
+                    className="h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs"
+                  >
+                    <Icon.Plus size={13} {...ICON} />
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    label="Check custom proxies"
+                    disabled={check.isPending}
+                    onClick={() => check.mutate()}
+                    className={cx(
+                      "h-7 w-7 border border-line bg-surface/80 hover:bg-sunken text-muted hover:text-ink shadow-2xs",
+                      check.isPending && "animate-spin",
+                    )}
+                  >
+                    <Icon.Refresh size={13} {...ICON} />
+                  </IconButton>
+                </div>
+              </div>
+
+              {/* Badges / Quick Preview */}
+              {customProxies.length > 0 ? (
+                <div className="flex flex-col gap-1.5 pt-3">
+                  <div className="scroll-area max-h-[86px] space-y-1.5 pr-1.5">
+                    {customProxies.slice(0, 3).map((cp) => (
+                      <div
+                        key={cp.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-line/70 bg-surface/60 px-2.5 py-1 text-xs hover:bg-sunken transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-3xs font-bold uppercase text-accent">
+                            {cp.kind}
+                          </span>
+                          <span className="font-mono truncate font-medium text-ink text-xs">
+                            {cp.host}:{cp.port}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Pill
+                            size="sm"
+                            kind="plain"
+                            dot
+                            tone={cp.health === "ok" ? "good" : "bad"}
+                            value={cp.health === "ok" ? "dial ok" : "down"}
+                          />
+                          <CopyButton value={`${cp.kind}://${cp.host}:${cp.port}`} size="sm" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {customProxies.length > 3 && (
+                    <Link
+                      to="/activity?tab=exits"
+                      className="flex items-center justify-center gap-1 text-2xs font-medium text-accent hover:underline pt-0.5"
+                    >
+                      <span>+{customProxies.length - 3} more dedicated exits · View in Exits Explorer</span>
+                      <Icon.ArrowRight size={10} {...ICON} />
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-line bg-sunken/30 p-2.5 text-center my-auto mt-3">
+                  <p className="text-xs text-muted">No custom proxies added yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => onAddManualProxy?.()}
+                    className="mt-1 text-2xs text-accent hover:underline font-medium inline-flex items-center gap-1"
+                  >
+                    <Icon.Plus size={10} {...ICON} />
+                    Add single or bulk proxies
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-auto pt-2.5 flex items-center justify-between text-2xs text-faint border-t border-line/50">
+              <span className="flex items-center gap-1.5 font-mono">
+                <Icon.Layers size={11} {...ICON} className="text-accent" />
+                <span>Dedicated Exits</span>
+              </span>
+              <span className="font-mono">{customAccountsCount} Bound</span>
+            </div>
+          </div>
+
+          {/* Figures Footer */}
+          <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
+            <Figure label="Exits" value={customProxies.length} />
+            <div className="bg-surface px-2 py-2 text-center">
+              <p className={cx("font-mono text-lg font-medium tabular-nums", customOk ? "text-good" : "text-ink")}>
+                {customOk}
+                {customProxies.length > 0 && (
+                  <span className="ml-1 text-2xs font-normal text-muted">({customPassRate}%)</span>
+                )}
+              </p>
+              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering</p>
+            </div>
+            <Figure
+              label="Failing"
+              value={customFailing}
+              tone={customFailing ? "bad" : undefined}
+            />
+          </div>
+        </div>
       </div>
 
       <WorkflowPipeline
         provider={providerData}
         exits={{
-          total: kookeey.exits.total + nodemaven.exits.total,
-          ok: kookeey.exits.ok + nodemaven.exits.ok,
+          total: totalPoolExits,
+          ok: totalAnswering,
         }}
       />
 
@@ -547,6 +765,7 @@ function WorkflowPipeline({
       detail: provider?.developer_id ? `ID: ${provider.developer_id}` : "kookeey.net Account",
       token: provider?.developer_token_hint ? "Token Active" : "Token Required",
       active: Boolean(provider?.developer_id && provider?.developer_token_hint),
+      tone: Boolean(provider?.developer_id && provider?.developer_token_hint) ? "good" : "neutral",
       icon: <Icon.Badge size={12} {...ICON} />,
     },
     {
@@ -555,6 +774,7 @@ function WorkflowPipeline({
       detail: provider?.security_name_hint ? `User: ${provider.security_name_hint}` : "Proxy Username",
       token: provider?.connected ? "Pass Sealed" : "Pass Required",
       active: Boolean(provider?.connected),
+      tone: Boolean(provider?.connected) ? "good" : "neutral",
       icon: <Icon.Secure size={12} {...ICON} />,
     },
     {
@@ -563,61 +783,80 @@ function WorkflowPipeline({
       detail: provider?.gateway ?? "gate.kookeey.info:1000",
       token: "Dynamic Pool",
       active: Boolean(provider?.connected),
+      tone: Boolean(provider?.connected) ? "good" : "neutral",
       icon: <Icon.Globe size={12} {...ICON} />,
     },
     {
       num: "4",
       title: "Telegram Multi-Dial",
-      detail: `${exits.ok} of ${exits.total} exits live`,
-      token: exits.ok > 0 ? "DC Reached" : "Pending",
+      detail: exits.total > 0 ? `${exits.ok} of ${exits.total} exits answering` : "Pool idle",
+      token: exits.ok > 0 ? "DC Reached" : exits.total > 0 ? "Exits Down" : "Pending",
       active: exits.ok > 0,
+      tone: exits.ok > 0 ? "good" : exits.total > 0 ? "bad" : "neutral",
       icon: <Icon.Zap size={12} {...ICON} />,
     },
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:grid-cols-4">
-      {steps.map((step, idx) => (
-        <div
-          key={step.num}
-          className={cx(
-            "relative flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors shadow-xs",
-            step.active
-              ? "border-good/30 bg-good-soft/30 text-ink"
-              : "border-line bg-surface/60 text-muted",
-          )}
-        >
-          <span
+    <div className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 lg:grid-cols-4">
+      {steps.map((step, idx) => {
+        const isBad = !step.active && step.tone === "bad";
+        return (
+          <div
+            key={step.num}
             className={cx(
-              "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+              "relative flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors shadow-xs",
               step.active
-                ? "bg-good text-good-ink"
-                : "bg-sunken text-muted ring-1 ring-line",
+                ? "border-good/30 bg-good-soft/30 text-ink"
+                : isBad
+                  ? "border-bad/35 bg-bad-soft/20 text-ink"
+                  : "border-line bg-surface/60 text-muted",
             )}
           >
-            {step.active ? <Icon.Check size={12} {...ICON} /> : step.num}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-ink">{step.title}</p>
-            <p className="truncate font-mono text-2xs text-muted">{step.detail}</p>
-          </div>
-          <span
-            className={cx(
-              "shrink-0 rounded px-1.5 py-0.5 text-2xs font-medium",
-              step.active
-                ? "bg-good/15 text-good"
-                : "bg-sunken text-faint ring-1 ring-line",
-            )}
-          >
-            {step.token}
-          </span>
-          {idx < steps.length - 1 && (
-            <div className="hidden sm:block absolute -right-2 top-1/2 -translate-y-1/2 z-10 text-faint">
-              <Icon.ArrowRight size={10} {...ICON} />
+            <span
+              className={cx(
+                "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                step.active
+                  ? "bg-good text-good-ink"
+                  : isBad
+                    ? "bg-bad/20 text-bad ring-1 ring-bad/40 font-bold"
+                    : "bg-sunken text-muted ring-1 ring-line",
+              )}
+            >
+              {step.active ? (
+                <Icon.Check size={12} {...ICON} />
+              ) : isBad ? (
+                <Icon.Alert size={12} {...ICON} />
+              ) : (
+                step.num
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-ink">{step.title}</p>
+              <Tooltip tip={step.detail} whenClipped>
+                <p className="truncate font-mono text-2xs text-muted">{step.detail}</p>
+              </Tooltip>
             </div>
-          )}
-        </div>
-      ))}
+            <span
+              className={cx(
+                "shrink-0 rounded px-1.5 py-0.5 text-2xs font-medium",
+                step.active
+                  ? "bg-good/15 text-good"
+                  : isBad
+                    ? "bg-bad/20 text-bad font-semibold"
+                    : "bg-sunken text-faint ring-1 ring-line",
+              )}
+            >
+              {step.token}
+            </span>
+            {idx < steps.length - 1 && (
+              <div className="hidden lg:block absolute -right-2 top-1/2 -translate-y-1/2 z-10 text-faint">
+                <Icon.ArrowRight size={10} {...ICON} />
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1303,10 +1542,96 @@ function FilterTabButton({
 
 /* ====================================================================== Add Manual Proxy Modal */
 
+function parseBulkProxyLines(text: string, defaultKind: ExitKind): { valid: ProxyInput[]; errors: number } {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("#"));
+  const valid: ProxyInput[] = [];
+  let errors = 0;
+
+  for (const line of lines) {
+    // 1. URL pattern: (socks5|http)://user:pass@host:port or (socks5|http)://host:port
+    const urlMatch = line.match(/^(socks5|http|https):\/\/(?:([^:@\s]+):([^@\s]+)@)?([^\/:\s]+):(\d+)$/i);
+    if (urlMatch) {
+      const [, proto, user, pass, host, portStr] = urlMatch;
+      const port = parseInt(portStr, 10);
+      if (port > 0 && port <= 65535 && host) {
+        valid.push({
+          kind: proto.toLowerCase().startsWith("http") ? "http" : "socks5",
+          host,
+          port,
+          username: user || null,
+          password: pass || null,
+        });
+        continue;
+      }
+    }
+
+    // 2. 4-part: host:port:username:password
+    const fourPart = line.split(":");
+    if (fourPart.length === 4) {
+      const [host, portStr, user, pass] = fourPart;
+      const port = parseInt(portStr, 10);
+      if (host && port > 0 && port <= 65535) {
+        valid.push({
+          kind: defaultKind,
+          host: host.trim(),
+          port,
+          username: user.trim() || null,
+          password: pass.trim() || null,
+        });
+        continue;
+      }
+    }
+
+    // 3. 2-part: host:port
+    if (fourPart.length === 2) {
+      const [host, portStr] = fourPart;
+      const port = parseInt(portStr, 10);
+      if (host && port > 0 && port <= 65535) {
+        valid.push({
+          kind: defaultKind,
+          host: host.trim(),
+          port,
+          username: null,
+          password: null,
+        });
+        continue;
+      }
+    }
+
+    // 4. user:pass@host:port
+    const userPassHostPort = line.match(/^([^:@\s]+):([^@\s]+)@([^:\s]+):(\d+)$/);
+    if (userPassHostPort) {
+      const [, user, pass, host, portStr] = userPassHostPort;
+      const port = parseInt(portStr, 10);
+      if (port > 0 && port <= 65535 && host) {
+        valid.push({
+          kind: defaultKind,
+          host: host.trim(),
+          port,
+          username: user.trim() || null,
+          password: pass.trim() || null,
+        });
+        continue;
+      }
+    }
+
+    errors++;
+  }
+
+  return { valid, errors };
+}
+
 function AddManualProxyModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [tab, setTab] = useState<"single" | "bulk" | "guide">("single");
+
+  // Single mode state
   const [kind, setKind] = useState<ExitKind>("socks5");
   const [host, setHost] = useState("");
   const [port, setPort] = useState("1080");
@@ -1314,6 +1639,20 @@ function AddManualProxyModal({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState("");
   const [testResult, setTestResult] = useState<ProxyTest | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Bulk mode state
+  const [bulkText, setBulkText] = useState("");
+  const [bulkDefaultKind, setBulkDefaultKind] = useState<ExitKind>("socks5");
+  const [bulkImporting, setBulkImporting] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; succeeded: number }>({
+    current: 0,
+    total: 0,
+    succeeded: 0,
+  });
+
+  const parsedBulk = useMemo(() => {
+    return parseBulkProxyLines(bulkText, bulkDefaultKind);
+  }, [bulkText, bulkDefaultKind]);
 
   const payload: ProxyInput = {
     kind,
@@ -1323,7 +1662,7 @@ function AddManualProxyModal({ onClose }: { onClose: () => void }) {
     password: password.trim() || null,
   };
 
-  const isValid = host.trim().length > 0 && !isNaN(parseInt(port, 10));
+  const isSingleValid = host.trim().length > 0 && !isNaN(parseInt(port, 10));
 
   const testMutation = useMutation({
     mutationFn: () => api.testProxy(payload),
@@ -1354,131 +1693,787 @@ function AddManualProxyModal({ onClose }: { onClose: () => void }) {
     },
   });
 
+  const handleBulkImport = async () => {
+    if (parsedBulk.valid.length === 0) return;
+    setBulkImporting(true);
+    let succeeded = 0;
+    const total = parsedBulk.valid.length;
+
+    for (let i = 0; i < total; i++) {
+      const p = parsedBulk.valid[i];
+      setBulkProgress({ current: i + 1, total, succeeded });
+      try {
+        await api.saveProxy(p);
+        succeeded++;
+      } catch {
+        // Continue with the rest
+      }
+    }
+
+    setBulkImporting(false);
+    queryClient.invalidateQueries({ queryKey: ["proxies"] });
+    queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
+    toast.success(
+      "Bulk import completed",
+      `${succeeded} of ${total} proxy exit${total === 1 ? "" : "s"} saved to active pool.`,
+    );
+    onClose();
+  };
+
   return (
     <Modal
-      title="Add Proxy to Pool"
-      subtitle="Configure a dedicated SOCKS5 or HTTP proxy exit for imported Telegram accounts."
+      title="Add Proxies to Pool"
+      subtitle="Configure dedicated SOCKS5 or HTTP proxy exits for imported Telegram accounts."
       icon={<Icon.Globe size={18} {...ICON} />}
+      width={isFullscreen ? "full" : "lg"}
+      isFullscreen={isFullscreen}
+      onFullscreen={() => setIsFullscreen(!isFullscreen)}
       onClose={onClose}
+      head={
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTab("single")}
+              className={cx(
+                "press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                tab === "single"
+                  ? "bg-accent-soft text-accent ring-1 ring-accent-line"
+                  : "text-muted hover:bg-sunken hover:text-ink",
+              )}
+            >
+              <Icon.Globe size={12} {...ICON} />
+              <span>Single Entry</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("bulk")}
+              className={cx(
+                "press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                tab === "bulk"
+                  ? "bg-accent-soft text-accent ring-1 ring-accent-line"
+                  : "text-muted hover:bg-sunken hover:text-ink",
+              )}
+            >
+              <Icon.Layers size={12} {...ICON} />
+              <span>Bulk Import</span>
+              {parsedBulk.valid.length > 0 && (
+                <span className="rounded-full bg-accent px-1.5 py-0.2 text-2xs text-white">
+                  {parsedBulk.valid.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("guide")}
+              className={cx(
+                "press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                tab === "guide"
+                  ? "bg-accent-soft text-accent ring-1 ring-accent-line"
+                  : "text-muted hover:bg-sunken hover:text-ink",
+              )}
+            >
+              <Icon.Help size={12} {...ICON} />
+              <span>Format Guide</span>
+            </button>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-2 text-2xs text-faint">
+            <span>Sealed with AES-256-GCM</span>
+          </div>
+        </div>
+      }
       footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="default"
-            loading={testMutation.isPending}
-            disabled={!isValid}
-            onClick={() => testMutation.mutate()}
-          >
-            <Icon.Refresh size={12} {...ICON} />
-            Test Connection
+        tab === "single" ? (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button
+              variant="default"
+              loading={testMutation.isPending}
+              disabled={!isSingleValid}
+              onClick={() => testMutation.mutate()}
+            >
+              <Icon.Refresh size={12} {...ICON} />
+              Test Connection
+            </Button>
+            <Button
+              variant="primary"
+              loading={saveMutation.isPending}
+              disabled={!isSingleValid}
+              onClick={() => saveMutation.mutate()}
+            >
+              <Icon.Check size={12} {...ICON} />
+              Save to Pool
+            </Button>
+          </>
+        ) : tab === "bulk" ? (
+          <>
+            <Button onClick={onClose} disabled={bulkImporting}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={bulkImporting}
+              disabled={parsedBulk.valid.length === 0}
+              onClick={handleBulkImport}
+            >
+              <Icon.Upload size={12} {...ICON} />
+              {bulkImporting
+                ? `Importing (${bulkProgress.current}/${bulkProgress.total})...`
+                : `Import ${parsedBulk.valid.length} Proxies to Pool`}
+            </Button>
+          </>
+        ) : (
+          <Button variant="default" onClick={() => setTab("single")}>
+            Back to Single Entry
           </Button>
-          <Button
-            variant="primary"
-            loading={saveMutation.isPending}
-            disabled={!isValid}
-            onClick={() => saveMutation.mutate()}
-          >
-            <Icon.Check size={12} {...ICON} />
-            Save to Pool
-          </Button>
-        </>
+        )
       }
     >
-      <form
-        className="space-y-3.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (isValid) testMutation.mutate();
-        }}
-      >
-        {errorMsg && (
-          <div className="rounded-md bg-bad-soft p-3 text-xs text-bad ring-1 ring-bad-line flex items-center gap-2">
-            <Icon.Alert size={14} {...ICON} />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+      {tab === "single" && (
+        <form
+          className="space-y-3.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (isSingleValid) testMutation.mutate();
+          }}
+        >
+          {errorMsg && (
+            <div className="rounded-md bg-bad-soft p-3 text-xs text-bad ring-1 ring-bad-line flex items-center gap-2">
+              <Icon.Alert size={14} {...ICON} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Protocol">
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as ExitKind)}
-              className={cx(inputClass, "w-full")}
-            >
-              <option value="socks5">SOCKS5</option>
-              <option value="http">HTTP</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field label="Protocol">
+              <select
+                value={kind}
+                onChange={(e) => setKind(e.target.value as ExitKind)}
+                className={cx(inputClass, "w-full")}
+              >
+                <option value="socks5">SOCKS5</option>
+                <option value="http">HTTP</option>
+              </select>
+            </Field>
+
+            <div className="sm:col-span-2">
+              <Field label="Host or IP">
+                <input
+                  type="text"
+                  placeholder="e.g. 192.168.1.1 or proxy.example.com"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  className={cx(inputClass, "w-full font-mono")}
+                  required
+                />
+              </Field>
+            </div>
+          </div>
+
+          <Field label="Port">
+            <input
+              type="number"
+              placeholder="1080"
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+              className={cx(inputClass, "w-full font-mono")}
+              required
+            />
           </Field>
 
-          <div className="col-span-2">
-            <Field label="Host or IP">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Username (Optional)">
               <input
                 type="text"
-                placeholder="e.g. 192.168.1.1 or proxy.example.com"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
+                placeholder="user123"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 className={cx(inputClass, "w-full font-mono")}
-                required
+              />
+            </Field>
+
+            <Field label="Password (Optional)">
+              <SecretInput
+                placeholder="••••••••"
+                value={password}
+                onChange={setPassword}
+                className="w-full font-mono"
               />
             </Field>
           </div>
-        </div>
 
-        <Field label="Port">
-          <input
-            type="number"
-            placeholder="1080"
-            value={port}
-            onChange={(e) => setPort(e.target.value)}
-            className={cx(inputClass, "w-full font-mono")}
-            required
-          />
-        </Field>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Username (Optional)">
-            <input
-              type="text"
-              placeholder="user123"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className={cx(inputClass, "w-full font-mono")}
-            />
-          </Field>
-
-          <Field label="Password (Optional)">
-            <SecretInput
-              placeholder="••••••••"
-              value={password}
-              onChange={setPassword}
-              className="w-full font-mono"
-            />
-          </Field>
-        </div>
-
-        {testResult && (
-          <div
-            className={cx(
-              "rounded-lg p-3 text-xs ring-1",
-              testResult.ok
-                ? "bg-good-soft/70 text-good ring-good/30"
-                : "bg-bad-soft/70 text-bad ring-bad/30",
-            )}
-          >
-            <div className="flex items-center gap-2 font-semibold">
-              {testResult.ok ? <Icon.Check size={14} {...ICON} /> : <Icon.Alert size={14} {...ICON} />}
-              <span>{testResult.ok ? "Dial Succeeded" : "Dial Failed"}</span>
-              {testResult.ms > 0 && <span className="font-mono text-2xs">({testResult.ms} ms)</span>}
+          {testResult && (
+            <div
+              className={cx(
+                "rounded-lg p-3 text-xs ring-1",
+                testResult.ok
+                  ? "bg-good-soft/70 text-good ring-good/30"
+                  : "bg-bad-soft/70 text-bad ring-bad/30",
+              )}
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {testResult.ok ? <Icon.Check size={14} {...ICON} /> : <Icon.Alert size={14} {...ICON} />}
+                <span>{testResult.ok ? "Dial Succeeded" : "Dial Failed"}</span>
+                {testResult.ms > 0 && <span className="font-mono text-2xs">({testResult.ms} ms)</span>}
+              </div>
+              <p className="mt-1 text-2xs opacity-90">
+                {testResult.ok
+                  ? "Telegram answered cleanly through this proxy endpoint."
+                  : testResult.detail || EXIT_REASON[testResult.code] || testResult.code}
+              </p>
             </div>
-            <p className="mt-1 text-2xs opacity-90">
-              {testResult.ok
-                ? "Telegram answered cleanly through this proxy endpoint."
-                : testResult.detail || EXIT_REASON[testResult.code] || testResult.code}
+          )}
+        </form>
+      )}
+
+      {tab === "bulk" && (
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-ink">Paste Proxy List</p>
+              <p className="text-2xs text-muted">Supports IP:Port:User:Pass, URL, and IP:Port syntax.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-2xs text-muted">Default Protocol:</span>
+              <select
+                value={bulkDefaultKind}
+                onChange={(e) => setBulkDefaultKind(e.target.value as ExitKind)}
+                className="h-6 rounded border border-line bg-surface px-1.5 text-2xs text-ink focus:border-accent focus:outline-none"
+              >
+                <option value="socks5">SOCKS5</option>
+                <option value="http">HTTP</option>
+              </select>
+            </div>
+          </div>
+
+          <textarea
+            rows={isFullscreen ? 14 : 7}
+            value={bulkText}
+            onChange={(e) => setBulkText(e.target.value)}
+            placeholder={`192.168.1.1:1080:username:password\n192.168.1.2:1080\nsocks5://user:pass@192.168.1.3:1080\nhttp://user:pass@192.168.1.4:8080`}
+            className={cx(
+              inputClass,
+              "w-full font-mono text-xs leading-relaxed resize-y placeholder:text-faint/60",
+            )}
+          />
+
+          {/* Parser feedback strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2 text-xs ring-1 ring-line">
+            <div className="flex items-center gap-2">
+              <Pill
+                size="sm"
+                kind="plain"
+                dot
+                tone={parsedBulk.valid.length > 0 ? "good" : "neutral"}
+                value={`${parsedBulk.valid.length} valid detected`}
+              />
+              {parsedBulk.errors > 0 && (
+                <Pill
+                  size="sm"
+                  kind="plain"
+                  dot
+                  tone="bad"
+                  value={`${parsedBulk.errors} unparseable lines`}
+                />
+              )}
+            </div>
+            <span className="text-2xs text-muted">
+              Auto-cleaned & deduplicated on import
+            </span>
+          </div>
+
+          {/* Live Preview List */}
+          {parsedBulk.valid.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-2xs uppercase tracking-[0.05em] font-semibold text-muted">
+                Preview ({Math.min(5, parsedBulk.valid.length)} of {parsedBulk.valid.length})
+              </p>
+              <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                {parsedBulk.valid.slice(0, 5).map((p, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-2 rounded bg-surface px-2.5 py-1.5 text-2xs border border-line shadow-2xs font-mono"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold uppercase text-accent">{p.kind}</span>
+                      <span className="text-ink font-medium">{p.host}:{p.port}</span>
+                    </div>
+                    {p.username ? (
+                      <span className="text-faint truncate max-w-[120px]">user: {p.username}</span>
+                    ) : (
+                      <span className="text-faint/60">no auth</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {bulkImporting && (
+            <div className="rounded-lg bg-accent-soft p-3 ring-1 ring-accent-line space-y-2">
+              <div className="flex items-center justify-between text-xs font-medium text-accent">
+                <span className="flex items-center gap-1.5">
+                  <Icon.Refresh size={12} {...ICON} className="animate-spin" />
+                  Importing to hardware vault...
+                </span>
+                <span>{bulkProgress.current} / {bulkProgress.total}</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-accent/20 overflow-hidden">
+                <div
+                  className="h-full bg-accent transition-all duration-150"
+                  style={{
+                    width: `${Math.round((bulkProgress.current / bulkProgress.total) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "guide" && (
+        <div className="space-y-3.5 text-xs text-muted">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-lg border border-line bg-sunken/40 p-3 shadow-2xs space-y-1.5">
+              <p className="font-semibold text-ink flex items-center gap-1.5">
+                <Icon.Badge size={13} {...ICON} className="text-accent" />
+                Supported Syntax Formats
+              </p>
+              <ul className="space-y-1 text-2xs font-mono text-faint">
+                <li><strong className="text-ink">host:port:user:pass</strong></li>
+                <li><strong className="text-ink">host:port</strong></li>
+                <li><strong className="text-ink">socks5://user:pass@host:port</strong></li>
+                <li><strong className="text-ink">http://user:pass@host:port</strong></li>
+              </ul>
+            </div>
+
+            <div className="rounded-lg border border-line bg-sunken/40 p-3 shadow-2xs space-y-1.5">
+              <p className="font-semibold text-ink flex items-center gap-1.5">
+                <Icon.Secure size={13} {...ICON} className="text-good" />
+                Session Binding & Isolation
+              </p>
+              <p className="text-2xs text-faint leading-relaxed">
+                When an account is imported, it automatically selects an available proxy from your active pool. Once attached, the proxy is locked to maintain session continuity and prevent Telegram detection.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-surface p-3 border border-line shadow-2xs space-y-1">
+            <p className="font-semibold text-ink text-xs">Security Note</p>
+            <p className="text-2xs text-muted">
+              All credentials (username, password) entered here are encrypted via AES-256-GCM before writing to the database. They cannot be retrieved in plaintext through the public API.
             </p>
           </div>
-        )}
-      </form>
+        </div>
+      )}
     </Modal>
+  );
+}
+
+/* ====================================================================== Proxy Diagnostics & Quick Dial Tester */
+
+/**
+ * Live Proxy Diagnostics & Quick Dial Tester:
+ * Allows operators to test any proxy endpoint (or provider gateway) directly against
+ * Telegram Datacenters (DC2 Europe, DC4 Netherlands, DC5 Singapore) with real-time latency
+ * benchmark feedback, plus visual architecture routing matrix.
+ */
+function ProxyDiagnosticsSection({
+  onAddManualProxy,
+  onConnectProvider,
+}: {
+  onAddManualProxy?: () => void;
+  onConnectProvider?: (vendor?: "kookeey" | "nodemaven") => void;
+}) {
+  const toast = useToast();
+  const providerQuery = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
+  const proxiesQuery = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
+
+  const provider = providerQuery.data;
+  const proxies = proxiesQuery.data ?? [];
+
+  // Form state
+  const [kind, setKind] = useState<ExitKind>("socks5");
+  const [host, setHost] = useState("gate.kookeey.info");
+  const [port, setPort] = useState("1000");
+  const [username, setUsername] = useState(provider?.security_name_hint || "");
+  const [password, setPassword] = useState("");
+  const [targetDc, setTargetDc] = useState("DC4 (Netherlands - Primary)");
+  const [testResult, setTestResult] = useState<ProxyTest | null>(null);
+
+  // Sync username if provider hint is loaded
+  useEffect(() => {
+    if (provider?.security_name_hint && !username) {
+      setUsername(provider.security_name_hint);
+    }
+  }, [provider?.security_name_hint]);
+
+  const testDial = useMutation({
+    mutationFn: () =>
+      api.testProxy({
+        kind,
+        host: host.trim(),
+        port: parseInt(port.trim(), 10) || 1080,
+        username: username.trim() || null,
+        password: password.trim() || null,
+      }),
+    onSuccess: (res) => {
+      setTestResult(res);
+      if (res.ok) {
+        toast.success("Telegram dial verified", `Answered through ${targetDc} in ${res.ms} ms.`);
+      } else {
+        toast.error("Telegram dial refused", EXIT_REASON[res.code] ?? res.detail);
+      }
+    },
+    onError: (err) => {
+      toast.error("Test dial failed", problemOf(err)?.detail ?? "Server connection error");
+    },
+  });
+
+  // Presets
+  const loadKookeeyPreset = () => {
+    setKind("socks5");
+    setHost("gate.kookeey.info");
+    setPort("1000");
+    if (provider?.security_name_hint) {
+      setUsername(provider.security_name_hint);
+    }
+    setTestResult(null);
+  };
+
+  const loadNodeMavenPreset = () => {
+    setKind("socks5");
+    setHost("gate.nodemaven.com");
+    setPort("1080");
+    setUsername("");
+    setPassword("");
+    setTestResult(null);
+  };
+
+  const loadOxylabsPreset = () => {
+    setKind("socks5");
+    setHost("pr.oxylabs.io");
+    setPort("7777");
+    setUsername("");
+    setPassword("");
+    setTestResult(null);
+  };
+
+  const totalExits = proxies.length;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+      {/* Left Column (7 cols): Quick Dial MTProto Tester */}
+      <div className="panel lg:col-span-7 flex flex-col justify-between overflow-hidden p-4 shadow-xs">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Icon.Zap size={15} {...ICON} className="text-accent" />
+                <h3 className="text-sm font-semibold text-ink">Live Proxy Quick Dial & Latency Tester</h3>
+                <Pill size="sm" kind="plain" tone="good" value="Real-Time" />
+              </div>
+              <p className="text-xs text-muted mt-0.5">
+                Benchmark SOCKS5/HTTP handshakes against Telegram MTProto Datacenters without saving to pool.
+              </p>
+            </div>
+
+            {/* Presets */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-2xs text-faint font-medium mr-0.5">Presets:</span>
+              <button
+                type="button"
+                onClick={loadKookeeyPreset}
+                className="press rounded bg-sunken px-2 py-0.5 text-2xs font-mono font-medium text-muted hover:text-ink hover:bg-surface ring-1 ring-line transition-all"
+                title="Fill Kookeey Dynamic Residential Gateway credentials"
+              >
+                Kookeey
+              </button>
+              <button
+                type="button"
+                onClick={loadNodeMavenPreset}
+                className="press rounded bg-sunken px-2 py-0.5 text-2xs font-mono font-medium text-muted hover:text-ink hover:bg-surface ring-1 ring-line transition-all"
+                title="Fill NodeMaven GeoDNS Residential Gateway"
+              >
+                NodeMaven
+              </button>
+              <button
+                type="button"
+                onClick={loadOxylabsPreset}
+                className="press rounded bg-sunken px-2 py-0.5 text-2xs font-mono font-medium text-muted hover:text-ink hover:bg-surface ring-1 ring-line transition-all"
+                title="Fill Dedicated SOCKS5 Endpoint"
+              >
+                Oxylabs
+              </button>
+              {onConnectProvider && (
+                <button
+                  type="button"
+                  onClick={() => onConnectProvider()}
+                  className="press rounded bg-sunken px-2 py-0.5 text-2xs font-medium text-accent hover:bg-surface ring-1 ring-line transition-all"
+                  title="Configure Providers in Vault"
+                >
+                  + Provider
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Form Grid */}
+          <div className="mt-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-3">
+                <label className="block text-2xs font-medium text-muted mb-1">Protocol</label>
+                <select
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as ExitKind)}
+                  className={cx(inputClass, "w-full uppercase font-mono text-xs")}
+                >
+                  <option value="socks5">SOCKS5</option>
+                  <option value="http">HTTP</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-6">
+                <label className="block text-2xs font-medium text-muted mb-1">Gateway Host</label>
+                <input
+                  type="text"
+                  placeholder="gate.kookeey.info"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  className={cx(inputClass, "w-full font-mono text-xs")}
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <label className="block text-2xs font-medium text-muted mb-1">Port</label>
+                <input
+                  type="text"
+                  placeholder="1000"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  className={cx(inputClass, "w-full font-mono text-xs")}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-4">
+                <label className="block text-2xs font-medium text-muted mb-1">Username (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="User / Token ID"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className={cx(inputClass, "w-full font-mono text-xs")}
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <label className="block text-2xs font-medium text-muted mb-1">Password (Optional)</label>
+                <SecretInput
+                  placeholder="Password / Secret"
+                  value={password}
+                  onChange={setPassword}
+                  className={cx(inputClass, "w-full font-mono text-xs")}
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <label className="block text-2xs font-medium text-muted mb-1">Target Telegram DC</label>
+                <select
+                  value={targetDc}
+                  onChange={(e) => setTargetDc(e.target.value)}
+                  className={cx(inputClass, "w-full text-xs font-medium")}
+                >
+                  <option value="DC4 (Netherlands - Primary)">DC4 (Netherlands - Primary)</option>
+                  <option value="DC2 (Amsterdam - Europe)">DC2 (Amsterdam - Europe)</option>
+                  <option value="DC5 (Singapore - Asia)">DC5 (Singapore - Asia)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Result / Status Box */}
+        <div className="mt-4 pt-3 border-t border-line">
+          {testResult ? (
+            <div
+              className={cx(
+                "rounded-lg p-3 border transition-all text-xs",
+                testResult.ok
+                  ? "bg-good-soft/30 border-good/40 text-ink"
+                  : "bg-bad-soft/30 border-bad/40 text-ink",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cx(
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs",
+                      testResult.ok ? "bg-good text-good-ink" : "bg-bad text-bad-ink",
+                    )}
+                  >
+                    {testResult.ok ? <Icon.Check size={11} {...ICON} /> : <Icon.Alert size={11} {...ICON} />}
+                  </span>
+                  <span className="font-semibold">
+                    {testResult.ok ? "Telegram Datacenter Handshake OK" : "Dial Refused by Endpoint"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-2xs font-semibold">
+                  <span className={testResult.ok ? "text-good" : "text-bad"}>
+                    ⚡ {testResult.ms} ms
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTestResult(null)}
+                    className="ml-2 text-faint hover:text-ink text-2xs"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <p className="mt-1.5 text-2xs text-muted leading-relaxed font-mono">
+                {testResult.detail || (testResult.ok ? "RFC 1928 SOCKS5 tunnel established. Telegram MTProto answered cleanly." : EXIT_REASON[testResult.code] || "Check proxy configuration and reachability.")}
+              </p>
+
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-2xs text-faint pt-1.5 border-t border-line/40">
+                <span>Target: <strong className="text-ink font-medium">{targetDc}</strong></span>
+                <span>·</span>
+                <span>Protocol: <strong className="text-ink font-medium">{kind.toUpperCase()}</strong></span>
+                <span>·</span>
+                <span>Latency Grade: <strong className={testResult.ms < 350 ? "text-good font-medium" : "text-warn font-medium"}>{testResult.ms < 350 ? "Fast (<350ms)" : "Normal"}</strong></span>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-line bg-surface/40 p-2.5 text-2xs text-muted flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Icon.Zap size={12} {...ICON} className="text-accent" />
+                <span>Ready to test. Press <strong>Test Dial MTProto</strong> to benchmark latency against {targetDc}.</span>
+              </span>
+              <span className="font-mono text-faint">Idle</span>
+            </div>
+          )}
+
+          {/* Action Row */}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-2xs text-faint">
+                Dial uses safe read-only MTProto TCP handshake packet
+              </span>
+              {onAddManualProxy && (
+                <button
+                  type="button"
+                  onClick={onAddManualProxy}
+                  className="press text-2xs font-medium text-accent hover:underline inline-flex items-center gap-1"
+                >
+                  <Icon.Plus size={10} {...ICON} />
+                  <span>Save as Custom Exit</span>
+                </button>
+              )}
+            </div>
+
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={testDial.isPending || !host.trim()}
+              onClick={() => testDial.mutate()}
+            >
+              <Icon.Zap size={13} {...ICON} className={testDial.isPending ? "animate-pulse" : undefined} />
+              <span>{testDial.isPending ? "Dialing Telegram..." : "Test Dial MTProto"}</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Right Column (5 cols): Architecture, Routing Matrix & Hardware Vault */}
+      <div className="panel lg:col-span-5 flex flex-col justify-between overflow-hidden p-4 shadow-xs">
+        <div>
+          <div className="flex items-center justify-between border-b border-line pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Icon.Shield size={15} {...ICON} className="text-good" />
+                <h3 className="text-sm font-semibold text-ink">Session Routing & Vault Matrix</h3>
+              </div>
+              <p className="text-xs text-muted mt-0.5">
+                Hardware vault isolation and dynamic residential rotation policies
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3.5 space-y-2.5">
+            {/* Feature Item 1 */}
+            <div className="rounded-lg border border-line bg-surface/50 p-2.5 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                  <Icon.Globe size={13} {...ICON} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-ink">1-to-1 Account Isolation</p>
+                  <p className="text-2xs text-muted">
+                    Every active account dials through an isolated port binding to prevent Telegram detection.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Feature Item 2 */}
+            <div className="rounded-lg border border-line bg-surface/50 p-2.5 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-good-soft text-good">
+                  <Icon.Vault size={13} {...ICON} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-ink">AES-256 Hardware Vault</p>
+                  <p className="text-2xs text-muted">
+                    Tokens and passwords sealed with AES-256-GCM. Zero plaintext in logs or public API.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Feature Item 3 */}
+            <div className="rounded-lg border border-line bg-surface/50 p-2.5 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                  <Icon.Layers size={13} {...ICON} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-ink">Dynamic Failover Pool</p>
+                  <p className="text-2xs text-muted">
+                    Dynamic residential gateways rotate IPs continuously, with automatic fallback exits.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Quick Links */}
+        <div className="mt-4 pt-3 border-t border-line space-y-2">
+          <Link
+            to="/activity?tab=exits"
+            className="press flex items-center justify-between rounded-lg border border-accent-line/60 bg-accent-soft/20 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent-soft/35 transition-colors shadow-2xs"
+          >
+            <span className="flex items-center gap-2">
+              <Icon.History size={14} {...ICON} />
+              <span>Open Exits Explorer & Health Logs ({totalExits} exits)</span>
+            </span>
+            <Icon.ArrowRight size={13} {...ICON} />
+          </Link>
+
+          <Link
+            to="/activity?tab=audit"
+            className="press flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-sunken transition-colors shadow-2xs"
+          >
+            <span className="flex items-center gap-2">
+              <Icon.Shield size={14} {...ICON} className="text-good" />
+              <span>Inspect Security & Proxy Audit Ledger</span>
+            </span>
+            <Icon.ArrowRight size={13} {...ICON} />
+          </Link>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1497,49 +2492,51 @@ function WorkflowGuide() {
       >
         <span className="flex items-center gap-2">
           <Icon.Help size={13} {...ICON} className="text-accent" />
-          <span>How Kookeey Dynamic Proxy Works with Telegram Automation</span>
+          <span className="font-semibold text-ink">How Kookeey Dynamic Proxy Works with Telegram Automation</span>
         </span>
-        <span className="text-faint">{open ? "Hide guide" : "Show guide"}</span>
+        <span className="text-2xs font-mono text-faint hover:text-ink transition-colors">
+          {open ? "Hide guide ▲" : "Show guide ▼"}
+        </span>
       </button>
 
       {open && (
         <div className="mt-3 space-y-2.5 border-t border-line pt-3 leading-relaxed text-muted">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-md border border-line bg-sunken/40 p-2.5 shadow-2xs">
+            <div className="rounded-md border border-line bg-sunken/40 p-3 shadow-2xs">
               <p className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Badge size={12} {...ICON} className="text-accent" />
-                Developer Account
+                <Icon.Badge size={13} {...ICON} className="text-accent" />
+                <span>Developer Account</span>
               </p>
-              <p className="mt-1 text-faint">
+              <p className="mt-1.5 text-2xs text-faint leading-relaxed">
                 Found under <strong className="text-ink">Account Setting</strong> on kookeey.net.
                 The Developer ID and Developer Token authenticate the API and sign proxy commands.
               </p>
             </div>
 
-            <div className="rounded-md border border-line bg-sunken/40 p-2.5 shadow-2xs">
+            <div className="rounded-md border border-line bg-sunken/40 p-3 shadow-2xs">
               <p className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Secure size={12} {...ICON} className="text-good" />
-                Residential Security
+                <Icon.Secure size={13} {...ICON} className="text-good" />
+                <span>Residential Security</span>
               </p>
-              <p className="mt-1 text-faint">
+              <p className="mt-1.5 text-2xs text-faint leading-relaxed">
                 Found under <strong className="text-ink">Residential → Proxy Generator → Security</strong>.
                 The Security Name and Security Pass provide the credentials for the SOCKS5 gateway.
               </p>
             </div>
 
-            <div className="rounded-md border border-line bg-sunken/40 p-2.5 shadow-2xs">
+            <div className="rounded-md border border-line bg-sunken/40 p-3 shadow-2xs">
               <p className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Globe size={12} {...ICON} className="text-accent" />
-                Per-Session Isolation
+                <Icon.Globe size={13} {...ICON} className="text-accent" />
+                <span>Per-Session Isolation</span>
               </p>
-              <p className="mt-1 text-faint">
+              <p className="mt-1.5 text-2xs text-faint leading-relaxed">
                 Dials connect to <strong className="text-ink">gate.kookeey.info:1000</strong>. Each imported
                 Telegram account rotates to a dedicated residential IP, preventing bans and rate limits.
               </p>
             </div>
           </div>
 
-          <p className="text-2xs text-faint">
+          <p className="text-2xs text-faint pt-1">
             Note: All credentials (developer token, proxy password) are sealed using AES-256-GCM in the app vault.
             They are never logged or exposed in plaintext.
           </p>

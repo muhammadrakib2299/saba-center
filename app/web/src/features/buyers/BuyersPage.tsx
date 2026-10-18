@@ -1754,8 +1754,8 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
         <ConfirmDialog
           tone="danger"
           title={`Allow live runs to ${buyer.display_name}?`}
-          confirmLabel="Turn live runs ON"
-          phrase={buyer.display_name}
+          confirmLabel="Yes, turn live runs ON"
+          cancelLabel="Cancel"
           loading={set.isPending}
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
@@ -1834,8 +1834,8 @@ function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
         <ConfirmDialog
           tone="danger"
           title={`Let runs settle ${buyer.display_name} sales?`}
-          confirmLabel="Allow automatic settlement"
-          phrase={buyer.display_name}
+          confirmLabel="Yes, allow automatic settlement"
+          cancelLabel="Cancel"
           loading={set.isPending}
           onCancel={() => setConfirming(false)}
           onConfirm={() => {

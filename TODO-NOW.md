@@ -9,6 +9,30 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-18 — Chromium Desktop App Mode, Simplified Settlements & Multi-Display Launch
+
+`[x]` **Chromium Desktop Application Launch (`start.bat` & `desktop.bat`)**:
+   - `start.bat` & `run.cmd` automatically opens **both** the standard web browser tab AND a dedicated, frameless Chromium Desktop Application window (`--app=http://127.0.0.1:8765`).
+   - `_find_chromium()` locates installed Chrome, Edge, or Brave from Windows Registry (`HKLM`/`HKCU`), Program Files, or system PATH.
+   - `desktop.bat` standalone launcher created in root: launches the desktop app immediately if the server is active, or runs `start.bat` if it is not.
+   - Web application manifest added (`app/web/public/manifest.json`) and linked in `index.html` for standalone desktop branding.
+   - Environment settings: `TGSELL_OPEN_DESKTOP_APP=true` and `TGSELL_OPEN_BROWSER=true` in `config.py` and `docs/env.md`.
+
+`[x]` **Buyers Modal & Settlement Simplification**:
+   - Automatic settlement toggle modal in `BuyersPage.tsx` simplified to a direct "Yes, enable" / "Cancel" confirmation (eliminating repetitive manual typing of long buyer names).
+
+`[x]` **Seller Account Buyer Balances**:
+   - Added `SellerBuyerBalance`, `total_balance_cents`, and `buyer_balances` to `sellers.py` and `schemas.py` to calculate and surface real-time balances held with buyer bots through connected seller Telegram sessions.
+
+`[x]` **Profile & Proxies UI Polish**:
+   - Fixed tab layout, responsive provider balance cards, dial diagnostic tester, and removed table clutter.
+
+`[x]` **Test Gates & Verification**:
+   - `npm.cmd run build`: `tsc -b && vite build` built cleanly in 10.43s (0 errors).
+   - Pytest: `test_buyers_guided.py` 5/5 passed (100%).
+
+---
+
 ## 2026-10-11 — Buyers Page Redesign & Guided Add-Buyer Workflow
 
 `[x]` **Redesigned Buyers Page (`/buyers`)**:

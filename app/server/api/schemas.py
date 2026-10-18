@@ -2426,6 +2426,14 @@ class SellerReachOut(BaseModel):
     price_feeds: int = 0
 
 
+class SellerBuyerBalance(BaseModel):
+    buyer_key: str
+    buyer_name: str
+    balance_cents: int
+    account_id: int | None = None
+    fetched_at: Utc | None = None
+
+
 class SellerOut(BaseModel):
     """One of the operator's own accounts, with its derived state and its counts.
 
@@ -2475,6 +2483,8 @@ class SellerOut(BaseModel):
     history_posts: int = 0
     """Price-channel posts on record from the channels this account follows."""
     history_synced_at: Utc | None = None
+    total_balance_cents: int = 0
+    buyer_balances: list[SellerBuyerBalance] = Field(default_factory=list)
 
     @classmethod
     def from_row(
@@ -2485,6 +2495,8 @@ class SellerOut(BaseModel):
         conversations_total: int | None = None,
         buyers_reached: list[SellerReachOut] | None = None,
         history: dict | None = None,
+        total_balance_cents: int = 0,
+        buyer_balances: list[SellerBuyerBalance] | None = None,
     ) -> SellerOut:
         dialogs = dict(row.dialogs or {})
         if not row.authorized:
@@ -2547,6 +2559,8 @@ class SellerOut(BaseModel):
             history_messages=int((history or {}).get("messages", 0) or 0),
             history_posts=int((history or {}).get("posts", 0) or 0),
             history_synced_at=getattr(row, "history_synced_at", None),
+            total_balance_cents=total_balance_cents,
+            buyer_balances=list(buyer_balances or []),
         )
 
 

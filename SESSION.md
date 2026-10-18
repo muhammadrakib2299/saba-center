@@ -23164,6 +23164,40 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Build**:
   - `cmd.exe /c npm run build` (`tsc -b && vite build`) passed with zero errors in 11.74s.
 
+---
+
+## 284 · 2026-10-18 — Chromium Desktop App Mode, Simplified Settlements & Multi-Display Launch
+
+### 1. Context & User Requirements
+1. **Desktop App Experience**: When clicking `start.bat`, the app launches in a dedicated desktop application window using Chromium (`--app=http://127.0.0.1:8765`), while ALSO opening in the operator's regular default browser tab for multi-screen workflows.
+2. **Simplified Confirmation Modals**: Removed repetitive requirements to type full buyer names (e.g. `TG-LioN | API`) for routine settlement and dry run switches, switching to direct "Yes, enable" / "Cancel" workflows.
+3. **Seller Account Buyer Balances**: Calculated and displayed live balances held with buyer bots through connected seller Telegram sessions.
+4. **Proxy & Profile Polish**: Pinned tabs, balanced cards, diagnostics dial tester, and eliminated table clutter on the Proxies and Profile pages.
+5. **TG Lab & Live Run Navigation**: Integrated TG Lab in the sidebar and elevated "Live run" navigation.
+
+### 2. Implementation
+* **Chromium Auto-Detection & App Launcher** (`app/server/cli.py`):
+  - Added `_find_chromium()` inspecting Windows Registry (`HKLM` / `HKCU` `App Paths` for Chrome, Edge, Brave), standard Windows paths (`ProgramFiles`, `ProgramFiles(x86)`, `LocalAppData`), macOS app locations, and system `PATH`.
+  - Added `_open_desktop_app(url)` launching detached with `--app=http://127.0.0.1:8765`.
+  - Updated `_open_when_listening()` to wait until port 8765 binds, then launch both the Chromium Desktop App window and the standard browser.
+* **Configurable Environment Settings** (`app/server/config.py`, `docs/env.md`):
+  - Added `open_desktop_app: bool = True` (`TGSELL_OPEN_DESKTOP_APP`), working alongside `open_browser: bool = True` (`TGSELL_OPEN_BROWSER`).
+* **Standalone PWA Manifest & App Branding** (`app/web/public/manifest.json`, `app/web/index.html`):
+  - Created web app manifest with `display: "standalone"`, `#0d1117` background/theme colors, and Saba branding icons (`saba_favicon.svg`, `favicon.svg`).
+  - Added `<link rel="manifest" href="/manifest.json" />` and standalone mobile web app tags to `index.html`.
+* **Detached Shortcut Launcher** (`desktop.bat`):
+  - Added standalone `desktop.bat` in root. If the server is already listening on 8765, it immediately launches the Chromium desktop app window. If the server is not running, it invokes `start.bat`.
+* **Settlement Modal Workflow Polish** (`app/web/src/features/buyers/BuyersPage.tsx`):
+  - Converted the automatic settlement confirmation modal to a streamlined, direct Yes/Cancel confirmation, eliminating manual name typing fatigue.
+* **Seller Account Buyer Balances** (`app/server/api/routes/sellers.py`, `app/server/api/schemas.py`):
+  - Added `SellerBuyerBalance` and `_seller_balances` to aggregate live balances held with buyer bots through connected seller accounts.
+
+### 3. Verification & Test Gates
+* **Frontend Build**: `npm run build` (`tsc -b && vite build`) built cleanly in 10.43s with zero errors.
+* **Backend Detection & Settings**: Verified `_find_chromium()` detected `C:\Program Files\Google\Chrome\Application\chrome.exe`; verified `open_browser: True` and `open_desktop_app: True`.
+* **Backend Pytest**: `pytest tests/test_buyers_guided.py -q` passed 5/5 tests (100%).
+
+
 
 
 

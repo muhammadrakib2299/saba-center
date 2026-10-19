@@ -17,19 +17,22 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-from app.server.domain.states import Availability, OfferState, RunState
-from app.server.infra.models import Account, SellRun
-from app.server.services import selling, settlement
-
-# The end-to-end rig, imported as itself: pytest finds a fixture by its module attribute name,
-# so it must be `env` here — which every test's `env` parameter then "redefines" (F811).
-from tests.test_run_offers_end_to_end import (
+# The end-to-end rig, reused. Imported as the **top-level** module pytest loads it as (the tests
+# dir is on sys.path during collection), NOT via `tests.…`: `tgcrypto` — pulled in by opentele —
+# ships its own top-level `tests` package into site-packages, which shadows this one. `env` is a
+# fixture, so it must land under that name here, which every test's `env` parameter "redefines"
+# (F811).
+from test_run_offers_end_to_end import (
     SELLER,
     _offer,
     _seed,
     env,  # noqa: F401
     tglion_receipt,
 )
+
+from app.server.domain.states import Availability, OfferState, RunState
+from app.server.infra.models import Account, SellRun
+from app.server.services import selling, settlement
 
 A, B, C = "526862462272", "526862462273", "526862462274"
 DUPLICATE = "\U0001f44e Number already exists"

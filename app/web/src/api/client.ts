@@ -991,6 +991,24 @@ export const api = {
 
   // --- TG Lab Software Management & Launchers --------------------------------------
   tglabSoftwares: () => request<TgLabSoftwaresResponse>("/tglab/softwares"),
+  /** Open a real Telegram for one account, routed through that account's own exit. The GUI is
+   *  for registering or signing in by hand; the exit is a credential-free loopback proxy and
+   *  the account's phone/country/device come back for the sign-in. Refused if it has no exit. */
+  tglabPreparePortable: (phone: string) =>
+    request<TgLabPrepared>("/tglab/prepare/portable", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    }),
+  tglabPrepareAndroid: (phone: string, serial?: string) =>
+    request<TgLabPrepared>("/tglab/prepare/android", {
+      method: "POST",
+      body: JSON.stringify({ phone, serial }),
+    }),
+  tglabPrepareStop: (phone: string) =>
+    request<{ ok: boolean; stopped: boolean }>("/tglab/prepare/stop", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    }),
   tglabLaunchPortable: (payload?: { phone?: string; isolated?: boolean }) =>
     request<{ ok: boolean; pid: number; mode: string; path: string; message: string }>(
       "/tglab/launch/portable",
@@ -1180,6 +1198,21 @@ export type DevicePermissionsResponse = {
   sensitive_count: number;
   completed_at: string | null;
   device_info: DeviceInfo;
+};
+
+export type TgLabPrepared = {
+  ok: boolean;
+  client: "portable" | "android";
+  serial?: string;
+  account: {
+    phone: string;
+    country_iso: string | null;
+    country_name: string | null;
+    device: { device?: string | null; app_version?: string | null; sdk?: string | null };
+  };
+  /** Where the client was pointed — the loopback bridge. Never carries the exit's credentials. */
+  bridge: { host: string; port: number; socks_url: string; exit_kind: string };
+  steps: string[];
 };
 
 export type TgLabSoftwaresResponse = {

@@ -436,6 +436,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if _worker_task is not None:
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(_worker_task, timeout=10)
+        # Close any TG Lab exit bridges still open, so their loopback ports do not outlive the app.
+        with contextlib.suppress(Exception):
+            from .services.exit_bridge import stop_all
+
+            stop_all()
         log.info("shutdown.complete")
 
 

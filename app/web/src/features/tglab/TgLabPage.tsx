@@ -20,6 +20,7 @@ import {
   type AccountDetail,
   type AccountFiles,
   type AccountSummary,
+  type TgLabPrepared,
 } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -117,6 +118,50 @@ function Account2faBadge({ present }: { present?: boolean }) {
   );
 }
 
+/** The result of preparing a real client: it's routed through the account's exit, with the
+ *  account's own details and the steps for the operator's hand sign-in. No exit credentials. */
+function PreparedPanel({ prepared, onDone }: { prepared: TgLabPrepared; onDone: () => void }) {
+  const a = prepared.account;
+  return (
+    <div className="mt-4 rounded-xl border border-good/40 bg-good/5 p-4 text-left space-y-3">
+      <div className="flex items-center gap-2">
+        <span className="h-2 w-2 rounded-full bg-good" />
+        <span className="text-sm font-bold text-ink">
+          Routed through this account's exit ({prepared.bridge.exit_kind.toUpperCase()})
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div>
+          <div className="text-2xs uppercase tracking-wider text-muted">Sign in with</div>
+          <div className="font-mono font-bold text-ink">{a.phone}</div>
+        </div>
+        <div>
+          <div className="text-2xs uppercase tracking-wider text-muted">Country</div>
+          <div className="text-ink">{a.country_name || a.country_iso || "International"}</div>
+        </div>
+        {a.device?.device && (
+          <div className="col-span-2">
+            <div className="text-2xs uppercase tracking-wider text-muted">Registered device</div>
+            <div className="text-ink">{a.device.device}</div>
+          </div>
+        )}
+      </div>
+      <ol className="list-decimal list-inside space-y-1 text-xs text-muted">
+        {prepared.steps.map((step, i) => (
+          <li key={i}>{step}</li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        onClick={onDone}
+        className="press text-2xs font-semibold text-muted hover:text-bad"
+      >
+        Done — close the exit bridge
+      </button>
+    </div>
+  );
+}
+
 export function TgLabPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -159,6 +204,13 @@ export function TgLabPage() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [adbAddress, setAdbAddress] = useState("127.0.0.1:5555");
+
+  // The latest "prepared real client" result (exit routed, account details, steps).
+  const [prepared, setPrepared] = useState<TgLabPrepared | null>(null);
+  // A prepared client belongs to the account it was prepared for; drop it when the account changes.
+  useEffect(() => {
+    setPrepared(null);
+  }, [selectedPhone]);
 
   // Current session for the selected account
   const currentSession = useMemo(() => {
@@ -316,6 +368,31 @@ export function TgLabPage() {
     onError: (err) => {
       toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Telegram.exe.");
     },
+  });
+
+  // Prepare a REAL Telegram for the selected account, routed through that account's own exit.
+  // The result (exit routed, the account's phone/country/device, the steps) is shown in the
+  // client panel; the operator registers or signs in by hand.
+  const preparePortableMutation = useMutation({
+    mutationFn: (phone: string) => api.tglabPreparePortable(phone),
+    onSuccess: (res) => {
+      setPrepared(res);
+      toast.success("Telegram Portable ready", "Opened through this account's exit.");
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+    },
+    onError: (err) =>
+      toast.error("Could not prepare", problemOf(err)?.detail ?? "Failed to prepare Telegram."),
+  });
+
+  const prepareAndroidMutation = useMutation({
+    mutationFn: (phone: string) => api.tglabPrepareAndroid(phone),
+    onSuccess: (res) => {
+      setPrepared(res);
+      toast.success("Android Telegram ready", `Routed through the exit on ${res.serial}.`);
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+    },
+    onError: (err) =>
+      toast.error("Could not prepare", problemOf(err)?.detail ?? "Failed to prepare Android."),
   });
 
   // Launch Desktop App Mutation
@@ -1475,21 +1552,43 @@ export function TgLabPage() {
                           </p>
                         </div>
 
-                        <Button
-                          size="lg"
-                          variant="primary"
-                          onClick={() => launchAndroidMutation.mutate({ phone: selectedPhone ?? undefined })}
-                          disabled={launchAndroidMutation.isPending}
-                          className="shrink-0 font-bold shadow-md"
-                        >
-                          {launchAndroidMutation.isPending ? (
-                            <Icon.Spinner size={16} {...ICON} className="animate-spin" />
-                          ) : (
-                            <Icon.Play size={16} {...ICON} />
-                          )}
-                          <span>Launch Android App</span>
-                        </Button>
+                        <div className="flex shrink-0 flex-col gap-2">
+                          <Button
+                            size="lg"
+                            variant="primary"
+                            onClick={() => selectedPhone && prepareAndroidMutation.mutate(selectedPhone)}
+                            disabled={prepareAndroidMutation.isPending || !selectedPhone}
+                            className="font-bold shadow-md"
+                            title="Set up Telegram on the emulator routed through this account's exit"
+                          >
+                            {prepareAndroidMutation.isPending ? (
+                              <Icon.Spinner size={16} {...ICON} className="animate-spin" />
+                            ) : (
+                              <Icon.Play size={16} {...ICON} />
+                            )}
+                            <span>Open through exit</span>
+                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => launchAndroidMutation.mutate({ phone: selectedPhone ?? undefined })}
+                            disabled={launchAndroidMutation.isPending}
+                            className="press text-2xs font-medium text-muted hover:text-ink"
+                            title="Open a blank Telegram to register a brand-new account (set its proxy by hand)"
+                          >
+                            or open blank — for a new account
+                          </button>
+                        </div>
                       </div>
+
+                      {prepared?.client === "android" && selectedPhone === prepared.account.phone && (
+                        <PreparedPanel
+                          prepared={prepared}
+                          onDone={() => {
+                            if (selectedPhone) api.tglabPrepareStop(selectedPhone).catch(() => {});
+                            setPrepared(null);
+                          }}
+                        />
+                      )}
 
                       {/* Control Quick Actions */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-line/60">
@@ -1753,15 +1852,17 @@ export function TgLabPage() {
                         type="button"
                         onClick={() => {
                           if (selectedPhone) {
-                            launchPortableMutation.mutate({ phone: selectedPhone, isolated: true });
+                            preparePortableMutation.mutate(selectedPhone);
                           }
                         }}
-                        disabled={launchPortableMutation.isPending}
+                        disabled={preparePortableMutation.isPending || !selectedPhone}
                         className="press flex flex-col items-center justify-center p-3.5 rounded-xl border border-accent bg-accent-soft/30 hover:bg-accent hover:text-white transition-all text-accent"
                       >
                         <Icon.Zap size={18} {...ICON} />
-                        <span className="text-xs font-bold mt-1.5">Launch .exe</span>
-                        <span className="text-[10px] opacity-80">Isolated profile</span>
+                        <span className="text-xs font-bold mt-1.5">
+                          {preparePortableMutation.isPending ? "Preparing…" : "Open through exit"}
+                        </span>
+                        <span className="text-[10px] opacity-80">Isolated · proxied</span>
                       </button>
 
                       <button
@@ -1786,6 +1887,16 @@ export function TgLabPage() {
                         <span className="text-[10px] text-muted">Cleanup PIDs</span>
                       </button>
                     </div>
+
+                    {prepared?.client === "portable" && selectedPhone === prepared.account.phone && (
+                      <PreparedPanel
+                        prepared={prepared}
+                        onDone={() => {
+                          if (selectedPhone) api.tglabPrepareStop(selectedPhone).catch(() => {});
+                          setPrepared(null);
+                        }}
+                      />
+                    )}
                   </div>
                 </div>
               )}

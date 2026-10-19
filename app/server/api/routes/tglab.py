@@ -7,8 +7,8 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from ...domain.errors import ValidationError
-from ...services import softwares
+from ...domain.errors import AppError, ValidationError
+from ...services import softwares, tglab_prepare
 from ..deps import require_operator
 
 router = APIRouter(prefix="/tglab", tags=["tglab"])
@@ -21,6 +21,44 @@ class LaunchPortableIn(BaseModel):
 
 class LaunchDesktopIn(BaseModel):
     phone: str | None = None
+
+
+class PrepareIn(BaseModel):
+    phone: str
+    serial: str | None = None
+
+
+@router.post("/prepare/portable")
+def prepare_portable(payload: PrepareIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Open Telegram Portable for one account, routed through that account's own exit.
+
+    For registering or signing in by hand: an isolated profile, the exit delivered as a
+    credential-free proxy, and the account's own phone/country/device surfaced. Refuses, rather
+    than dialling direct, if the account has no exit.
+    """
+    try:
+        return tglab_prepare.prepare_portable(payload.phone)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@router.post("/prepare/android")
+def prepare_android(payload: PrepareIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Prepare the Android Telegram in an emulator/device for one account, behind its exit."""
+    try:
+        return tglab_prepare.prepare_android(payload.phone, serial=payload.serial)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+@router.post("/prepare/stop")
+def prepare_stop(payload: PrepareIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Close the account's exit bridge when the operator is done with the prepared client."""
+    return tglab_prepare.stop(payload.phone)
 
 
 @router.get("/softwares")

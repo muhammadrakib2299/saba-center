@@ -370,6 +370,11 @@ export function SellSelectionModal({
      and can hand over an account that is already gone. */
   const [retryTried, setRetryTried] = useState(false);
   const retryId = useId();
+  /* The operator's choice of *when* the run signs out: off, each account on its own receipt —
+     the way the buyers that pay only after a sign-out want it (D29); on, all of them once the
+     whole batch has been handed over, and only the ones the buyer received. */
+  const [signOutAtEnd, setSignOutAtEnd] = useState(false);
+  const signOutAtEndId = useId();
   //: The one deliberate act: a tick that names the buyer and the count. Taken back whenever
   //: what it named changes (below), so a tick given for one run can never arm another.
   const [confirmed, setConfirmed] = useState(false);
@@ -438,6 +443,7 @@ export function SellSelectionModal({
           // Must match the preview that issued the token: it is minted over the accounts the
           // preview named, and the run verifies it against the accounts *it* takes.
           retry_tried: retryTried,
+          sign_out_at_end: signOutAtEnd,
         }),
       ),
     onSuccess: () => {
@@ -529,7 +535,7 @@ export function SellSelectionModal({
      *The account speaking* is the one the preview names, not only the one picked here: left on
      "whichever the server picks", that pick moves when the account it named starts another run
      or cools down, and a tick given under one account must not arm a run through another. */
-  const namedSet = `${buyer}|${sellerPhone}|${data?.seller_phone ?? ""}|${retryTried}|${(data?.candidates ?? []).join(",")}`;
+  const namedSet = `${buyer}|${sellerPhone}|${data?.seller_phone ?? ""}|${retryTried}|${signOutAtEnd}|${(data?.candidates ?? []).join(",")}`;
   useEffect(() => setConfirmed(false), [namedSet]);
   /* …and whenever the run stops being ready. The box is drawn only while it is, so a blocker
      that flickers in on a refetch unmounts it; ticked across that, it came back ticked and
@@ -868,6 +874,29 @@ export function SellSelectionModal({
                   </ul>
                 </div>
               )}
+
+              {/* When the run signs out */}
+              <div className="border-t border-line pt-2.5">
+                <label htmlFor={signOutAtEndId} className="flex items-start gap-2 text-xs">
+                  <input
+                    id={signOutAtEndId}
+                    type="checkbox"
+                    className="mt-[2px] h-3.5 w-3.5 accent-accent"
+                    checked={signOutAtEnd}
+                    onChange={(event) => setSignOutAtEnd(event.target.checked)}
+                  />
+                  <span>
+                    <span className="font-medium text-ink">Sign out at the end of the batch</span>
+                    <span className="block text-2xs text-faint">
+                      {signOutAtEnd
+                        ? `Every account is handed over first; when the last one is done, only the accounts ${
+                            data?.display_name ?? "the buyer"
+                          } received are signed out. Refused, duplicate and failed ones stay signed in. Buyers that pay only after a sign-out wait until then, and one that checks quickly may refuse an account still signed in.`
+                        : "Off: each account is signed out as soon as the buyer has received it."}
+                    </span>
+                  </span>
+                </label>
+              </div>
 
               {/* Retry previously offered numbers */}
               {(recoverable > 0 || retryTried) && (

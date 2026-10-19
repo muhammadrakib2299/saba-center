@@ -252,7 +252,7 @@ function note(text: string, original: string): ChatLine {
     return line("note", "text", "📝", clip(maskNumbers(t.replace(/^note:\s*/i, "")), 48), "neutral", original);
   // Not `/session/` alone: "the account's session is no longer registered" and "its session
   // file was locked" are failures, and drew as a successful sign-out.
-  if (/signed out|session (deleted|preserved)/i.test(t)) return line("note", "text", "🔐", "Signed out — session preserved", "info", original);
+  if (/^signed out\b|session (deleted|preserved)/i.test(t)) return line("note", "text", "🔐", "Signed out — session preserved", "info", original);
   return line("note", "text", "ℹ️", clip(maskNumbers(t), 56), "neutral", original);
 }
 

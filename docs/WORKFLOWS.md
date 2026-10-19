@@ -419,6 +419,27 @@ on, and that account's timeline. `GET /sell/runs/live` answers the same question
 run at once, without the transcripts, for the board. `run.finished` carries totals, earned cents, per-country
 breakdown, and every state change.
 
+**When the run signs out — the operator's choice (2026-10-19).** A switch in the selling modal,
+*Sign out at the end of the batch*, recorded on the run as `params.sign_out_at_end`:
+
+```
+off (default)   offer → receipt → sign out → confirm button → next account          (D29)
+on              offer → receipt → HELD ┐
+                offer → duplicate      │  stays signed in
+                offer → receipt → HELD ┤
+                       last account done ┴→ sign out each one still owed → confirm buttons
+```
+
+On, nothing is signed out while the batch is still being offered; a received account is
+*held*, out of every other run, and says so on its transcript. After the last account, each
+held one is asked again (`check_sign_out_eligibility` — a refusal or duplicate read back
+mid-batch is left signed in) and goes through the same `settle` as the inline path, inside its
+own safety window, with the buyer's confirm button pressed after it. An **emergency stop** halts
+the pass between accounts and leaves the rest held with *"sign it out by hand"* on the row; an
+ordinary stop still signs out what the buyer already has. The trade is D29's: TG-LioN, TG GET
+and BOT - STAR verify and pay only once our session is gone, so a held account waits for its
+money until the batch ends, and a buyer that checks quickly may refuse one as not logged out.
+
 ---
 
 ### 4.4 The mini-app offer (NewOne Receiver)

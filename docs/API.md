@@ -906,7 +906,10 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                     it against the same set (B15). Safe mode is not a blocker: a
                                     confirmed run opens the door for its own accounts (D48)
 POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
-                                  retry_tried, confirm_token}          → 202 run
+                                  retry_tried, sign_out_at_end, confirm_token}  → 202 run
+                                 `sign_out_at_end` (live only, default false): hold every
+                                 sign-out until the batch is handed over, then sign out only
+                                 the accounts the buyer received (WORKFLOWS §4.3)
 GET    /sell/runs                ?state=&buyer=&page=
 GET    /sell/runs/live           ?limit= — every workflow as a card, newest first: `RunOut`
                                  plus `display_name` (the buyer in words), `done` (offers that

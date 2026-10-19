@@ -439,6 +439,7 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         confirm_token=payload.get("confirm_token"),
         seller_phone=payload.get("seller_phone") or None,
         retry_tried=bool(payload.get("retry_tried", False)),
+        sign_out_at_end=bool(payload.get("sign_out_at_end", False)),
     )
     return {
         "run_id": outcome.run_id,

@@ -9,6 +9,27 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Sign out at the end of the batch (selling modal switch)
+
+`[x]` **Asked.** "Every time a selling workflow runs as a batch, sign out of the sold accounts at the
+end of the whole run — only the accounts the buyer confirms." Two choices put to the operator, with
+D29 named (TG-LioN, TG GET and BOT - STAR pay only after our session is gone): *confirmed* means the
+buyer's **receipt** (payment never comes while we are signed in), and it is a **switch per run** in
+the selling modal, off by default.
+`[x]` **Backend** (`selling.py`): `run_offers(sign_out_at_end=)`, carried `RunRequest` → task → run
+`params.sign_out_at_end` (live runs only). On: a received account is held (`_hold_for_the_batch_sign_out`,
+transcript note) instead of settled; after the last account `_sign_out_the_batch` asks each one again
+(`check_sign_out_eligibility`) and runs the same `settle` inside its own safety window, then the
+confirm button. Emergency stop halts it and leaves the rest held with *"sign it out by hand"*
+(`_batch_sign_out_missed`); an ordinary stop still signs out what the buyer has.
+`[x]` **Modal** (`SellSelection.tsx`): *Sign out at the end of the batch*, with the trade spelled out;
+toggling it takes the confirmation tick back.
+`[x]` **Tests** (`test_sign_out_at_end_of_batch.py`, 4): all offers before any sign-out; a duplicate
+stays signed in; a received account is HELD while the batch runs; emergency vs ordinary stop.
+`[x]` **Docs**: WORKFLOWS §4.3, API `POST /sell/runs`.
+
+---
+
 ## 2026-10-19 — Review of `dev` before the merge: the 18 commits since `main`, verified one by one
 
 `[x]` **The network boundary** (`deps.py`, `main.py`, `network.py`, `window.py`, `device_permissions.py`):

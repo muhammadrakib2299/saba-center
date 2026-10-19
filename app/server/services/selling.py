@@ -1330,8 +1330,14 @@ async def run_offers(
     limit: int | None = None,
     confirm_token: str | None = None,
     retry_tried: bool = False,
+    sign_out_at_end: bool = False,
 ) -> RunOutcome:
     """Offer a batch, one account at a time (**D15**).
+
+    ``sign_out_at_end`` — the operator's choice in the selling modal — holds every sign-out
+    until the last account has been offered, then signs out the accounts the buyer received
+    and only those (:func:`_sign_out_the_batch`). Off, each account goes through the door on
+    its own receipt, as it always has.
 
     A run is a ledger event before it is a Telegram event. The row exists before the first
     message and is *finished* — completed, stopped by the operator, or failed — whatever
@@ -1351,6 +1357,9 @@ async def run_offers(
     stops that country's remaining accounts at pre-flight and every other country goes on.
     """
     from . import safety
+
+    # A rehearsal signs nothing out, at the end or otherwise.
+    sign_out_at_end = sign_out_at_end and not dry_run
 
     with session_scope() as session:
         buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
@@ -1464,6 +1473,7 @@ async def run_offers(
                 ],
                 "limit": limit,
                 "retry_tried": retry_tried,
+                "sign_out_at_end": sign_out_at_end,
             },
             candidate_count=len(eligible_phones),
             rules_version=version,
@@ -1513,6 +1523,10 @@ async def run_offers(
     #: Set the moment the first account has been through, so the buyer's opening step — a
     #: reset the run has already performed — is not repeated for the rest.
     chat_opened = False
+    #: With ``sign_out_at_end``: every account the buyer received, in the order it was handed
+    #: over, waiting for the batch's sign-out — and which of them that sign-out has reached.
+    held_for_the_end: list[OfferOutcome] = []
+    reached_by_the_end: set[int] = set()
     try:
         seller_client = await open_seller(seller_phone)
         for phone in eligible_phones:
@@ -1543,12 +1557,14 @@ async def run_offers(
                 # One account through the door before the next one is offered. A batch that
                 # handed over five numbers and then signed out five times would leave every
                 # one of them live during the others' dialogues, which is the exact state
-                # both buyers refuse to pay under.
+                # both buyers refuse to pay under. That is still the default; a run started
+                # with `sign_out_at_end` is the operator choosing the other trade, knowingly
+                # (`_sign_out_the_batch`).
                 has_sale_reqs = (result.price_cents is not None and result.price_cents > 0) and (
                     (result.verification_seconds is not None and result.verification_seconds > 0)
                     or (buyer.verification_seconds is not None and buyer.verification_seconds > 0)
                 )
-                if (
+                goes_through_the_door = (
                     not dry_run
                     and result.offer_id is not None
                     and result.verdict is not Verdict.DUPLICATE
@@ -1557,7 +1573,14 @@ async def run_offers(
                         or result.handover_ack
                     )
                     and not result.spent_with_this_buyer
-                ):
+                )
+                if goes_through_the_door and sign_out_at_end:
+                    # The operator chose one sign-out for the whole batch: this account stays
+                    # with us, held out of every other run, until the last one has been offered.
+                    held_for_the_end.append(result)
+                    _hold_for_the_batch_sign_out(result.offer_id, run_id)
+                    result.detail = "received — signed out when the batch ends"
+                elif goes_through_the_door:
                     from .settlement import SettlementRefused, settle
 
                     try:
@@ -1692,6 +1715,19 @@ async def run_offers(
                 outcome.stop_reason = stop_reason
                 log.info("run.stopped", run_id=run_id, done=len(outcome.offers), reason=stop_reason)
                 break
+        # The batch's sign-out, before the listening below: what a buyer says about a
+        # number it can now take over is what that listening is for.
+        if held_for_the_end:
+            await _sign_out_the_batch(
+                held_for_the_end,
+                reached_by_the_end,
+                seller_client=seller_client,
+                peer=peer,
+                confirm_button=confirm_button,
+                run_id=run_id,
+                actor=actor,
+                outcome=outcome,
+            )
         # The last account has nobody after it whose turn would read its refusal back, so
         # the run stays on the chat a little longer before it ends (**D62**).
         if not dry_run and seller_client is not None and _awaiting_the_buyers_word(outcome):
@@ -1720,6 +1756,12 @@ async def run_offers(
             for phone in eligible_phones:
                 safety.relock(phone)
                 verification.release_lease_held_by(phone, lease_owner)
+            # Whatever the end-of-batch sign-out did not reach — an emergency stop, a crash —
+            # says so on its row, so the operator signs it out by hand rather than finding an
+            # account the buyer has, still live with us, and no word of why.
+            for result in held_for_the_end:
+                if result.offer_id not in reached_by_the_end:
+                    _batch_sign_out_missed(result.offer_id, run_id)
 
     with session_scope() as session:
         run = session.get(SellRun, run_id)
@@ -1764,6 +1806,130 @@ async def run_offers(
         earned_cents=earned_cents,
     )
     return outcome
+
+
+def _hold_for_the_batch_sign_out(offer_id: int, run_id: int) -> None:
+    """Keep an account the buyer has received out of every other run until this one's
+    end-of-batch sign-out reaches it.
+
+    A receipt already parks the account as *held* (``awaiting sign-out``); a buyer that answers
+    with a sale outright leaves it ``sellable`` until the door, which is a moment here and the
+    rest of the batch with ``sign_out_at_end`` — long enough for another run to pick it up.
+    """
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        if offer is None:
+            return
+        account = session.scalar(select(Account).where(Account.phone == offer.account_phone))
+        if account is None or account.availability in (
+            Availability.SOLD,
+            Availability.QUARANTINED,
+        ):
+            return
+        account.availability = Availability.HELD
+        account.held_reason = f"handed over in run #{run_id}; signed out when the batch ends"
+        account.updated_at = utcnow()
+    _append_transcript_note(offer_id, "received — held for the sign-out at the end of this batch")
+
+
+def _still_owed_a_sign_out(offer_id: int) -> bool:
+    """Is this offer still one the door may take, now that the batch is over?
+
+    Asked again rather than remembered: the buyer may have answered since the receipt — a
+    refusal read back mid-batch, a duplicate — and the door's own rule
+    (``check_sign_out_eligibility``) is the one that decides, here as everywhere.
+    """
+    from .settlement import check_sign_out_eligibility
+
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        if offer is None or offer.signed_out or offer.state is not OfferState.NEEDS_ATTENTION:
+            return False
+        return check_sign_out_eligibility(session, offer).eligible
+
+
+async def _sign_out_the_batch(
+    held: list[OfferOutcome],
+    reached: set[int],
+    *,
+    seller_client,
+    peer: PinnedPeer,
+    confirm_button: str,
+    run_id: int,
+    actor: str,
+    outcome: RunOutcome,
+) -> None:
+    """The end-of-batch sign-out: every account the buyer received in this run, one after
+    another, once the last account has been offered.
+
+    The operator's choice, per run, in the selling modal. The default is still one account
+    through the door on its own receipt, and **D29** is why: TG-LioN, TG GET and BOT - STAR
+    verify and pay only once our session is gone, so an account that waits here waits for its
+    money too, and a buyer that checks quickly may refuse it as not logged out.
+
+    **Only what the buyer received.** A refusal, a duplicate, a failure or anything the buyer
+    took back mid-batch is asked again (:func:`_still_owed_a_sign_out`) and left signed in.
+    Each sign-out is the same ``settle`` the inline path calls — the sale written, the archive
+    verified, the session file kept — with the account's own safety window opened around it,
+    and the buyer's confirm button pressed after it, exactly as on a receipt.
+
+    An emergency stop halts it between accounts like the loop: what it did not reach is left
+    *held* and says so (``_batch_sign_out_missed``), for a sign-out by hand. An ordinary stop
+    does not — the accounts are already the buyer's, and the sign-out is what pays for them.
+    """
+    from . import safety
+    from .settlement import SettlementRefused, settle
+
+    for result in held:
+        if _stop_requested(run_id) == "emergency_stopped":
+            log.warning("run.batch_sign_out_halted", run_id=run_id)
+            return
+        offer_id = result.offer_id
+        assert offer_id is not None
+        reached.add(offer_id)
+        if not _still_owed_a_sign_out(offer_id):
+            result.detail = "left signed in — the buyer did not keep it"
+            _append_transcript_note(
+                offer_id, "left signed in at the end of the batch — the buyer did not keep it"
+            )
+            continue
+        safety.defuse(result.phone, seconds=safety.OPERATION_SECONDS)
+        try:
+            settled = await settle(offer_id, actor=actor)
+            result.detail = f"settled: sale #{settled.sale_id}"
+            await _confirm_after_sign_out(seller_client, peer, confirm_button, result, run_id)
+        except SettlementRefused as exc:
+            result.detail = f"settlement refused: {exc.message}"
+            _note_refusal(offer_id, exc.code, result.detail)
+            log.error("run.settlement_refused", phone=result.phone, error=exc.code)
+        except Exception as exc:
+            # One account's failure must not leave the rest of the batch live with us.
+            result.detail = f"sign-out failed: {str(exc)[:200] or exc.__class__.__name__}"
+            _note_refusal(offer_id, "settlement.failed", result.detail)
+            log.error("run.batch_sign_out_failed", phone=result.phone, error=result.detail)
+        finally:
+            safety.relock(result.phone)
+        _publish_progress(run_id, outcome)
+
+
+def _batch_sign_out_missed(offer_id: int | None, run_id: int) -> None:
+    """The run ended before its end-of-batch sign-out reached this account."""
+    if offer_id is None:
+        return
+    detail = (
+        f"run #{run_id} ended before its end-of-batch sign-out reached this account — "
+        "the buyer has it and it is still signed in; sign it out by hand"
+    )
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        if offer is None or offer.signed_out:
+            return
+        offer.error_code = "settlement.batch_sign_out_missed"
+        offer.error_detail = detail[:500]
+        account = session.scalar(select(Account).where(Account.phone == offer.account_phone))
+        if account is not None and account.availability is Availability.HELD:
+            account.held_reason = detail[:200]
+    _append_transcript_note(offer_id, detail)
 
 
 def _note_refusal(offer_id: int, code: str, detail: str) -> None:

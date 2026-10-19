@@ -120,3 +120,7 @@ app/web/.design-sync/node_modules
 /tgsell-backend.spec
 /desktop/resources/backend/
 /desktop/node_modules/
+
+# Tunnel binaries tunnel.bat accepts beside it (~50 MB each)
+/cloudflared.exe
+/ngrok.exe

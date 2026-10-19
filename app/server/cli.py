@@ -664,7 +664,6 @@ def _find_chromium_candidates() -> list[str]:
         Path(r"D:\chromium\chrome.exe"),
         Path(r"C:\chromium.exe"),
         Path(r"C:\chromium\chrome.exe"),
-        Path(r"D:\Sharif\New Best One 65 accounts\browser\chromium.exe"),
     ]
     for p in portable_candidates:
         if p.is_file() and (p.parent / "chrome.dll").is_file():

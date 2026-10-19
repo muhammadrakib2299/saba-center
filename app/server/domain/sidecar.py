@@ -257,7 +257,8 @@ def _parse_proxy(value: Any) -> Proxy | None:
             scheme, s = s.split("://", 1)
             kind_raw = scheme.lower()
         if "@" in s:
-            creds, addr = s.split("@", 1)
+            # The last "@": a password may contain one, a host never does.
+            creds, addr = s.rsplit("@", 1)
             u_p = creds.split(":", 1)
             username = u_p[0]
             password = u_p[1] if len(u_p) > 1 else None

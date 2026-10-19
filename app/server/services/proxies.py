@@ -186,7 +186,7 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
             s.connect(PROBE_TARGET)
             elapsed = int((time.monotonic() - t0) * 1000)
             return True, elapsed, None
-        except BaseException as exc:
+        except Exception as exc:
             return False, 0, exc
         finally:
             with contextlib.suppress(OSError):
@@ -215,7 +215,12 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     # Step 2: Protocol Fallback.
     # If SOCKS5 (2) timed out or had handshake mismatch on an HTTP port, try HTTP (3).
     # If HTTP (3) failed on a SOCKS port, try SOCKS5 (2).
+    # Not when the exit itself could not be reached: that is a TCP connect to the proxy,
+    # before either protocol says a word, and asking again in the other one only doubles
+    # the wait on every dead exit.
     alt_kind = 3 if initial_kind == 2 else (2 if initial_kind == 3 else None)
+    if isinstance(exc, socks.ProxyConnectionError):
+        alt_kind = None
     alt_kind_str = "http" if alt_kind == 3 else ("socks5" if alt_kind == 2 else None)
 
     if alt_kind is not None and alt_kind_str is not None:

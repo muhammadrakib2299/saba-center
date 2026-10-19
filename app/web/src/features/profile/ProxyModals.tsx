@@ -190,9 +190,6 @@ export function ConnectProviderModal({
   useEffect(() => {
     if (provider?.developer_id) setDeveloper((typed) => typed || provider.developer_id || "");
     const nmSummary = provider?.providers?.find((p) => p.id === "nodemaven");
-    if (nmSummary?.proxy_username_hint) {
-      setNmUser((typed) => typed || nmSummary.proxy_username_hint || "");
-    }
     if (nmSummary?.gateway_scheme === "http" || nmSummary?.gateway?.includes(":8080")) {
       setNmScheme("http");
       setNmPort(8080);
@@ -505,7 +502,12 @@ export function ConnectProviderModal({
                     <input
                       className={cx(inputClass, "h-[38px] font-mono")}
                       value={nmUser}
-                      placeholder="sislam4026_gmail_com"
+                      // The hint is masked (`si…om`), so it can only ever be a placeholder: put
+                      // in the field, Connect sealed those six characters as the real username.
+                      placeholder={
+                        provider?.providers?.find((p) => p.id === "nodemaven")
+                          ?.proxy_username_hint ?? "from the dashboard — blank reads it for you"
+                      }
                       spellCheck={false}
                       autoComplete="off"
                       onChange={(event) => setNmUser(event.target.value)}
@@ -519,7 +521,7 @@ export function ConnectProviderModal({
                       autoComplete="new-password"
                       capsHint
                       className="h-[38px] font-mono"
-                      placeholder="2e0q4j4ctb"
+                      placeholder="blank reads it from your NodeMaven account"
                       value={nmPass}
                       onChange={setNmPass}
                     />

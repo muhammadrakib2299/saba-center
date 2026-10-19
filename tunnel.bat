@@ -23,7 +23,7 @@ curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 if not defined SERVER_UP (
     echo   [!] Warning: TG-Sell server does not appear to be running on port %PORT% yet.
-    echo       Make sure to start TG-Sell (run start.bat) in another window.
+    echo       Make sure to start TG-Sell ^(run start.bat^) in another window.
     echo.
 )
 
@@ -65,7 +65,7 @@ echo   [+] Starting 100%% Free Cloudflare Quick Tunnel on port %PORT%...
 echo.
 echo   -------------------------------------------------------------------------
 echo   Copy the generated https://*.trycloudflare.com link from below and paste
-echo   it into Settings -> API keys in your TG-Sell application!
+echo   it into Settings -^> API keys in your TG-Sell application!
 echo   -------------------------------------------------------------------------
 echo.
 cloudflared tunnel --url http://127.0.0.1:%PORT%

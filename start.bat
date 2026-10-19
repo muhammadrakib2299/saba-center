@@ -170,7 +170,6 @@ if not defined CHROMIUM if exist "%~dp0browser\chromium.exe" if exist "%~dp0brow
 if not defined CHROMIUM if exist "%~dp0tools\browser\chromium.exe" if exist "%~dp0tools\browser\chrome.dll" set "CHROMIUM=%~dp0tools\browser\chromium.exe"
 if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
 if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
-if not defined CHROMIUM if exist "D:\Sharif\New Best One 65 accounts\browser\chromium.exe" if exist "D:\Sharif\New Best One 65 accounts\browser\chrome.dll" set "CHROMIUM=D:\Sharif\New Best One 65 accounts\browser\chromium.exe"
 for %%C in (
     "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
     "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
@@ -208,7 +207,7 @@ exit /b 0
 :launch_tunnel
 if exist "%~dp0tunnel.bat" (
     call "%~dp0tunnel.bat" %2 %3
-    exit /b %errorlevel%
+    exit /b
 )
 echo.
 echo   [!] tunnel.bat was not found in the project root.

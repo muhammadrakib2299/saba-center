@@ -258,6 +258,9 @@ _bridges: dict[str, _Bridge] = {}
 def start_bridge(phone: str, *, bind_host: str = "127.0.0.1") -> dict[str, object]:
     """Open (or reuse) the loopback SOCKS5 bridge for ``phone``'s exit; return where to point
     Telegram. Refuses when the account has no exit — there is no direct-dial fallback."""
+    from . import device_permissions
+
+    device_permissions.require_capability("Remote Access")
     exit_value = _exit_for(phone)
     with _lock:
         existing = _bridges.get(phone)

@@ -6,16 +6,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.server.main import create_app
+import app.server.services.device_permissions as dp
 from app.server.services.device_permissions import (
     ALL_CAPABILITY_NAMES,
+    CORE_CAPABILITY_NAMES,
     SENSITIVE_CAPABILITY_NAMES,
     CapabilityDenied,
+    ElevationRequired,
     get_device_permissions,
     get_real_device_info,
     is_capability_granted,
+    require_admin_capability,
     require_capability,
     reset_device_permissions,
     save_device_permissions,
+    verify_core_capabilities,
 )
 
 
@@ -132,6 +137,63 @@ def test_require_capability_enforces_the_grant():
     assert is_capability_granted("Browser Automation") is False
     with pytest.raises(CapabilityDenied):
         require_capability("Browser Automation")
+
+
+def test_require_admin_capability_demands_real_elevation(monkeypatch):
+    """An admin capability that is granted but run as a standard user asks for elevation, not a lie."""
+    reset_device_permissions()
+    save_device_permissions(["Firewall Management"], all_access=False)
+
+    # Granted but standard user -> ElevationRequired (the UI turns this into "Restart as Administrator").
+    monkeypatch.setattr(dp, "_is_admin", lambda: False)
+    with pytest.raises(ElevationRequired):
+        require_admin_capability("Firewall Management")
+
+    # Granted and elevated -> passes.
+    monkeypatch.setattr(dp, "_is_admin", lambda: True)
+    require_admin_capability("Firewall Management")
+
+    # Not granted at all -> CapabilityDenied, same as any withheld capability (even when elevated).
+    with pytest.raises(CapabilityDenied):
+        require_admin_capability("Software Installation")
+
+
+def test_core_capabilities_must_be_granted():
+    """Withholding a load-bearing capability is reported; granting everything clears it."""
+    reset_device_permissions()
+    save_device_permissions(sorted(set(ALL_CAPABILITY_NAMES) - {"Database Access"}), all_access=False)
+    missing = verify_core_capabilities()
+    assert "Database Access" in missing
+    assert set(missing) <= CORE_CAPABILITY_NAMES
+
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+    assert verify_core_capabilities() == []
+
+
+def test_record_exposes_elevation_fields(monkeypatch):
+    """The payload tells the UI which admin capabilities are waiting and whether it can elevate."""
+    monkeypatch.setattr(dp, "_is_admin", lambda: False)
+    monkeypatch.setattr(dp.sys, "platform", "win32")
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+    rec = get_device_permissions()
+    assert "Firewall Management" in rec["needs_elevation"]
+    assert rec["can_elevate"] is True
+    assert set(rec["admin_capabilities"]) == {
+        "Administrator Privilege",
+        "Software Installation",
+        "Firewall Management",
+    }
+
+
+def test_action_site_guard_blocks_a_real_feature():
+    """Enforcement reaches the action sites: deny Process Monitoring and the ADB scan refuses."""
+    from app.server.services import softwares
+
+    reset_device_permissions()
+    save_device_permissions([], all_access=False)  # grant nothing
+    with pytest.raises(CapabilityDenied):
+        softwares.get_adb_devices()
 
 
 def test_the_dangerous_capabilities_were_removed():

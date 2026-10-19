@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..config import get_settings
+from ..config import REPO_ROOT, get_settings
 from ..domain.errors import AppError
 from ..infra.logging import get_logger
 
@@ -45,6 +45,19 @@ class CapabilityDenied(AppError):
     code = "permission.capability_denied"
     http_status = 403
     title = "That capability is not granted"
+
+
+class ElevationRequired(AppError):
+    """A granted capability needs real Administrator rights the app does not currently hold.
+
+    Distinct from :class:`CapabilityDenied`: the operator *did* grant it, but the process runs as
+    a standard user, so Windows will not let the app do it until it is relaunched elevated. The UI
+    turns this into a "Restart as Administrator" prompt the operator accepts (a normal UAC dialog).
+    """
+
+    code = "permission.elevation_required"
+    http_status = 403
+    title = "Administrator rights are needed"
 
 
 # --- detection ------------------------------------------------------------------------------
@@ -337,6 +350,26 @@ _DETECT_BY_NAME: dict[str, str] = {
     item[1]: item[5] for group in CAPABILITIES_DATA for item in group[1]
 }
 
+# Capabilities that need real Administrator rights: granting them is not enough, the process must
+# run elevated. These are the ones the UI offers "Restart as Administrator" for.
+ADMIN_CAPABILITY_NAMES: set[str] = {
+    item[1] for group in CAPABILITIES_DATA for item in group[1] if item[5] in ("admin", "admin_required")
+}
+
+# Load-bearing capabilities: the app cannot read its own data, database or settings without them,
+# so withholding one breaks the app at the root rather than disabling one feature. Checked once at
+# startup (:func:`verify_core_capabilities`) and at their user-facing entry points.
+CORE_CAPABILITY_NAMES: set[str] = {
+    "File Read",
+    "File Write",
+    "Folder Management Access",
+    "Database Access",
+    "Application Configuration Access",
+    "System Information Access",
+    "Device Information Access",
+    "Environment Variables Access",
+}
+
 
 def capability_availability(granted: set[str]) -> dict[str, dict[str, Any]]:
     """For every capability: is it actually available on this machine, and is it in effect?
@@ -435,6 +468,13 @@ def get_device_permissions() -> dict[str, Any]:
     record["not_available_count"] = sum(
         1 for v in availability.values() if v["granted"] and not v["available"]
     )
+    # The admin-only capabilities that are granted but need elevation the app does not hold, plus
+    # whether a "Restart as Administrator" would actually change anything (Windows, not already admin).
+    record["admin_capabilities"] = sorted(ADMIN_CAPABILITY_NAMES)
+    record["needs_elevation"] = sorted(
+        c for c in ADMIN_CAPABILITY_NAMES if availability.get(c, {}).get("granted") and not availability[c]["available"]
+    )
+    record["can_elevate"] = can_elevate()
     return record
 
 
@@ -517,6 +557,94 @@ def require_capability(capability_name: str) -> None:
             f"'{capability_name}' is turned off in Device Permissions. Enable it in "
             "Settings → first-run setup to use this."
         )
+
+
+def capability_in_effect(capability_name: str) -> bool:
+    """True only when the capability is granted **and** the OS currently backs it.
+
+    Unlike :func:`is_capability_granted`, this also runs the capability's probe, so an admin-only
+    capability granted on a standard-user account reports ``False`` — the honest "not in effect".
+    """
+    detect_id = _DETECT_BY_NAME.get(capability_name, "always")
+    available, _ = _PROBES.get(detect_id, _probe_always)()
+    return available and is_capability_granted(capability_name)
+
+
+def require_admin_capability(capability_name: str) -> None:
+    """Gate an action that needs both the grant and real Administrator rights.
+
+    Not granted at all -> :class:`CapabilityDenied` (same as any other withheld capability).
+    Granted but running as a standard user -> :class:`ElevationRequired`, which the UI turns into
+    a "Restart as Administrator" prompt. An app cannot elevate itself silently; only the operator,
+    through Windows' own UAC dialog, can — so this refuses and points there rather than pretending.
+    """
+    require_capability(capability_name)
+    if not _is_admin():
+        raise ElevationRequired(
+            f"'{capability_name}' needs Administrator rights, which this app does not currently "
+            "hold. Use 'Restart as Administrator' and accept the Windows prompt, then try again."
+        )
+
+
+def verify_core_capabilities() -> list[str]:
+    """Confirm the load-bearing capabilities are granted; return the names of any that are not.
+
+    Called once at startup. When no first-run record exists nothing is withheld (a fresh machine
+    passes). When the operator explicitly withheld a core capability the caller logs it loudly —
+    the app depends on these to read its own data, so the operator should re-run first-run setup.
+    """
+    missing = sorted(c for c in CORE_CAPABILITY_NAMES if not is_capability_granted(c))
+    if missing:
+        log.error("device_permissions.core_capabilities_withheld", missing=", ".join(missing))
+    return missing
+
+
+def can_elevate() -> bool:
+    """Whether a "Restart as Administrator" is possible and would change anything (Windows, not yet admin)."""
+    return sys.platform == "win32" and not _is_admin()
+
+
+def relaunch_as_admin() -> dict[str, Any]:
+    """Ask Windows (via UAC) to start a fresh, elevated copy of the app, and report what happened.
+
+    This triggers the standard User Account Control prompt the operator accepts; it does **not**
+    bypass UAC and it does **not** elevate the current process (Windows cannot). It launches the
+    normal launcher (``start.bat elevated``) with the ``runas`` verb; that elevated instance waits
+    for this one to free the port before taking over. The caller stops this server only when the
+    elevated launch actually started (so a cancelled UAC prompt leaves the app running untouched).
+    """
+    if sys.platform != "win32":
+        raise CapabilityDenied("Running as Administrator is only available on Windows.")
+    if _is_admin():
+        return {"already_admin": True, "launched": False}
+
+    launcher = REPO_ROOT / "start.bat"
+    if not launcher.is_file():
+        raise CapabilityDenied("Launcher start.bat was not found; cannot restart elevated.")
+
+    try:
+        import ctypes
+
+        # ShellExecuteW(hwnd, verb, file, params, dir, nShowCmd). runas -> UAC prompt.
+        # Return value <= 32 means the shell refused (including the operator cancelling UAC).
+        rc = int(
+            ctypes.windll.shell32.ShellExecuteW(
+                None,
+                "runas",
+                "cmd.exe",
+                f'/c ""{launcher}" elevated"',
+                str(REPO_ROOT),
+                1,  # SW_SHOWNORMAL
+            )
+        )
+    except Exception as e:
+        log.error("device_permissions.elevate_failed", error=str(e))
+        raise CapabilityDenied("Could not start the elevated process.") from e
+
+    launched = rc > 32
+    log.info("device_permissions.elevate", launched=launched, rc=rc)
+    # rc == 1223 is ERROR_CANCELLED (operator dismissed UAC); surface it so the UI can say so.
+    return {"already_admin": False, "launched": launched, "cancelled": rc == 1223, "rc": rc}
 
 
 def get_granted_capabilities() -> set[str]:

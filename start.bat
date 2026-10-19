@@ -38,8 +38,29 @@ if not defined TGSELL_WINDOW_CONFIGURED (
 )
 
 
-REM If the server is already running, open the existing project window directly.
 set "PORT=8765"
+
+REM Relaunched elevated by the app's "Restart as Administrator" button? Step past the normal
+REM "already running" shortcut and wait for the standard-user instance to free the port first.
+if /i "%~1"=="elevated" goto :elevated_restart
+
+goto :normal_running_check
+
+:elevated_restart
+REM The standard-user instance is stepping aside; wait for it to free the port, then fall
+REM through and start a fresh server -- this one with Administrator rights. If it never frees
+REM (operator cancelled something), give up after ~40s and continue anyway.
+echo.
+echo   Restarting TG Sell Automations as Administrator...
+for /l %%i in (1,1,40) do (
+    curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
+    if errorlevel 1 goto :after_running_check
+    timeout /t 1 /nobreak >nul
+)
+goto :after_running_check
+
+:normal_running_check
+REM If the server is already running, open the existing project window directly.
 set "SERVER_UP="
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
@@ -53,6 +74,7 @@ if defined SERVER_UP (
     exit /b 0
 )
 
+:after_running_check
 REM What gets fetched for a machine that has neither. Bump these two lines and nothing else.
 set "PY_VERSION=3.12.10"
 set "NODE_VERSION=v22.20.0"

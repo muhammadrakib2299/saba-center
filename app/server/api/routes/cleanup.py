@@ -20,6 +20,7 @@ from ...domain.errors import NotFoundError
 from ...infra.models import AccountArchive, CleanupJob, CleanupLog
 from ...services import archive as archive_service
 from ...services import cleanup as cleanup_service
+from ...services import device_permissions
 from ..deps import db_session, require_operator, require_permission
 
 router = APIRouter(tags=["cleanup"])
@@ -144,6 +145,11 @@ def run_cleanup(
     actor: str = Depends(require_operator),
 ) -> CleanupRunOut:
     """Run or preview the 7-day cleanup system. Defaults to dry-run simulation."""
+    # Previewing is a read; actually removing working files needs the delete capability and the
+    # operator's standing approval for destructive actions.
+    if not body.dry_run:
+        device_permissions.require_capability("File Delete")
+        device_permissions.require_capability("Privileged Operation Approval")
     job = cleanup_service.run_cleanup_job(
         session,
         dry_run=body.dry_run,
@@ -207,6 +213,7 @@ def get_cleanup_job_logs(
     session: Session = Depends(db_session),
 ) -> list[CleanupLogOut]:
     """Retrieve item-level audit decisions for one cleanup job."""
+    device_permissions.require_capability("Audit Log Access")
     logs = session.scalars(
         select(CleanupLog).where(CleanupLog.job_id == job_id).order_by(CleanupLog.id)
     ).all()

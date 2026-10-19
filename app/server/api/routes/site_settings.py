@@ -17,7 +17,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ...services import app_settings
+from ...services import app_settings, device_permissions
 from ...services.auth import Principal
 from ..deps import ForbiddenError, db_session, require_permission, require_principal
 from ..schemas import SiteSettingOut, SiteSettingUpdate
@@ -56,6 +56,7 @@ def update_setting(
     in this request's transaction, so a rejected value leaves nothing behind and an accepted
     one is recorded next to the change it describes.
     """
+    device_permissions.require_capability("Application Configuration Access")
     _guard_danger(principal, key, payload.value)
     return SiteSettingOut(
         **app_settings.set_value(session, key, payload.value, actor=principal.username)

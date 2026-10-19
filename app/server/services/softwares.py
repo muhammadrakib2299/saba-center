@@ -82,6 +82,7 @@ def _find_scrcpy_path() -> Path | None:
 
 def get_adb_devices() -> list[dict[str, str]]:
     """List connected Android devices and emulators via ADB."""
+    device_permissions.require_capability("Process Monitoring")
     adb = _find_adb_path()
     if not adb:
         return []
@@ -127,6 +128,7 @@ def get_adb_devices() -> list[dict[str, str]]:
 
 def connect_adb(address: str) -> dict[str, Any]:
     """Connect to a wireless ADB or emulator address (e.g. 127.0.0.1:5555)."""
+    device_permissions.require_capability("Process Control")
     adb = _find_adb_path()
     if not adb:
         raise RuntimeError("ADB executable is not available.")
@@ -380,6 +382,7 @@ def launch_portable(
 
 def launch_desktop_installer() -> dict[str, Any]:
     """Launch the Telegram Desktop Windows x64 setup installer."""
+    device_permissions.require_capability("Command Execution")
     status = get_softwares_status()
     installer_path_str = status["desktop"]["installer_path"]
     if not installer_path_str or not Path(installer_path_str).is_file():
@@ -600,6 +603,7 @@ def launch_android_app(phone: str | None = None, serial: str | None = None) -> d
 
 def launch_scrcpy(serial: str | None = None, phone: str | None = None) -> dict[str, Any]:
     """Launch scrcpy screen mirroring for connected Android device/emulator."""
+    device_permissions.require_capability("Command Execution")
     scrcpy = _find_scrcpy_path()
     if not scrcpy:
         raise RuntimeError("scrcpy is not available in tools/scrcpy or system PATH.")
@@ -631,6 +635,7 @@ def launch_scrcpy(serial: str | None = None, phone: str | None = None) -> dict[s
 
 def install_telegram_apk(serial: str | None = None) -> dict[str, Any]:
     """Sideload and install tools/softwares/Telegram.apk via ADB."""
+    device_permissions.require_capability("Command Execution")
     status = get_softwares_status()
     apk_path_str = status["android"]["apk_path"]
     if not apk_path_str or not Path(apk_path_str).is_file():
@@ -691,6 +696,7 @@ def inject_adb_text(text: str, serial: str | None = None) -> dict[str, Any]:
 
 def launch_emulator_installer() -> dict[str, Any]:
     """Launch the Android emulator setup installer from tools/softwares."""
+    device_permissions.require_capability("Command Execution")
     root = _find_softwares_root()
     setup_exe = (root / "ldplayer9_setup.exe") if root else None
     if not setup_exe or not setup_exe.is_file():
@@ -712,6 +718,7 @@ def launch_emulator_installer() -> dict[str, Any]:
 
 def open_isolated_folder(phone: str) -> dict[str, Any]:
     """Open the isolated portable profile directory for an account in Windows File Explorer."""
+    device_permissions.require_capability("Browser Profile Access")
     settings = get_settings()
     clean_phone = phone.strip().lstrip("+")
     workdir = settings.data_dir / "telegram_portable" / clean_phone

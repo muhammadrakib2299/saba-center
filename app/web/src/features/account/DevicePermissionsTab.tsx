@@ -24,6 +24,33 @@ export function DevicePermissionsTab() {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [filterType, setFilterType] = useState<"all" | "granted" | "sensitive">("all");
+  const [elevating, setElevating] = useState(false);
+  const [elevateMsg, setElevateMsg] = useState<string | null>(null);
+
+  async function onElevate() {
+    setElevating(true);
+    setElevateMsg(null);
+    try {
+      const res = await api.elevateDevicePermissions();
+      if (res.already_admin) {
+        setElevateMsg("Already running as Administrator.");
+        setElevating(false);
+      } else if (res.launched) {
+        // The elevated instance is starting; this one is shutting down to hand over the port.
+        setElevateMsg("Accepted. Restarting as Administrator — this window will reload shortly…");
+      } else {
+        setElevateMsg(
+          res.cancelled
+            ? "The Administrator prompt was dismissed. Nothing changed."
+            : "Could not start the elevated process.",
+        );
+        setElevating(false);
+      }
+    } catch (e) {
+      setElevateMsg(e instanceof Error ? e.message : "Could not restart as Administrator.");
+      setElevating(false);
+    }
+  }
 
   const data = permsQuery.data;
   const grantedSet = useMemo(() => new Set(data?.granted_permissions ?? []), [data]);
@@ -162,6 +189,40 @@ export function DevicePermissionsTab() {
           </div>
         </div>
       </div>
+
+      {/* Restart as Administrator — only shown when it would actually change something: Windows,
+          not already elevated, and at least one granted capability is waiting on admin rights. */}
+      {data?.can_elevate && (data?.needs_elevation?.length ?? 0) > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-[240px] flex-1">
+            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-semibold text-sm">
+              <Icon.Alert size={15} {...ICON} />
+              {data.needs_elevation!.length} capabilit{data.needs_elevation!.length === 1 ? "y needs" : "ies need"} Administrator rights
+            </div>
+            <div className="text-[12px] text-muted mt-1">
+              Granted, but not in effect while the app runs as a standard user:{" "}
+              <span className="font-medium">{data.needs_elevation!.join(", ")}</span>. Restarting as
+              Administrator asks Windows to relaunch the app elevated — you confirm the Windows prompt.
+            </div>
+            {elevateMsg && (
+              <div className="text-[12px] mt-1.5 text-amber-700 dark:text-amber-300">{elevateMsg}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onElevate}
+            disabled={elevating}
+            className={cx(
+              "shrink-0 rounded-lg px-3.5 py-2 text-sm font-semibold border transition-colors",
+              elevating
+                ? "bg-amber-200/50 text-muted border-amber-300 cursor-not-allowed"
+                : "bg-amber-500 text-white border-amber-600 hover:bg-amber-600",
+            )}
+          >
+            {elevating ? "Restarting…" : "Restart as Administrator"}
+          </button>
+        </div>
+      )}
 
       {/* Toolbar: Search & Category Filter */}
       <div className="bg-surface border border-line rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">

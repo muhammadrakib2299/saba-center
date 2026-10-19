@@ -1106,6 +1106,11 @@ export const api = {
     request<{ ok: boolean; completed: boolean }>("/system/permissions/reset", {
       method: "POST",
     }),
+  elevateDevicePermissions: () =>
+    request<{ already_admin?: boolean; launched?: boolean; cancelled?: boolean; rc?: number }>(
+      "/system/permissions/elevate",
+      { method: "POST" },
+    ),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
   networkInfo: () => request<NetworkInfo>("/system/network-info"),
@@ -1211,6 +1216,12 @@ export type DevicePermissionsResponse = {
   availability?: Record<string, CapabilityState>;
   in_effect_count?: number;
   not_available_count?: number;
+  /** Capabilities that need real Administrator rights (granted or not). */
+  admin_capabilities?: string[];
+  /** Admin capabilities granted but not in effect — a "Restart as Administrator" would activate them. */
+  needs_elevation?: string[];
+  /** Whether relaunching as Administrator is possible and would change anything (Windows, not already admin). */
+  can_elevate?: boolean;
 };
 
 export type TgLabPrepared = {

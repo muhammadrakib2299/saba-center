@@ -40,7 +40,7 @@ from ...infra.models import (
     Task,
 )
 from ...infra.secrets import secret_box
-from ...services import audit, importing, incoming_deliveries
+from ...services import audit, device_permissions, importing, incoming_deliveries
 from ...services.importing import (
     REFUSED_REASONS,
     preview,
@@ -86,6 +86,7 @@ def preview_import(
 ) -> ImportPreviewOut:
     """Scan a folder without copying anything: what is new, what is already held, what
     is half a pair, what cannot be read. The answer to "what will this import do?"."""
+    device_permissions.require_capability("File Read")
     source = validate_source(payload.source_path)
     report = preview(source, check_proxies=payload.check_proxies)
     return ImportPreviewOut(
@@ -137,6 +138,8 @@ def start_import(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> TaskOut:
+    device_permissions.require_capability("File Read")
+    device_permissions.require_capability("File Write")
     source = validate_source(payload.source_path)  # fails fast, before a task exists
 
     # And the vault has to be open, for the same reason: every pair is encrypted into it, so

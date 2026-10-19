@@ -9,6 +9,37 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Every capability enforced + Run-as-Administrator (follow-up)
+
+`[x]` **Asked.** After the detect+enforce+trim rework, the operator said: enforce **all** of them
+(checked one-by-one as each feature is used), and add a **Run as Administrator** flow so the
+admin-only capabilities can be elevated and accepted.
+`[x]` **Enforced at the real action sites** (deny the capability -> that feature refuses, `CapabilityDenied` 403):
+Process Monitoring (`get_adb_devices`), Process Control (`connect_adb`, kill, adb inject),
+Command Execution (desktop/scrcpy/emulator installers, apk install), Browser Automation (launches,
+TG Lab) + Browser Profile (`open_isolated_folder`), Remote Access (`start_bridge`), Network Access
+(proxy check/test), API Access (NodeMaven verify), Network Diagnostics (network info + tunnel test),
+File Read / File Write (import preview/start), File Delete + Privileged Operation Approval (real
+cleanup run), Audit Log Access (cleanup job logs), Application Configuration Access (settings write).
+`[x]` **Core (load-bearing) capabilities** — File/DB/Config/Folder/System/Device/Env — checked once
+at startup (`verify_core_capabilities`, logs loudly if the operator withheld one) plus at their
+user-facing entry points. Not wrapped around every low-level call: that would block boot, not gate a
+feature. When no first-run record exists nothing is withheld, so a fresh machine always passes.
+`[x]` **Run as Administrator.** New `ElevationRequired` (403) + `require_admin_capability`: a granted
+admin capability on a standard-user account asks to elevate instead of lying. `POST
+/system/permissions/elevate` -> `relaunch_as_admin()` uses Windows' own UAC (`ShellExecuteW runas`)
+to start a fresh elevated instance via `start.bat elevated` (new branch waits for the old one to free
+the port), then this server steps aside **only if** the elevated launch actually started — a
+cancelled UAC prompt leaves it running untouched. Nothing self-elevates silently; no firewall/registry
+/security setting is changed by code (Windows prompts for the LAN firewall allow on its own).
+`[x]` **UI.** Account -> Device Access shows a "Restart as Administrator" banner when (Windows, not
+already admin, >=1 granted admin capability waiting); the payload carries `needs_elevation`,
+`admin_capabilities`, `can_elevate`.
+`[x]` **Tests** +4 (admin elevation demanded; core caps verified; elevation fields in payload; an
+action-site guard blocks a real feature). device-permissions file: 14 tests. ruff/tsc/build clean.
+
+---
+
 ## 2026-10-19 — Device permissions made real (detect + enforce + trim)
 
 `[x]` **Asked.** The operator ran the app, granted all 40 first-run "permissions", and asked to verify

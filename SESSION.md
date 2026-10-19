@@ -24053,3 +24053,39 @@ version instead.
 **Verified.** This machine reads 25/25 granted, 22 in effect, 3 not (admin/software-install/firewall —
 all need elevation the standard-user account lacks). Enforcement proven (deny → block). Tests updated;
 ruff, tsc, build clean; full suite green.
+
+---
+
+## Session 2026-10-19 (cont.): every capability enforced + Run-as-Administrator
+
+The operator asked to enforce **all** capabilities (checked one-by-one as features run) and to add
+a **Run as Administrator** flow so the admin-only ones can be elevated and accepted.
+
+**Enforced at the action sites.** `require_capability` now gates the real feature functions, so
+denying a capability makes exactly that feature refuse (`CapabilityDenied`, 403): ADB scan (Process
+Monitoring), adb connect/kill/inject (Process Control), the desktop/scrcpy/emulator/apk launchers
+(Command Execution), TG Lab launches (Browser Automation) and profile open (Browser Profile), the
+loopback exit bridge (Remote Access), proxy check/test (Network Access), NodeMaven verify (API
+Access), network info + tunnel test (Network Diagnostics), import preview/start (File Read/Write),
+the real cleanup run (File Delete + Privileged Operation Approval), cleanup job logs (Audit Log
+Access), settings writes (Application Configuration Access).
+
+**Core capabilities** (File/DB/Config/Folder/System/Device/Env) are load-bearing — the app cannot
+read its own data without them — so they are verified **once at startup** (`verify_core_capabilities`,
+logged loudly if withheld) plus gated at their user-facing entry points, not wrapped around every
+low-level call (which would block boot rather than gate a feature).
+
+**Run as Administrator — real, UAC-mediated, never silent.** New `ElevationRequired` (403) and
+`require_admin_capability`: a granted admin capability on a standard-user account asks to elevate
+rather than pretending it works. `POST /system/permissions/elevate` calls `relaunch_as_admin()`,
+which uses Windows' own `ShellExecuteW runas` (the standard UAC prompt the operator accepts) to
+start a fresh elevated instance through `start.bat elevated` — a new branch that waits for the
+standard-user instance to free port 8765 before taking over. This server steps aside only when the
+elevated launch actually started, so a cancelled UAC prompt leaves it running. The app never
+self-elevates silently and never changes a firewall/registry/security setting by code — Windows
+prompts for the LAN firewall allow on first bind on its own. The Device Access tab shows a
+"Restart as Administrator" banner when it would change something; the payload carries
+`needs_elevation`, `admin_capabilities`, `can_elevate`.
+
+**Checks.** device-permissions suite 14 tests (4 new); ruff, tsc, build clean. Full suite run
+launched.

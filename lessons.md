@@ -343,3 +343,20 @@ assumed, and what to do differently next time.
   the powers to satisfy a checkbox is the dishonest one.
 - **Trust the ground truth, not the label.** The device *info* was real (verified field-by-field against
   the live OS); the *permissions* were not. Check which half of a claim is backed before defending it.
+
+## 22. Enforce at the feature boundary, not the syscall; elevate through the OS, never around it
+
+- **Gate where a choice exists, verify the rest once.** Discretionary features (launch, dial, delete,
+  import) get a `require_capability` at their entry point, so denying the toggle refuses that feature.
+  Load-bearing capabilities (file, database, config) are verified once at startup — wrapping them
+  around every low-level call would block boot, which is not "enforcement", just breakage.
+- **A standard-user app asks to elevate; it does not elevate itself.** The honest Run-as-Administrator
+  is `ShellExecuteW runas` — Windows shows its own UAC prompt, the operator accepts, a fresh elevated
+  instance starts. `ElevationRequired` (granted-but-not-elevated) is a different answer from
+  `CapabilityDenied` (not granted): one points at a prompt, the other at the grant screen.
+- **Hand over only after the handshake.** The server steps aside for the elevated instance only once
+  the elevated launch actually started (`rc > 32`); a cancelled UAC prompt must leave the running app
+  untouched, not kill it and leave nothing.
+- **Elevation is not a licence to change security settings.** Even elevated, the app changes no
+  firewall/registry/security setting by code — Windows prompts for the LAN firewall allow itself. The
+  elevation exists so the operator can grant rights, not so the app can take them.

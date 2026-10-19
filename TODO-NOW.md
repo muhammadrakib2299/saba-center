@@ -9,6 +9,38 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — TG Lab: open a real Telegram for an account, through its own exit
+
+`[x]` **Asked.** "Real Telegram interface and workflow — the accounts already have session + json;
+the operator clicks Open in, picks one, the app prepares it from the account's country/json, then
+does the real workflow." Decisions taken: GUI is for **new/registration** accounts (not auto-loading
+existing sessions); keep **opentele** (pinned); always route **through the account's own exit**.
+`[x]` **Found.** The old TG Lab was theatre: the "Web" client was a React mockup (no iframe), and
+Portable/Desktop/Android launched a **blank** Telegram with **no session and no proxy** — so every
+"open" was a manual sign-in that dialled from this machine's own IP.
+`[x]` **Built the exit bridge** (`services/exit_bridge.py`): a per-account loopback SOCKS5 server that
+forwards through the account's real exit — HTTP **or** SOCKS5 — with credentials kept server-side
+(**I7**). Telegram points at `127.0.0.1:<port>` with a credential-free `tg://socks` deep link. It
+**refuses to start without an exit** — no direct-dial fallback. Proven live: direct IP vs. via-bridge
+IP differ (NodeMaven US residential).
+`[x]` **Prepare flow** (`services/tglab_prepare.py`, routes `POST /tglab/prepare/{portable,android,stop}`):
+start the bridge, launch the real client pointed at it (Portable isolated `-workdir` + deep link;
+Android via `adb reverse` + deep link so the emulator's own localhost reaches the host bridge, no LAN
+exposure), and surface the account's phone/country/device for the hand sign-in.
+`[x]` **Frontend** (`TgLabPage.tsx`, `client.ts`): "Open through exit" for Portable and Android, a
+`PreparedPanel` showing the exit kind, the phone/country/device and the steps, and "Done — close the
+bridge". Android keeps an "open blank" for brand-new registrations.
+`[x]` **opentele pinned** (requirements.txt), **not** wired to any button: it cannot route the tdata
+through the exit and needs an authorised client to convert — both reopen the revocation risk — so
+session→GUI loading was deliberately not built.
+`[x]` **Tests** `test_exit_bridge.py` (6), `test_tglab_prepare.py` (4): the bridge forwards through
+http/socks5 exits and refuses without one; prepare is always exit-routed, surfaces the account's
+details, leaks no exit credentials, and refuses with no exit / no adb / no device.
+`[!]` **Operator to verify on the real machine** (cannot be tested here — no account files, no display):
+that Portable/Android actually open and, once the handed proxy is enabled, route through the exit.
+
+---
+
 ## 2026-10-19 — SOCKS5 accounts shown as refused at import, though alive and sellable
 
 `[x]` **Asked.** "With NodeMaven connected on HTTP 8080, an import refuses the accounts whose

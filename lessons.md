@@ -308,3 +308,20 @@ assumed, and what to do differently next time.
   direct dial; returning `None` for `socks5h` dialled from the operator's own IP. Refuse instead.
 - **A timeout is not a refusal.** PySocks wraps it as a `ProxyError`; read the innermost
   exception — through `args` *and* `__context__` — before choosing the word the operator sees.
+
+## 20. TG Lab: a real client, honestly, through the exit
+
+- **A convincing mock is a liability, not a feature.** TG Lab's "Web" sign-in looked real and did
+  nothing; the launchers opened a blank app and called it "launched". The honest version does less
+  and says what it does.
+- **Check the library against the requirement before adopting it.** opentele logs an account into
+  Telegram Desktop but cannot route the result through a proxy and needs an authorised client to
+  convert — so it could not meet "exit-only" at all. Found by reading its API, not after wiring it.
+- **The safe primitive fell out of the constraints.** SOCKS5-only deep links + http-and-socks5 exits
+  + never displaying credentials (I7) → a loopback SOCKS5 bridge that hides the creds and speaks the
+  one protocol Telegram's deep link understands. The constraints designed it.
+- **No exit, no launch.** A GUI client with no proxy dials from the operator's IP; the bridge refuses
+  to exist without an exit, the same stance the dialer takes — there is no "just this once" direct path.
+- **A dependency can poison the test namespace.** `tgcrypto` ships a top-level `tests` package into
+  site-packages; it shadowed the project's `tests/`. Cross-test imports should use the top-level module
+  name pytest loads, never `from tests.…`.

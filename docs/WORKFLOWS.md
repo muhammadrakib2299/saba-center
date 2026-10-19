@@ -1241,19 +1241,40 @@ account that is already gone.
 
 ## 15. TG Lab Interactive Verification & Dynamic Proxy Gateway
 
-### Flow J — TG Lab Interactive Verification (`/tglab`)
+### Flow J — TG Lab: open a real Telegram for an account, through its exit (`/tglab`)
 
-*Goal: verify or operate accounts interactively across desktop, mobile, and web clients with live OTP capture, without perturbing existing logins.*
+*Goal: open a **real** Telegram — Portable on the desktop, or the Android app in an emulator —
+for the operator to register or sign in an account **by hand**, with every connection leaving
+through that account's own exit. Not an auto-loader of existing sessions: that would open an
+existing auth key from a new client, the revocation risk the whole stock guards against. For
+operating an account that is already imported, the app's own proxied connection is used
+(verification, selling); the GUI is for the hand work — a fresh registration, or a sign-in.*
 
-1. **Account Search & Selection**: Direct phone search (e.g. `+971524696311` or `971524696311`) or country/status queries. Quick-clear `X` button restores selection to an empty state.
-2. **Identity Inspector**: Displays phone, country, live OTP trigger button, and multi-client launcher. Session and JSON status indicators are hidden to preserve a clean operational surface.
-3. **Multi-Client Launcher Options ("Open In")**:
-   - **Telegram Android**: Real Android application launch via ADB / emulator or scrcpy using `tools/softwares/Telegram.apk`.
-   - **Telegram Web**: Isolated sandboxed web container/iframe profile ensuring existing operator sessions in the browser are not signed out.
-   - **Telegram Portable**: Launches native `Telegram.exe` v7.3.1.0 with `-many` and dedicated sandboxed profile (`-workdir data/telegram_portable/{phone}`).
-   - **Telegram Desktop**: Launches native system Telegram Desktop application or installer (`td-setup-win-x64-7.3.1.exe`).
-4. **Live OTP Code Streaming**: Real-time MTProto polling for Telegram official service notifications (channel `777000`) with countdown and 1-click clipboard copy.
-5. **Cloud 2FA Password Reveal**: 1-click decryption and retrieval of account two-factor passwords from the vault.
+1. **Pick an account** by phone / country / status (or none, for a brand-new registration).
+2. **Open in → Telegram Portable** (`POST /tglab/prepare/portable`) or **→ Android**
+   (`POST /tglab/prepare/android`): the server
+   - starts a **loopback SOCKS5 exit bridge** for that account (`services/exit_bridge.py`) —
+     a tiny `127.0.0.1` proxy that forwards every connection through the account's real exit
+     (HTTP **or** SOCKS5), with the exit's credentials kept server-side (**I7** — never shown,
+     never put in a deep link). It **refuses to start without an exit**: there is no
+     direct-dial fallback, exactly as `telethon_gateway._proxy_tuple` has none;
+   - launches the real client pointed at the bridge — Portable in an isolated
+     `-workdir data/telegram_portable/{phone}` profile, handed a credential-free
+     `tg://socks?server=127.0.0.1&port=…` deep link; Android via `adb reverse` + the same
+     deep link, so the emulator's own `127.0.0.1` reaches the host bridge (no LAN exposure);
+   - returns the account's own **phone, country and recorded device** for the sign-in.
+3. **The operator signs in by hand.** The login code for a fresh number arrives by SMS to the
+   number itself, which this app does not read.
+4. **Done** (`POST /tglab/prepare/stop`) closes the bridge.
+
+A brand-new account not yet in inventory has no exit to bridge, so Android also offers *open
+blank* — a clean emulator Telegram where the operator sets a proxy by hand.
+
+**Not built on purpose.** Converting an existing `.session` into a logged-in Telegram Desktop
+profile (`opentele`, pinned) is *not* wired to any button: opentele cannot route the resulting
+`tdata` through the exit, so it would connect direct, and it needs an authorised client to
+convert — both of which reopen the revocation risk this flow avoids. opentele is kept for a
+future explicit, proxy-verified export only.
 
 ### Flow K — Dynamic Residential Proxy Provider (`/profile` Proxies)
 

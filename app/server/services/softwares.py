@@ -324,8 +324,15 @@ def get_softwares_status() -> dict[str, Any]:
     }
 
 
-def launch_portable(phone: str | None = None, isolated: bool = False) -> dict[str, Any]:
-    """Launch the real official Telegram Portable application in a detached desktop window."""
+def launch_portable(
+    phone: str | None = None, isolated: bool = False, deep_link: str | None = None
+) -> dict[str, Any]:
+    """Launch the real official Telegram Portable application in a detached desktop window.
+
+    ``deep_link`` is a ``tg://`` URL handed to this instance — TG Lab uses it to deliver the
+    account's exit as a credential-free ``tg://socks`` proxy, so the operator enables it with
+    one click (``tglab_prepare``).
+    """
     status = get_softwares_status()
     exe_path_str = status["portable"]["path"]
     if not exe_path_str or not Path(exe_path_str).is_file():
@@ -344,6 +351,11 @@ def launch_portable(phone: str | None = None, isolated: bool = False) -> dict[st
         workdir.mkdir(parents=True, exist_ok=True)
         args.extend(["-workdir", str(workdir)])
         workdir_desc = f"isolated ({workdir.name})"
+
+    # A `--` separator, then the URL: Telegram Desktop reads the trailing `tg://` argument and
+    # opens it in this instance (here, the add-proxy prompt for the account's exit).
+    if deep_link:
+        args.extend(["--", deep_link])
 
     creationflags = 0
     if sys.platform == "win32":

@@ -23974,3 +23974,46 @@ hides it in `args` or in `__context__`), and does not try the other protocol on 
 SOCKS5 (≈4.9–5.7 s) and HTTP (≈4.7 s). OPEN_QUESTIONS A1 is settled.
 
 **Verified.** `test_proxy_kind_rule.py` (17) and the NodeMaven protocol tests (5); the full suite.
+
+---
+
+## Session 2026-10-19: TG Lab — a real Telegram, prepared through the account's exit
+
+**Asked.** A real Telegram interface/workflow in TG Lab: the accounts already carry session + json,
+so the operator clicks Open in, picks a client, the app prepares it from the account's country/json,
+and the operator does the real work. Decisions (asked, because each gated the design and carried
+account-loss risk): the GUI serves **new/registration** accounts, not auto-loading existing sessions;
+**opentele** kept and pinned; traffic always **through the account's own exit**.
+
+**Found.** TG Lab was a facade. The "Web" panel was a React mock sign-in (no iframe/webview). The
+Portable/Desktop/Android launchers opened a **blank** Telegram — no session, no proxy — so every path
+was a manual sign-in from this machine's own IP, the new-IP exposure the stock guards against.
+
+**opentele, checked before building.** It converts a `.session` to a logged-in `tdata`, but
+`SaveTData()` has no proxy option and it has no proxy/settings writer — the tdata would dial direct —
+and it needs an authorised client to convert. It also drags **PyQt5 (~149 MB)**, used at runtime for
+the tdata binary. So session→GUI loading cannot be made exit-only and was not built; opentele is
+pinned for a future explicit, proxy-verified export.
+
+**Built — the exit bridge** (`services/exit_bridge.py`). Telegram's proxy settings and `tg://socks`
+deep link are SOCKS5-only, the exits here are SOCKS5 **and** HTTP, and the exit credentials are never
+displayed (**I7**). So a per-account loopback SOCKS5 server forwards every connection through the
+account's real exit (via `python_socks`, http or socks5 upstream), credentials server-side; Telegram
+points at `127.0.0.1:<port>` with a credential-free deep link. It refuses to exist without an exit —
+no direct-dial fallback, like `telethon_gateway._proxy_tuple`. Proven live against NodeMaven: direct
+IP `111.221.0.218`, through the bridge `76.146.228.187`.
+
+**Prepare** (`services/tglab_prepare.py`): start the bridge, launch the real client at it (Portable
+isolated profile + deep link; Android via `adb reverse` + deep link, no LAN exposure), return the
+account's phone/country/device for the hand sign-in. Routes `POST /tglab/prepare/{portable,android,stop}`;
+the page's "Open through exit" + a `PreparedPanel`. Android keeps "open blank" for a brand-new number.
+
+**A trap the dependency set.** `tgcrypto` (pulled in by opentele) ships its own top-level `tests`
+package into site-packages, which shadowed the project's `tests/` and broke
+`from tests.test_run_offers_end_to_end import …` in the batch-signout test. Fixed by importing the
+sibling as the top-level module pytest already loads it as (`from test_run_offers_end_to_end import`).
+
+**Verified.** `test_exit_bridge.py` (6), `test_tglab_prepare.py` (4), the full suite; `ruff`, `tsc`,
+`npm run build`, `npm test`. **Not verifiable here:** the actual GUI launch on the operator's machine
+(no account files, no display) — the operator confirms Portable/Android open and route through the
+exit once the handed proxy is enabled.

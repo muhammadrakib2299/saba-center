@@ -23627,7 +23627,7 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
   - Configured high-throughput SQLite WAL pragmas in `app/server/infra/db.py`: `cache_size=-64000` (64MB) and `temp_store=MEMORY`.
 * **Tunnel Architecture & Scripts Cleanup (`start.bat`, `run.cmd`, `desktop.bat`)**:
   - Removed `scripts/allow_firewall_port.bat` and purged all internal Windows Firewall netsh/UAC calls from `start.bat` and `run.cmd` in favor of secure modern tunneling via Ngrok and Cloudflare Tunnels (`cloudflared`).
-  - Enhanced `desktop.bat`, `start.bat`, and `run.cmd` candidate lists to auto-discover portable Chromium instances.
+  - Linked in-project portable Chromium directories at `tools\browser` and `browser\` (NTFS junction, `.gitignore` protected), and prioritized `%~dp0browser\chromium.exe` across `desktop.bat`, `start.bat`, and `run.cmd`.
 * **`D:\Sharif\New Best One 65 accounts` Exploration & Cross-Platform Client Architecture**:
   - Analyzed SABA MoBeLa worker package, custom Playwright Chromium automation runtime, and active browser profile.
   - Cataloged 177 accounts (`65` in archive, `112` in 2fa, active.zip).

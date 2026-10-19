@@ -26,7 +26,9 @@ set "CHROMIUM="
 REM (0) Check explicit environment override
 if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
 
-REM (1) Check portable / local Chromium distributions (requires chrome.dll)
+REM (1) Check in-project portable Chromium distributions (requires chrome.dll)
+if not defined CHROMIUM if exist "%~dp0browser\chromium.exe" if exist "%~dp0browser\chrome.dll" set "CHROMIUM=%~dp0browser\chromium.exe"
+if not defined CHROMIUM if exist "%~dp0tools\browser\chromium.exe" if exist "%~dp0tools\browser\chrome.dll" set "CHROMIUM=%~dp0tools\browser\chromium.exe"
 if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
 if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
 if not defined CHROMIUM if exist "D:\Sharif\New Best One 65 accounts\browser\chromium.exe" if exist "D:\Sharif\New Best One 65 accounts\browser\chrome.dll" set "CHROMIUM=D:\Sharif\New Best One 65 accounts\browser\chromium.exe"

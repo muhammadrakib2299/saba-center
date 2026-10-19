@@ -560,9 +560,10 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `f92a03a` | 2026-10-19T05:48:33+06:00 | muhammadrakib2299 | feat(network): add automated Windows Firewall helper script for port 8765 | Added firewall port rule management script. | `scripts/` | +35 / -0 | named ref |
 | `257e436` | 2026-10-19T05:53:10+06:00 | muhammadrakib2299 | feat(startup): automatically ensure Windows Firewall port 8765 on launch in start.bat and run.cmd | Auto-ensured port 8765 inbound rule on startup. | `start.bat` | +25 / -5 | named ref |
 | `b4a2f8b` | 2026-10-19T06:54:12+06:00 | muhammadrakib2299 | feat(infra): optimize db indexing, isolate permissions test, purge firewall bat for ngrok/cloudflare tunnels, and update docs | Added 8 database indexes, isolated permissions test, removed firewall script for tunnels, and updated docs. | `app/server/`, `scripts/`, `start.bat`, `run.cmd` | +120 / -73 | named ref |
+| `700c642` | 2026-10-19T06:56:46+06:00 | muhammadrakib2299 | docs(scripts): synchronize portable chromium discovery across start.bat and run.cmd, update md documentation | Synchronized Chromium candidate discovery in start.bat and run.cmd. | `start.bat`, `run.cmd`, `docs` | +6 / -3 | named ref |
 
 ---
 
-**Inventory check:** 510 rows, 510 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 511 rows, 511 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 

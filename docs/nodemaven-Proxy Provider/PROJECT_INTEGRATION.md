@@ -77,8 +77,8 @@ credentials=(
 ### UI Modal Controls (Updated 2026-10-19)
 In the Connect modal (`app/web/src/features/profile/ProxyModals.tsx`), the NodeMaven provider panel exposes:
 1. **NodeMaven API Key (x-api-key Token)**: The required JWT authentication token.
-2. **Proxy Username**: Editable text field (e.g., `sislam4026_gmail_com`); auto-prefilled from `provider.providers[].proxy_username_hint` or auto-retrieved via `GET /users/me` if left blank.
-3. **Proxy Password**: Password-masked `SecretInput` field with show/hide toggle (e.g., `2e0q4j4ctb`).
+2. **Proxy Username**: Editable text field (e.g., `your_proxy_user`). The masked `provider.providers[].proxy_username_hint` is shown as the placeholder only — never put in the field, where Connect would seal the mask as the username. Left blank, it is read via `GET /users/me`.
+3. **Proxy Password**: Password-masked `SecretInput` field with show/hide toggle.
 4. **Gateway Protocol & Port Selector**:
    - `SOCKS5 Protocol`: `gate.nodemaven.com:1080` (port range 1080–2080).
    - `HTTP Protocol`: `gate.nodemaven.com:8080` (port range 8080–9080).

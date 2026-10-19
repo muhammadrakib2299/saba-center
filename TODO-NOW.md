@@ -9,6 +9,26 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Review of `dev` before the merge: the 18 commits since `main`, verified one by one
+
+`[x]` **The network boundary** (`deps.py`, `main.py`, `network.py`, `window.py`, `device_permissions.py`):
+   - Another device (WiFi or the tunnel) now reaches **only** the delivery routes — `/upload`, `GET|POST /api/v1/imports/upload`, `POST /api/v1/imports/push` — with a key. A `?key=` *anywhere* in the query string used to open every `/api/v1/` path, unvalidated: a DNS-rebinding page reached the sign-in routes, and anyone on the WiFi could `POST /system/window/stop`.
+   - "Local" is now the client address **and** the `Host`: a WiFi device can send `Host: 127.0.0.1`, and a tunnel arrives from 127.0.0.1 under its own name.
+   - Window and first-run permission routes: this machine only, never from another site's page (`require_local`). `network-info` needs a sign-in; saving a tunnel needs `settings.manage`.
+   - Only a **saved** tunnel is trusted. An ngrok found running is offered (*Use running ngrok*), never trusted on sight.
+`[x]` **Deliveries** (`incoming_deliveries.py`, `imports.py`): `DELETE /imports/incoming/..%5C..%5Cdata` with a friend's key would `rmtree` the data folder — ids are validated now. 256 MB upload and 1 GB extraction ceilings; folders kept (flattening overwrote the same number in two folders); one accept at a time; a remote delivery cannot `auto_start` past the operator.
+`[x]` **Upload portal**: its one inline script was blocked by the app's own CSP — *Deliver* did nothing in a real browser. Per-response nonce; key in `#key=` (never sent to a server/tunnel/log), header on the POST.
+`[x]` **Sign-out** (`telethon_gateway.log_out`): swallowed every error, so a timed-out sign-out was settled as **sold** with our session still on the buyer's account. Only a 401 counts as done now; anything else raises and settlement rolls back as before.
+`[x]` **Dial refusals** (`selling.py`, `outcomes.py`): `"ban" in str(exc)` filed spam-limited live accounts banned **and dead**, and `"frozen" in …` ran ahead of the real freeze filing. Typed evidence only (401 → `refuse_account`, freeze → `file_telegram_freeze`), after the offer closes. Buyer refusals: spam by the `refusals.is_spam` prefix again, *banned* as a word.
+`[x]` **Cleanup** (`cleanup.py`): with `.session` kept, every sweep re-archived every sold account and counted the session as reclaimed. Skips what is already clean; deletes by list (a nested session is kept too). Tests updated to the policy.
+`[x]` **Migration `b3d9e2f47a61`**: b4a2f8b's eight indexes were in the models only — never in a real database.
+`[x]` **Launchers**: `tunnel.bat` died on line 26 on every run (`)` inside the block); `->` wrote a file named `API`; `%errorlevel%` in blocks; a personal Chromium path removed; `cloudflared.exe`/`ngrok.exe` ignored. Window lookup matches Chromium windows only — the consoles are titled "TG Sell" too.
+`[x]` **Interface**: dial failures drew as "Signed out — session preserved"; the masked NodeMaven username hint was sealed as the real username; **real proxy credentials** were placeholders (removed — rotate the password); friend preset granted `inventory.write`; footer showed another machine's "28 / 1584" and "ONLINE" while down; Stop claimed success before the server answered; accepting a delivery invited a second import; pruning unticked unrelated rows.
+`[x]` **Tests**: `test_network_and_remote_imports.py` sent SIGTERM to pytest (the suite stopped at test 45) and wrote live keys into `data/app.db`. `tests/conftest.py` gives every test a throwaway data folder.
+`[!]` **Operator**: rotate the NodeMaven proxy password (it is in git history). Remove the earlier test runs' rows from `data/app.db` — see SESSION.md.
+
+---
+
 ## 2026-10-19 — Public HTTPS Reverse Tunnel (Cloudflare & ngrok) for Remote Account Import & Launcher Scripts
 
 `[x]` **Public Reverse Tunnel Management UI (`ApiKeys.tsx`, `client.ts`)**:
@@ -100,8 +120,8 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 `[x]` **NodeMaven Connect Modal Enhancement (`ProxyModals.tsx`, `proxy_provider.py`)**:
    - **User Request**: Added missing input fields to the NodeMaven connect modal on the Proxy Account Connect page (`/profile` Connects $\rightarrow$ Proxy tab):
-     - **Proxy Username**: Text input (e.g. `sislam4026_gmail_com`); auto-prefilled or allows manual override.
-     - **Proxy Password**: Password-masked `SecretInput` with visibility toggle (e.g. `2e0q4j4ctb`).
+     - **Proxy Username**: Text input (e.g. `your_proxy_user`); the masked hint is shown as its placeholder, blank reads it from the account.
+     - **Proxy Password**: Password-masked `SecretInput` with visibility toggle.
      - **Gateway Protocol & Port Selector**: Clean button toggle between `SOCKS5 Protocol (gate.nodemaven.com:1080)` and `HTTP Protocol (gate.nodemaven.com:8080)`.
    - **Live Gateway Dial Probe on Connect**:
      - Updated `try_nodemaven()` in `proxy_provider.py` to accept explicit `proxy_username` and `proxy_password` overrides or auto-retrieve from `GET /users/me`.

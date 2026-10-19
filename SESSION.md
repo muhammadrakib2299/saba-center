@@ -23688,7 +23688,7 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * The operator requested two updates on the Proxy Account Connect page (`/profile` Connects $\rightarrow$ Proxy tab):
   1. Add dedicated input fields in the NodeMaven Connect modal for **Proxy Username** and **Proxy Password**, alongside the existing API Key field.
   2. Analyze the difference between proxy port rotations (ports 1080–2080 vs 8080–9080) and session IP rotations (`-sid-`) based on `docs/nodemaven-Proxy Provider/`.
-  3. Validate against live credentials: Username `sislam4026_gmail_com`, Proxy Password `2e0q4j4ctb`, and API JWT Key.
+  3. Validate against live credentials: the operator's proxy username, proxy password and API JWT key (values not recorded here).
 * Additionally, the operator noted the Windows PowerShell execution policy restriction (`about_Execution_Policies`) and asked to ensure the project has no unnecessary scripts or blockers.
 
 ### 2. Changes Made
@@ -23858,6 +23858,58 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 * **Frontend Production Build**:
   * `npm run build` (`tsc -b && vite build`): Clean build, 0 errors in 14.71s.
 
+---
 
+## Session 2026-10-19: Review of the 18 `dev` commits before merging to `main`
 
+**Asked.** Read the project and its notes, verify every change since `main` (`c50751c..df0248e`), find
+the bugs, gaps and errors, fix them one by one, push `dev` and merge it into `main`.
 
+**How it was checked.** Every diff read against the code it calls; claims probed with the test client on
+a throwaway data folder; each fix given a test that fails on the old code (7 of the 9 new sign-out and
+refusal cases fail against `df0248e`). Baseline before any change: `ruff`, `tsc` and the web tests clean —
+and **the Python suite never finished**: `test_system_stop_endpoint` ran the real stop, whose thread sent
+SIGTERM to pytest three seconds later, so the "9/9", "18/18" of the last sessions were single-file runs.
+
+**Found and fixed** (most severe first):
+
+1. **Path traversal to `rmtree`.** `DELETE /api/v1/imports/incoming/{id}` joined the id to a path and
+   deleted it. Starlette decodes `%5C`, so on Windows `..%5C..%5Cdata` is the data folder — reachable with a
+   friend's `imports.run` key, over the WiFi or the tunnel. Ids are matched to the minted shape.
+2. **The boundary.** `config.host` became `0.0.0.0`, `host_allowed` took any private address, and
+   `LoopbackOnly` let through any request whose query string contained `key=` (so `?monkey=1`). Unauth'd
+   routes — `/system/window/stop`, `/auth/*`, `/health` — were reachable from the WiFi, from a rebinding
+   page, and through the tunnel; a saved tunnel made the whole app public, and an auto-detected ngrok did
+   so with no save at all. Now: local = loopback client *and* loopback `Host`; anything else reaches
+   `deps.REMOTE_ROUTES` with a key and nothing more; window/permission routes need `require_local`.
+3. **`log_out` swallowed every error.** The single sign-out call site (`settlement`) depends on a raise to
+   roll back; a timeout was written up as signed out and sold. Only `UnauthorizedError` (already gone) is
+   success now.
+4. **Dial refusals by substring.** `"ban" in str(exc)` — Telegram's *"You're banned from sending messages
+   in supergroups/channels"* is a spam limit on a live account — filed `banned` + `Liveness.DEAD`, and
+   `"frozen"` intercepted the existing `file_telegram_freeze` path with the wrong message. Replaced by
+   `_file_dial_refusal`: `possession.session_revoked` → `inventory.refuse_account` (notes, audit, D69),
+   `account_frozen` → `file_telegram_freeze`, after the offer is closed (`NEVER_REJECT`), verification
+   still queued so a later sign-in lifts it. `outcome_for` matched `spam`/`ban`/`delete` anywhere in the
+   buyer's raw text ("Bangladesh", "abandoned"); spam is the `refusals.is_spam` prefix again, banned a word.
+5. **Upload portal dead in a browser** — inline script under `script-src 'self'`. Nonce per response.
+6. **Cleanup re-ran forever** once `.session` files stayed; also `rmtree`'d any subfolder but `sold/`.
+7. **Indexes never migrated** (`b3d9e2f47a61`).
+8. **Tests wrote to `data/app.db`.** No `conftest.py`; three live keys, a pending `import_path` task and an
+   extracted delivery per run. `tests/conftest.py` points every test at `tmp_path`.
+9. Launchers, interface and copy — listed in TODO-NOW.md.
+
+**Verified.** `pytest`: the whole suite runs to the end (see the commit for the count); `ruff check`,
+`ruff format --check`, `tsc -b`, `npm run build`, `npm test` clean. `tunnel.bat`'s header parses.
+
+**Left open — the operator's.**
+- **Rotate the NodeMaven proxy password.** It was a UI placeholder and in four docs; it stays in history.
+- **This machine's `data/app.db`** holds what this session's first four test runs (before the conftest)
+  wrote: `api_keys` 1–12, `tasks` 17–20 (`import_path`, pending — they will import the dummy number
+  `19998887776` on the next start), `audit_events` 5–56, and `deliveries/upload_del_20261019_09*`. A
+  backup is at `%TEMP%\tgfix\app.db.before-cleanup`. Removing them was refused by the session's
+  permission guard and is left for the operator to approve.
+- `1d0ddbb` (2026-10-08) removed 244 test files; the suite is 12 files now. Not restored — it was a
+  deliberate commit — but the coverage the notes above describe is mostly gone with it.
+- Remote access to the *whole* app (the WiFi dashboard) is off again by design (§193). If it is wanted,
+  it is a product of its own: TLS, a secure cookie, not a boolean.

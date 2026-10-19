@@ -273,5 +273,26 @@ assumed, and what to do differently next time.
 - **Host header validation must account for configured reverse tunnels.** Loopback protections like `LoopbackOnly` middleware protect against CSRF and DNS rebinding attacks by verifying incoming `Host` headers. Exposing endpoints through a reverse tunnel changes the Host header to `*.trycloudflare.com` or `*.ngrok-free.app`. Without integrating `get_configured_tunnel_host()` into `host_allowed()`, every tunnel request is rejected with 403 Forbidden.
 - **Smart URL substitution improves usability.** When a public tunnel is active, minted API keys and upload portal links should automatically use the public HTTPS domain (`https://.../upload?key=...`) rather than internal loopback (`http://127.0.0.1:8765`), allowing 1-click sharing with remote partners without manual link editing.
 
+## 18. Review before merge: what eighteen commits had not been asked
 
-
+- **A suite that stops is not a suite that passes.** Every note said "N/N passed"; each was one file. The
+  whole run ended at test 45 because a test pressed the real *Stop* — whose thread sends SIGTERM to the
+  process, which under pytest is pytest. Run the whole suite before believing any count.
+- **A test without a data folder of its own is a test on the operator's data.** No `conftest.py` meant
+  `get_settings()` opened `data/app.db`; every run minted live keys there. Isolation belongs in one
+  autouse fixture, not in each test's good intentions.
+- **Opening a port is a decision about every route, not the one you wanted.** Binding `0.0.0.0` for one
+  upload form exposed the unauthenticated window routes, the sign-in routes and `/health` to the WiFi and,
+  through a tunnel, to the world. Name what remote callers may reach (`REMOTE_ROUTES`) and refuse the rest.
+- **"Local" is two facts.** A WiFi device can claim `Host: 127.0.0.1`; a tunnel arrives *from* 127.0.0.1.
+  Only the address and the name together say "this machine".
+- **A path built from a URL is an attack until proven otherwise** — and on Windows `%5C` is a separator.
+- **Never catch what your caller needs to see.** `log_out` swallowing errors turned "sign-out failed, roll
+  back" into "sold" — the one outcome the settlement code was written to prevent.
+- **Classify Telegram by its types, not its words.** `"ban" in text` matched "banned from sending messages
+  in supergroups", a spam limit. The codebase already had `session_revoked` and `account_frozen`; reuse
+  the classifiers that exist before writing a looser one beside them.
+- **A security header is a promise to every page you add later** (§11 again): the portal's inline script
+  met `script-src 'self'` and did nothing, and its HTML test could not see it.
+- **A model change is not a schema change** when production builds its schema from migrations.
+- **Edit scripts go to files** (§5): a heredoc turned `\b` into backspace bytes in a regex.

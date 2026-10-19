@@ -812,3 +812,45 @@ Things the first run printed that look wrong and are not, so nobody spends time 
 - **CI** — green on the pushed branch, every job (secret scan, server on Python 3.12 and 3.14,
   web build), for both `a950c59` and `d286e53` — the first green run since `main` went red on
   2026-10-04.
+
+---
+
+## 2026-10-19 — pre-merge review, batch sign-out, proxy protocol, TG Lab (PRs #36–#39)
+
+Full detail and proofs are in `SESSION.md` (this date) and `lessons.md` §18–§20. In brief, the
+bugs this session found and fixed, each with a test that fails on the old code:
+
+- **Critical — path traversal to `rmtree`.** `DELETE /api/v1/imports/incoming/{id}` joined the id
+  to a path and deleted it; on Windows `..%5C..%5Cdata` escaped to the data folder, reachable with
+  a friend's `imports.run` key. Ids are now validated to the minted shape.
+  (`tests/test_network_and_remote_imports.py`)
+- **Critical — a failed sign-out was written as a sale.** `log_out()` swallowed every error, so a
+  timed-out sign-out settled the account **sold** with our session still live. Only Telegram's 401
+  counts as signed out now. (`tests/test_dial_refusals_and_sign_out.py`)
+- **High — the whole app was reachable off-machine.** Binding `0.0.0.0` plus a `key=`-anywhere
+  bypass exposed the unauthenticated window/stop, sign-in and health routes to the WiFi, a
+  DNS-rebinding page, and the tunnel. Other devices now reach only the delivery routes, with a key.
+- **High — live accounts filed banned+dead.** `"ban" in str(exc)` matched Telegram's spam-limit
+  text; dial refusals are classified by typed error now. (`test_dial_refusals_and_sign_out.py`)
+- **High — SOCKS5 accounts refused at import.** Three copies of the proxy-protocol rule overrode the
+  sidecar (a declared SOCKS5 exit on :8080 dialled as HTTP; `socks5h` dialled **direct** from the
+  operator's IP). One rule now (`domain/proxy_kind.py`); unknown kinds refuse rather than dial direct.
+  (`tests/test_proxy_kind_rule.py`)
+- **Medium — the test suite wrote to the live `data/app.db`** (no isolation) and **killed itself**
+  (a stop test SIGTERM'd pytest at test 45, so prior "all passed" counts were single-file runs). An
+  autouse `tests/conftest.py` isolates every test; the stop is mocked.
+- **Medium — the cleanup sweep re-archived every sold account on every run** once sessions were
+  kept; it now skips the already-cleaned. **The model indexes were never in a real database**
+  (migration `b3d9e2f47a61`). The upload portal's inline script was blocked by the app's own CSP
+  (per-response nonce). `tunnel.bat` crashed on every run (a `)` inside an `if` block).
+
+Added **TG Lab's real exit-routed client** (#39): "Open through exit" launches a real Telegram
+behind the account's own exit via a loopback SOCKS5 bridge that refuses to run without an exit.
+
+**The suite — after:** **188 passed**, 0 failed (the whole suite now runs to the end). CI green on
+`#36`–`#39` (secret scan, server on Python 3.12 and 3.14, web build).
+
+**Still outstanding (the operator's):** rotate the NodeMaven proxy password (in git history);
+run the first live import of `AC files/Battch01` and a TG Lab open (both need the vault unlocked);
+decide whether to keep `opentele`/PyQt5 (~149 MB, pinned but unwired).
+

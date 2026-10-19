@@ -10,41 +10,43 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-10-07
+## Where this stands · 2026-10-19
 
-*Read from `data/app.db` (read-only, app not running), from `git`, from the migration files and
-from `hostname` — not from memory. Replace this block each session rather than appending to it;
-the dated entries below are the history.*
+*Read from `data/app.db` (read-only, app not running), from `git`, and from the migration files —
+not from memory. Replace this block each session rather than appending to it; the dated entries
+below are the history.*
 
-> **This is Combosoft**, at `D:\zprojects\SB PRO\Sell_auto` — a **third machine**, cloned fresh
-> and started for the first time on 2026-10-07 (§276). §194's rule still holds: **code travels
-> between machines, data and `.env` do not** — this one has no `.env` and no stock yet.
+> **This machine is `D:\Software\SBpro\TG_sell`.** §194's rule still holds: **code travels
+> between machines, data and `.env` do not.** No stock yet, and no owner created.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | **`dev`**, made by the operator on 2026-10-07 for that day's work, and everything is committed there. `origin/dev` is at `d286e53`; **the commits after it are local** — §276's import pass and its close-out — until the operator says push. `main` (`aa2e7b3`) is one commit ahead of `dev`: it deleted `app/web/.design-sync/`, which `dev` deleted too, file for file (`5a2395e`), so the two merge without a conflict |
-| **Tests** | **2,399 across 220 files**, by collection |
-| **Gates** | `ruff check` and `ruff format --check` clean; `tsc -b` and `npm run build` clean |
-| **Schema** | **68 revisions, one root `83dddbc1496f`, one head `a8e4c1f92b70`** — §282's archive and cleanup tables |
-| **Secrets** | `.env` and the logs untracked and gitignored. The purge of the two leaked strings from history was owed on 2026-09-11, and nothing since records it done: the operator's to run |
+| **Branch** | `main`, `dev`, `origin/main` and `origin/dev` are all at **`8af897a`** — in sync. Four pull requests merged this session: **#36** the pre-merge review fixes, **#37** sign-out at the end of a batch, **#38** the one proxy-protocol rule, **#39** TG Lab's real exit-routed client |
+| **Tests** | **188 passed** (full suite), 0 failed |
+| **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` (16) clean; the app boots through a scratch-dir serve with every route registered |
+| **Schema** | **69 revisions, head `b3d9e2f47a61`** (the model indexes, §PR36). The live `data/app.db` is still at `a8e4c1f92b70` and **upgrades itself on the next start** (`serve` runs migrations) |
+| **Dependencies** | `opentele==1.15.1` + `PyQt5` pinned this session (TG Lab), ~149 MB; installed but **not imported by any runtime path** — `run.cmd`'s `preflight deps` installs them on the next start of an existing machine. Can be dropped with no loss to the shipped feature |
+| **Secrets** | `.env` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password was committed earlier and is in git history — rotate it. The 2026-09-11 history purge of the two older leaked strings is still the operator's to run |
 
-**This machine's data, 2026-10-07.**
+**This machine's data, 2026-10-19.**
 
 | | |
 |---|---|
 | **Stock** | **none yet** — 0 accounts, 0 imports, 0 sales, 0 exits |
-| **People** | 1 user, the owner made at the first run |
+| **People** | **0 users** — the owner is created at first sign-in |
 | **Buyers** | 4, seeded |
-| **The worker** | 47 tasks, every one from the first starts |
-| **Schema** | at `d1a94e6c7b28`; the next start applies `e7a3c9f15b20` by itself |
-| **The machine** | 7.9 GB, 6 logical processors, Windows 11, Python 3.12.10, Node 24.21 / npm 11.19. One suite at a time, in a worktree of its own, and not beside the app |
+| **The worker** | 16 tasks, the seeded startup jobs. (This session's own test rows — 12 keys, 4 pending imports, 52 audit lines, 4 delivery folders — were removed with the operator's approval.) |
+| **The machine** | Windows 11, Python 3.12.10, Node v24.21 / npm 11.19 |
 
-**Next, in order:** the operator reads §276 and says push; then the first real import on this
-machine — the first real run of §276's import changes (a password nobody holds goes straight to
-2FA Waiting; a live session is no longer filed dead) and of *Connects → Proxy*. `bugs.md` §9
-(`serve --host`) is waiting on a decision.
+**Next, in order (needs the operator — the vault is locked and these touch real stock):**
+1. First real **import of `D:\Software\SBpro\AC files\Battch01`** (33 accounts, all NodeMaven
+   HTTP:8080). Preview already parsed 33/33 and probed 31/33 exits live; the real import writes
+   them into the vault and verifies each through its own exit.
+2. First **TG Lab "Open through exit"** on one imported account — proven in miniature already
+   (a real account routed out through its own residential IP).
+3. Rotate the NodeMaven proxy password; decide whether to keep `opentele`/PyQt5.
 
 ---
 

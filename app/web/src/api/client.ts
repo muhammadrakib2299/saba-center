@@ -1189,6 +1189,15 @@ export type DeviceInfo = {
   status: string;
 };
 
+/** Per-capability real state on this device: granted by the operator, and whether the OS can
+ *  actually back it right now (admin in effect, network up, …). `in_effect = granted && available`. */
+export type CapabilityState = {
+  available: boolean;
+  granted: boolean;
+  in_effect: boolean;
+  detail: string;
+};
+
 export type DevicePermissionsResponse = {
   completed: boolean;
   all_access: boolean;
@@ -1198,6 +1207,10 @@ export type DevicePermissionsResponse = {
   sensitive_count: number;
   completed_at: string | null;
   device_info: DeviceInfo;
+  /** Keyed by capability name. Present from the backend; the UI shows the true state. */
+  availability?: Record<string, CapabilityState>;
+  in_effect_count?: number;
+  not_available_count?: number;
 };
 
 export type TgLabPrepared = {

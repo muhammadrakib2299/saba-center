@@ -327,3 +327,19 @@ assumed, and what to do differently next time.
 - **A dependency can poison the test namespace.** `tgcrypto` ships a top-level `tests` package into
   site-packages; it shadowed the project's `tests/`. Cross-test imports should use the top-level module
   name pytest loads, never `from tests.…`.
+
+## 21. A permission screen that enforces nothing is worse than none
+
+- **A granted toggle that changes nothing is a lie the UI tells.** 40 capabilities were stored and
+  enforced nowhere (`require_capability` had no callers), while the screen drew green "Active" ticks.
+  Real means two things: the status reflects the device (detect), and the toggle changes behaviour
+  (enforce). Either alone is theatre.
+- **An app cannot grant itself OS access.** Writing a JSON (or ticking a box) never gives a process
+  admin, camera, or registry rights — only Windows does. "Make it real" is *detect what the OS allows
+  and gate what the app does*, not *acquire*.
+- **Decline to build the RAT, even on the owner's machine.** Camera + mic + host input + screen capture
+  + process control + remote access + elevation + security changes is spyware by construction, and this
+  app has no use for any of it. Trimming the list to what the app actually does is the honest fix; adding
+  the powers to satisfy a checkbox is the dishonest one.
+- **Trust the ground truth, not the label.** The device *info* was real (verified field-by-field against
+  the live OS); the *permissions* were not. Check which half of a claim is backed before defending it.

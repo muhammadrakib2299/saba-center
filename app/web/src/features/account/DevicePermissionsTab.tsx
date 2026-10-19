@@ -70,6 +70,11 @@ export function DevicePermissionsTab() {
   const totalGranted = data?.granted_count ?? grantedSet.size;
   const sensitiveGranted = data?.sensitive_count ?? 0;
   const allCount = ALL_CAPABILITIES.length;
+  const sensitiveTotal = ALL_CAPABILITIES.filter((c) => c.sensitive).length;
+  // The real per-capability state from the backend: is a granted capability actually backed by
+  // this device right now (admin in effect, network up, …)?
+  const availability = data?.availability ?? {};
+  const inEffect = data?.in_effect_count ?? 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,7 +89,7 @@ export function DevicePermissionsTab() {
             <Pill value="Real System Capabilities · Read-Only" kind="plain" tone="good" dot />
             {data?.all_access && (
               <span className="text-[10px] font-semibold bg-accent-blue/15 text-accent-blue border border-accent-blue/30 px-2 py-0.5 rounded-full">
-                All 40 Approved
+                All {allCount} Approved
               </span>
             )}
           </div>
@@ -139,7 +144,9 @@ export function DevicePermissionsTab() {
           <div className="font-mono text-good font-bold text-lg">
             {totalGranted} <span className="text-xs font-normal text-muted">/ {allCount} capabilities</span>
           </div>
-          <div className="text-[11px] text-muted mt-1">Full device workflows active</div>
+          <div className="text-[11px] text-muted mt-1">
+            <span className="text-good font-semibold">{inEffect}</span> actually in effect on this device
+          </div>
         </div>
 
         <div className="bg-surface border border-line rounded-xl p-3.5 flex flex-col justify-between">
@@ -148,7 +155,7 @@ export function DevicePermissionsTab() {
             <Icon.Alert size={13} {...ICON} className="text-amber-500" />
           </div>
           <div className="font-mono text-amber-600 dark:text-amber-400 font-bold text-lg">
-            {sensitiveGranted} <span className="text-xs font-normal text-muted">/ 17 sensitive</span>
+            {sensitiveGranted} <span className="text-xs font-normal text-muted">/ {sensitiveTotal} sensitive</span>
           </div>
           <div className="text-[11px] text-muted mt-1">
             {deviceInfo?.is_admin ? "Elevated Administrator" : "Protected Standard Process"}
@@ -314,18 +321,40 @@ export function DevicePermissionsTab() {
                         </div>
                       </div>
 
-                      {/* Read-Only Status Indicator */}
+                      {/* Real status: granted AND actually backed by this device, or not */}
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        {isGranted ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-good bg-good/10 border border-good/20 px-2 py-0.5 rounded-md">
-                            <Icon.Check size={11} strokeWidth={2.5} />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted bg-sunken border border-line px-2 py-0.5 rounded-md">
-                            Disabled
-                          </span>
-                        )}
+                        {(() => {
+                          const state = availability[item.name];
+                          const detail = state?.detail ?? "";
+                          if (!isGranted) {
+                            return (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted bg-sunken border border-line px-2 py-0.5 rounded-md">
+                                Disabled
+                              </span>
+                            );
+                          }
+                          if (state && !state.available) {
+                            // Granted, but the OS will not back it right now — the honest state.
+                            return (
+                              <span
+                                title={detail}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-md"
+                              >
+                                <Icon.Alert size={11} strokeWidth={2.5} />
+                                Not in effect
+                              </span>
+                            );
+                          }
+                          return (
+                            <span
+                              title={detail}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-good bg-good/10 border border-good/20 px-2 py-0.5 rounded-md"
+                            >
+                              <Icon.Check size={11} strokeWidth={2.5} />
+                              In effect
+                            </span>
+                          );
+                        })()}
                         <span title="Read-only permission" className="flex items-center">
                           <Icon.Lock size={11} {...ICON} className="text-faint" />
                         </span>

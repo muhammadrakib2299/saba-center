@@ -1,7 +1,24 @@
-"""Device Permissions & System Capabilities service for first-run configuration.
+"""Device permissions: the capabilities this app actually exercises, their real state, and a gate.
 
-Manages application capability permissions, device hardware/OS introspection,
-and persistence to data/device_permissions.json.
+Earlier this was a 40-item wish list that read like a RAT's permission sheet — camera, microphone,
+host keyboard/mouse control, screen capture, registry writes, security-settings changes — none of
+which this app (a Telegram-account inventory tool) touches, and which granting did **nothing**: the
+ticks were stored in a JSON and enforced nowhere.
+
+This version is honest:
+
+* **Trimmed** to the capabilities the app genuinely uses — process listing/control for TG Lab,
+  subprocess launches, a registry *read* to find Chromium, the files/DB/logs it owns, the network
+  it dials, the firewall port `start.bat` opens, and the confirmations it already requires. The
+  camera/mic/host-input/security-change items are gone; the app never did them.
+* **Detected**, not asserted. Each capability carries its *real* state on this machine
+  (`available`), computed from the OS — admin in effect or not, network up or down, Windows or
+  not, the tools present or not — so a granted item that cannot actually work says so.
+* **Enforced**. :func:`require_capability` is called at the real action sites (``softwares``,
+  ``tglab_prepare``); deny a capability and the feature it gates refuses.
+
+An app cannot grant itself OS access, so nothing here elevates, acquires, or changes a system
+setting — it reports what Windows already allows this process and gates what the app itself does.
 """
 
 from __future__ import annotations
@@ -9,36 +26,126 @@ from __future__ import annotations
 import getpass
 import json
 import platform
+import socket
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from ..config import get_settings
+from ..domain.errors import AppError
 from ..infra.logging import get_logger
 
 log = get_logger("device_permissions")
 
-# 40 standard desktop capabilities grouped into 6 categories
-CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool]]]] = [
+
+class CapabilityDenied(AppError):
+    """A capability the operator did not grant was required by an action."""
+
+    code = "permission.capability_denied"
+    http_status = 403
+    title = "That capability is not granted"
+
+
+# --- detection ------------------------------------------------------------------------------
+# Each probe answers: can this process actually do this on this machine, right now? Read-only;
+# no probe acquires or changes anything. `detail` is the one line the UI shows.
+
+
+def _is_admin() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _probe_always() -> tuple[bool, str]:
+    return True, "available to this app"
+
+
+def _probe_admin() -> tuple[bool, str]:
+    return (
+        (True, "in effect — running elevated")
+        if _is_admin()
+        else (False, "not in effect — this app runs as a standard user")
+    )
+
+
+def _probe_admin_required() -> tuple[bool, str]:
+    return (
+        (True, "available (running elevated)")
+        if _is_admin()
+        else (False, "needs Administrator — Windows will prompt when used")
+    )
+
+
+def _probe_windows() -> tuple[bool, str]:
+    return (True, "available on Windows") if sys.platform == "win32" else (False, "not on Windows")
+
+
+def _probe_network() -> tuple[bool, str]:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(1.5)
+        s.connect(("8.8.8.8", 53))
+        s.close()
+        return True, "online"
+    except Exception:
+        return False, "no outbound network right now"
+
+
+_PROBES = {
+    "always": _probe_always,
+    "admin": _probe_admin,
+    "admin_required": _probe_admin_required,
+    "windows": _probe_windows,
+    "network": _probe_network,
+}
+
+
+# --- the real capability set ----------------------------------------------------------------
+# (id, label, description, icon, sensitive, detection-id). The label is the stable key stored in
+# `granted_permissions` and shown in the UI; keep it in step with app/web/.../permissionsData.ts.
+
+CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool, str]]]] = [
     (
         "System & OS",
         [
-            ("admin_privilege", "Administrator Privilege", "Elevated system operations", "♢", True),
+            (
+                "admin_privilege",
+                "Administrator Privilege",
+                "Whether this app runs elevated",
+                "♢",
+                True,
+                "admin",
+            ),
             (
                 "process_monitoring",
                 "Process Monitoring",
-                "View process status and usage",
+                "List running processes (e.g. Telegram)",
                 "▥",
                 False,
+                "always",
             ),
-            ("process_control", "Process Control", "Start or stop approved processes", "▣", True),
             (
-                "windows_service_access",
-                "Windows Service Access",
-                "Manage Windows services",
-                "⚙",
+                "process_control",
+                "Process Control",
+                "Start or stop the apps TG Lab launches",
+                "▣",
                 True,
+                "always",
+            ),
+            (
+                "command_execution",
+                "Command Execution",
+                "Run the bundled tools (adb, Chromium, npm)",
+                "›_",
+                True,
+                "always",
             ),
             (
                 "system_info_access",
@@ -46,132 +153,175 @@ CAPABILITIES_DATA: list[tuple[str, list[tuple[str, str, str, str, bool]]]] = [
                 "Read OS and hardware details",
                 "ⓘ",
                 False,
+                "always",
             ),
-            ("command_execution", "Command Execution", "Run approved shell commands", "›_", True),
-            ("startup_management", "Startup Management", "Manage startup entries", "↗", True),
-            ("scheduled_tasks", "Scheduled Task Management", "Manage scheduled tasks", "◷", True),
-            ("registry_read", "Registry Read", "Read approved registry values", "▤", False),
-            ("registry_write", "Registry Write", "Modify registry values", "▧", True),
-            ("software_install", "Software Installation", "Install or update software", "⬇", True),
-            ("power_management", "Power Management", "Sleep, restart or shut down", "⏻", True),
+            (
+                "registry_read",
+                "Registry Read",
+                "Read the registry to locate an installed browser",
+                "▤",
+                False,
+                "windows",
+            ),
+            (
+                "software_install",
+                "Software Installation",
+                "Install a tunnel helper via winget (start.bat)",
+                "⬇",
+                True,
+                "admin_required",
+            ),
             (
                 "env_vars_access",
                 "Environment Variables Access",
-                "Read or change environment variables",
+                "Read this app's own environment settings",
                 "{ }",
                 False,
-            ),
-        ],
-    ),
-    (
-        "Screen & Input",
-        [
-            ("screen_capture", "Screen Capture Access", "Capture screen or windows", "▣", False),
-            ("mouse_control", "Mouse Control", "Move and click mouse", "◉", False),
-            ("keyboard_control", "Keyboard Control", "Send keyboard input", "⌨", False),
-            ("ui_automation", "UI Automation Access", "Automate UI controls", "✥", False),
-            ("clipboard_read", "Clipboard Read", "Read clipboard content", "▤", False),
-            ("clipboard_write", "Clipboard Write", "Write clipboard content", "▧", False),
-            (
-                "notification_access",
-                "Notification Access",
-                "Access supported notifications",
-                "♧",
-                False,
+                "always",
             ),
         ],
     ),
     (
         "Files & Data",
         [
-            ("file_read", "File Read", "Read approved files", "▤", False),
-            ("file_write", "File Write", "Create or edit files", "▧", False),
-            ("file_delete", "File Delete", "Delete approved files", "▥", True),
+            (
+                "file_read",
+                "File Read",
+                "Read account files and this app's data",
+                "▤",
+                False,
+                "always",
+            ),
+            (
+                "file_write",
+                "File Write",
+                "Write to the vault, exports and staging",
+                "▧",
+                False,
+                "always",
+            ),
+            (
+                "file_delete",
+                "File Delete",
+                "Remove sold-account working files (archived first)",
+                "▥",
+                True,
+                "always",
+            ),
             (
                 "folder_management",
                 "Folder Management Access",
-                "Create, move or rename folders",
+                "Create and organise the data folders",
                 "▱",
                 False,
+                "always",
             ),
-            ("database_access", "Database Access", "Connect and query databases", "▤", False),
+            (
+                "database_access",
+                "Database Access",
+                "Read and write the local SQLite database",
+                "▤",
+                False,
+                "always",
+            ),
             (
                 "app_config_access",
                 "Application Configuration Access",
-                "Read or edit app settings",
+                "Read or edit this app's settings",
                 "⚙",
                 False,
+                "always",
             ),
-            ("log_access", "Log Access", "Read diagnostic logs", "≡", False),
+            ("log_access", "Log Access", "Read this app's diagnostic logs", "≡", False, "always"),
             (
                 "audit_log_access",
                 "Audit Log Access",
-                "Read permission and action history",
+                "Read the permission and action history",
                 "▤",
                 False,
+                "always",
             ),
         ],
     ),
     (
         "Network & Browser",
         [
-            ("network_access", "Network Access", "Connect to network services", "◎", False),
+            (
+                "network_access",
+                "Network Access",
+                "Reach Telegram, proxies and buyer bots",
+                "◎",
+                False,
+                "network",
+            ),
             (
                 "network_diagnostics",
                 "Network Diagnostics",
-                "Check DNS and connectivity",
+                "Check connectivity and the tunnel",
                 "⌁",
                 False,
+                "network",
             ),
-            ("firewall_management", "Firewall Management", "Manage firewall rules", "⬟", True),
+            (
+                "firewall_management",
+                "Firewall Management",
+                "Open port 8765 for WiFi import (start.bat)",
+                "⬟",
+                True,
+                "admin_required",
+            ),
+            (
+                "api_access",
+                "API Access",
+                "Call the configured provider and buyer APIs",
+                "⇄",
+                False,
+                "network",
+            ),
+            (
+                "remote_access",
+                "Remote Access",
+                "Accept account deliveries over a tunnel",
+                "⌁",
+                True,
+                "network",
+            ),
             (
                 "browser_automation",
                 "Browser Automation",
-                "Automate approved browser flows",
+                "Launch Chromium / Telegram for TG Lab",
                 "◎",
                 False,
+                "always",
             ),
             (
                 "browser_profile_access",
                 "Browser Profile Access",
-                "Access approved profile metadata",
+                "Use isolated per-account profiles",
                 "◉",
                 True,
+                "always",
             ),
-            ("api_access", "API Access", "Call configured API endpoints", "⇄", False),
-            ("remote_access", "Remote Access", "Connect to approved remote systems", "⌁", True),
         ],
     ),
     (
-        "Devices & Media",
+        "Devices & Approval",
         [
             (
                 "device_info_access",
                 "Device Information Access",
-                "Read device and driver details",
+                "Read this device's OS and hardware",
                 "▣",
                 False,
-            ),
-            ("audio_access", "Audio Access", "Use microphone or audio input", "♫", True),
-            ("camera_access", "Camera Access", "Capture camera images or frames", "▣", True),
-        ],
-    ),
-    (
-        "Security & Approval",
-        [
-            (
-                "security_settings_mgmt",
-                "Security Settings Management",
-                "Manage approved security settings",
-                "⬟",
-                True,
+                "always",
             ),
             (
                 "privileged_approval",
                 "Privileged Operation Approval",
-                "Require approval for sensitive actions",
+                "Require confirmation for destructive actions",
                 "✓",
                 True,
+                "always",
             ),
         ],
     ),
@@ -183,6 +333,30 @@ SENSITIVE_CAPABILITY_NAMES: set[str] = {
     item[1] for group in CAPABILITIES_DATA for item in group[1] if item[4]
 }
 
+_DETECT_BY_NAME: dict[str, str] = {
+    item[1]: item[5] for group in CAPABILITIES_DATA for item in group[1]
+}
+
+
+def capability_availability(granted: set[str]) -> dict[str, dict[str, Any]]:
+    """For every capability: is it actually available on this machine, and is it in effect?
+
+    ``in_effect`` = granted by the operator **and** actually available. This is what makes the
+    screen honest: a granted capability the OS will not back (admin on a standard account, the
+    network down) reads as granted-but-not-in-effect, not a green tick that means nothing.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name, detect_id in _DETECT_BY_NAME.items():
+        available, detail = _PROBES.get(detect_id, _probe_always)()
+        is_granted = name in granted
+        out[name] = {
+            "available": available,
+            "granted": is_granted,
+            "in_effect": available and is_granted,
+            "detail": detail,
+        }
+    return out
+
 
 def _get_storage_path() -> Path:
     settings = get_settings()
@@ -192,15 +366,14 @@ def _get_storage_path() -> Path:
 
 
 def get_real_device_info() -> dict[str, Any]:
-    """Inspect the host machine for real OS and hardware attributes."""
-    is_admin = False
+    """Inspect the host for its real OS and hardware attributes (read-only)."""
+    is_admin = _is_admin()
     screen_resolution = "Unknown"
 
     if sys.platform == "win32":
         try:
             import ctypes
 
-            is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
             w = ctypes.windll.user32.GetSystemMetrics(0)
             h = ctypes.windll.user32.GetSystemMetrics(1)
             screen_resolution = f"{w}x{h}"
@@ -217,25 +390,16 @@ def get_real_device_info() -> dict[str, Any]:
         "is_admin": is_admin,
         "python_version": platform.python_version(),
         "screen_resolution": screen_resolution,
-        "status": "Granted & Protected" if is_admin else "Standard User Active",
+        "status": "Administrator" if is_admin else "Standard User",
     }
 
 
 def get_device_permissions() -> dict[str, Any]:
-    """Return the saved device permissions status or initial setup state."""
+    """The saved grant (or the initial state), plus real device info and live availability."""
     path = _get_storage_path()
     device_info = get_real_device_info()
 
-    if path.is_file():
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            data["device_info"] = device_info
-            return data
-        except Exception as e:
-            log.warning("device_permissions.read_failed", error=str(e))
-
-    return {
+    record: dict[str, Any] = {
         "completed": False,
         "all_access": False,
         "granted_permissions": [],
@@ -243,17 +407,42 @@ def get_device_permissions() -> dict[str, Any]:
         "granted_count": 0,
         "sensitive_count": 0,
         "completed_at": None,
-        "device_info": device_info,
     }
+    if path.is_file():
+        try:
+            with open(path, encoding="utf-8") as f:
+                record = json.load(f)
+        except Exception as e:
+            log.warning("device_permissions.read_failed", error=str(e))
+
+    granted = (
+        set(ALL_CAPABILITY_NAMES)
+        if record.get("all_access")
+        else set(record.get("granted_permissions") or [])
+    )
+    # Normalise to the current (trimmed) capability set, so a record saved under the old 40-item
+    # list reports consistent counts — names that no longer exist are simply dropped.
+    granted &= set(ALL_CAPABILITY_NAMES)
+    record["granted_permissions"] = sorted(granted)
+    record["granted_count"] = len(granted)
+    record["sensitive_count"] = len(granted & SENSITIVE_CAPABILITY_NAMES)
+    record["total_count"] = len(ALL_CAPABILITY_NAMES)
+    availability = capability_availability(granted)
+    record["device_info"] = device_info
+    record["availability"] = availability
+    # How many granted capabilities are actually in effect vs. granted but not backed by the OS.
+    record["in_effect_count"] = sum(1 for v in availability.values() if v["in_effect"])
+    record["not_available_count"] = sum(
+        1 for v in availability.values() if v["granted"] and not v["available"]
+    )
+    return record
 
 
 def save_device_permissions(permissions: list[str], all_access: bool = False) -> dict[str, Any]:
-    """Persist granted permissions to disk and mark first-run setup as completed."""
+    """Persist granted permissions and mark first-run setup complete. Unknown names are dropped."""
     path = _get_storage_path()
-    device_info = get_real_device_info()
-
-    # Deduplicate and validate permissions
-    granted = sorted(set(permissions))
+    known = set(ALL_CAPABILITY_NAMES)
+    granted = sorted({p for p in permissions if p in known})
     sensitive_count = sum(1 for p in granted if p in SENSITIVE_CAPABILITY_NAMES)
     now_iso = datetime.now(UTC).isoformat()
 
@@ -265,9 +454,7 @@ def save_device_permissions(permissions: list[str], all_access: bool = False) ->
         "granted_count": len(granted),
         "sensitive_count": sensitive_count,
         "completed_at": now_iso,
-        "device_info": device_info,
     }
-
     try:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(record, f, indent=2)
@@ -281,11 +468,12 @@ def save_device_permissions(permissions: list[str], all_access: bool = False) ->
         log.error("device_permissions.save_failed", error=str(e))
         raise
 
-    return record
+    # Return the full view (with device info + availability), as the UI expects.
+    return get_device_permissions()
 
 
 def reset_device_permissions() -> dict[str, Any]:
-    """Reset device permissions file (useful for testing or re-running setup)."""
+    """Delete the saved grant so first-run setup runs again."""
     path = _get_storage_path()
     if path.is_file():
         try:
@@ -296,28 +484,41 @@ def reset_device_permissions() -> dict[str, Any]:
     return {"ok": True, "completed": False}
 
 
+def _granted_names() -> set[str]:
+    path = _get_storage_path()
+    if not path.is_file():
+        # No first-run record yet: nothing is withheld, so the app behaves as before setup.
+        return set(ALL_CAPABILITY_NAMES)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return set(ALL_CAPABILITY_NAMES)
+    if data.get("all_access"):
+        return set(ALL_CAPABILITY_NAMES)
+    return set(data.get("granted_permissions") or [])
+
+
 def is_capability_granted(capability_name: str) -> bool:
-    """Check if a specific host device capability is granted by the operator."""
-    perms = get_device_permissions()
-    if perms.get("all_access", False):
-        return True
-    granted = perms.get("granted_permissions", [])
-    name_clean = capability_name.strip().lower()
-    return any(p.strip().lower() == name_clean for p in granted)
+    """Did the operator grant this capability? (Membership by label, case-insensitive.)"""
+    name = capability_name.strip().lower()
+    return any(g.strip().lower() == name for g in _granted_names())
 
 
 def require_capability(capability_name: str) -> None:
-    """Assert that a host device capability is granted, raising PermissionError if denied."""
+    """Refuse an action whose capability the operator did not grant.
+
+    Called at the real action sites. It does **not** check OS availability — that is the device's
+    job and is reported separately; this enforces the operator's own allow-list over what the app
+    will attempt.
+    """
     if not is_capability_granted(capability_name):
-        raise PermissionError(
-            f"Device capability '{capability_name}' is not granted in First-Run Permissions. "
-            "Please enable it in First-Run Setup or Settings."
+        raise CapabilityDenied(
+            f"'{capability_name}' is turned off in Device Permissions. Enable it in "
+            "Settings → first-run setup to use this."
         )
 
 
 def get_granted_capabilities() -> set[str]:
-    """Return set of all currently granted capability names."""
-    perms = get_device_permissions()
-    if perms.get("all_access", False):
-        return set(ALL_CAPABILITY_NAMES)
-    return set(perms.get("granted_permissions", []))
+    """Every capability currently granted (all of them when *all access* is set)."""
+    return _granted_names()

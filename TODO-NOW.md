@@ -9,6 +9,37 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Device permissions made real (detect + enforce + trim)
+
+`[x]` **Asked.** The operator ran the app, granted all 40 first-run "permissions", and asked to verify
+they were really taken from the device. They were not: the device *info* (OS, hostname, user, admin,
+screen) was genuine, but the 40 "capabilities" were a hardcoded wish list stored in a JSON and
+**enforced nowhere** (`require_capability` had zero callers). Asked to "make them real" — chosen scope
+**detect + enforce + trim**; the "actively acquire privileged powers" option was **declined** (see below).
+`[x]` **Declined, and why.** I did not add code to acquire camera, microphone, host keyboard/mouse,
+screen capture, registry writes, security-settings changes, or silent admin self-elevation. The app
+has no use for any of them, and that bundle *is* a RAT — not something to build, even on the operator's
+own machine, and it would get the app flagged by Defender. The one privileged action with a real
+purpose (the port-8765 firewall rule for WiFi import) stays as `start.bat`'s normal UAC-prompted step.
+`[x]` **Trimmed** 40 → **25** real capabilities (what the app genuinely does): process list/control,
+command execution, registry *read* (to find Chromium), files/DB/logs/config, network/API/remote,
+firewall, browser automation + profiles, device info, privileged approval. Removed camera, mic,
+mouse/keyboard, screen capture, UI automation, clipboard, notifications, registry write, scheduled
+tasks, startup, services, power, security settings. Backend + `permissionsData.ts` kept in step.
+`[x]` **Detected.** Each capability now carries its real state on this machine (`available`, `in_effect`,
+`detail`) from the OS — admin in effect or not, network up, Windows, tools present. `get_device_permissions`
+returns an `availability` map; the Account → **Device Access** tab shows *In effect* / *Not in effect*
+(with the reason) per capability instead of a meaningless green "Active".
+`[x]` **Enforced.** `require_capability` is now called at the real action sites (`softwares` launches /
+process kill / adb input, `tglab_prepare`): deny a capability and the feature refuses (`CapabilityDenied`,
+403). Verified: granting nothing blocks `kill_telegram_processes`.
+`[x]` **This machine now reads honestly:** 25/25 granted, **22 in effect, 3 not** (Administrator,
+Software Installation, Firewall — all need admin; the account is a standard user).
+`[x]` **Tests** `test_device_permissions.py` (availability is real, enforcement blocks, dangerous caps
+gone) + the TG Lab/softwares suites unaffected. Build, tsc, ruff clean.
+
+---
+
 ## 2026-10-19 — TG Lab: open a real Telegram for an account, through its own exit
 
 `[x]` **Asked.** "Real Telegram interface and workflow — the accounts already have session + json;

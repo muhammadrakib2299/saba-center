@@ -21,6 +21,7 @@ from typing import Any
 
 from ..config import REPO_ROOT, get_settings
 from ..infra.logging import get_logger
+from . import device_permissions
 
 log = get_logger("softwares")
 
@@ -333,6 +334,7 @@ def launch_portable(
     account's exit as a credential-free ``tg://socks`` proxy, so the operator enables it with
     one click (``tglab_prepare``).
     """
+    device_permissions.require_capability("Browser Automation")
     status = get_softwares_status()
     exe_path_str = status["portable"]["path"]
     if not exe_path_str or not Path(exe_path_str).is_file():
@@ -404,6 +406,7 @@ def launch_desktop_installer() -> dict[str, Any]:
 
 def launch_desktop_app(phone: str | None = None) -> dict[str, Any]:
     """Launch installed Telegram Desktop or trigger the tg:// protocol."""
+    device_permissions.require_capability("Browser Automation")
     status = get_softwares_status()
     installed_exe = status["desktop"]["installed_path"]
 
@@ -470,6 +473,7 @@ def reveal_apk() -> dict[str, Any]:
 
 def launch_android_app(phone: str | None = None, serial: str | None = None) -> dict[str, Any]:
     """Launch the real official Telegram Android application via ADB or interactive emulator."""
+    device_permissions.require_capability("Browser Automation")
     status = get_softwares_status()
     apk_path_str = status["android"]["apk_path"]
     if not apk_path_str or not Path(apk_path_str).is_file():
@@ -655,6 +659,7 @@ def install_telegram_apk(serial: str | None = None) -> dict[str, Any]:
 
 def inject_adb_text(text: str, serial: str | None = None) -> dict[str, Any]:
     """Type text directly into the focused field on the Android device via ADB."""
+    device_permissions.require_capability("Process Control")
     adb = _find_adb_path()
     if not adb:
         raise RuntimeError("ADB is not available.")
@@ -723,6 +728,7 @@ def open_isolated_folder(phone: str) -> dict[str, Any]:
 
 def kill_telegram_processes() -> dict[str, Any]:
     """Terminate running Telegram.exe processes."""
+    device_permissions.require_capability("Process Control")
     pids = _get_running_telegram_pids()
     killed = 0
     if sys.platform == "win32" and pids:

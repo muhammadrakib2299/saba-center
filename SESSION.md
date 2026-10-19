@@ -24020,3 +24020,36 @@ sibling as the top-level module pytest already loads it as (`from test_run_offer
 `npm run build`, `npm test`. **Not verifiable here:** the actual GUI launch on the operator's machine
 (no account files, no display) — the operator confirms Portable/Android open and route through the
 exit once the handed proxy is enabled.
+
+---
+
+## Session 2026-10-19: Device permissions made real
+
+**Asked.** The operator granted all 40 first-run permissions and asked to verify the access was really
+taken from the device. Verified: the device **info** (OS, hostname `Combosoft`, user `mdrak`, admin
+`False`, screen `1920x1080`) is genuinely read via `platform`/`getpass`/Win32 `ctypes` — matches ground
+truth. But the 40 **capabilities** were a hardcoded list stored in `data/device_permissions.json` and
+**enforced nowhere** — granting them took nothing from the device. Asked to make them real.
+
+**Declined the dangerous half.** The operator's second choice was "actively acquire" camera, mic, host
+keyboard/mouse, screen capture, registry writes, security-settings changes, admin self-elevation. I did
+not build it: the app (a Telegram-account inventory tool) has no use for any of it, and that exact
+combination is a remote-access trojan — I don't write code to acquire it, even on the owner's machine,
+and it would be flagged by anti-malware and break the business. Said so plainly and built the legitimate
+version instead.
+
+**Made real.** `app/server/services/device_permissions.py` rewritten:
+- **Trimmed** to the 25 capabilities the app actually exercises (process list/control, subprocess,
+  registry read, files/DB/logs, network/API/remote, firewall, browser automation, device info,
+  approval). Dropped camera, mic, mouse/keyboard, screen capture, registry write, security settings,
+  scheduled tasks, services, power, etc. `app/web/.../permissionsData.ts` trimmed to match.
+- **Detection**: each capability has a read-only probe returning its real state — admin in effect,
+  network up, Windows, needs-elevation. Output carries `availability{available,granted,in_effect,detail}`.
+  The Account → Device Access tab shows *In effect* / *Not in effect* with the reason.
+- **Enforcement**: `require_capability` wired into `softwares` (launches, process kill, adb input) and
+  `tglab_prepare`; a denied capability raises `CapabilityDenied` (403). The one privileged thing with a
+  real purpose — the firewall port — stays `start.bat`'s UAC-prompted step; nothing self-elevates.
+
+**Verified.** This machine reads 25/25 granted, 22 in effect, 3 not (admin/software-install/firewall —
+all need elevation the standard-user account lacks). Enforcement proven (deny → block). Tests updated;
+ruff, tsc, build clean; full suite green.

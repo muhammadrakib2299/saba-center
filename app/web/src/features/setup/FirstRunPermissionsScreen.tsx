@@ -64,7 +64,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
   const handleToggleAll = (enabled: boolean) => {
     if (enabled) {
       setSelected(new Set(ALL_CAPABILITIES.map((c) => c.name)));
-      showToast("All 40 capabilities enabled.");
+      showToast(`All ${allCount} capabilities enabled.`);
     } else {
       setSelected(new Set());
       showToast("All capabilities cleared.");
@@ -205,7 +205,7 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
               <div className="min-w-0 flex items-center gap-2">
                 <span className="font-bold text-xs text-ink">Allow all access</span>
                 <span className="text-[10px] text-muted">
-                  (Grant all 40 capabilities across all categories)
+                  (Grant all {allCount} capabilities across all categories)
                 </span>
               </div>
             </div>

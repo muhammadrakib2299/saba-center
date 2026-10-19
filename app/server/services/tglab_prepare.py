@@ -23,7 +23,7 @@ from ..domain.phones import country_name
 from ..infra.db import session_scope
 from ..infra.logging import get_logger
 from ..infra.vault import Vault
-from . import exit_bridge
+from . import device_permissions, exit_bridge
 from . import softwares as sw
 from .inventory import get_account
 
@@ -91,6 +91,7 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
     ``adb reverse`` maps the device's ``127.0.0.1:<port>`` back to the host's bridge, so the
     deep link routes the emulator through the account's exit with nothing exposed on the LAN.
     """
+    device_permissions.require_capability("Browser Automation")
     adb = sw._find_adb_path()
     if not adb:
         raise ConflictError(

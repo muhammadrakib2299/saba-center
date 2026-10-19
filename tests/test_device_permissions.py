@@ -9,8 +9,11 @@ from app.server.main import create_app
 from app.server.services.device_permissions import (
     ALL_CAPABILITY_NAMES,
     SENSITIVE_CAPABILITY_NAMES,
+    CapabilityDenied,
     get_device_permissions,
     get_real_device_info,
+    is_capability_granted,
+    require_capability,
     reset_device_permissions,
     save_device_permissions,
 )
@@ -43,21 +46,21 @@ def test_device_permissions_lifecycle():
     # Initial state
     initial = get_device_permissions()
     assert initial["completed"] is False
-    assert initial["total_count"] == 40
+    assert initial["total_count"] == len(ALL_CAPABILITY_NAMES)
     assert initial["granted_count"] == 0
 
     # Save capabilities
     saved = save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
     assert saved["completed"] is True
     assert saved["all_access"] is True
-    assert saved["granted_count"] == 40
+    assert saved["granted_count"] == len(ALL_CAPABILITY_NAMES)
     assert saved["sensitive_count"] == len(SENSITIVE_CAPABILITY_NAMES)
     assert saved["completed_at"] is not None
 
     # Read back saved state
     current = get_device_permissions()
     assert current["completed"] is True
-    assert len(current["granted_permissions"]) == 40
+    assert len(current["granted_permissions"]) == len(ALL_CAPABILITY_NAMES)
 
     # Reset
     reset_res = reset_device_permissions()
@@ -77,7 +80,7 @@ def test_device_permissions_api_routes():
     assert resp.status_code == 200
     data = resp.json()
     assert data["completed"] is False
-    assert data["total_count"] == 40
+    assert data["total_count"] == len(ALL_CAPABILITY_NAMES)
 
     # POST save permissions
     payload = {
@@ -100,3 +103,49 @@ def test_device_permissions_api_routes():
     resp = client.post("/api/v1/system/permissions/reset")
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
+
+
+def test_availability_is_real_and_marks_granted_but_unavailable():
+    """Every capability reports a real state; a granted one the OS cannot back is not in effect."""
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+    perms = get_device_permissions()
+    av = perms["availability"]
+    assert set(av) == set(ALL_CAPABILITY_NAMES)
+    for v in av.values():
+        assert isinstance(v["available"], bool) and v["detail"]
+        assert v["granted"] is True
+        assert v["in_effect"] == (v["available"] and v["granted"])
+    # Admin and the firewall need elevation; under a standard-user test runner they are granted
+    # but not in effect — the honest state the screen now shows.
+    assert perms["in_effect_count"] <= perms["granted_count"]
+    assert perms["not_available_count"] == sum(
+        1 for v in av.values() if v["granted"] and not v["available"]
+    )
+
+
+def test_require_capability_enforces_the_grant():
+    reset_device_permissions()
+    save_device_permissions(["Process Monitoring"], all_access=False)
+    assert is_capability_granted("Process Monitoring") is True
+    require_capability("Process Monitoring")  # granted: does not raise
+    assert is_capability_granted("Browser Automation") is False
+    with pytest.raises(CapabilityDenied):
+        require_capability("Browser Automation")
+
+
+def test_the_dangerous_capabilities_were_removed():
+    """The app never used these; they are gone, not merely unchecked."""
+    gone = {
+        "Camera Access",
+        "Audio Access",
+        "Mouse Control",
+        "Keyboard Control",
+        "Screen Capture Access",
+        "Registry Write",
+        "Security Settings Management",
+        "Scheduled Task Management",
+        "Windows Service Access",
+        "Power Management",
+    }
+    assert gone.isdisjoint(ALL_CAPABILITY_NAMES)

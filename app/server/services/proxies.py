@@ -22,6 +22,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.proxy_kind import clean_host, is_nodemaven_host, kind_for
 from ..domain.sidecar import Proxy as ProxyValue
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
@@ -51,12 +52,7 @@ _OXYLABS_HOST_MARKER = "oxylabs"
 
 def clean_proxy_host(host: str | None) -> str:
     """Normalize whitespace and common host typos (e.g. nodemaben -> nodemaven)."""
-    h = str(host or "").strip()
-    if "nodemaben" in h.lower():
-        import re
-
-        h = re.sub(r"nodemaben", "nodemaven", h, flags=re.IGNORECASE)
-    return h
+    return clean_host(host)
 
 
 def is_kookeey(host: str | None) -> bool:
@@ -64,8 +60,7 @@ def is_kookeey(host: str | None) -> bool:
 
 
 def is_nodemaven(host: str | None) -> bool:
-    h = clean_proxy_host(host).lower()
-    return _NODEMAVEN_HOST_MARKER in h or "nodemaben" in h
+    return is_nodemaven_host(host)
 
 
 def is_oxylabs(host: str | None) -> bool:
@@ -73,33 +68,12 @@ def is_oxylabs(host: str | None) -> bool:
 
 
 def normalize_proxy_kind(kind: str | None, host: str | None, port: int | None) -> str:
-    """Normalize proxy protocol kind based on provider, known ports, or explicit kind.
+    """The protocol to speak to this exit — ``domain.proxy_kind.kind_for``, the one rule.
 
-    NodeMaven dedicates 8080 (and 8081..9080) to HTTP CONNECT and 1080 (and 1081..2080) to SOCKS5.
-    Registrator exports routinely tag port 8080 as proxy_type 2 (SOCKS5), which causes
-    handshake socket timeouts when PySocks sends SOCKS5 greetings to an HTTP server.
+    NodeMaven by its documented port ranges; every other exit as declared (a SOCKS5 exit on
+    port 8080 is SOCKS5); a guess from the port only when nothing was declared.
     """
-    h = clean_proxy_host(host).lower()
-    p = int(port or 0)
-    k = (kind or "").strip().lower()
-
-    if is_nodemaven(h):
-        if p in (8080, 8081, 8082, 9080):
-            return "http"
-        if p in (1080, 1081, 2080):
-            return "socks5"
-
-    if not k:
-        if p in (8080, 80, 3128, 8888):
-            return "http"
-        return "socks5"
-
-    # If port is 8080 and kind was left as default socks5, but not on kookeey,
-    # port 8080 is almost universally an HTTP CONNECT proxy
-    if k == "socks5" and p in (8080, 80, 3128, 8888) and not is_kookeey(h):
-        return "http"
-
-    return k
+    return kind_for(kind, host, port)
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +107,20 @@ def _root(exc: BaseException) -> str:
     return str(exc)
 
 
+def _root_exc(exc: BaseException | None) -> BaseException | None:
+    """The innermost exception PySocks wrapped — the object, where :func:`_root` is its words.
+
+    PySocks wraps in two ways: ``GeneralProxyError("Socket error", <the error>)`` from
+    ``connect``, and a bare ``GeneralProxyError()`` raised *while handling* the error from
+    inside the handshake, where the cause is only the exception's ``__context__``.
+    """
+    for arg in getattr(exc, "args", ()):
+        if isinstance(arg, BaseException):
+            return _root_exc(arg)
+    inner = getattr(exc, "__cause__", None) or getattr(exc, "__context__", None)
+    return _root_exc(inner) if inner is not None else exc
+
+
 def _is_auth_failure(exc: BaseException) -> bool:
     """Did the exit reject our credentials, however deeply PySocks buried that?"""
     import socks
@@ -153,8 +141,11 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     time, before a Proxy row exists. Every failure mode is mapped to a distinct code,
     because "the exit is gone" and "the password is wrong" need different fixes.
 
-    Includes smart protocol fallback: if a proxy configured as SOCKS5 fails due to socket
-    timeout or handshake error on an HTTP port, it automatically probes via HTTP CONNECT (and vice versa).
+    The declared protocol is dialled first, with the whole budget. If it fails without the
+    exit refusing us outright — not unreachable, not an auth failure, not NodeMaven (whose
+    port is its protocol) — the other protocol is tried once, and a success reports it as
+    ``detected_kind``. ``_apply`` writes that onto the row, and because a declared kind is
+    what every dial speaks (``domain.proxy_kind``), the corrected one is used from then on.
     """
     if proxy is None:
         return ProxyProbe(False, "no_proxy", "the sidecar carries no proxy")
@@ -192,9 +183,11 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
             with contextlib.suppress(OSError):
                 s.close()
 
-    # Step 1: Attempt dial with the primary protocol.
-    primary_timeout = min(timeout_s, 4.0) if timeout_s >= 4.0 else timeout_s
-    ok, ms, exc = _dial(initial_kind, primary_timeout)
+    # Step 1: the declared protocol, with the whole budget. It was cut to 4 s to leave room
+    # for the fallback, and a residential SOCKS5 exit drawing a fresh peer can take longer than
+    # that — NodeMaven's took 766 ms on one dial and timed out at 4 s on the one before. The
+    # import then reported a working exit as one that "refused the connection".
+    ok, ms, exc = _dial(initial_kind, timeout_s)
     if ok:
         return ProxyProbe(
             True,
@@ -218,14 +211,15 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     # Not when the exit itself could not be reached: that is a TCP connect to the proxy,
     # before either protocol says a word, and asking again in the other one only doubles
     # the wait on every dead exit.
+    # Nor on NodeMaven, whose port *is* its protocol (`domain.proxy_kind`): the other one on
+    # the same port cannot answer.
     alt_kind = 3 if initial_kind == 2 else (2 if initial_kind == 3 else None)
-    if isinstance(exc, socks.ProxyConnectionError):
+    if isinstance(exc, socks.ProxyConnectionError) or is_nodemaven(host):
         alt_kind = None
     alt_kind_str = "http" if alt_kind == 3 else ("socks5" if alt_kind == 2 else None)
 
     if alt_kind is not None and alt_kind_str is not None:
-        alt_timeout = max(2.5, timeout_s - primary_timeout)
-        alt_ok, alt_ms, _ = _dial(alt_kind, alt_timeout)
+        alt_ok, alt_ms, _ = _dial(alt_kind, max(2.5, timeout_s / 2))
         if alt_ok:
             log.info(
                 "proxies.protocol_fallback_succeeded",
@@ -246,6 +240,12 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     # Both or primary failed: categorize the original error.
     if isinstance(exc, socks.ProxyConnectionError):
         return ProxyProbe(False, "unreachable", f"could not reach the exit: {_root(exc)}")
+    # A wait that ran out is not a refusal. PySocks wraps it as `GeneralProxyError("Socket
+    # error", timeout)`, a `ProxyError`, and it was read as one: "the exit refused the
+    # connection: Socket error: timed out" — on the import page, for an exit that was merely
+    # slow, which an operator reads as the account being turned away.
+    if isinstance(_root_exc(exc), TimeoutError):
+        return ProxyProbe(False, "unreachable", f"the exit did not answer within {timeout_s:g} s")
     if isinstance(exc, socks.ProxyError):
         return ProxyProbe(False, "refused", f"the exit refused the connection: {_root(exc)}")
     if isinstance(exc, (TimeoutError, OSError)):

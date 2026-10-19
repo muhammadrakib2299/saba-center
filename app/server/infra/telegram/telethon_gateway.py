@@ -195,27 +195,27 @@ def _deep_link_command(url: str) -> str | None:
 
 
 def _proxy_tuple(proxy: ProxySpec | None):
+    """The exit as Telethon's proxy tuple, by the one rule the probe and the importer use
+    (``domain.proxy_kind``).
+
+    **An exit it cannot speak to is refused, never skipped.** This returned ``None`` for an
+    unknown kind — ``socks5h``, a typo, a registrator's own numbering — and Telethon takes
+    ``proxy=None`` as *no proxy*: a direct dial from the operator's own IP, the one thing every
+    exit in this stock exists to prevent (**R5**).
+    """
+    from ...domain.proxy_kind import clean_host, kind_for
+
     if proxy is None:
         return None
-    host = str(proxy.host or "").strip()
-    if "nodemaben" in host.lower():
-        import re
-
-        host = re.sub(r"nodemaben", "nodemaven", host, flags=re.IGNORECASE)
-
-    kind_str = (proxy.kind or "").strip().lower()
-    if "nodemaven" in host.lower():
-        if proxy.port in (8080, 8081, 8082, 9080):
-            kind_str = "http"
-        elif proxy.port in (1080, 1081, 2080):
-            kind_str = "socks5"
-    elif proxy.port in (8080, 80, 3128, 8888) and kind_str in ("socks5", ""):
-        kind_str = "http"
-
+    host = clean_host(proxy.host)
+    kind_str = kind_for(proxy.kind, host, proxy.port)
     kind = _PROXY_TYPE.get(kind_str)
     if kind is None:
         log.warning("telegram.proxy_kind_unknown", kind=proxy.kind)
-        return None
+        raise TelegramError(
+            f"the exit {host}:{proxy.port} declares a proxy type this app cannot speak "
+            f"({proxy.kind!r}); refusing to dial Telegram directly"
+        )
     return (kind, host, proxy.port, proxy.rdns, proxy.username, proxy.password)
 
 

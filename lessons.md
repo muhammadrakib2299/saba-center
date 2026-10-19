@@ -296,3 +296,15 @@ assumed, and what to do differently next time.
   met `script-src 'self'` and did nothing, and its HTML test could not see it.
 - **A model change is not a schema change** when production builds its schema from migrations.
 - **Edit scripts go to files** (§5): a heredoc turned `\b` into backspace bytes in a regex.
+
+## 19. A protocol is declared, not guessed
+
+- **When three files decide the same thing, they will disagree.** The sidecar parser, the probe
+  and the dial each had a protocol rule; two overrode the sidecar. One pure function, called by
+  all three, is the only shape that cannot drift.
+- **A guess must never outrank a declaration.** "Port 8080 is almost universally HTTP" turned
+  every declared SOCKS5 exit on 8080 into a refused one. Guess only when nothing was said.
+- **"No proxy" is not a safe default for "unknown proxy".** Telethon reads `proxy=None` as a
+  direct dial; returning `None` for `socks5h` dialled from the operator's own IP. Refuse instead.
+- **A timeout is not a refusal.** PySocks wraps it as a `ProxyError`; read the innermost
+  exception — through `args` *and* `__context__` — before choosing the word the operator sees.

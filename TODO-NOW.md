@@ -9,6 +9,26 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — SOCKS5 accounts shown as refused at import, though alive and sellable
+
+`[x]` **Asked.** "With NodeMaven connected on HTTP 8080, an import refuses the accounts whose
+proxy is SOCKS5 — and they are live and sellable."
+`[x]` **Found.** The connection's protocol choice changes no account's exit (only its password
+template is read). The refusals came from `0eb7e54`'s protocol rules, written three times:
+an exit the sidecar *declared* SOCKS5 on 80/3128/8080/8888 was stored and dialled as HTTP;
+NodeMaven was remapped on seven ports, not its ranges (HTTP 8080–9080, SOCKS5 1080–2080);
+`socks5h` was unknown, and the dial answered unknown with **no proxy** (a direct dial, R5); and
+the probe gave SOCKS5 4 s and called the timeout "the exit refused the connection".
+`[x]` **Fixed.** `domain/proxy_kind.py` — one rule for parser, probe and dial: NodeMaven by
+port range, everything else as declared, a port guess only when nothing is; `socks5h` is SOCKS5;
+an unknown type refuses the dial. Probe: the whole budget for the declared protocol, a timeout
+reads *unreachable — did not answer within N s*, no pointless fallback on NodeMaven.
+`[x]` **Measured** with the operator's NodeMaven (no account): Telethon handshakes over SOCKS5
+and HTTP both work — OPEN_QUESTIONS A1 settled.
+`[x]` **Tests** `test_proxy_kind_rule.py` (17) + the NodeMaven protocol tests (5).
+
+---
+
 ## 2026-10-19 — Sign out at the end of the batch (selling modal switch)
 
 `[x]` **Asked.** "Every time a selling workflow runs as a batch, sign out of the sold accounts at the

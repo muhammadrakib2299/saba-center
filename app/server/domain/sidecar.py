@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .phones import normalise_phone
+from .proxy_kind import clean_host, kind_for
 
 # PySocks numeric proxy types.
 _PROXY_KINDS = {1: "socks4", 2: "socks5", 3: "http"}
@@ -281,12 +282,7 @@ def _parse_proxy(value: Any) -> Proxy | None:
     if host is None or port is None:
         raise SidecarError("proxy is missing a host or a port")
 
-    host_str = str(host).strip()
-    # Normalize common typo: nodemaben -> nodemaven
-    if "nodemaben" in host_str.lower():
-        import re
-
-        host_str = re.sub(r"nodemaben", "nodemaven", host_str, flags=re.IGNORECASE)
+    host_str = clean_host(host)
 
     try:
         port_int = int(port)
@@ -294,22 +290,12 @@ def _parse_proxy(value: Any) -> Proxy | None:
         raise SidecarError(f"proxy port is not a number: {port!r}") from exc
 
     if isinstance(kind_raw, int):
-        kind = _PROXY_KINDS.get(kind_raw, f"unknown:{kind_raw}")
+        declared = _PROXY_KINDS.get(kind_raw, f"unknown:{kind_raw}")
     else:
-        kind = str(kind_raw or "").lower()
-
-    # Provider and port-based protocol normalization:
-    # NodeMaven dedicates port 8080 (and 8081..9080) to HTTP CONNECT, and port 1080 (and 1081..2080) to SOCKS5.
-    # Registrators frequently export sidecars with proxy_type: 2 (SOCKS5 default) on port 8080.
-    # Dialling SOCKS5 against NodeMaven's 8080 causes PySocks to wait until timeout and fail with "refused".
-    if "nodemaven" in host_str.lower():
-        if port_int in (8080, 8081, 8082, 9080):
-            kind = "http"
-        elif port_int in (1080, 1081, 2080):
-            kind = "socks5"
-
-    if not kind:
-        kind = "http" if port_int in (8080, 80, 3128, 8888) else "socks5"
+        declared = str(kind_raw or "").lower()
+    # One rule for the parser, the probe and the dial (`domain.proxy_kind`): NodeMaven by its
+    # port ranges, every other exit as declared, a guess from the port only when nothing is.
+    kind = kind_for(declared, host_str, port_int)
 
     return Proxy(
         kind=kind,

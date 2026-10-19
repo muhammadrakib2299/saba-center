@@ -86,8 +86,10 @@ export function ImportsPage() {
         <div className="flex min-h-0 flex-col gap-2.5 sm:gap-3 flex-1">
           {/* Incoming WiFi/API Deliveries waiting for acceptance */}
           <IncomingDeliveriesCard
-            onAccepted={(_taskId, sourcePath) => {
-              run.setPath(sourcePath);
+            onAccepted={(taskId, sourcePath) => {
+              // A run already on screen keeps the wizard; this one queues behind it and shows
+              // in the history like any other.
+              if (!run.taskLive) run.track(taskId, sourcePath);
             }}
           />
 

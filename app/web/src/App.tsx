@@ -49,6 +49,7 @@ import {
   MenuItem,
   MenuLabel,
   cx,
+  problemOf,
   useHotkey,
 } from "./components/ui";
 import { AccountPage } from "./features/account/AccountPage";
@@ -728,22 +729,26 @@ function SafeModeIndicator() {
  */
 function DesktopWindowControls() {
   const [confirmExit, setConfirmExit] = useState(false);
-  const [isStopping, setIsStopping] = useState(false);
+  // "stopped" only once the server has said it is stopping: the overlay used to claim the
+  // whole project had stopped the moment it was clicked, and stayed up — with no way off it —
+  // when the request failed and the server ran on.
+  const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped">("idle");
   const toast = useToast();
 
   // Stop Project Handler (Clean server shutdown + window termination)
   const handleConfirmClose = useCallback(() => {
     setConfirmExit(false);
-    setIsStopping(true);
-    toast.info("Stopping TG Sell Automations...", "Server and background workers are shutting down.");
-    // 1. Post stop to backend to terminate server & close window
-    api.systemStop().catch(() => {
-      api.systemWindowClose().catch(() => {});
-    });
-    // 2. Close window or redirect after brief delay
-    setTimeout(() => {
-      window.close();
-    }, 1200);
+    setStopState("stopping");
+    api
+      .systemStop()
+      .then(() => {
+        setStopState("stopped");
+        setTimeout(() => window.close(), 1200);
+      })
+      .catch((error) => {
+        setStopState("idle");
+        toast.error("Could not stop TG Sell Automations", problemOf(error)?.detail);
+      });
   }, [toast]);
 
   return (
@@ -782,13 +787,19 @@ function DesktopWindowControls() {
         />
       )}
 
-      {isStopping && (
+      {stopState !== "idle" && (
         <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-black/90 backdrop-blur-md text-ink animate-in fade-in duration-200">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-bad-soft text-bad mb-3 shadow-lg shadow-bad/10 animate-pulse">
             <Icon.Power size={26} {...ICON} />
           </div>
-          <h2 className="text-xl font-semibold tracking-tight text-ink">TG Sell Automations Stopped</h2>
-          <p className="mt-1.5 text-sm text-muted">Server process, background tasks, and Telegram sessions have been stopped.</p>
+          <h2 className="text-xl font-semibold tracking-tight text-ink">
+            {stopState === "stopped" ? "TG Sell Automations Stopped" : "Stopping TG Sell Automations…"}
+          </h2>
+          <p className="mt-1.5 text-sm text-muted">
+            {stopState === "stopped"
+              ? "Server process, background tasks, and Telegram sessions are shutting down."
+              : "Asking the server to stop."}
+          </p>
           <p className="mt-4 text-xs font-mono text-muted/70 bg-sunken px-3 py-1.5 rounded-md border border-line">
             Run <span className="text-brand">start.bat</span> anytime to start the project again.
           </p>

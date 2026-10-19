@@ -464,7 +464,7 @@ export function RunsPage() {
                 Are you sure you want to emergency stop this active selling run?
               </p>
               <p className="text-xs text-muted leading-relaxed">
-                The selling loop will abort immediately. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
+                The run stops as soon as the account in front of the buyer is settled — an emergency stop never lands mid-settlement. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
               </p>
             </div>
           }

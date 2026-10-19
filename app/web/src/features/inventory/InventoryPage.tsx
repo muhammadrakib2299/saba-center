@@ -3240,8 +3240,16 @@ export function InventoryPage() {
           }
           onClose={() => setSellingBatch(null)}
           onUpdatePhones={(pruned) => {
+            // Untick only what was pruned: the batch may be a subset of the selection (the
+            // sign-out menu sells `byHand`), and the rest of the ticks are not this modal's.
+            const kept = new Set(pruned);
+            const dropped = sellingBatch.filter((phone) => !kept.has(phone));
             setSellingBatch(pruned);
-            setSelected(new Set(pruned));
+            setSelected((current) => {
+              const next = new Set(current);
+              for (const phone of dropped) next.delete(phone);
+              return next;
+            });
           }}
           onStarted={() => {
             setSelected(new Set());

@@ -25,26 +25,30 @@ export function AppFooter() {
 
   // Query network WiFi LAN info
   const networkInfo = useQuery({
-    queryKey: ["networkInfo"],
+    queryKey: ["network-info"],
     queryFn: api.networkInfo,
     staleTime: 60_000,
   });
 
   // Query high-level account counts
   const stats = useQuery({
-    queryKey: ["accountStats"],
+    queryKey: ["account-stats"],
     queryFn: api.accountStats,
     refetchInterval: 30_000,
   });
 
+  // Nothing here is invented: a value the server has not given reads "—" or as the bad
+  // case, never as a healthy default. The fallbacks used to be a vault and worker that were
+  // always fine and "28 ALIVE / 1584 ACCOUNTS" from another machine's stock.
+  const online = health.isSuccess && !health.isError;
   const isSafeMode = health.data?.safe_mode ?? true;
-  const isWorkerRunning = health.data?.worker_running ?? true;
-  const isVaultUnlocked = health.data?.vault_unlocked ?? true;
+  const isWorkerRunning = online && (health.data?.worker_running ?? false);
+  const isVaultUnlocked = online && (health.data?.vault_unlocked ?? false);
   const pendingTasks = health.data?.pending_tasks ?? 0;
   const lanIp = networkInfo.data?.lan_ip || "127.0.0.1";
   const port = networkInfo.data?.port || 8765;
-  const totalAccounts = stats.data?.total ?? 1584;
-  const aliveAccounts = stats.data?.by_liveness?.alive ?? 28;
+  const totalAccounts = stats.data?.total ?? "—";
+  const aliveAccounts = stats.data?.by_liveness?.alive ?? "—";
 
   return (
     <footer
@@ -59,10 +63,16 @@ export function AppFooter() {
         {/* Left: Heartbeat pulse + Host state */}
         <div className="flex items-center gap-2 shrink-0">
           <span className="relative flex h-2 w-2 items-center justify-center">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            {online && (
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+            )}
+            <span
+              className={`relative inline-flex h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-bad"}`}
+            />
           </span>
-          <span className="font-semibold text-emerald-400">ONLINE :{port}</span>
+          <span className={`font-semibold ${online ? "text-emerald-400" : "text-bad"}`}>
+            {online ? "ONLINE" : "NOT ANSWERING"} :{port}
+          </span>
           <span className="text-muted/40">·</span>
           <span className="hidden sm:inline text-muted/70">LAN {lanIp}</span>
         </div>
@@ -132,7 +142,9 @@ export function AppFooter() {
               <div className="font-mono text-ink mt-0.5 font-semibold text-[11px] truncate">
                 http://{lanIp}:{port}
               </div>
-              <div className="text-[10px] text-emerald-400 mt-0.5">● Port 8765 Listening</div>
+              <div className={`text-[10px] mt-0.5 ${online ? "text-emerald-400" : "text-bad"}`}>
+                ● Port {port} {online ? "Listening" : "not answering"}
+              </div>
             </div>
 
             <div className="rounded bg-sunken/60 p-2 border border-line/40">

@@ -197,11 +197,26 @@ def _deep_link_command(url: str) -> str | None:
 def _proxy_tuple(proxy: ProxySpec | None):
     if proxy is None:
         return None
-    kind = _PROXY_TYPE.get(proxy.kind.lower())
+    host = str(proxy.host or "").strip()
+    if "nodemaben" in host.lower():
+        import re
+
+        host = re.sub(r"nodemaben", "nodemaven", host, flags=re.IGNORECASE)
+
+    kind_str = (proxy.kind or "").strip().lower()
+    if "nodemaven" in host.lower():
+        if proxy.port in (8080, 8081, 8082, 9080):
+            kind_str = "http"
+        elif proxy.port in (1080, 1081, 2080):
+            kind_str = "socks5"
+    elif proxy.port in (8080, 80, 3128, 8888) and kind_str in ("socks5", ""):
+        kind_str = "http"
+
+    kind = _PROXY_TYPE.get(kind_str)
     if kind is None:
         log.warning("telegram.proxy_kind_unknown", kind=proxy.kind)
         return None
-    return (kind, proxy.host, proxy.port, proxy.rdns, proxy.username, proxy.password)
+    return (kind, host, proxy.port, proxy.rdns, proxy.username, proxy.password)
 
 
 def _require_proxy_support(proxy: ProxySpec | None) -> None:

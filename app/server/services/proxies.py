@@ -43,6 +43,64 @@ PROBE_TIMEOUT_S = 6
 #: PySocks numeric proxy types, keyed by the sidecar's own spelling.
 _SOCKS_KIND = {"socks4": 1, "socks5": 2, "http": 3}
 
+#: Host markers for known proxy providers.
+_KOOKEEY_HOST_MARKER = "kookeey"
+_NODEMAVEN_HOST_MARKER = "nodemaven"
+_OXYLABS_HOST_MARKER = "oxylabs"
+
+
+def clean_proxy_host(host: str | None) -> str:
+    """Normalize whitespace and common host typos (e.g. nodemaben -> nodemaven)."""
+    h = str(host or "").strip()
+    if "nodemaben" in h.lower():
+        import re
+
+        h = re.sub(r"nodemaben", "nodemaven", h, flags=re.IGNORECASE)
+    return h
+
+
+def is_kookeey(host: str | None) -> bool:
+    return _KOOKEEY_HOST_MARKER in clean_proxy_host(host).lower()
+
+
+def is_nodemaven(host: str | None) -> bool:
+    h = clean_proxy_host(host).lower()
+    return _NODEMAVEN_HOST_MARKER in h or "nodemaben" in h
+
+
+def is_oxylabs(host: str | None) -> bool:
+    return _OXYLABS_HOST_MARKER in clean_proxy_host(host).lower()
+
+
+def normalize_proxy_kind(kind: str | None, host: str | None, port: int | None) -> str:
+    """Normalize proxy protocol kind based on provider, known ports, or explicit kind.
+
+    NodeMaven dedicates 8080 (and 8081..9080) to HTTP CONNECT and 1080 (and 1081..2080) to SOCKS5.
+    Registrator exports routinely tag port 8080 as proxy_type 2 (SOCKS5), which causes
+    handshake socket timeouts when PySocks sends SOCKS5 greetings to an HTTP server.
+    """
+    h = clean_proxy_host(host).lower()
+    p = int(port or 0)
+    k = (kind or "").strip().lower()
+
+    if is_nodemaven(h):
+        if p in (8080, 8081, 8082, 9080):
+            return "http"
+        if p in (1080, 1081, 2080):
+            return "socks5"
+
+    if not k:
+        if p in (8080, 80, 3128, 8888):
+            return "http"
+        return "socks5"
+
+    # If port is 8080 and kind was left as default socks5, but not on kookeey,
+    # port 8080 is almost universally an HTTP CONNECT proxy
+    if k == "socks5" and p in (8080, 80, 3128, 8888) and not is_kookeey(h):
+        return "http"
+
+    return k
+
 
 @dataclass(frozen=True, slots=True)
 class ProxyProbe:
@@ -60,6 +118,7 @@ class ProxyProbe:
     tcp_only (the vault was locked, so only reachability could be tested)"""
     detail: str
     ms: int = 0
+    detected_kind: str | None = None
 
     @property
     def summary(self) -> str:
@@ -93,12 +152,17 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     Pure network, no database: it takes the parsed sidecar value so it can run at *preview*
     time, before a Proxy row exists. Every failure mode is mapped to a distinct code,
     because "the exit is gone" and "the password is wrong" need different fixes.
+
+    Includes smart protocol fallback: if a proxy configured as SOCKS5 fails due to socket
+    timeout or handshake error on an HTTP port, it automatically probes via HTTP CONNECT (and vice versa).
     """
     if proxy is None:
         return ProxyProbe(False, "no_proxy", "the sidecar carries no proxy")
 
-    kind = _SOCKS_KIND.get(proxy.kind.lower())
-    if kind is None:
+    host = clean_proxy_host(proxy.host)
+    initial_kind_str = normalize_proxy_kind(proxy.kind, host, proxy.port)
+    initial_kind = _SOCKS_KIND.get(initial_kind_str.lower())
+    if initial_kind is None:
         return ProxyProbe(False, "unsupported", f"unknown proxy type {proxy.kind!r}")
 
     try:
@@ -106,41 +170,83 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     except ImportError:  # pragma: no cover - PySocks is a pinned dependency
         return ProxyProbe(False, "unsupported", "PySocks is not installed")
 
-    started = time.monotonic()
-    sock = socks.socksocket()
-    sock.settimeout(timeout_s)
-    sock.set_proxy(
-        kind,
-        proxy.host,
-        proxy.port,
-        rdns=proxy.rdns,
-        username=proxy.username,
-        password=proxy.password,
-    )
-    try:
-        sock.connect(PROBE_TARGET)
-    except socks.ProxyConnectionError as exc:
-        return ProxyProbe(False, "unreachable", f"could not reach the exit: {_root(exc)}")
-    except socks.ProxyError as exc:
-        # PySocks' own ``connect`` catches ``socket.error`` first, and ``ProxyError``
-        # subclasses ``OSError`` — so a real ``SOCKS5AuthError`` arrives here re-wrapped as
-        # ``GeneralProxyError("Socket error", <the auth error>)``. Unwrap before judging,
-        # or every rejected credential reads as a refused connection.
-        if _is_auth_failure(exc):
-            return ProxyProbe(
-                False, "auth_failed", f"the exit rejected the credentials: {_root(exc)}"
-            )
-        return ProxyProbe(False, "refused", f"the exit refused the connection: {_root(exc)}")
-    except socket.gaierror as exc:
+    def _dial(kind_code: int, timeout: float) -> tuple[bool, int, BaseException | None]:
+        t0 = time.monotonic()
+        s = socks.socksocket()
+        s.settimeout(timeout)
+        s.set_proxy(
+            kind_code,
+            host,
+            proxy.port,
+            rdns=proxy.rdns,
+            username=proxy.username,
+            password=proxy.password,
+        )
+        try:
+            s.connect(PROBE_TARGET)
+            elapsed = int((time.monotonic() - t0) * 1000)
+            return True, elapsed, None
+        except BaseException as exc:
+            return False, 0, exc
+        finally:
+            with contextlib.suppress(OSError):
+                s.close()
+
+    # Step 1: Attempt dial with the primary protocol.
+    primary_timeout = min(timeout_s, 4.0) if timeout_s >= 4.0 else timeout_s
+    ok, ms, exc = _dial(initial_kind, primary_timeout)
+    if ok:
+        return ProxyProbe(
+            True,
+            "reachable",
+            f"reached Telegram through the exit in {ms} ms",
+            ms,
+            detected_kind=initial_kind_str,
+        )
+
+    # If DNS resolution failed, the host cannot be reached regardless of protocol.
+    if isinstance(exc, socket.gaierror):
         return ProxyProbe(False, "dns_failed", f"could not resolve the exit: {exc}")
-    except (TimeoutError, OSError) as exc:
+
+    # If explicit authentication rejection occurred on valid handshake, don't fallback.
+    if exc is not None and _is_auth_failure(exc):
+        return ProxyProbe(False, "auth_failed", f"the exit rejected the credentials: {_root(exc)}")
+
+    # Step 2: Protocol Fallback.
+    # If SOCKS5 (2) timed out or had handshake mismatch on an HTTP port, try HTTP (3).
+    # If HTTP (3) failed on a SOCKS port, try SOCKS5 (2).
+    alt_kind = 3 if initial_kind == 2 else (2 if initial_kind == 3 else None)
+    alt_kind_str = "http" if alt_kind == 3 else ("socks5" if alt_kind == 2 else None)
+
+    if alt_kind is not None and alt_kind_str is not None:
+        alt_timeout = max(2.5, timeout_s - primary_timeout)
+        alt_ok, alt_ms, _ = _dial(alt_kind, alt_timeout)
+        if alt_ok:
+            log.info(
+                "proxies.protocol_fallback_succeeded",
+                host=host,
+                port=proxy.port,
+                configured_kind=initial_kind_str,
+                detected_kind=alt_kind_str,
+                ms=alt_ms,
+            )
+            return ProxyProbe(
+                True,
+                "reachable",
+                f"reached Telegram through the exit in {alt_ms} ms ({alt_kind_str})",
+                alt_ms,
+                detected_kind=alt_kind_str,
+            )
+
+    # Both or primary failed: categorize the original error.
+    if isinstance(exc, socks.ProxyConnectionError):
+        return ProxyProbe(False, "unreachable", f"could not reach the exit: {_root(exc)}")
+    if isinstance(exc, socks.ProxyError):
+        return ProxyProbe(False, "refused", f"the exit refused the connection: {_root(exc)}")
+    if isinstance(exc, (TimeoutError, OSError)):
         return ProxyProbe(False, "unreachable", f"{type(exc).__name__}: {exc}")
-    else:
-        ms = int((time.monotonic() - started) * 1000)
-        return ProxyProbe(True, "reachable", f"reached Telegram through the exit in {ms} ms", ms)
-    finally:
-        with contextlib.suppress(OSError):
-            sock.close()
+
+    return ProxyProbe(False, "unreachable", f"connection failed: {exc}")
 
 
 def probe_many(
@@ -287,6 +393,15 @@ def _apply(session: Session, proxy: Proxy, result: ProxyProbe) -> ProxyHealth:
         proxy.success_count += 1
         proxy.fail_count = 0
         proxy.health = "ok"
+        if result.detected_kind and result.detected_kind != proxy.kind:
+            log.info(
+                "proxy.kind_corrected",
+                host=proxy.host,
+                port=proxy.port,
+                old_kind=proxy.kind,
+                new_kind=result.detected_kind,
+            )
+            proxy.kind = result.detected_kind
     else:
         proxy.fail_count += 1
         # A rejected credential is not a flaky connection: one clear answer from the exit is
@@ -322,12 +437,14 @@ def _as_value(proxy: Proxy) -> ProxyValue:
     correct all along. Both resolvers are idempotent, so an already-resolved value and a
     non-kookeey exit pass through untouched.
     """
+    host = clean_proxy_host(proxy.host)
+    kind = normalize_proxy_kind(proxy.kind, host, proxy.port)
     return ProxyValue(
-        kind=proxy.kind,
-        host=proxy.host,
+        kind=kind,
+        host=host,
         port=proxy.port,
         rdns=bool(proxy.rdns),
-        username=resolve_username(proxy.username, host=proxy.host),
+        username=resolve_username(proxy.username, host=host),
         password=resolve_password(decrypt_password(proxy)),
     )
 
@@ -555,22 +672,7 @@ def resolve_password(raw: str | None) -> str | None:
     return raw
 
 
-#: Host markers for known proxy providers.
-_KOOKEEY_HOST_MARKER = "kookeey"
-_NODEMAVEN_HOST_MARKER = "nodemaven"
-_OXYLABS_HOST_MARKER = "oxylabs"
-
-
-def is_kookeey(host: str | None) -> bool:
-    return _KOOKEEY_HOST_MARKER in (host or "").lower()
-
-
-def is_nodemaven(host: str | None) -> bool:
-    return _NODEMAVEN_HOST_MARKER in (host or "").lower()
-
-
-def is_oxylabs(host: str | None) -> bool:
-    return _OXYLABS_HOST_MARKER in (host or "").lower()
+# Host markers and helpers defined above (is_kookeey, is_nodemaven, is_oxylabs)
 
 
 #: What the app calls an exit it does not recognise.
@@ -629,12 +731,14 @@ def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
     """The sidecar's proxy with both credential halves resolved to what the exit expects."""
     if proxy is None:
         return None
+    host = clean_proxy_host(proxy.host)
+    kind = normalize_proxy_kind(proxy.kind, host, proxy.port)
     return ProxyValue(
-        kind=proxy.kind,
-        host=proxy.host,
+        kind=kind,
+        host=host,
         port=proxy.port,
         rdns=proxy.rdns,
-        username=resolve_username(proxy.username, host=proxy.host),
+        username=resolve_username(proxy.username, host=host),
         password=resolve_password(proxy.password),
     )
 
@@ -800,12 +904,18 @@ def parse_line(line: str, *, kind: str = "socks5") -> ProxyValue:
     """
     from ..domain.errors import ValidationError
 
+    s = str(line or "").strip()
+    if "://" in s:
+        scheme, s = s.split("://", 1)
+        if scheme.lower() in LINE_KINDS:
+            kind = scheme.lower()
+
     if kind not in LINE_KINDS:
         raise ValidationError(
             f"{kind!r} is not a transport this app can dial ({', '.join(LINE_KINDS)})."
         )
 
-    parts = [part.strip() for part in str(line or "").strip().split(":")]
+    parts = [part.strip() for part in s.split(":")]
     if len(parts) not in (2, 4) or not all(parts[:2]):
         raise ValidationError(
             f"An exit is host:port, or host:port:username:password. {line.strip()!r} is neither."
@@ -834,14 +944,11 @@ def typed_exit(
     """
     from ..domain.errors import ValidationError
 
-    if kind not in LINE_KINDS:
+    raw_host = str(host or "").strip()
+    cleaned_host = clean_proxy_host(raw_host)
+    if not cleaned_host or any(ch.isspace() or ch in ":/@" for ch in cleaned_host):
         raise ValidationError(
-            f"{kind!r} is not a transport this app can dial ({', '.join(LINE_KINDS)})."
-        )
-    host = str(host or "").strip()
-    if not host or any(ch.isspace() or ch in ":/@" for ch in host):
-        raise ValidationError(
-            f"{host!r} is not a host. Give the name or the address alone — no scheme, no port, "
+            f"{raw_host!r} is not a host. Give the name or the address alone — no scheme, no port, "
             "no credentials."
         )
     raw_port = str(port).strip()
@@ -852,11 +959,19 @@ def typed_exit(
     if not 1 <= number <= 65535:
         raise ValidationError(f"{number} is not a port number.")
 
+    normalized_kind = normalize_proxy_kind(kind, cleaned_host, number)
+    if normalized_kind not in LINE_KINDS:
+        raise ValidationError(
+            f"{normalized_kind!r} is not a transport this app can dial ({', '.join(LINE_KINDS)})."
+        )
+
     username = str(username or "").strip() or None
     password = str(password or "").strip() or None
     if (username is None) != (password is None):
         raise ValidationError("Give a username *and* a password, or neither.")
-    return ProxyValue(kind=kind, host=host, port=number, username=username, password=password)
+    return ProxyValue(
+        kind=normalized_kind, host=cleaned_host, port=number, username=username, password=password
+    )
 
 
 def assign_to_account(

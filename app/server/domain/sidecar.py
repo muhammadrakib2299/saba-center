@@ -249,25 +249,70 @@ def _parse_proxy(value: Any) -> Proxy | None:
         rdns = bool(value.get("rdns", True))
         username = value.get("username") or value.get("user")
         password = value.get("password") or value.get("pass")
+    elif isinstance(value, str):
+        # Support string format: scheme://user:pass@host:port or host:port:user:pass or host:port
+        s = value.strip()
+        kind_raw = None
+        if "://" in s:
+            scheme, s = s.split("://", 1)
+            kind_raw = scheme.lower()
+        if "@" in s:
+            creds, addr = s.split("@", 1)
+            u_p = creds.split(":", 1)
+            username = u_p[0]
+            password = u_p[1] if len(u_p) > 1 else None
+            h_p = addr.split(":", 1)
+            host = h_p[0]
+            port = h_p[1] if len(h_p) > 1 else None
+            rdns = True
+        else:
+            parts = [p.strip() for p in s.split(":")]
+            if len(parts) >= 2:
+                host, port = parts[0], parts[1]
+                username = parts[2] if len(parts) > 2 else None
+                password = parts[3] if len(parts) > 3 else None
+                rdns = True
+            else:
+                raise SidecarError(f"unparseable proxy string {value!r}")
     else:
         raise SidecarError(f"proxy has unsupported type {type(value).__name__}")
 
     if host is None or port is None:
         raise SidecarError("proxy is missing a host or a port")
 
-    if isinstance(kind_raw, int):
-        kind = _PROXY_KINDS.get(kind_raw, f"unknown:{kind_raw}")
-    else:
-        kind = str(kind_raw or "socks5").lower()
+    host_str = str(host).strip()
+    # Normalize common typo: nodemaben -> nodemaven
+    if "nodemaben" in host_str.lower():
+        import re
+
+        host_str = re.sub(r"nodemaben", "nodemaven", host_str, flags=re.IGNORECASE)
 
     try:
         port_int = int(port)
     except (TypeError, ValueError) as exc:  # pragma: no cover - defensive
         raise SidecarError(f"proxy port is not a number: {port!r}") from exc
 
+    if isinstance(kind_raw, int):
+        kind = _PROXY_KINDS.get(kind_raw, f"unknown:{kind_raw}")
+    else:
+        kind = str(kind_raw or "").lower()
+
+    # Provider and port-based protocol normalization:
+    # NodeMaven dedicates port 8080 (and 8081..9080) to HTTP CONNECT, and port 1080 (and 1081..2080) to SOCKS5.
+    # Registrators frequently export sidecars with proxy_type: 2 (SOCKS5 default) on port 8080.
+    # Dialling SOCKS5 against NodeMaven's 8080 causes PySocks to wait until timeout and fail with "refused".
+    if "nodemaven" in host_str.lower():
+        if port_int in (8080, 8081, 8082, 9080):
+            kind = "http"
+        elif port_int in (1080, 1081, 2080):
+            kind = "socks5"
+
+    if not kind:
+        kind = "http" if port_int in (8080, 80, 3128, 8888) else "socks5"
+
     return Proxy(
         kind=kind,
-        host=str(host),
+        host=host_str,
         port=port_int,
         rdns=rdns,
         username=str(username) if username else None,

@@ -23646,3 +23646,37 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 ### 3. Verification & Test Gates
 * `pytest tests/test_device_permissions.py tests/test_softwares.py`: 5 passed.
 * `ruff check app/server tests`: passed with 0 errors.
+
+
+## Session 2026-10-19: NodeMaven Dual-Protocol (8080 HTTP & 1080 SOCKS5) Auto-Detection, Smart Fallback & Typo Normalization
+
+### 1. Context & Motivation
+* The operator reported that when importing accounts with NodeMaven proxies (`gate.nodemaven.com:8080` / `gate.nodemaben.com:8080`), the import pre-scan reported:
+  `gate.nodemaben.com:8080 refused the connection` with `GeneralProxyError: Socket error: timed out`.
+* Empirical testing established that NodeMaven assigns **port 1080 to SOCKS5** and **port 8080 to HTTP CONNECT**.
+* When Telegram registrators export account sidecars, they often default to `proxy_type: 2` (`socks5`), causing PySocks to send SOCKS5 binary greeting packets to an HTTP endpoint. The HTTP endpoint does not reply to SOCKS5 greetings, triggering socket timeout.
+
+### 2. Changes Made
+* **Sidecar Proxy Parser (`app/server/domain/sidecar.py`)**:
+  - In `_parse_proxy()`: added protocol detection for NodeMaven (ports 8080, 8081, 8082, 9080 $\rightarrow$ `http`; ports 1080, 1081, 2080 $\rightarrow$ `socks5`).
+  - Added hostname typo normalization (`nodemaben` $\rightarrow$ `nodemaven`).
+  - Added support for string-formatted proxies (`host:port:user:pass`, `scheme://user:pass@host:port`).
+* **Proxy Resolution, Typing & Self-Healing (`app/server/services/proxies.py`)**:
+  - Added `clean_proxy_host()` and `normalize_proxy_kind()`.
+  - Updated `resolved_value()`, `typed_exit()`, and `parse_line()` to ensure NodeMaven port 8080 is parsed as HTTP CONNECT.
+  - Implemented smart protocol fallback in `probe()`: if a proxy fails with socket timeout or handshake error under its configured protocol, it automatically attempts the alternate protocol (`HTTP` $\leftrightarrow$ `SOCKS5`).
+  - Added database self-healing in `_apply()`: when fallback detects a protocol correction, `proxy.kind = result.detected_kind` is automatically written to the database row.
+* **Telethon Dialer Protocol Binding (`app/server/infra/telegram/telethon_gateway.py`)**:
+  - Updated `_proxy_tuple()` so NodeMaven port 8080 maps to Telethon proxy type `3` (`ProxyType.HTTP`) and port 1080 to `2` (`ProxyType.SOCKS5`).
+* **Verification Service (`app/server/services/verification.py`)**:
+  - In `build_credential()`, cleaned host and normalized kind when constructing `ProxySpec`.
+
+### 3. Verification & Test Gates
+* **Empirical Live Probes**:
+  - Tested `gate.nodemaven.com:8080` via HTTP: connected to `api.telegram.org:443` in 750 ms.
+  - Tested `gate.nodemaven.com:1080` via SOCKS5: connected to `api.telegram.org:443` in 750 ms.
+  - Verified Telethon async MTProto dialer connects via HTTP CONNECT on port 8080 directly to Telegram DC2.
+* **Unit Test Suite (`tests/test_nodemaven_proxy_protocols.py`)**:
+  - 5/5 tests passed covering sidecar normalization, typo correction, resolved values, and Telethon tuple generation.
+* **Linting & Code Formatting**:
+  - `ruff check app/ tests/` and `ruff format --check app/ tests/` clean (0 errors).

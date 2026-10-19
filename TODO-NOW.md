@@ -9,6 +9,28 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — NodeMaven Dual-Protocol (8080 HTTP & 1080 SOCKS5) Auto-Detection, Smart Fallback & Typo Normalization
+
+`[x]` **NodeMaven Port 8080 Connection Refusal & Socket Timeout Resolution (`sidecar.py`, `proxies.py`, `telethon_gateway.py`, `verification.py`)**:
+   - **Root Cause Identified**:
+     - NodeMaven dedicates port `1080` (and `1081..2080`) to SOCKS5, and port `8080` (and `8081..9080`) to HTTP CONNECT.
+     - Registrator tools routinely export account sidecars where `proxy` has `[2, "gate.nodemaven.com", 8080, ...]` or default to `proxy_type: 2` (SOCKS5).
+     - When PySocks probed or dialled port `8080` using SOCKS5 protocol, NodeMaven's HTTP gateway dropped the binary SOCKS5 greeting, causing `GeneralProxyError: Socket error: timed out`. The import pre-scan caught this and flagged: `exit gate.nodemaven.com:8080: the exit refused the connection: Socket error: timed out`.
+   - **Protocol Auto-Detection & Typo Normalization**:
+     - `sidecar.py`: Updated `_parse_proxy()` to detect NodeMaven ports (8080 $\rightarrow$ `http`, 1080 $\rightarrow$ `socks5`), normalize hostname typos (`nodemaben` $\rightarrow$ `nodemaven`), and support string proxy formats (`host:port:user:pass`).
+     - `proxies.py`: Added `clean_proxy_host()` and `normalize_proxy_kind()`. Updated `resolved_value()`, `typed_exit()`, and `parse_line()` to ensure NodeMaven 8080 is treated as HTTP CONNECT.
+     - `telethon_gateway.py`: Updated `_proxy_tuple()` so NodeMaven port 8080 maps to Telethon numeric type `3` (`ProxyType.HTTP`) and port 1080 maps to `2` (`ProxyType.SOCKS5`), enabling instant MTProto dials.
+     - `verification.py`: Cleaned host and normalized protocol in `build_credential()`.
+   - **Smart Protocol Fallback Probing & Kind Self-Healing (`proxies.py`)**:
+     - In `probe()`, if a proxy configured as SOCKS5 fails due to socket timeout or protocol handshake mismatch on an HTTP port (or vice versa), the probe automatically attempts an alternate protocol dial (`HTTP` $\leftrightarrow$ `SOCKS5`).
+     - If the fallback succeeds, it marks `reachable` and reports the verified protocol.
+     - In `_apply()`, when a probe auto-detects that a stored proxy was saved under the wrong protocol (e.g. SOCKS5 on port 8080), it automatically self-heals `proxy.kind = result.detected_kind` on the database row.
+   - **Test Verification**:
+     - Created `tests/test_nodemaven_proxy_protocols.py` (5 unit tests covering sidecar parsing, typo normalization, resolved values, and Telethon tuple generation).
+     - Verified live connections on user credentials for both `gate.nodemaven.com:8080` (HTTP) and `gate.nodemaven.com:1080` (SOCKS5) reaching `api.telegram.org:443` in under 800ms with 0 failures.
+
+---
+
 ## 2026-10-19 — Device Permissions Hardening, Database Indexing, Tunnel Architecture (Ngrok/Cloudflare) & TG Lab Workstation Strategy
 
 `[x]` **Device Permissions Hardening & Host Capability Verification (`device_permissions.py`, `test_device_permissions.py`)**:

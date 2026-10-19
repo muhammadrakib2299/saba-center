@@ -110,24 +110,37 @@ echo   [●] Preparing system dependencies... Please wait, starting project very
 goto :eof
 
 :install_modules
-where npm >nul 2>nul
+set "NPM_EXEC=npm.cmd"
+where npm.cmd >nul 2>nul
+if errorlevel 1 set "NPM_EXEC=npm"
+where %NPM_EXEC% >nul 2>nul
 if errorlevel 1 (
   echo   [!] The interface packages need installing, but npm was not found. https://nodejs.org
   goto :eof
 )
 echo   [●] Preparing web components... Please wait, starting project very soon...
 pushd app\web
-call npm install --silent >nul 2>&1
+call %NPM_EXEC% install --silent >nul 2>&1
 popd
 goto :eof
 
 :build_ui
+set "NPM_EXEC=npm.cmd"
+where npm.cmd >nul 2>nul
+if errorlevel 1 set "NPM_EXEC=npm"
+where %NPM_EXEC% >nul 2>nul
+if errorlevel 1 (
+  echo   [!] The interface has changed, but npm was not found to rebuild it.
+  echo       Serving the existing build. Install Node from https://nodejs.org to update.
+  echo.
+  goto :eof
+)
 echo   [●] Preparing and optimizing web interface... Please wait, starting project very soon...
 pushd app\web
 if not exist "node_modules" (
-  call npm install --silent >nul 2>&1
+  call %NPM_EXEC% install --silent >nul 2>&1
 )
-call npm run build >"%TEMP%\tgsell-web-build.log" 2>&1
+call %NPM_EXEC% run build >"%TEMP%\tgsell-web-build.log" 2>&1
 set "BUILD_STATUS=%errorlevel%"
 popd
 if %BUILD_STATUS% neq 0 (

@@ -23941,3 +23941,36 @@ suite, `ruff`, `tsc`, build and web tests clean.
 
 **Left open.** Not tried against a live buyer. The first live batch with the switch on should be
 small, and watched for TG GET's 60-second *"you haven't logged out"*.
+
+---
+
+## Session 2026-10-19: SOCKS5 exits refused at import
+
+**Reported.** With NodeMaven connected on HTTP 8080, importing accounts whose proxy is SOCKS5
+"refuses" them, while they are live and sellable.
+
+**Traced.** The connected gateway's protocol and port are read by nothing that dials — only the
+proxy password template reaches an account's exit — so the HTTP choice was not the cause. The
+cause was the protocol rule `0eb7e54` added, in three copies (`sidecar._parse_proxy`,
+`proxies.normalize_proxy_kind`, `telethon_gateway._proxy_tuple`), each overriding the sidecar:
+
+| Sidecar says | Stored | Dialled | Seen |
+|---|---|---|---|
+| SOCKS5, any provider, port 80/3128/8080/8888 | http | http | "refused" — a SOCKS5 server closes on `CONNECT` |
+| NodeMaven, SOCKS5 typed, HTTP port 8500 | socks5 | socks5 | fails (only 7 ports were mapped) |
+| `socks5h://…` | socks5h | **no proxy — direct from the operator's IP** | probe "unsupported" |
+
+and the probe, cut to 4 s for SOCKS5, reported a slow exit as *"the exit refused the connection:
+Socket error: timed out"* — seen live on NodeMaven :1080 (timed out once, 766 ms the next time).
+
+**Fixed.** `app/server/domain/proxy_kind.py` is the one rule, read by all three: NodeMaven by
+its documented port ranges; every other exit as declared; a port guess only when nothing is;
+`socks5h`/`socks` are SOCKS5; an unknown type raises in `_proxy_tuple` (verification files it
+unreachable with the reason) instead of dialling direct. The probe gives the declared protocol
+its whole budget, reads a wrapped timeout as *unreachable — did not answer within N s* (PySocks
+hides it in `args` or in `__context__`), and does not try the other protocol on NodeMaven.
+
+**Measured** (no account, an empty session): Telethon reaches Telegram through NodeMaven over
+SOCKS5 (≈4.9–5.7 s) and HTTP (≈4.7 s). OPEN_QUESTIONS A1 is settled.
+
+**Verified.** `test_proxy_kind_rule.py` (17) and the NodeMaven protocol tests (5); the full suite.

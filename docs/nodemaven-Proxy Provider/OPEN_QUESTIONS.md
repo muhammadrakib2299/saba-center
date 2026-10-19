@@ -7,7 +7,7 @@ writing the adapter. Group A blocks trusting it in a paid run.
 
 | # | Question | Why it matters | How to settle |
 |---|---|---|---|
-| A1 | **Does Telethon reach Telegram through NodeMaven?** Once over HTTP `CONNECT` (:8080) and once over SOCKS5 (:1080) | the whole point; no MTProto dial has been made | one `TelegramClient.connect()` per transport with a fresh `sid`, e.g. via `_proxy_carries_mtproto` |
+| A1 | ~~**Does Telethon reach Telegram through NodeMaven?**~~ **Settled 2026-10-19: yes, both.** An empty `MemorySession` (no account) through the app's own `_proxy_tuple`, one `sid`, `-country-us`: SOCKS5 :1080 handshake in 5,688 ms and 4,891 ms, HTTP :8080 in 4,733 ms. The bare TCP probe: SOCKS5 686–1,781 ms over 10 fresh sessions, HTTP 360–985 ms; one SOCKS5 probe in four timed out at the 4 s the probe then allowed | the whole point | — |
 | A2 | What does an **invalid country** do once traffic flows (`country-xx`, `country-uk`, `country-US`)? Refuse, fall back to random, or error? | the gateway accepts them at auth, so a typo would not fail loudly | dial each; read the exit country with ipwho.is; compare with `POST /proxy-checks/location` |
 | A3 | Do duplicate region spellings (`andalucia` / `andalusia`, `sachsen` / `saxony`) share one pool? | a region filter could silently halve the pool | `proxy-checks/location` with each; compare exit ISP/city spread over ~10 `sid`s |
 | A4 | **How many bytes does one Telegram registration cost?** | budgeting; the guess is "well under 1 MB" | a dedicated sub-user → one run → `GET /statistics/data/?proxy_username=<sub-user>&period=today` ÷ accounts |

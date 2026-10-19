@@ -28,7 +28,7 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 `[x]` **Tunnel Architecture & Scripts Cleanup (`start.bat`, `run.cmd`, `desktop.bat`)**:
    - Removed `scripts/allow_firewall_port.bat` and purged all internal Windows Firewall netsh/UAC calls from `start.bat` and `run.cmd` in favor of secure modern tunneling via Ngrok and Cloudflare Tunnels (`cloudflared`).
-   - Enhanced `desktop.bat` with expanded portable Chromium discovery.
+   - Enhanced `desktop.bat`, `start.bat`, and `run.cmd` with portable Chromium discovery across standard and worker package locations.
 
 `[x]` **Deep Exploration of `D:\Sharif\New Best One 65 accounts` & TG Lab Architecture**:
    - Analyzed SABA MoBeLa worker package (`sabamobela.exe`, `unis.exe`), bundled Playwright Chromium runtime, and isolated browser profile.

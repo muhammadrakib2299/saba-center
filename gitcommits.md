@@ -590,10 +590,13 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `3306181` | 2026-10-19T18:22:50+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the TG Lab exit-bridge feature | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
 | `8af897a` | 2026-10-19T18:25:36+06:00 | Md. Rakib | other | Merge pull request #39 from muhammadrakib2299/dev | feat(tglab): open a real Telegram for an account, routed through its own exit | `SESSION.md`, `TODO-NOW.md`, `app/server/api/routes/tglab.py`, `app/server/main.py`, `app/server/services/exit_bridge.py`, `app/server/services/softwares.py`, `app/server/services/tglab_prepare.py`, `app/web/src/api/client.ts` (+8 more) | +1147 / -43 | named ref |
 | `21ddaf2` | 2026-10-19T18:33:25+06:00 | muhammadrakib2299 | docs | docs: refresh current-state snapshot, README, TECHNOLOGY and the bug ledger | Pre-launch close-out so every current-state doc matches the code after PRs #36–#39. | `README.md`, `SESSION.md`, `bugs.md`, `docs/TECHNOLOGY.md` | +72 / -27 | named ref |
+| `53ff32f` | 2026-10-19T18:33:30+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the pre-launch docs refresh | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
+| `9eebe34` | 2026-10-19T18:36:09+06:00 | Md. Rakib | other | Merge pull request #40 from muhammadrakib2299/dev | docs: pre-launch close-out — refresh current-state docs, README, TECHNOLOGY, bug ledger | `README.md`, `SESSION.md`, `bugs.md`, `docs/TECHNOLOGY.md`, `gitcommits.md` | +76 / -28 | named ref |
+| `2d95185` | 2026-10-19T18:48:46+06:00 | muhammadrakib2299 | chore | chore(deps): remove opentele/PyQt5 — unused, not exit-routable, ~149 MB | Nothing imports opentele, PyQt5 or tgcrypto. TG Lab's real client is routed through each account's exit by the loopback SOCKS5 bridge, which runs on python-socks (already a dependency); opentele was pinned for a possible session→tdata expor… | `SESSION.md`, `TODO-NOW.md`, `bugs.md`, `docs/TECHNOLOGY.md`, `docs/WORKFLOWS.md`, `lessons.md`, `requirements.txt` | +21 / -19 | named ref |
 
 ---
 
-**Inventory check:** 540 rows, 540 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 543 rows, 543 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 
 

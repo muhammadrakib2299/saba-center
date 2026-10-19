@@ -50,6 +50,20 @@ writing the adapter. Group A blocks trusting it in a paid run.
 
 ## Already settled here (not open)
 
+Added **2026-10-19** ([`DASHBOARD_REVIEW_2026-10-19.md`](DASHBOARD_REVIEW_2026-10-19.md)):
+
+- The account is now on an **active Start subscription** with **3.14 GB** left — **funded and
+  dialable**. The 2026-09-18 deficit that blocked a paid run is gone; the batch probe reached
+  31 of 33 exits the same day.
+- The gateway block (`gate.nodemaven.com`, http 8080 / socks5 1080 / https 9443, `filter medium`,
+  `session_lifetime 604800`, min 60 / max 864000) is **re-verified** against
+  `GET /api/v1/user/settings/proxy`, and still matches the project's constants.
+- Location `value` tokens and their `availability` are now readable **with names** from the
+  dashboard's `GET /api/v1/locations/dropdown/{country,region,city,isp}` (cookie-auth). This is the
+  canonical-token source A3 asked for; whether duplicate region spellings share a pool is still open.
+- **D6 stands:** settings still report `max_session_lifetime 864000` (10 days) against the
+  `proxy-capabilities` schema's `86400`.
+
 For the record, so nobody re-asks:
 
 - The working API base is `https://api.nodemaven.com/api/v2/base/`, not the Swagger text's [V].

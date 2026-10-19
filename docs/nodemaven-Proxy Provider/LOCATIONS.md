@@ -4,6 +4,13 @@ What NodeMaven can target, in what spelling, and which spellings break this proj
 Counts were read live on **2026-09-18** [V]. The per-country table is
 [`countries-2026-09-18.csv`](countries-2026-09-18.csv).
 
+> **Refreshed 2026-10-19** ([`DASHBOARD_REVIEW_2026-10-19.md`](DASHBOARD_REVIEW_2026-10-19.md#5-targeting-hierarchy-with-availability)):
+> residential is now **197 countries, 142 high / 55 medium** (the pool moves; 2026-09-18 was
+> 194, 134/60). The dashboard's `GET /api/v1/locations/dropdown/{country,region,city,isp}`
+> endpoints return `{name, value, availability}` per level — the easiest source for canonical
+> `value` tokens *with names and availability* (US → 51 regions, California → 195 cities / 28 ISPs).
+> They are cookie-authenticated dashboard endpoints, not the public `x-api-key` API.
+
 ## Coverage
 
 | | Residential | Mobile |
@@ -124,6 +131,13 @@ the username in URL form, and check that every parser in the path agrees
 
 A separate product with its own stock. It is sold per IP, not per GB. See
 [`PRICING_AND_BILLING.md`](PRICING_AND_BILLING.md#isp-static-proxies).
+
+**2026-10-19** [V]: the `/isp-proxies` → Buy new location list offers **8 countries** — United
+States `us`, Hong Kong `hk`, Germany `de`, France `fr`, United Kingdom `gb`, Romania `ro`,
+**Australia `au`** (new), Italy `it`. Brazil `br` and Turkey `tr` are no longer offered. (Per-IP
+stock counts are not shown in the Buy-new UI.)
+
+**2026-09-18** [V], per `/proxy-capabilities/?product=isp` (`locations[].quantity`), 9 countries:
 
 | Country | In stock (2026-09-18) |
 |---|---|

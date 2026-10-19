@@ -199,8 +199,11 @@ priority order `account_inactive` → `subscription_expired` → `subscription_i
 }
 ```
 
-That is the live answer for this account, which has no subscription and is overdrawn.
-`subscription.status` is `"unknown"` on a pay-as-you-go account. `restrictions` is
+That was the live answer on 2026-09-18, when this account had no subscription and was overdrawn;
+since the **Start** subscription (2026-10-19) `traffic_allowed` is `true` and 3.14 GB remains
+(see [`DASHBOARD_REVIEW_2026-10-19.md`](DASHBOARD_REVIEW_2026-10-19.md#1-account-and-subscription)).
+The shape of the fields is unchanged — this is kept as an example of the `traffic_allowed: false`
+case. `subscription.status` is `"unknown"` on a pay-as-you-go account. `restrictions` is
 `[{code, detail}]`. The possible codes are not enumerated [X].
 
 **This is the single most useful call for this project.** It is the Connect button (a 200 proves

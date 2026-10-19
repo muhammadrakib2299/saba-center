@@ -16,24 +16,27 @@ the proxy username, which NodeMaven appears to derive from the login e-mail.
 | Profile | `https://dashboard.nodemaven.com/profile` | *Account*, **API Key** (token, *Regenerate*, *API Documentation*), password change |
 | Swagger | `https://dashboard.nodemaven.com/documentation/v2/swagger/` | Interactive API reference |
 | OpenAPI JSON | `https://dashboard.nodemaven.com/documentation/v2/` | Machine-readable schema. **Public**, no login needed [V] |
-| Help centre | `https://docs.nodemaven.com/en/` | Articles (Intercom) |
+| Help centre | `https://docs.nodemaven.com/` | Docs hub on **Mintlify** (migrated from the Intercom `/en/` site). Quick-starts, Proxy API, LLM API, Scraping Browser, locations, session types |
 | Status | `https://status.nodemaven.com/` (JSON: `/api/v1/summary`) | Incidents and maintenance. Public [V] |
 
-## Plan and traffic [V]
+## Plan and traffic
+
+**2026-10-19** [V] ([`DASHBOARD_REVIEW_2026-10-19.md`](DASHBOARD_REVIEW_2026-10-19.md#1-account-and-subscription)):
 
 | | |
 |---|---|
-| Subscription | **None** ("Subscription Plan: -", Billing → "No subscriptions yet") |
-| Model | Pay-as-you-go. Traffic never expires on this model [K] |
-| Traffic left | **−18,671,428 bytes** (`/account/balance/` → `traffic_remaining`) |
-| Last updated | `2026-07-23T09:02:27Z`: traffic has not moved since |
-| Can it dial? | **No.** `GET /account/` → `traffic_allowed: false`, `reason_code: "traffic_limit_reached"`, `reason: "Traffic limit reached. Top up or raise the limit."` |
-| Frozen? | No (`is_traffic_frozen: "No"`). Freezing only applies to an unpaid **subscription** [K] |
-| ISP (static) proxies owned | None ("No proxies yet") |
+| Subscription | **Start — Active**, 2 GB / month |
+| Traffic left | **3.14 GB** (rolls over while renewed) |
+| Next billing | **Nov 18, 2026 13:43 UTC** (started May 8, 2026) |
+| Can it dial? | **Yes** — funded; the batch probe reached 31 of 33 exits the same day |
+| Last 24 h | 2.07 GB · 149,313 requests |
+| Default sub-user | the e-mail-derived `<proxy_username>` (`is_default_user: true`, not traffic-limited); its id == the JWT `user_id` |
+| ISP (static) proxies owned | None |
 
-A negative balance means NodeMaven's metering lagged the cut-off. The account overdrew by about
-18.7 MB before refusals began [?]. **Topping up must first cover the deficit.** Buying 2 GB leaves
-about 1.98 GB usable [?].
+**2026-09-18** [V], for the record (now superseded): no subscription (pay-as-you-go), traffic
+**−18,671,428 bytes** last moved `2026-07-23T09:02:27Z`, `traffic_allowed: false`
+(`reason_code: "traffic_limit_reached"`), not frozen. The deficit has since been covered by the
+Start subscription, so the account dials.
 
 ### Usage history [V]
 

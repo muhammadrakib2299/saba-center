@@ -16,7 +16,11 @@ Residential and mobile draw on **one GB balance**. The pricing page sells a sing
 stated [X].
 
 Unused traffic carries over when one plan is swapped for another: "Any unused traffic will be
-transferred and added to your new plan" [K].
+transferred and added to your new plan" [K]. The help centre (2026-10-19) states the rules
+precisely [K]: **renew same plan** → carries forward; **upgrade / downgrade** → transfers (no
+penalty); **let it lapse** → freezes, returns on renew; **cancel and switch to Pay-as-you-go** →
+the remaining balance is **not** carried across. A **free trial** is 750 MB for $3.50 (Residential
++ Mobile).
 
 ## Pay-as-you-go traffic (`products.traffic`) [V]
 
@@ -57,18 +61,21 @@ pricing page). The cost is the freeze if a renewal fails. Enterprise pricing is 
 
 ## ISP static proxies
 
-`products.isp` [V]: `from_price_per_ip: "4.99"` USD. Filters are `country` (9 countries; see
-[`LOCATIONS.md`](LOCATIONS.md#isp-static-locations-v)), `quantity` 1–100, `duration_days` 30|90, and
-`protocol` http|socks5 (default `socks5`).
+Static residential IPs, bought **per IP** with **unlimited traffic**, HTTP or SOCKS5 (ISP also does
+UDP over SOCKS5 [K]). "Scamalytics quality check" and "Free swap included".
 
-Dashboard (Static Residential (ISP) → Buy new) [V]:
+**2026-10-19** (`/isp-proxies` → Buy new) [V] — tiered per-IP pricing, cheaper than the Sept read:
 
-- Quick picks of 3, 10, 25, 50, 100, 250, 500 or 1000 IPs, or Custom. The internal
-  `/api/v1/isp/info` allows 1–25, 30, 50, 75, 100, 150, 200, 250, 300, 500, 750, 800 and 1000;
-  minimum 1.
-- Protocol HTTP or SOCKS; plan 30 or 90 days; "Unlimited traffic", "Scamalytics quality check",
-  "Free swap included".
-- Example order: 3 IPs × $4.99 = **$14.97** / 30 days.
+| IPs | 3 | 10 | 25 | 50 | 100 | 250 | 500 |
+|---|---|---|---|---|---|---|---|
+| $/IP | **4.15** (most popular) | 4.05 | 3.90 | 3.75 | 3.65 | 3.50 | 3.40 |
+
+Plan 30 or 90 days; example 3 IPs × $4.15 = **$12.45 / 30 days**. Locations: **US, HK, DE, FR, GB,
+RO, AU, IT** (8 — Australia added, Brazil and Turkey dropped since 2026-09-18; see
+[`LOCATIONS.md`](LOCATIONS.md#isp-static-locations-v)). The account owns none.
+
+**2026-09-18** [V], for the record: `products.isp` `from_price_per_ip: "4.99"`, 9 countries,
+`quantity` 1–100, `duration_days` 30|90, `protocol` default `socks5`; example 3 IPs × $4.99 = $14.97.
 
 ISP IPs are **static**: one fixed IP per proxy, not a gateway grammar. They are the only NodeMaven
 product that would fit a `LINES` capability. v2 has no endpoint to list owned ISP proxies (the
@@ -78,7 +85,8 @@ dashboard uses `/api/v1/isp`), so an API-key client cannot enumerate them
 ## How traffic is counted
 
 - **In bytes**, both directions [?]. `traffic_remaining = traffic_state.data + traffic_state.bonus_data` [K].
-- It **can go negative**: metering lags enforcement. This account is at −18,671,428 bytes [V].
+- It **can go negative**: metering lags enforcement. This account was at −18,671,428 bytes on
+  2026-09-18; on the Start subscription it now reads **+3.14 GB** (2026-10-19) [V].
 - **Refused requests appear to cost nothing.** On 2026-07-25, after the balance went negative, 86
   requests were logged with **0 bytes** [V].
 - `bonus_data` comes from promotions and referrals. The account's settings show
@@ -87,7 +95,8 @@ dashboard uses `/api/v1/isp`), so an API-key client cannot enumerate them
 
 ### What a registration costs [?]
 
-Not measured. Nothing can be dialled while the balance is negative. The way to measure it:
+Not measured yet. The account is now funded (3.14 GB), so it **can** be measured on the next run.
+The way to measure it:
 
 1. Create a **sub-user** used only by this app ([`SECURITY.md`](SECURITY.md#use-a-sub-user)).
 2. After a run: `GET /statistics/data/?proxy_username=<that sub-user>&period=today` gives bytes, and
@@ -119,14 +128,20 @@ cannot receive webhooks. The same facts come from polling:
 | `traffic.exhausted` | `GET /account/` → `reason_code: "traffic_limit_reached"` |
 | `traffic.frozen` | `GET /account/` → `subscription_expired` / `subscription_inactive`; `users/me` → `is_traffic_frozen` |
 
-## This account's billing state (2026-09-18) [V]
+## This account's billing state
+
+**2026-10-19** [V] — see [`DASHBOARD_REVIEW_2026-10-19.md`](DASHBOARD_REVIEW_2026-10-19.md#1-account-and-subscription):
 
 | | |
 |---|---|
-| Subscription | none |
-| ISP subscriptions | none |
-| Balance | −18.67 MB, which must be covered before anything dials |
-| Invoices | not read: the Invoices tab did not render during the session [X] |
+| Subscription | **Start — Active**, 2 GB/month |
+| Price (billing page list) | $10.6/mo · $5.3/GB (re-read `/products` for the discounted charge) |
+| Started / next billing | May 8, 2026 · **Nov 18, 2026 13:43 UTC** |
+| Traffic left | **3.14 GB** (rolls over while renewed) |
+| Last 24 h | 2.07 GB · 149,313 requests |
 
-The smallest useful top-up is **2 GB pay-as-you-go ($10)**. It leaves about 1.98 GB after the
-deficit and never expires. That is the right first purchase for a trial run [?].
+The account is **funded and dialable** — the batch probe on the same day reached 31 of 33 exits.
+
+**2026-09-18** [V], for the record: no subscription, no ISP subscriptions, balance −18.67 MB
+(had to be covered before anything dialed), Invoices tab did not render. The smallest useful
+top-up then was 2 GB pay-as-you-go ($10).

@@ -601,10 +601,12 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `606c813` | 2026-10-19T19:50:18+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the NodeMaven username clarification | Not stated in the commit message. | `gitcommits.md` | +3 / -1 | named ref |
 | `b4b2d84` | 2026-10-19T19:58:27+06:00 | muhammadrakib2299 | chore | chore: gitignore the Bin/ quarantine folder | The operator sweeps caches and logs (ruff/pycache/tsbuildinfo, run.logs, browser debug log) into Bin/ rather than deleting them. Ignore it so the quarantine is never committed. | `.gitignore` | +3 / -0 | named ref |
 | `b5f1874` | 2026-10-19T20:34:26+06:00 | muhammadrakib2299 | feat | feat(permissions): make device permissions real — detect + enforce + trim | The first-run screen granted 40 "permissions" that were stored in a JSON and enforced nowhere (require_capability had zero callers), while the UI drew green "Active" ticks. The device *info* was genuinely read from the OS, but the capabilit… | `SESSION.md`, `TODO-NOW.md`, `app/server/services/device_permissions.py`, `app/server/services/softwares.py`, `app/server/services/tglab_prepare.py`, `app/web/src/api/client.ts`, `app/web/src/features/account/DevicePermissionsTab.tsx`, `app/web/src/features/setup/FirstRunPermissionsScreen.tsx` (+3 more) | +555 / -464 | named ref |
+| `f2efd33` | 2026-10-19T20:34:59+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the device-permissions rework | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
+| `7aeb410` | 2026-10-19T21:03:59+06:00 | muhammadrakib2299 | feat | feat(permissions): enforce every capability at its action site + Run as Administrator | Follow-up to the detect+enforce+trim rework: the operator asked to enforce all capabilities one-by-one as features run, and to add a Run-as-Administrator flow so the admin-only ones can be elevated and accepted. | `SESSION.md`, `TODO-NOW.md`, `app/server/api/routes/cleanup.py`, `app/server/api/routes/device_permissions.py`, `app/server/api/routes/imports.py`, `app/server/api/routes/network.py`, `app/server/api/routes/ops.py`, `app/server/api/routes/site_settings.py` (+9 more) | +432 / -6 | named ref |
 
 ---
 
-**Inventory check:** 551 rows, 551 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 553 rows, 553 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 
 

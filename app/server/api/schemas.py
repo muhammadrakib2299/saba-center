@@ -2222,6 +2222,8 @@ class RunPreviewOut(BaseModel):
     shows them as the next steps rather than as a wall."""
     skipped: list[SkippedOut] = Field(default_factory=list)
     """Ticked but not going, each with its reason — the set the token does *not* cover."""
+    eligible_phones: list[str] = Field(default_factory=list)
+    """Raw unmasked phone numbers of eligible candidates, allowing 1-click selection pruning."""
     confirm_token: str | None = None
     confirm_expires_at: Utc | None = None
     confirmation_phrase: str | None = None

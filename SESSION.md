@@ -23720,3 +23720,54 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
   - `ruff format app/server/services/proxy_provider.py`: formatted cleanly.
   - Pre-commit secret scan: clean.
 
+
+## Session 2026-10-19: Inventory, Automated Selling Modal & Live Run End-to-End Deep Audit and Parity Fixes
+
+### 1. Context & Objectives
+* The operator requested a deep end-to-end exploration and analysis of UI workflows, gaps, and backend bugs across:
+  1. **Inventory Page (`InventoryPage.tsx`)**: Table selection, batch selling triggers, and real-time live run progress indicators.
+  2. **Automated Selling Modal (`SellSelection.tsx`)**: Stock preview, eligibility filtering, skipped account handling, multi-run emergency stop, and mobile simulation states.
+  3. **Live Run Page / Run Console (`RunsPage.tsx`, `RunConsole.tsx`)**: Multi-run supervision, graceful stop, and direct emergency halt capabilities.
+
+### 2. Discovered Gaps & Bugs
+1. **Misattributed Telegram Session Revocations (`app/server/services/selling.py`)**:
+   - In `_why_the_dial_failed(exc)`, any failure during MTProto dial was reported as `"could not connect through its exit: {text}"`, blaming the proxy exit even when Telegram rejected the account credentials with `AUTH_KEY_UNREGISTERED`, `USER_DEACTIVATED`, or `SESSION_REVOKED`.
+   - In `_prepare_account_for_handover()`, when Telethon raised `session_revoked`, the account was not immediately verified and marked dead, leaving revoked accounts in `SELLABLE` status where subsequent runs would repeatedly pick them up and fail.
+2. **Selection Desync & Inability to Prune Skipped Accounts (`SellSelection.tsx`, `InventoryPage.tsx`)**:
+   - When an operator selected accounts on the Inventory page containing ineligible or quarantined numbers, the Selling modal showed that $N$ accounts would be skipped, but offered no way to prune them from the batch. The operator either had to abandon the modal or offer an unclean batch.
+   - The backend `/sell/runs/preview` API only returned masked candidate phone strings (`"candidates": ["+1 555..."]`), making it impossible for the frontend to filter down the selected raw phone numbers to just the sellable subset.
+3. **Empty Fallback in Mobile Phone Simulator (`SellSelection.tsx`)**:
+   - While `/sell/runs/preview` was fetching pricing and bot capacity, the simulator defaulted to `$0.00` and unpopulated states, causing visual stutter and confusion.
+4. **Hardcoded Emergency Stop in Multi-Run Scenarios (`SellSelection.tsx`, `RunsPage.tsx`)**:
+   - When multiple live selling runs were active concurrently, the modal's emergency stop button was hardcoded to `liveRunsList[0]`.
+   - On the Multi-Run Board (`RunsPage.tsx`), individual active run cards displayed progress and metrics but lacked direct Graceful Stop and Emergency Halt buttons, forcing operators to drill into each console individually.
+5. **Inventory Live Runs Indicator Decoupling (`InventoryPage.tsx`)**:
+   - The header button `"Live runs"` did not indicate current run status or offer direct 1-click access to the active run's console.
+
+### 3. Changes Made
+* **Backend Error Attribution & Account Revocation Handling (`app/server/services/selling.py`)**:
+  - Updated `_why_the_dial_failed(exc)`: uses `possession.session_revoked(exc)` to return `"Telegram rejected this account session (unregistered key, session revoked, or banned): {text}"` when Telegram rejects credentials, distinguishing MTProto authorization failures from proxy network exit errors.
+  - In `_prepare_account_for_handover()`, added check for `session_revoked(exc)`: automatically enqueues `_verify_after_revoked(phone)` so that revoked accounts immediately transition out of `SELLABLE` inventory into `REVOKED`/`DEAD`.
+* **API Route & Schema Enhancement (`app/server/api/schemas.py`, `app/server/api/routes/selling.py`, `app/web/src/api/client.ts`)**:
+  - Added `eligible_phones: list[str]` to `RunPreviewOut` / `RunPreview` containing raw phone numbers of verified eligible accounts.
+  - Populated `eligible_phones=[a.phone for a in accounts]` in `/sell/runs/preview`.
+* **1-Click Skipped Accounts Pruning (`SellSelection.tsx`, `InventoryPage.tsx`)**:
+  - Added `activePhones` state to `SellSelectionModal` synchronized with incoming `phones` prop.
+  - Added **"Keep Sellable Only ({data.count})"** button to the skipped account banner in `SellSelectionModal`. Clicking it prunes ineligible accounts, updates preview, and triggers `onUpdatePhones`.
+  - Wired `onUpdatePhones` in `InventoryPage.tsx` to automatically update table selection checkboxes when accounts are pruned.
+* **Loading State for Mobile Phone Simulator (`SellSelection.tsx`)**:
+  - Passed `isLoading` prop to `MobilePhoneSimulator`.
+  - Renders an animated pulse badge (`"Simulating pricing & bot capacity..."`) with skeleton pricing while the preview calculation is in flight.
+* **Multi-Run Emergency Stop & Supervision (`SellSelection.tsx`, `RunsPage.tsx`)**:
+  - In `SellSelection.tsx`, upgraded emergency stop controls to list buttons for each active run when multiple runs are in flight (`Stop Run #{id}`).
+  - In `RunsPage.tsx`, added Graceful `Stop` and direct `Emergency Stop` buttons to each `RunTile` on the multi-run board, backed by confirmation dialog and mutation.
+* **Inventory Header Live Run Status (`InventoryPage.tsx`)**:
+  - Displays dynamic badge with active run number and live progress (e.g. `Selling #12 5/20`) on the "Live runs" button, opening `RunConsole` with a single click.
+
+### 4. Verification & Gates
+* **Backend Selling Test Suite**:
+  - `pytest tests/test_run_offers_end_to_end.py tests/test_emergency_stop.py`: **18/18 passed (100%)** in 66.68s.
+* **Frontend Production Build**:
+  - `npm run build` (`tsc -b && vite build`): Clean build, 0 TypeScript errors, 1,963 modules bundled in 24.09s.
+
+

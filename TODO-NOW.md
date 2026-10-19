@@ -9,6 +9,34 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Inventory, Automated Selling Modal & Live Run Deep Audit, UI Gap Resolution & Revocation Self-Healing
+
+`[x]` **Backend Telegram Revocation Attribution & Verification Pipeline (`app/server/services/selling.py`)**:
+   - Fixed misleading error reporting in `_why_the_dial_failed(exc)`: previously, when Telegram rejected an account's session (`AUTH_KEY_UNREGISTERED`, `USER_DEACTIVATED`, `SESSION_REVOKED`), the dialer reported `"could not connect through its exit: {text}"`, misleading operators to suspect proxy configuration. Now checks `possession.session_revoked(exc)` and correctly identifies Telegram session rejection.
+   - Self-healing revocation handling: updated `_prepare_account_for_handover()` so that when Telethon raises `session_revoked(exc)`, it enqueues `_verify_after_revoked(phone)` to immediately transition dead accounts out of `SELLABLE` status.
+
+`[x]` **1-Click Prune Skipped / Ineligible Accounts (`SellSelection.tsx`, `InventoryPage.tsx`, `schemas.py`, `selling.py`)**:
+   - Added `eligible_phones: list[str]` to `RunPreviewOut` / `RunPreview` contract, returning raw phone numbers of accounts passing all eligibility filters.
+   - Added **"Keep Sellable Only ({data.count})"** button to the skipped accounts alert in `SellSelectionModal`. Pruning updates the modal preview and synchronizes with `InventoryPage` table selection checkboxes via `onUpdatePhones`.
+   - Operators can now batch-select entire pages and cleanly strip out non-sellable stock with a single click.
+
+`[x]` **Mobile Phone Simulator Loading State (`SellSelection.tsx`)**:
+   - Added `isLoading` state to `MobilePhoneSimulator`.
+   - Replaced unpopulated `$0.00` states during calculations with a pulsing simulation badge (`"Simulating pricing & bot capacity..."`) and animated placeholders.
+
+`[x]` **Multi-Run Emergency Stop & Live Board Controls (`SellSelection.tsx`, `RunsPage.tsx`)**:
+   - Enhanced `SellSelection.tsx` multi-run stop controls: dynamically renders individual `Stop Run #{id}` buttons for each active run when multiple runs are active, rather than only supporting the first run.
+   - Upgraded `RunsPage.tsx`: added Graceful `Stop` and direct `Emergency Stop` ("Halt") buttons to each live run tile on the multi-run board, backed by confirmation modals and queries invalidation.
+
+`[x]` **Inventory Header Live Run Indicator (`InventoryPage.tsx`)**:
+   - Displays real-time run progress badge (e.g. `Selling #12 5/20`) on the "Live runs" button, enabling 1-click direct navigation into the active run console.
+
+`[x]` **Verification & Gates**:
+   - `pytest tests/test_run_offers_end_to_end.py tests/test_emergency_stop.py`: 18/18 tests passed (100%) in 66.68s.
+   - `npm run build` (`tsc -b && vite build`): built cleanly in 24.09s with 0 errors.
+
+---
+
 ## 2026-10-19 — NodeMaven Connect Modal Credentials (User/Pass/Port), Dual-Protocol Auto-Detection & Windows Shell Policy
 
 `[x]` **NodeMaven Connect Modal Enhancement (`ProxyModals.tsx`, `proxy_provider.py`)**:

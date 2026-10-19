@@ -2519,19 +2519,19 @@ def _stage_writer(offer_id: int):
 def _why_the_dial_failed(exc: Exception) -> str:
     """What to write on the offer when opening the account's own client did not work.
 
-    Nearly always the exit, and that is what it says. But not always — and *"could not
-    connect through its exit: database is locked"*, which is what run 24 actually put in
-    front of the operator, sends them to the proxy page for a fault that is not there. That
-    lock is SQLite refusing a **second client on the account's own session file**; the
-    network never came into it. `hold_for_the_offer` is what stops it arising at all. This
-    is what it reads like if one ever gets past that anyway.
+    Distinguishes account session revocation / Telegram bans from proxy exit failures,
+    so the operator is never misled into diagnosing healthy proxies for dead stock.
     """
+    from . import possession
+
     text = str(exc)[:300] or exc.__class__.__name__
     if "database is locked" in text.lower():
         return (
             "something else was signed in as this account at that moment, so its session "
             "file was locked — nothing was sent, and the number is untouched; offer it again"
         )
+    if possession.session_revoked(exc):
+        return f"Telegram rejected this account session (unregistered key, session revoked, or banned): {text}"
     return f"could not connect through its exit: {text}"
 
 
@@ -2570,6 +2570,10 @@ async def _prepare_account_for_handover(
         try:
             account_client = await gateway.account_session(credential)
         except Exception as exc:
+            from . import possession
+
+            if possession.session_revoked(exc):
+                _verify_after_revoked(phone)
             return _AccountPrep(
                 None,
                 None,

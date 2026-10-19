@@ -2770,6 +2770,8 @@ export type RunPreview = {
   live_blockers: string[];
   /** Ticked but not going, each with its reason — the set the token does *not* cover. */
   skipped: SkippedAccount[];
+  /** Raw unmasked phone numbers of eligible candidates for 1-click prune. */
+  eligible_phones?: string[];
   confirm_token: string | null;
   confirm_expires_at: string | null;
   confirmation_phrase: string | null;

@@ -530,6 +530,7 @@ def preview_run(
             SkippedOut(phone_masked=mask(phone), reason=reason.text, kind=reason.kind)
             for phone, reason in skipped
         ],
+        eligible_phones=[a.phone for a in accounts],
         confirm_token=token,
         confirm_expires_at=expires,
         confirmation_phrase=phrase,

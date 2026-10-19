@@ -82,6 +82,7 @@ interface MobilePhoneSimulatorProps {
   expectedRevenueCents: number;
   armed: boolean;
   perCountry: [string, number][];
+  isLoading?: boolean;
 }
 
 function MobilePhoneSimulator({
@@ -92,6 +93,7 @@ function MobilePhoneSimulator({
   expectedRevenueCents,
   armed,
   perCountry,
+  isLoading,
 }: MobilePhoneSimulatorProps) {
   const [activeIdx, setActiveIdx] = useState(0);
 
@@ -204,6 +206,12 @@ function MobilePhoneSimulator({
 
           {/* Chat Messages */}
           <div className="relative z-10 space-y-2.5 overflow-y-auto pr-1">
+            {isLoading && (
+              <div className="my-1 flex items-center justify-center gap-1.5 rounded-full bg-accent/20 px-3 py-1 text-center text-[10px] font-medium text-accent animate-pulse border border-accent/30">
+                <Icon.Spinner size={10} {...ICON} className="animate-spin text-accent" />
+                <span>Simulating pricing & bot capacity...</span>
+              </div>
+            )}
             {/* Date Pill */}
             <div className="text-center my-1">
               <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[9px] font-medium text-white/60 tracking-wider">
@@ -327,6 +335,7 @@ export function SellSelectionModal({
   onClose,
   onStarted,
   canSubmit,
+  onUpdatePhones,
 }: {
   phones: string[];
   /** The buyer the Inventory table already names as best for these rows. Passed rather than
@@ -336,9 +345,15 @@ export function SellSelectionModal({
   onClose: () => void;
   onStarted: () => void;
   canSubmit: boolean;
+  onUpdatePhones?: (phones: string[]) => void;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const [activePhones, setActivePhones] = useState<string[]>(phones);
+  useEffect(() => {
+    setActivePhones(phones);
+  }, [phones]);
+
   const [buyer, setBuyer] = useState<string>("");
   /* Which connected account does the talking. Empty means "whichever the server would pick",
      which is the first able one, oldest first. That was always the behaviour and, with one
@@ -397,17 +412,17 @@ export function SellSelectionModal({
   // Asking it is also what mints the confirm token, so the token always describes exactly
   // the set shown here.
   const preview = useQuery<RunPreview>({
-    queryKey: ["sell-selection-preview", buyer, sellerPhone, retryTried, phones.join(",")],
+    queryKey: ["sell-selection-preview", buyer, sellerPhone, retryTried, activePhones.join(",")],
     queryFn: () =>
       api.previewRun({
         buyer,
-        phones,
+        phones: activePhones,
         dry_run: false,
-        limit: phones.length,
+        limit: activePhones.length,
         seller_phone: sellerPhone || undefined,
         retry_tried: retryTried,
       }),
-    enabled: !!buyer && phones.length > 0,
+    enabled: !!buyer && activePhones.length > 0,
   });
 
   const start = useMutation({
@@ -415,9 +430,9 @@ export function SellSelectionModal({
       runIfInventoryActionable({ canBulkAct: canSubmit }, () =>
         api.startRun({
           buyer,
-          phones,
+          phones: activePhones,
           dry_run: false,
-          limit: phones.length,
+          limit: activePhones.length,
           confirm_token: preview.data?.confirm_token ?? undefined,
           seller_phone: sellerPhone || undefined,
           // Must match the preview that issued the token: it is minted over the accounts the
@@ -430,7 +445,7 @@ export function SellSelectionModal({
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       toast.success(
         "Selling queued",
-        `${preview.data?.count ?? phones.length} account(s) to ${
+        `${preview.data?.count ?? activePhones.length} account(s) to ${
           preview.data?.display_name ?? buyer
         }. The console opens on the run as soon as the worker picks it up.`,
       );
@@ -475,6 +490,18 @@ export function SellSelectionModal({
   const blockers = data?.blockers ?? [];
   const liveBlockers = data?.live_blockers ?? [];
   const skipped = data?.skipped ?? [];
+
+  const pruneSkipped = () => {
+    if (data?.eligible_phones && data.eligible_phones.length > 0) {
+      setActivePhones(data.eligible_phones);
+      onUpdatePhones?.(data.eligible_phones);
+      toast.success(
+        "Selection Pruned",
+        `Removed ${skipped.length} ineligible accounts. Keeping ${data.eligible_phones.length} sellable account(s).`,
+      );
+    }
+  };
+
   /** How many of the ticked numbers a re-offer would recover. Read from the skip's `kind`
    *  rather than its sentence: the sentence names the buyer, so matching on it would break
    *  the day a buyer is renamed. Counted from the *un-retried* preview — once `retryTried`
@@ -507,7 +534,7 @@ export function SellSelectionModal({
   /* …and whenever the run stops being ready. The box is drawn only while it is, so a blocker
      that flickers in on a refetch unmounts it; ticked across that, it came back ticked and
      focused, and a single Enter started the run. */
-  const count = data?.count ?? phones.length;
+  const count = data?.count ?? activePhones.length;
   const buyerName = data?.display_name ?? selectedBuyerObj?.display_name ?? buyer;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -561,16 +588,24 @@ export function SellSelectionModal({
           <div className="flex w-full items-center justify-between gap-2">
             <div>
               {liveRunsList.length > 0 && (
-                <Button
-                  variant="danger"
-                  size="sm"
-                  loading={emergencyStop.isPending}
-                  onClick={() => setHaltRunId(liveRunsList[0].id)}
-                  title="Immediately abort the currently active selling run"
-                >
-                  <Icon.Alert size={12} {...ICON} />
-                  Emergency Stop Run #{liveRunsList[0].id}
-                </Button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {liveRunsList.slice(0, 2).map((r) => (
+                    <Button
+                      key={r.id}
+                      variant="danger"
+                      size="sm"
+                      loading={emergencyStop.isPending && haltRunId === r.id}
+                      onClick={() => setHaltRunId(r.id)}
+                      title={`Immediately abort active selling run #${r.id} (${r.buyer})`}
+                    >
+                      <Icon.Alert size={12} {...ICON} />
+                      Stop Run #{r.id}
+                    </Button>
+                  ))}
+                  {liveRunsList.length > 2 && (
+                    <span className="text-2xs text-muted">+{liveRunsList.length - 2} more running</span>
+                  )}
+                </div>
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -645,15 +680,32 @@ export function SellSelectionModal({
                     </p>
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  loading={emergencyStop.isPending}
-                  onClick={() => setHaltRunId(liveRunsList[0].id)}
-                >
-                  <Icon.Alert size={12} {...ICON} />
-                  Emergency Stop Run #{liveRunsList[0].id}
-                </Button>
+                {liveRunsList.length === 1 ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    loading={emergencyStop.isPending}
+                    onClick={() => setHaltRunId(liveRunsList[0].id)}
+                  >
+                    <Icon.Alert size={12} {...ICON} />
+                    Emergency Stop Run #{liveRunsList[0].id}
+                  </Button>
+                ) : (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {liveRunsList.map((r) => (
+                      <Button
+                        key={r.id}
+                        size="sm"
+                        variant="danger"
+                        loading={emergencyStop.isPending && haltRunId === r.id}
+                        onClick={() => setHaltRunId(r.id)}
+                        title={`Emergency Stop Run #${r.id} (${r.buyer})`}
+                      >
+                        Stop #{r.id}
+                      </Button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -747,7 +799,7 @@ export function SellSelectionModal({
                 <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
                   <span className="block text-2xs uppercase tracking-wider text-faint">Accounts</span>
                   <span className="mt-1 block font-mono text-xl font-bold text-ink">
-                    {data?.count ?? phones.length}
+                    {data?.count ?? activePhones.length}
                   </span>
                 </div>
                 <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
@@ -786,10 +838,23 @@ export function SellSelectionModal({
               {/* Skipped accounts */}
               {skipped.length > 0 && (
                 <div className="border-t border-line pt-2.5">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-warn">
-                    <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
-                    {skipped.length} of {phones.length} accounts will be skipped:
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-warn">
+                      <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
+                      {skipped.length} of {activePhones.length} accounts will be skipped
+                    </p>
+                    {data?.eligible_phones && data.eligible_phones.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={pruneSkipped}
+                        title="Remove skipped and dead accounts from this selling batch"
+                      >
+                        <Icon.Check size={11} {...ICON} />
+                        Keep Sellable Only ({data.count})
+                      </Button>
+                    )}
+                  </div>
                   <ul className="mt-1.5 max-h-24 overflow-y-auto space-y-1 text-xs">
                     {skipped.map((entry) => (
                       <li
@@ -922,10 +987,11 @@ export function SellSelectionModal({
                 buyerKey={buyer}
                 selectedBuyerObj={selectedBuyerObj}
                 sellerPhone={sellerPhone}
-                candidates={data?.candidates ?? phones}
+                candidates={data?.candidates ?? activePhones}
                 expectedRevenueCents={data?.expected_revenue_cents ?? 0}
                 armed={armed}
                 perCountry={perCountry}
+                isLoading={preview.isLoading}
               />
             </div>
           </div>

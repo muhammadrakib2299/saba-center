@@ -317,6 +317,8 @@ assumed, and what to do differently next time.
 - **Check the library against the requirement before adopting it.** opentele logs an account into
   Telegram Desktop but cannot route the result through a proxy and needs an authorised client to
   convert — so it could not meet "exit-only" at all. Found by reading its API, not after wiring it.
+  It was kept pinned at first, then removed once it was clear nothing imported it: an unused 149 MB
+  dependency (dragging a `tests`-shadowing `tgcrypto`) is a liability, not an option held open.
 - **The safe primitive fell out of the constraints.** SOCKS5-only deep links + http-and-socks5 exits
   + never displaying credentials (I7) → a loopback SOCKS5 bridge that hides the creds and speaks the
   one protocol Telegram's deep link understands. The constraints designed it.

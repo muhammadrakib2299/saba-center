@@ -1270,11 +1270,11 @@ operating an account that is already imported, the app's own proxied connection 
 A brand-new account not yet in inventory has no exit to bridge, so Android also offers *open
 blank* — a clean emulator Telegram where the operator sets a proxy by hand.
 
-**Not built on purpose.** Converting an existing `.session` into a logged-in Telegram Desktop
-profile (`opentele`, pinned) is *not* wired to any button: opentele cannot route the resulting
-`tdata` through the exit, so it would connect direct, and it needs an authorised client to
-convert — both of which reopen the revocation risk this flow avoids. opentele is kept for a
-future explicit, proxy-verified export only.
+**Considered and removed.** Converting an existing `.session` into a logged-in Telegram Desktop
+profile (`opentele`) was trialled and dropped: it cannot route the resulting `tdata` through the
+exit (so it would connect direct), it needs an authorised client to convert — both reopen the
+revocation risk this flow avoids — and it dragged PyQt5 (~149 MB). If a proxy-verified export is
+ever wanted, reintroduce it then.
 
 ### Flow K — Dynamic Residential Proxy Provider (`/profile` Proxies)
 

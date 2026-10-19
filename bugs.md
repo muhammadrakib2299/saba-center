@@ -852,5 +852,5 @@ behind the account's own exit via a loopback SOCKS5 bridge that refuses to run w
 
 **Still outstanding (the operator's):** rotate the NodeMaven proxy password (in git history);
 run the first live import of `AC files/Battch01` and a TG Lab open (both need the vault unlocked);
-decide whether to keep `opentele`/PyQt5 (~149 MB, pinned but unwired).
+`opentele`/PyQt5 were trialled for a session export and removed (unused, not exit-routable, ~149 MB).
 

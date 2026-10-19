@@ -28,13 +28,11 @@ cryptg==0.6.0         # Without it Telethon does AES in pure Python for every ac
                       # every account here dials through a SOCKS5 exit. Installed by hand in
                       # §47 and never pinned, so the fix did not travel to the next machine.
 
-# TG Lab: Telethon-session → Telegram Desktop tdata conversion. Kept at the operator's
-# choice (it drags PyQt5, ~149 MB, which it uses to serialise tdata). Reserved for an
-# explicit, proxy-verified session export — deliberately NOT wired into an auto "open in
-# GUI" path, because opening an existing session's auth from a new client is the revocation
-# risk the GUI flow avoids (it prepares a fresh, exit-routed client for a hand sign-in).
-opentele==1.15.1
-PyQt5==5.15.11        # opentele's hard dependency; pinned so the lockstep is explicit.
+# TG Lab's real client is routed through each account's exit by a loopback SOCKS5 bridge built
+# on python-socks (above), which was already a dependency. `opentele` (Telethon-session → tdata)
+# was evaluated for a session export and removed: nothing imports it, it cannot route the tdata
+# through a proxy, and it dragged PyQt5 (~149 MB) plus tgcrypto (which ships a top-level `tests`
+# package that shadowed ours). If a proxy-verified export is ever wanted, reintroduce it then.
 
 # Development
 pytest==9.1.1

@@ -332,8 +332,12 @@ def test_eligible_account_is_archived_verified_and_cleaned(test_env):
         assert job.accounts_cleaned == 1
         assert job.accounts_failed == 0
 
-        # Physical folder MUST be deleted from disk
-        assert not folder.exists()
+        # Everything but the session file goes; the session file is kept for good.
+        assert sorted(p.name for p in folder.rglob("*")) == ["account.session"]
+        assert (folder / "account.session").read_bytes() == raw_session_bytes
+        assert job.reclaimed_bytes == sum(
+            len(b) for b in (b"test-encrypted-credential-blob", json.dumps(sidecar).encode())
+        )
 
         # Database Archive record MUST exist and be queryable
         arch = session.scalar(select(AccountArchive).where(AccountArchive.phone == phone))
@@ -360,6 +364,29 @@ def test_eligible_account_is_archived_verified_and_cleaned(test_env):
         assert cl is not None
         assert cl.decision == "folder_deleted"
         assert cl.archive_verified is True
+
+        # The next sweep finds the kept session and nothing else: already cleaned, nothing
+        # re-archived, nothing reclaimed twice.
+        archived_files = len(arch.files)
+        again = run_cleanup_job(
+            session,
+            dry_run=False,
+            cooldown_days=7,
+            settings=test_env["settings"],
+            target_phones=[phone],
+        )
+        session.commit()
+        assert again.accounts_cleaned == 1
+        assert again.reclaimed_bytes == 0
+        logs = session.scalars(
+            select(CleanupLog).where(CleanupLog.job_id == again.id, CleanupLog.phone == phone)
+        ).all()
+        assert [(log.decision, log.reason) for log in logs] == [
+            ("already_cleaned", "eligible_sold_and_paid:only_sessions_kept")
+        ]
+        session.refresh(arch)
+        assert len(arch.files) == archived_files
+        assert (folder / "account.session").read_bytes() == raw_session_bytes
 
 
 def test_restore_reconstitutes_exact_original_folder(test_env):
@@ -407,7 +434,7 @@ def test_restore_reconstitutes_exact_original_folder(test_env):
         )
         session.commit()
 
-        assert not folder.exists()
+        assert sorted(p.name for p in folder.rglob("*")) == ["account.session"]
 
         # Now test RESTORATION
         result = restore_account(session, phone, settings=test_env["settings"])

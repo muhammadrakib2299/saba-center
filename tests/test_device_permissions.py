@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.server.main import create_app
@@ -13,6 +14,17 @@ from app.server.services.device_permissions import (
     reset_device_permissions,
     save_device_permissions,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolate_device_permissions(tmp_path, monkeypatch):
+    """Isolate device permissions file to temporary directory so tests never touch production data."""
+    test_file = tmp_path / "device_permissions.json"
+    monkeypatch.setattr(
+        "app.server.services.device_permissions._get_storage_path",
+        lambda: test_file,
+    )
+    yield
 
 
 def test_real_device_info_structure():

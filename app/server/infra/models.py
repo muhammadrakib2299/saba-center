@@ -94,7 +94,7 @@ class AuditEvent(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
-    actor: Mapped[str] = mapped_column(String(80), default="operator")
+    actor: Mapped[str] = mapped_column(String(80), default="operator", index=True)
     action: Mapped[str] = mapped_column(String(80), index=True)
     entity_type: Mapped[str | None] = mapped_column(String(40))
     entity_id: Mapped[str | None] = mapped_column(String(64))
@@ -142,6 +142,8 @@ class Task(Base):
     error and its attempts stay readable. It says only that a person has seen it.
     """
 
+    __table_args__ = (Index("ix_tasks_state_next_run", "state", "next_run_at"),)
+
 
 class ImportRun(Base):
     """Provenance for every account: where it came from and what arrived with it."""
@@ -151,7 +153,7 @@ class ImportRun(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     source_path: Mapped[str] = mapped_column(Text)
     source_kind: Mapped[str] = mapped_column(String(20), default="folder")
-    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     found_pairs: Mapped[int] = mapped_column(Integer, default=0)
     imported: Mapped[int] = mapped_column(Integer, default=0)
@@ -249,16 +251,16 @@ class Proxy(Base):
     configurations — never collapsed, never silently swapped. The password itself is not
     stored here and never appears in an index or a log."""
     rdns: Mapped[bool] = mapped_column(Boolean, default=True)
-    health: Mapped[str] = mapped_column(String(16), default="unknown")
+    health: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
     last_code: Mapped[str | None] = mapped_column(String(24))
     """The probe's verdict: reachable · auth_failed · refused · unreachable · dns_failed.
     ``health`` says whether to trust the exit; this says *why*, and they need different fixes."""
     last_detail: Mapped[str | None] = mapped_column(String(300))
-    last_check_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_check_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     fail_count: Mapped[int] = mapped_column(Integer, default=0)
     success_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
-    retired_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    retired_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     """When this exit left service — meaning no account we still hold dials through it.
 
     Custody and admission are separate (**D41**): every readable pair is copied in and given
@@ -323,8 +325,12 @@ class Account(Base):
     sidecar_country: Mapped[str | None] = mapped_column(String(16))
     """Verbatim provenance, including the numeric junk (107, 117, 70) — never used to route."""
 
-    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id", ondelete="SET NULL"))
-    proxy_id: Mapped[int | None] = mapped_column(ForeignKey("proxies.id", ondelete="SET NULL"))
+    import_id: Mapped[int | None] = mapped_column(
+        ForeignKey("imports.id", ondelete="SET NULL"), index=True
+    )
+    proxy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("proxies.id", ondelete="SET NULL"), index=True
+    )
     vault_path: Mapped[str] = mapped_column(Text)
 
     api_id: Mapped[int | None] = mapped_column(Integer)

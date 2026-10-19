@@ -23609,15 +23609,31 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
   - `ruff check app/ tests/` and `ruff format --check app/ tests/` passed cleanly across all 134 files.
 
 
+## Session 2026-10-19: Device Permissions Hardening, Database Indexing, Reverse Tunneling & TG Lab Cross-Platform Strategy
 
+### 1. Context & Motivation
+* The operator requested a complete audit of the repository, git history, host device capabilities, user permissions, and the tools suite (`tools/softwares`).
+* Explored `D:\Sharif\New Best One 65 accounts\browser` and formulated a cross-platform client integration plan for Telegram Portable (`Telegram.exe`), Android APK (via ADB/scrcpy), and Telegram Desktop.
+* Standardized script execution to support modern secure reverse tunnels (Ngrok, Cloudflare Tunnels) by removing local firewall rule manipulation.
 
+### 2. Changes Made
+* **Host Device Permissions & Capability Hardening (`device_permissions.py`, `test_device_permissions.py`)**:
+  - Verified `data/device_permissions.json`: 40/40 capabilities granted with `all_access: true` and 17 sensitive capabilities approved.
+  - Fixed test suite defect in `tests/test_device_permissions.py`: added `tmp_path` fixture isolation so running tests never touches or wipes production `data/device_permissions.json`.
+  - Added programmatic capability assertion helpers in `app/server/services/device_permissions.py` (`is_capability_granted`, `require_capability`, `get_granted_capabilities`).
+  - Verified User RBAC: `rakib06` confirmed as `UserRole.OWNER` carrying `ALL` permissions with 100% full access across all operations.
+* **Database Performance & WAL Concurrency Tuning (`models.py`, `db.py`)**:
+  - Implemented 8 critical indexes across `proxies(health, last_check_at, retired_at)`, `accounts(import_id, proxy_id)`, `tasks(state, next_run_at)`, `audit_events(actor)`, `imports(started_at)`.
+  - Configured high-throughput SQLite WAL pragmas in `app/server/infra/db.py`: `cache_size=-64000` (64MB) and `temp_store=MEMORY`.
+* **Tunnel Architecture & Scripts Cleanup (`start.bat`, `run.cmd`, `desktop.bat`)**:
+  - Removed `scripts/allow_firewall_port.bat` and purged all internal Windows Firewall netsh/UAC calls from `start.bat` and `run.cmd` in favor of secure modern tunneling via Ngrok and Cloudflare Tunnels (`cloudflared`).
+  - Enhanced `desktop.bat` candidate list to auto-discover portable Chromium instances.
+* **`D:\Sharif\New Best One 65 accounts` Exploration & Cross-Platform Client Architecture**:
+  - Analyzed SABA MoBeLa worker package, custom Playwright Chromium automation runtime, and active browser profile.
+  - Cataloged 177 accounts (`65` in archive, `112` in 2fa, active.zip).
+  - Architected Telegram Portable, Android APK, and Web integration with automated MTProto-to-TData conversion and proxy tunneling.
 
-
-
-
-
-
-
-
-
+### 3. Verification & Test Gates
+* `pytest tests/test_device_permissions.py tests/test_softwares.py`: 5 passed in 6.43s.
+* `ruff check app/server tests`: passed with 0 errors.
 

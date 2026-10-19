@@ -17,7 +17,6 @@ curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 if not defined SERVER_UP call :probe_port
 if defined SERVER_UP (
-    call :ensure_firewall
     echo.
     echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
     echo   Opening existing running project window...
@@ -74,7 +73,6 @@ if errorlevel 1 (
 
 REM Every start opens a tab. Whoever keeps one open already can set TGSELL_OPEN_BROWSER=false
 REM in .env, and serve starts without opening another (docs/env.md).
-call :ensure_firewall
 echo   [●] Starting project services... Opening application window very soon...
 echo.
 .venv\Scripts\python.exe -m app.server.cli serve --open
@@ -175,13 +173,5 @@ goto :eof
 :probe_port
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
-goto :eof
-
-:ensure_firewall
-netsh advfirewall firewall show rule name="TG_Sell_8765" >nul 2>&1
-if not errorlevel 1 goto :eof
-netsh advfirewall firewall add rule name="TG_Sell_8765" dir=in action=allow protocol=TCP localport=8765 profile=any >nul 2>&1
-if not errorlevel 1 goto :eof
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process netsh -ArgumentList 'advfirewall firewall add rule name=\"\"TG_Sell_8765\"\" dir=in action=allow protocol=TCP localport=8765 profile=any' -Verb RunAs -WindowStyle Hidden } catch {}" >nul 2>&1
 goto :eof
 

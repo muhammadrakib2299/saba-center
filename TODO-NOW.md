@@ -9,6 +9,34 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Device Permissions Hardening, Database Indexing, Tunnel Architecture (Ngrok/Cloudflare) & TG Lab Workstation Strategy
+
+`[x]` **Device Permissions Hardening & Host Capability Verification (`device_permissions.py`, `test_device_permissions.py`)**:
+   - Verified active device permissions in `data/device_permissions.json`: 40/40 capabilities granted with `all_access: true` and all 17 sensitive capabilities approved.
+   - Fixed test suite defect in `tests/test_device_permissions.py`: added `tmp_path` fixture isolation so running tests never touches or wipes production `data/device_permissions.json`.
+   - Enhanced `app/server/services/device_permissions.py` with capability verification and assertion helpers: `is_capability_granted()`, `require_capability()`, and `get_granted_capabilities()`.
+   - Verified User RBAC: `rakib06` confirmed as `UserRole.OWNER` carrying `ALL` permissions with 100% full access across all operations.
+
+`[x]` **Database Performance & WAL Concurrency Indexing (`models.py`, `db.py`)**:
+   - Added 8 critical indexes to SQLAlchemy models and applied them directly to the live SQLite database:
+     - `proxies`: `ix_proxies_health`, `ix_proxies_last_check_at`, `ix_proxies_retired_at`.
+     - `accounts`: `ix_accounts_import_id`, `ix_accounts_proxy_id`.
+     - `tasks`: `ix_tasks_state_next_run` on `(state, next_run_at)` for instant worker polling.
+     - `audit_events`: `ix_audit_events_actor` on `actor`.
+     - `imports`: `ix_imports_started_at` on `started_at`.
+   - Configured high-performance SQLite connection pragmas in `app/server/infra/db.py`: `cache_size=-64000` (64MB memory page cache) and `temp_store=MEMORY`.
+
+`[x]` **Tunnel Architecture & Scripts Cleanup (`start.bat`, `run.cmd`, `desktop.bat`)**:
+   - Removed `scripts/allow_firewall_port.bat` and purged all internal Windows Firewall netsh/UAC calls from `start.bat` and `run.cmd` in favor of secure modern tunneling via Ngrok and Cloudflare Tunnels (`cloudflared`).
+   - Enhanced `desktop.bat` with expanded portable Chromium discovery.
+
+`[x]` **Deep Exploration of `D:\Sharif\New Best One 65 accounts` & TG Lab Architecture**:
+   - Analyzed SABA MoBeLa worker package (`sabamobela.exe`, `unis.exe`), bundled Playwright Chromium runtime, and isolated browser profile.
+   - Cataloged 177 accounts (`65` archive, `112` 2fa, `active.zip`) registered with official Telegram Android signatures (`app_id: 6`, `Xiaomi Redmi Note 11`, `SDK 34`) and Kookeey rotating proxies.
+   - Formulated cross-platform client architecture unifying `Telegram-portable\Telegram.exe` (225.2 MB, v7.3.1.0), Telegram Android APK (ADB + scrcpy), and Web A/K with direct 1-click MTProto-to-TData conversion and proxy tunneling.
+
+---
+
 ## 2026-10-19 — Header Browser Controls Cleanup, Project Stop Workflow & Global 8px Footer (`AppFooter.tsx`, `App.tsx`, `start.bat`)
 
 `[x]` **Header Browser Controls Removal & Clean Project Stop Workflow (`App.tsx`, `window.py`, `serving.py`)**:

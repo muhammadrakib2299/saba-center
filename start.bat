@@ -42,7 +42,6 @@ curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 if not defined SERVER_UP call :probe_port
 if defined SERVER_UP (
-    call :ensure_firewall
     echo.
     echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
     echo   Opening existing running project window...
@@ -155,7 +154,6 @@ REM workstation, so this is not a hypothetical. %~dp0 already ends in a backslas
 REM
 REM Any Node found off PATH was prepended to PATH by :take_node, and run.cmd inherits that, so
 REM `npm install` and `npm run build` work there without run.cmd having to search for anything.
-call :ensure_firewall
 set "TGSELL_WINDOW_CONFIGURED=1"
 set "TGSELL_BANNER_SHOWN=1"
 call "%~dp0run.cmd"
@@ -544,13 +542,4 @@ echo       carry on from here.
 echo.
 pause
 exit /b 1
-
-
-:ensure_firewall
-netsh advfirewall firewall show rule name="TG_Sell_8765" >nul 2>&1
-if not errorlevel 1 goto :eof
-netsh advfirewall firewall add rule name="TG_Sell_8765" dir=in action=allow protocol=TCP localport=8765 profile=any >nul 2>&1
-if not errorlevel 1 goto :eof
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process netsh -ArgumentList 'advfirewall firewall add rule name=\"\"TG_Sell_8765\"\" dir=in action=allow protocol=TCP localport=8765 profile=any' -Verb RunAs -WindowStyle Hidden } catch {}" >nul 2>&1
-goto :eof
 

@@ -238,6 +238,9 @@ export function ApiKeysTab() {
   const tunnelUrl = netInfo.data?.tunnel_url || null;
   const isTunnelActive = Boolean(tunnelUrl);
   const effectiveUrl = netInfo.data?.public_url || tunnelUrl || lanUrl;
+  const localUrl = netInfo.data?.local_url || "http://127.0.0.1:8765";
+  const detectedTunnel = netInfo.data?.detected_tunnel_url || null;
+  const tunnelFromEnv = netInfo.data?.tunnel_source === "environment";
   const uploadPortalUrl = `${effectiveUrl}/upload`;
 
   return (
@@ -457,7 +460,11 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
             {isTunnelActive ? (
               <span className="flex items-center gap-1.5 rounded-full border border-good/40 bg-good/10 px-2 py-0.5 text-xs font-medium text-good">
                 <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                {netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare Active" : "ngrok Active"}
+                {netInfo.data?.tunnel_kind === "cloudflare"
+                  ? "Cloudflare Active"
+                  : netInfo.data?.tunnel_kind === "ngrok"
+                    ? "ngrok Active"
+                    : "Tunnel Active"}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-xs font-medium text-warn">
@@ -495,13 +502,19 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                       <span className="font-semibold text-ink text-sm">Public HTTPS Tunnel Active</span>
                       <Pill
                         kind="plain"
-                        value={netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare 🏆" : "ngrok"}
+                        value={
+                          netInfo.data?.tunnel_kind === "cloudflare"
+                            ? "Cloudflare 🏆"
+                            : netInfo.data?.tunnel_kind === "ngrok"
+                              ? "ngrok"
+                              : "Custom"
+                        }
                         tone="good"
                         size="sm"
                       />
-                      {netInfo.data?.tunnel_source === "auto_detected" && (
+                      {tunnelFromEnv && (
                         <span className="text-2xs text-faint font-normal bg-sunken px-1.5 py-0.5 rounded">
-                          Auto-detected on :4040
+                          Set by TGSELL_TUNNEL_URL
                         </span>
                       )}
                     </div>
@@ -549,9 +562,14 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                     size="sm"
                     variant="ghost"
                     loading={clearTunnel.isPending}
+                    disabled={tunnelFromEnv}
                     onClick={() => clearTunnel.mutate()}
                     className="text-faint hover:text-bad hover:bg-bad/10"
-                    title="Disconnect tunnel and revert to local WiFi"
+                    title={
+                      tunnelFromEnv
+                        ? "Set by TGSELL_TUNNEL_URL — remove it there"
+                        : "Disconnect tunnel and revert to local WiFi"
+                    }
                   >
                     <Icon.Delete size={12} {...ICON} />
                     Disconnect
@@ -584,10 +602,23 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                   </p>
                 </div>
               </div>
-              <Button size="sm" variant="primary" onClick={() => setTunnelEditing(true)} className="gap-1.5">
-                <Icon.Globe size={12} {...ICON} />
-                Setup Public Tunnel
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {detectedTunnel && (
+                  <Button
+                    size="sm"
+                    loading={saveTunnel.isPending}
+                    onClick={() => saveTunnel.mutate({ url: detectedTunnel, kind: "ngrok" })}
+                    title={`ngrok is running at ${detectedTunnel}. This app answers on it only once you save it.`}
+                  >
+                    <Icon.Globe size={12} {...ICON} />
+                    Use running ngrok
+                  </Button>
+                )}
+                <Button size="sm" variant="primary" onClick={() => setTunnelEditing(true)} className="gap-1.5">
+                  <Icon.Globe size={12} {...ICON} />
+                  Setup Public Tunnel
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -894,7 +925,7 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
               <div className="space-y-1.5">
                 <p className="font-medium text-ink">1. Open Directly in Web Browser (No coding or scripts needed!):</p>
                 <div className="rounded bg-sunken p-2.5 text-xs text-muted space-y-1">
-                  <p>Send your friend the 1-Click Upload URL generated when minting a key: <code className="font-mono text-accent">{uploadPortalUrl}?key=YOUR_API_KEY</code></p>
+                  <p>Send your friend the 1-Click Upload URL generated when minting a key: <code className="font-mono text-accent">{uploadPortalUrl}#key=YOUR_API_KEY</code></p>
                   <p>When they open it in Chrome/Edge/Safari/Mobile, they can enter or verify their API key, write a note, drag &amp; drop their ZIP or .session/.json files, and hit Upload.</p>
                 </div>
               </div>
@@ -930,24 +961,25 @@ print(res.status_code, res.json())`}
               <p>
                 Send the key as <code className="rounded bg-sunken px-1 font-mono">Authorization:
                 Bearer …</code> or <code className="rounded bg-sunken px-1 font-mono">X-API-Key: …</code>.
-                No CSRF header is needed.
+                No CSRF header is needed. These answer on this machine only — another device
+                can deliver accounts and nothing else.
               </p>
               <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">
 {`# who pays most for each country, right now
-curl -H "X-API-Key: $TGSELL_KEY" ${effectiveUrl}/api/v1/prices/best
+curl -H "X-API-Key: $TGSELL_KEY" ${localUrl}/api/v1/prices/best
 
 # the stock, by country and state
-curl -H "X-API-Key: $TGSELL_KEY" ${effectiveUrl}/api/v1/accounts/stats
+curl -H "X-API-Key: $TGSELL_KEY" ${localUrl}/api/v1/accounts/stats
 
 # the live feed: prices, sales and accounts as they change
-curl -N -H "X-API-Key: $TGSELL_KEY" ${effectiveUrl}/api/v1/events`}
+curl -N -H "X-API-Key: $TGSELL_KEY" ${localUrl}/api/v1/events`}
               </pre>
             </>
           )}
           <p className="text-xs text-faint">
             OpenAPI spec is available at{" "}
-            <code className="rounded bg-sunken px-1 font-mono">{effectiveUrl}/api/openapi.json</code>, and
-            interactive documentation at <code className="rounded bg-sunken px-1 font-mono">{effectiveUrl}/api/docs</code>.
+            <code className="rounded bg-sunken px-1 font-mono">{localUrl}/api/openapi.json</code>, and
+            interactive documentation at <code className="rounded bg-sunken px-1 font-mono">{localUrl}/api/docs</code>.
           </p>
         </div>
       </Panel>
@@ -1056,7 +1088,7 @@ function CreateKeyDialog({
 
   const applyFriendPreset = () => {
     setName(isTunnelActive ? "Remote Partner (Cloudflare Importer)" : "Friend Device (WiFi Importer)");
-    setScopes(["imports.run", "inventory.write"]);
+    setScopes(["imports.run"]);
     toast.success("Applied preset", "Configured for accounts import");
   };
 
@@ -1173,7 +1205,9 @@ function MintedDialog({
   const uploadUrl = `${effectiveUrl}/api/v1/imports/upload`;
   const uploadPortal = `${effectiveUrl}/upload`;
   const isImportKey = minted.key.scopes.includes("imports.run");
-  const portalUrlWithKey = `${uploadPortal}?key=${minted.token}`;
+  // `#key=`, not `?key=`: the fragment never leaves the browser, so the key is not in
+  // the tunnel provider's logs, this app's access log or anyone's Referer.
+  const portalUrlWithKey = `${uploadPortal}#key=${minted.token}`;
 
   const copyFullUrlAndKey = () => {
     const text = `TG Sell Automations - Account Delivery${isTunnelActive ? " (Remote Access)" : ""}
@@ -1290,7 +1324,7 @@ How to upload Telegram accounts from your computer${isTunnelActive ? " (Anywhere
 
         {isTunnelActive && (
           <Row label="Local WiFi Fallback">
-            <CopyValue value={`${lanUrl}/upload?key=${minted.token}`} />
+            <CopyValue value={`${lanUrl}/upload#key=${minted.token}`} />
           </Row>
         )}
 

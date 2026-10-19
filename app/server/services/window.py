@@ -26,6 +26,14 @@ else:
     user32 = None  # type: ignore[assignment]
 
 
+#: The window class every Chromium-based browser draws its top-level windows with — Chrome,
+#: Edge and the portable build alike. Matching on it is what keeps a title search from landing
+#: on the launchers' own consoles, which are titled "TG Sell Automations", "TG Sell Desktop
+#: App" and "TG Sell Remote Tunnel": *Stop* posting WM_CLOSE to the server's console kills it
+#: without a graceful shutdown, and *strip-frame* would take the caption off a terminal.
+CHROMIUM_WINDOW_CLASS = "Chrome_WidgetWin_1"
+
+
 def find_app_window() -> int | None:
     """Find the top-level window handle for TG Sell Automations."""
     if sys.platform != "win32" or user32 is None:
@@ -36,6 +44,10 @@ def find_app_window() -> int | None:
     def enum_cb(hwnd: int, _: Any) -> bool:
         nonlocal found_hwnd
         if not user32.IsWindowVisible(hwnd):
+            return True
+        class_buff = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, class_buff, 64)
+        if class_buff.value != CHROMIUM_WINDOW_CLASS:
             return True
         length = user32.GetWindowTextLengthW(hwnd)
         if length > 0:
@@ -144,8 +156,12 @@ def close_app_window(hwnd: int | None = None) -> dict[str, Any]:
     return {"ok": True, "hwnd": target, "action": "closed"}
 
 
-def stop_project(hwnd: int | None = None) -> dict[str, Any]:
-    """Gracefully stop the entire project: close the app window and shut down the server."""
+def _shutdown_later() -> None:
+    """Ask uvicorn to stop shortly after this response has gone out, and make sure it does.
+
+    Its own function so a test can replace it: run for real, it sends SIGTERM to whatever
+    process is serving — under pytest, pytest itself, which ended the suite after 45 tests.
+    """
     import os
     import signal
     import threading
@@ -153,10 +169,6 @@ def stop_project(hwnd: int | None = None) -> dict[str, Any]:
 
     from .. import serving
 
-    # 1. Post close to application window if open
-    window_res = close_app_window(hwnd)
-
-    # 2. Schedule server termination
     def _shutdown_bg() -> None:
         time.sleep(0.4)
         log.info("project.stopping_server")
@@ -169,5 +181,11 @@ def stop_project(hwnd: int | None = None) -> dict[str, Any]:
             os._exit(0)
 
     threading.Thread(target=_shutdown_bg, name="tgsell-server-stop", daemon=True).start()
+
+
+def stop_project(hwnd: int | None = None) -> dict[str, Any]:
+    """Gracefully stop the entire project: close the app window and shut down the server."""
+    window_res = close_app_window(hwnd)
+    _shutdown_later()
     log.info("project.stop_scheduled")
     return {"ok": True, "action": "stopping_project", "window": window_res}

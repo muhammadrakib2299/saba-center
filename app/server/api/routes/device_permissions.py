@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ...services import device_permissions
+from ..deps import require_local
 
-router = APIRouter(prefix="/system/permissions", tags=["device_permissions"])
+# Asked before sign-in (the first-run screen), so it cannot ask who — only where from.
+router = APIRouter(
+    prefix="/system/permissions",
+    tags=["device_permissions"],
+    dependencies=[Depends(require_local)],
+)
 
 
 class SavePermissionsPayload(BaseModel):

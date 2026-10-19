@@ -1,9 +1,11 @@
 """Request-scoped dependencies: the session, the person, the permission, and the CSRF guard.
 
-The app binds to loopback, but "localhost" is not a security boundary: any page the
-operator's browser loads can reach ``127.0.0.1``. So mutating requests need both a
-session cookie (``SameSite=Strict``) and a custom header, and the ``Host`` must be
-loopback — together that defeats classic CSRF and DNS rebinding (T5).
+The app listens on every interface so a device on the WiFi can deliver accounts, but only
+this machine is served (:func:`request_allowed`; other devices reach the delivery routes and
+nothing else). Even so, "localhost" is not a security boundary: any page the operator's
+browser loads can reach ``127.0.0.1``. So mutating requests need both a session cookie
+(``SameSite=Strict``) and a custom header, and the ``Host`` must be loopback — together that
+defeats classic CSRF and DNS rebinding (T5).
 
 Three dependencies, in order of how much they ask:
 
@@ -139,50 +141,123 @@ def host_of(header: str | None) -> str:
     return value.split(":", 1)[0]
 
 
+#: Everything a device that is **not this machine** may ask for: the upload portal, and the two
+#: ways of delivering accounts to it. A friend on the WiFi or a partner through the tunnel
+#: reaches these and nothing else — not the sign-in form, not the unauthenticated window and
+#: permission routes, not the operator's screens. The deliveries they make wait on the Imports
+#: page for the operator to accept, so the remote side never needs more than this.
+#:
+#: Remote access to the whole app stays what §193 decided it is: a different product, not a
+#: boolean. The server listens on every interface so the WiFi can deliver; that is all it is for.
+REMOTE_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/upload"),
+        ("HEAD", "/upload"),
+        ("GET", "/api/v1/imports/upload"),
+        ("HEAD", "/api/v1/imports/upload"),
+        ("POST", "/api/v1/imports/upload"),
+        ("POST", "/api/v1/imports/push"),
+    }
+)
+
+
+def _ip(value: str | None):
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address((value or "").strip("[]"))
+    except ValueError:
+        return None
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return mapped or ip
+
+
+def is_local_request(client_host: str | None, host_header: str | None) -> bool:
+    """Did this request come from this machine, addressed to this machine?
+
+    Both halves, because each alone can be forged by someone the other one catches. A device on
+    the WiFi can send ``Host: 127.0.0.1`` — its address is what gives it away. A request through
+    a Cloudflare or ngrok tunnel arrives *from* 127.0.0.1, because the tunnel's own process is
+    local — its ``Host`` (``…trycloudflare.com``) is what gives it away.
+
+    A client that is not an address at all is an in-process caller (the test client); the
+    ``Host`` alone decides for it.
+    """
+    if host_of(host_header) not in ALLOWED_HOSTS:
+        return False
+    ip = _ip(client_host)
+    return ip is None or ip.is_loopback
+
+
 def host_allowed(header: str | None) -> bool:
     """Is this request addressed to a name this machine answers on?
 
-    Allows loopback (127.0.0.1, localhost, [::1]) as well as private LAN IP addresses
-    (192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12) for devices connected to the same WiFi network.
-    Public domains and DNS rebinding hostnames are strictly refused.
+    Loopback (127.0.0.1, localhost, [::1]); a private LAN address (192.168.0.0/16, 10.0.0.0/8,
+    172.16.0.0/12) for a device on the same WiFi; and the public tunnel host — but only one the
+    operator saved, never one merely detected running. Any other name, including every DNS
+    rebinding name, is refused. Answering to the name is not the same as answering to the
+    request: :data:`REMOTE_ROUTES` is all a name other than loopback reaches.
     """
-    import ipaddress
-
     host = host_of(header)
     if not host:
         return False
     if host in ALLOWED_HOSTS:
         return True
-    try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback:
-            return True
-    except ValueError:
-        pass
+    ip = _ip(host)
+    if ip is not None:
+        return ip.is_private or ip.is_loopback
 
-    # Check configured reverse tunnel hostname (Cloudflare / ngrok)
-    try:
-        from .routes.network import get_configured_tunnel_host
+    from .routes.network import get_configured_tunnel_host
 
-        tunnel_host = get_configured_tunnel_host()
-        if tunnel_host and host.lower() == tunnel_host.lower():
-            return True
-    except Exception:
-        pass
+    tunnel_host = get_configured_tunnel_host()
+    return bool(tunnel_host) and host.lower() == tunnel_host.lower()
 
-    return False
+
+def request_allowed(
+    method: str, path: str, client_host: str | None, host_header: str | None
+) -> bool:
+    """The one rule, shared by the middleware and :func:`require_operator`."""
+    if is_local_request(client_host, host_header):
+        return True
+    return (method.upper(), path) in REMOTE_ROUTES and host_allowed(host_header)
+
+
+def is_local(request: Request) -> bool:
+    return is_local_request(client_ip(request), request.headers.get("host"))
 
 
 def _check_host(request: Request) -> None:
-    if not host_allowed(request.headers.get("host")):
-        presented = _presented_key(request)
-        if presented and request.url.path.startswith("/api/v1/"):
-            return
-        if request.url.path in ("/api/v1/imports/upload", "/upload") and request.method == "GET":
-            return
+    if not request_allowed(
+        request.method, request.url.path, client_ip(request), request.headers.get("host")
+    ):
         raise CsrfError(
-            "This app only answers on 127.0.0.1 or local network (WiFi). A request arrived with a different host header."
+            "This app only answers on 127.0.0.1. Other devices may only deliver accounts, "
+            "through the upload portal or the import API."
         )
+
+
+def require_local(request: Request) -> None:
+    """For the routes that work **before anyone signs in** — the window buttons and the
+    first-run permission screen — and so cannot ask who is calling.
+
+    They can still ask where from. Only this machine, and for anything that changes something,
+    not a page from another site: a browser always sends ``Origin`` on a cross-site POST, and a
+    simple POST needs no preflight, so without this any page the operator visits could stop
+    the server. The app's own requests carry the CSRF header; ``curl`` from ``start.bat stop``
+    sends no ``Origin`` at all.
+    """
+    if not is_local(request):
+        raise CsrfError("This is only available on this machine.")
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    if request.headers.get(CSRF_HEADER, "").lower() == CSRF_VALUE:
+        return
+    origin = request.headers.get("origin")
+    if origin is not None:
+        from urllib.parse import urlparse
+
+        if host_of(urlparse(origin).netloc) not in ALLOWED_HOSTS:
+            raise CsrfError("This request came from another site.")
 
 
 def client_ip(request: Request) -> str:
@@ -308,8 +383,8 @@ def require_operator(request: Request) -> str:
     that the key does not already prove.
 
     Everything else still applies, and the order below is the point: the host check runs
-    first, for keys as much as for cookies, so a key cannot be used to reach this app from
-    anywhere but this machine.
+    first, for keys as much as for cookies, so from anywhere but this machine a key reaches
+    the delivery routes (:data:`REMOTE_ROUTES`) and nothing else — and a cookie reaches nothing.
     """
     _check_host(request)
 
@@ -330,6 +405,8 @@ def require_operator(request: Request) -> str:
         request.state.principal = principal
         return principal.username
 
+    if not is_local(request):
+        raise ApiKeyError("A delivery from another device needs the API key the operator gave you.")
     token = request.cookies.get(SESSION_COOKIE)
     principal = auth.principal_for(token)
     if principal is None:

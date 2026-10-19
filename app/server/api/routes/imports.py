@@ -49,9 +49,9 @@ from ...services.importing import (
     schedule_scan,
     validate_source,
 )
-from ...services.upload_portal import render_upload_portal
+from ...services.upload_portal import portal_response
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission
+from ..deps import ForbiddenError, db_session, is_local, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
@@ -223,6 +223,38 @@ class ImportPushRequest(BaseModel):
     accounts: list[AccountPushItem] = Field(default_factory=list)
 
 
+def _too_large() -> ValidationError:
+    limit = incoming_deliveries.MAX_DELIVERY_BYTES // 2**20
+    return ValidationError(
+        f"A delivery may be at most {limit} MB. Split it into smaller ones.", http_status=413
+    )
+
+
+async def _read_capped(upload: UploadFile, spent: int = 0) -> bytes:
+    """The upload's bytes, refusing once the delivery as a whole passes the ceiling.
+
+    Read in pieces rather than whole: ``await file.read()`` holds whatever was sent, and the
+    sender may be anyone holding a key the operator handed out.
+    """
+    chunks: list[bytes] = []
+    while chunk := await upload.read(1024 * 1024):
+        spent += len(chunk)
+        if spent > incoming_deliveries.MAX_DELIVERY_BYTES:
+            raise _too_large()
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _refuse_remote_auto_start(request: Request, auto_start: bool) -> None:
+    """A delivery from another device waits for the operator — that is the promise the portal
+    and the key's own page make. ``auto_start`` stays for programs on this machine."""
+    if auto_start and not is_local(request):
+        raise ForbiddenError(
+            "A delivery from another device waits on the Imports page for the operator to "
+            "accept it; it cannot start itself."
+        )
+
+
 @router.get("/imports/upload", response_class=HTMLResponse)
 async def upload_import_portal(
     request: Request,
@@ -234,7 +266,7 @@ async def upload_import_portal(
     drag-and-drop file upload form with a Note field and API key verification,
     allowing accounts to be delivered directly from the browser.
     """
-    return HTMLResponse(content=render_upload_portal(key=key, request=request))
+    return portal_response(key)
 
 
 @router.post(
@@ -259,6 +291,10 @@ async def upload_import(
     and enqueued for atomic background verification.
     """
     client_ip = request.client.host if request.client else ""
+    _refuse_remote_auto_start(request, auto_start)
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > incoming_deliveries.MAX_DELIVERY_BYTES + 2**20:
+        raise _too_large()
 
     # 1. Read files and assemble ZIP buffer if multipart
     content: bytes | None = None
@@ -266,7 +302,7 @@ async def upload_import(
 
     if file is not None and file.filename:
         filename = file.filename
-        content = await file.read()
+        content = await _read_capped(file)
         if not (
             filename.lower().endswith(".zip")
             or (len(content) >= 4 and content[:4] == b"PK\x03\x04")
@@ -280,6 +316,7 @@ async def upload_import(
     elif files:
         buf = io.BytesIO()
         valid = False
+        spent = 0
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in files:
                 if not f.filename:
@@ -292,7 +329,8 @@ async def upload_import(
                 }:
                     continue
                 if name.lower().endswith((".session", ".json")):
-                    data = await f.read()
+                    data = await _read_capped(f, spent)
+                    spent += len(data)
                     zf.writestr(name, data)
                     valid = True
         if not valid:
@@ -469,12 +507,14 @@ def delete_incoming(
     dependencies=[Depends(require_permission("imports.run"))],
 )
 def push_import(
+    request: Request,
     payload: ImportPushRequest,
     auto_start: bool = Query(False),
     session: Session = Depends(db_session),
     actor: str = Depends(require_operator),
 ):
     """Push account pairs in JSON format (base64-encoded .session binary and JSON sidecar)."""
+    _refuse_remote_auto_start(request, auto_start)
     if not payload.accounts:
         raise ValidationError("No accounts provided in the request payload.")
 
@@ -487,8 +527,8 @@ def push_import(
             if not stem:
                 stem = f"account_{idx}"
             try:
-                raw_session = base64.b64decode(acc.session_base64)
-            except Exception:
+                raw_session = base64.b64decode(acc.session_base64, validate=True)
+            except ValueError:
                 continue
             zf.writestr(f"{stem}.session", raw_session)
             sidecar_str = (
@@ -505,6 +545,7 @@ def push_import(
         filename="pushed_accounts.zip",
         note=payload.note,
         sender=actor,
+        sender_ip=request.client.host if request.client else "",
     )
     audit.record(
         session,

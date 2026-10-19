@@ -16,7 +16,7 @@ from ...config import get_settings
 from ...infra.db import session_scope, utcnow
 from ...infra.logging import get_logger
 from ...infra.models import SettingRow
-from ..deps import require_operator
+from ..deps import require_operator, require_permission
 
 log = get_logger("network")
 router = APIRouter(prefix="/system", tags=["network"])
@@ -71,7 +71,14 @@ def invalidate_tunnel_cache() -> None:
 
 
 def get_stored_tunnel(bypass_cache: bool = False) -> dict[str, Any] | None:
-    """Read configured tunnel details from database, environment, or active ngrok."""
+    """The tunnel the operator chose: saved in Settings, or ``TGSELL_TUNNEL_URL``.
+
+    Only these are trusted as a host (``deps.host_allowed``). An ngrok merely found running on
+    :4040 is not — that would publish the delivery routes the moment anyone started ngrok on
+    this machine, for any reason — so :func:`detected_ngrok_tunnel` only *offers* it.
+    Read on every request from a host that is not loopback, so it is cached and never touches
+    the network.
+    """
     import time
 
     now = time.monotonic()
@@ -87,9 +94,10 @@ def get_stored_tunnel(bypass_cache: bool = False) -> dict[str, Any] | None:
                 data = dict(row.value)
                 if not data.get("kind"):
                     data["kind"] = detect_tunnel_kind(data["url"])
+                data.setdefault("source", "settings")
                 result = data
     except Exception:
-        pass
+        log.warning("network.tunnel_read_failed", exc_info=True)
 
     if result is None and env_tunnel:
         result = {
@@ -99,30 +107,24 @@ def get_stored_tunnel(bypass_cache: bool = False) -> dict[str, Any] | None:
             "active": True,
         }
 
-    # Auto-detect local running ngrok tunnel if inspect API is alive
-    if result is None:
-        try:
-            with httpx.Client(timeout=0.4) as client:
-                resp = client.get("http://127.0.0.1:4040/api/tunnels")
-                if resp.status_code == 200:
-                    data = resp.json()
-                    tunnels = data.get("tunnels", [])
-                    for t in tunnels:
-                        pub = t.get("public_url", "")
-                        if pub.startswith("https://"):
-                            result = {
-                                "url": pub.rstrip("/"),
-                                "kind": "ngrok",
-                                "source": "auto_detected",
-                                "active": True,
-                            }
-                            break
-        except Exception:
-            pass
-
     _TUNNEL_CACHE["val"] = result
     _TUNNEL_CACHE["ts"] = now
     return result
+
+
+def detected_ngrok_tunnel() -> str | None:
+    """The HTTPS address of an ngrok running on this machine, if its inspect API answers."""
+    try:
+        with httpx.Client(timeout=0.4) as client:
+            resp = client.get("http://127.0.0.1:4040/api/tunnels")
+            if resp.status_code == 200:
+                for t in resp.json().get("tunnels", []):
+                    pub = str(t.get("public_url", ""))
+                    if pub.startswith("https://"):
+                        return pub.rstrip("/")
+    except Exception:
+        return None
+    return None
 
 
 def get_configured_tunnel_host() -> str | None:
@@ -130,16 +132,15 @@ def get_configured_tunnel_host() -> str | None:
     tunnel = get_stored_tunnel()
     if tunnel and tunnel.get("url"):
         try:
-            parsed = urlparse(tunnel["url"])
-            return parsed.hostname
-        except Exception:
+            return urlparse(tunnel["url"]).hostname
+        except ValueError:
             return None
     return None
 
 
 @router.get("/network-info")
 @router.get("/network/info")
-def get_network_info() -> dict[str, Any]:
+def get_network_info(_: str = Depends(require_operator)) -> dict[str, Any]:
     """Return local LAN and public tunnel (Cloudflare / Ngrok) connection details."""
     settings = get_settings()
     lan_ip = get_lan_ip()
@@ -151,6 +152,7 @@ def get_network_info() -> dict[str, Any]:
     tunnel = get_stored_tunnel()
     tunnel_url = tunnel["url"].rstrip("/") if tunnel and tunnel.get("url") else None
     tunnel_kind = tunnel.get("kind") if tunnel else None
+    detected = None if tunnel_url else detected_ngrok_tunnel()
 
     # Public URL defaults to tunnel URL if configured, otherwise falls back to LAN URL
     public_url = tunnel_url or lan_url
@@ -165,6 +167,7 @@ def get_network_info() -> dict[str, Any]:
         "tunnel_kind": tunnel_kind,
         "tunnel_active": bool(tunnel_url),
         "tunnel_source": tunnel.get("source") if tunnel else None,
+        "detected_tunnel_url": detected,
         "hostname": socket.gethostname(),
         "wifi_connected": is_lan,
         "upload_endpoint": f"{public_url}/upload",
@@ -176,6 +179,7 @@ def get_network_info() -> dict[str, Any]:
 def set_tunnel_config(
     payload: TunnelConfigIn,
     actor: str = Depends(require_operator),
+    _: object = Depends(require_permission("settings.manage")),
 ) -> dict[str, Any]:
     """Configure or update the public HTTPS reverse tunnel URL."""
     raw_url = payload.url.strip().rstrip("/")
@@ -214,6 +218,7 @@ def set_tunnel_config(
 @router.delete("/network/tunnel")
 def clear_tunnel_config(
     actor: str = Depends(require_operator),
+    _: object = Depends(require_permission("settings.manage")),
 ) -> dict[str, Any]:
     """Remove the stored public tunnel configuration."""
     with session_scope() as session:
@@ -224,6 +229,13 @@ def clear_tunnel_config(
     invalidate_tunnel_cache()
     log.info("network.tunnel_cleared", actor=actor)
     return {"ok": True, "cleared": True}
+
+
+def _is_our_refusal(resp: httpx.Response) -> bool:
+    try:
+        return resp.json().get("code") == "request.csrf"
+    except ValueError:
+        return False
 
 
 @router.post("/network/tunnel/test")
@@ -246,16 +258,11 @@ def test_tunnel_reachability(
         target_url = f"https://{target_url}"
 
     upload_endpoint = f"{target_url}/upload"
-    health_endpoint = f"{target_url}/api/v1/health"
 
     try:
-        with httpx.Client(timeout=8.0, follow_redirects=True, verify=False) as client:
+        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
             upload_resp = client.get(upload_endpoint)
-            if upload_resp.status_code == 200 and (
-                "TG Sell" in upload_resp.text
-                or "Account" in upload_resp.text
-                or "upload" in upload_resp.text
-            ):
+            if upload_resp.status_code == 200 and "TG Sell" in upload_resp.text:
                 return {
                     "ok": True,
                     "reachable": True,
@@ -264,15 +271,19 @@ def test_tunnel_reachability(
                     "kind": detect_tunnel_kind(target_url),
                     "message": "Tunnel is alive! Account upload portal verified over public HTTPS.",
                 }
-            health_resp = client.get(health_endpoint)
-            if health_resp.status_code == 200:
+            # A tunnel not saved yet reaches this app and is refused by it — this app's own
+            # refusal is the proof the tunnel works. Only a saved tunnel's host is served.
+            if upload_resp.status_code == 403 and _is_our_refusal(upload_resp):
                 return {
                     "ok": True,
                     "reachable": True,
-                    "status_code": health_resp.status_code,
+                    "status_code": upload_resp.status_code,
                     "url": target_url,
                     "kind": detect_tunnel_kind(target_url),
-                    "message": "Tunnel is alive! Backend API answered cleanly.",
+                    "message": (
+                        "The tunnel reaches this app. Save it to open the upload portal through "
+                        "it — until then this app refuses that address."
+                    ),
                 }
             return {
                 "ok": False,

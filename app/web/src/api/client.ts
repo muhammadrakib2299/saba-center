@@ -1127,6 +1127,8 @@ export type NetworkInfo = {
   tunnel_kind?: "cloudflare" | "ngrok" | "custom" | null;
   tunnel_active?: boolean;
   tunnel_source?: string | null;
+  /** An ngrok found running on :4040 but not saved. Offered, never trusted. */
+  detected_tunnel_url?: string | null;
   hostname: string;
   wifi_connected: boolean;
   upload_endpoint: string;

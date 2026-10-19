@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import io
 import json
-import os
+import re
 import shutil
+import threading
 import uuid
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..config import get_settings
@@ -24,12 +25,65 @@ from ..infra.logging import get_logger
 
 log = get_logger("incoming_deliveries")
 
+#: The largest delivery accepted, as uploaded and as extracted. A session file is tens of
+#: kilobytes and a sidecar one; 256 MB is several thousand accounts. Without a ceiling one
+#: request — from a key handed to a friend, through a public tunnel — could fill the memory
+#: (the upload is read whole) or the disk (a zip of zeros expands a thousandfold).
+MAX_DELIVERY_BYTES = 256 * 1024 * 1024
+MAX_EXTRACTED_BYTES = 1024 * 1024 * 1024
+
+#: Exactly what :func:`stage_incoming_delivery` mints. The id arrives in a URL and is joined
+#: to a path that is then deleted with ``rmtree``: on Windows ``..%5C..%5Cdata`` decodes to a
+#: backslash path that walked out of ``incoming/`` and took the data folder with it.
+_DELIVERY_ID = re.compile(r"del_\d{8}_\d{6}_[0-9a-f]{6}")
+
+#: Accepting twice — a double click, two tabs — would extract twice and queue two imports.
+_accept_lock = threading.Lock()
+
+_NOISE = {".ds_store", "thumbs.db", "desktop.ini"}
+
 
 def get_incoming_dir() -> Path:
     settings = get_settings()
     d = settings.data_dir.parent / "deliveries" / "incoming"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _delivery_dir(delivery_id: str) -> Path:
+    if not _DELIVERY_ID.fullmatch(delivery_id or ""):
+        raise NotFoundError(f"Incoming delivery '{delivery_id}' not found.")
+    return get_incoming_dir() / delivery_id
+
+
+def _account_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
+    """The archive's ``.session`` and ``.json`` files, each with a relative path safe to write.
+
+    Folders are kept: the importer pairs by *folder and stem*, so a delivery sorted by country
+    may hold the same number twice, and flattening it wrote one folder's session over the
+    other's. Anything absolute, with a drive, or climbing out with ``..`` is dropped.
+    """
+    members: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
+    total = 0
+    for member in zf.infolist():
+        if member.is_dir():
+            continue
+        rel = PurePosixPath(member.filename.replace("\\", "/"))
+        if rel.is_absolute() or ".." in rel.parts or ":" in member.filename:
+            continue
+        if rel.name.startswith("._") or rel.name.lower() in _NOISE:
+            continue
+        if not rel.name.lower().endswith((".session", ".json")):
+            continue
+        total += member.file_size
+        if total > MAX_EXTRACTED_BYTES:
+            raise ValidationError(
+                f"This archive expands to more than {MAX_EXTRACTED_BYTES // 2**20} MB of account "
+                "files. Split it into smaller deliveries.",
+                http_status=413,
+            )
+        members.append((member, rel))
+    return members
 
 
 def stage_incoming_delivery(
@@ -43,6 +97,12 @@ def stage_incoming_delivery(
     """Stage an uploaded ZIP or archive as an incoming pending delivery."""
     if not content:
         raise ValidationError("Uploaded file is empty.")
+    if len(content) > MAX_DELIVERY_BYTES:
+        raise ValidationError(
+            f"A delivery may be at most {MAX_DELIVERY_BYTES // 2**20} MB. Split it into smaller "
+            "ones.",
+            http_status=413,
+        )
 
     incoming_dir = get_incoming_dir()
     stamp = utcnow().strftime("%Y%m%d_%H%M%S")
@@ -58,7 +118,6 @@ def stage_incoming_delivery(
     zip_path.write_bytes(content)
 
     # Inspect zip contents
-    file_count = 0
     sessions_count = 0
     json_count = 0
     stems: set[str] = set()
@@ -66,34 +125,23 @@ def stage_incoming_delivery(
 
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
-            for member in zf.infolist():
-                if member.is_dir():
-                    continue
-                name = Path(member.filename).name
-                if name.startswith("._") or name.lower() in {
-                    ".ds_store",
-                    "thumbs.db",
-                    "desktop.ini",
-                }:
-                    continue
-                lower = name.lower()
-                if lower.endswith(".session"):
-                    sessions_count += 1
-                    stem = Path(name).stem
-                    stems.add(stem)
-                    if len(preview_items) < 6:
-                        preview_items.append(name)
-                elif lower.endswith(".json"):
-                    json_count += 1
-                    stem = Path(name).stem
-                    stems.add(stem)
-                    if len(preview_items) < 6 and name not in preview_items:
-                        preview_items.append(name)
-
-        file_count = sessions_count + json_count
+            members = _account_members(zf)
     except zipfile.BadZipFile as exc:
         shutil.rmtree(delivery_dir, ignore_errors=True)
         raise ValidationError("Uploaded file is not a valid ZIP archive.") from exc
+    except ValidationError:
+        shutil.rmtree(delivery_dir, ignore_errors=True)
+        raise
+
+    for _member, rel in members:
+        stems.add((rel.parent / rel.stem).as_posix())
+        if rel.name.lower().endswith(".session"):
+            sessions_count += 1
+        else:
+            json_count += 1
+        if len(preview_items) < 6 and rel.name not in preview_items:
+            preview_items.append(rel.name)
+    file_count = sessions_count + json_count
 
     if file_count == 0:
         shutil.rmtree(delivery_dir, ignore_errors=True)
@@ -157,9 +205,7 @@ def list_incoming_deliveries(*, status: str | None = None) -> list[dict[str, Any
 
 def get_incoming_delivery(delivery_id: str) -> dict[str, Any]:
     """Retrieve manifest for a specific delivery."""
-    incoming_dir = get_incoming_dir()
-    delivery_dir = incoming_dir / delivery_id
-    manifest_file = delivery_dir / "manifest.json"
+    manifest_file = _delivery_dir(delivery_id) / "manifest.json"
     if not manifest_file.exists():
         raise NotFoundError(f"Incoming delivery '{delivery_id}' not found.")
     return json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -171,43 +217,41 @@ def extract_and_accept_delivery(
     actor: str = "operator",
 ) -> tuple[dict[str, Any], Path]:
     """Extract staged zip archive into deliveries/upload_{delivery_id} for importing."""
+    with _accept_lock:
+        return _extract_and_accept(delivery_id, actor=actor)
+
+
+def _extract_and_accept(delivery_id: str, *, actor: str) -> tuple[dict[str, Any], Path]:
     manifest = get_incoming_delivery(delivery_id)
     if manifest.get("status") == "accepted":
         raise ValidationError(f"Delivery '{delivery_id}' has already been accepted.")
 
-    incoming_dir = get_incoming_dir()
-    delivery_dir = incoming_dir / delivery_id
-    zip_path = Path(
-        manifest.get("zip_path", delivery_dir / manifest.get("filename", "accounts.zip"))
-    )
+    delivery_dir = _delivery_dir(delivery_id)
+    # The archive this module wrote, beside its manifest — never a path read back out of the
+    # manifest, which is a file on disk like any other.
+    zip_path = delivery_dir / Path(manifest.get("filename") or "accounts.zip").name
 
     if not zip_path.exists():
         raise NotFoundError(f"Delivery archive file not found at {zip_path}")
 
     settings = get_settings()
     dest_dir = settings.data_dir.parent / "deliveries" / f"upload_{delivery_id}"
+    if dest_dir.exists():
+        # Left by an accept that failed half-way; start from nothing rather than mixing.
+        shutil.rmtree(dest_dir, ignore_errors=True)
     dest_dir.mkdir(parents=True, exist_ok=True)
+    root = dest_dir.resolve()
 
     extracted_count = 0
     with zipfile.ZipFile(zip_path) as zf:
-        for member in zf.infolist():
-            if member.is_dir():
+        for member, rel in _account_members(zf):
+            target_file = dest_dir.joinpath(*rel.parts)
+            if not target_file.resolve().is_relative_to(root):
                 continue
-            name = Path(member.filename).name
-            if name.startswith("._") or name.lower() in {
-                ".ds_store",
-                "thumbs.db",
-                "desktop.ini",
-            }:
-                continue
-            if name.lower().endswith((".session", ".json")):
-                target_file = dest_dir / name
-                # Zip-slip prevention
-                if not os.path.abspath(target_file).startswith(os.path.abspath(dest_dir)):
-                    continue
-                with zf.open(member) as src, open(target_file, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                extracted_count += 1
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member) as src, open(target_file, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            extracted_count += 1
 
     if extracted_count == 0:
         shutil.rmtree(dest_dir, ignore_errors=True)
@@ -233,9 +277,7 @@ def extract_and_accept_delivery(
 
 def mark_delivery_task(delivery_id: str, task_id: int) -> None:
     """Record worker task ID on the delivery manifest."""
-    incoming_dir = get_incoming_dir()
-    delivery_dir = incoming_dir / delivery_id
-    manifest_file = delivery_dir / "manifest.json"
+    manifest_file = _delivery_dir(delivery_id) / "manifest.json"
     if manifest_file.exists():
         try:
             data = json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -247,8 +289,7 @@ def mark_delivery_task(delivery_id: str, task_id: int) -> None:
 
 def delete_incoming_delivery(delivery_id: str) -> None:
     """Delete or dismiss an incoming delivery."""
-    incoming_dir = get_incoming_dir()
-    delivery_dir = incoming_dir / delivery_id
+    delivery_dir = _delivery_dir(delivery_id)
     if delivery_dir.exists():
         shutil.rmtree(delivery_dir, ignore_errors=True)
         log.info("incoming_delivery.deleted", delivery_id=delivery_id)

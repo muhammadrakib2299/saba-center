@@ -8,16 +8,44 @@ and submit them with progress tracking.
 from __future__ import annotations
 
 import html
+import secrets
 
-from fastapi import Request
+from fastapi.responses import HTMLResponse
+
+#: The app's own policy (``main.SecurityHeaders``) with one change: this page's script may run.
+#: That policy is ``script-src 'self'``, and this page is one inline script — so in a real
+#: browser the form drew and *Deliver* did nothing at all. A nonce per response opens exactly
+#: that script and nothing an injected tag could add. ``test_upload_portal_policy`` holds the
+#: two policies to each other.
+PORTAL_POLICY = (
+    "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
+    "style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'nonce-{nonce}'; "
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
 
 
-def render_upload_portal(
-    key: str = "",
-    request: Request | None = None,
-) -> str:
-    """Return the self-contained HTML page for the browser account upload portal."""
+def portal_response(key: str = "") -> HTMLResponse:
+    """The portal page, with the policy that lets its own script run."""
+    nonce = secrets.token_urlsafe(18)
+    return HTMLResponse(
+        content=render_upload_portal(key=key, nonce=nonce),
+        headers={
+            "content-security-policy": PORTAL_POLICY.format(nonce=nonce),
+            # The key may be in the address; never let it leave in a Referer.
+            "referrer-policy": "no-referrer",
+            "cache-control": "no-store",
+        },
+    )
+
+
+def render_upload_portal(key: str = "", nonce: str = "") -> str:
+    """Return the self-contained HTML page for the browser account upload portal.
+
+    ``key`` pre-fills the field for links made before keys moved to the fragment
+    (``/upload#key=…``, which the script reads and the server never sees).
+    """
     safe_key = html.escape(key.strip())
+    safe_nonce = html.escape(nonce)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -619,7 +647,7 @@ def render_upload_portal(
     </div>
   </div>
 
-  <script>
+  <script nonce="{safe_nonce}">
     (function() {{
       const form = document.getElementById("uploadForm");
       const apiKeyInput = document.getElementById("apiKey");
@@ -645,6 +673,14 @@ def render_upload_portal(
 
       let selectedZip = null;
       let selectedFiles = [];
+
+      // A key in the fragment (/upload#key=…) never reaches a server, a tunnel or a log.
+      // Take it, then drop it from the address bar so it is not left in history.
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      if (fragment.get("key")) {{
+        apiKeyInput.value = fragment.get("key");
+        history.replaceState(null, "", window.location.pathname);
+      }}
 
       // Restore key from localStorage if empty
       if (!apiKeyInput.value.trim()) {{
@@ -816,7 +852,7 @@ def render_upload_portal(
         progressText.textContent = "Uploading package...";
 
         const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/v1/imports/upload?key=" + encodeURIComponent(apiKey), true);
+        xhr.open("POST", "/api/v1/imports/upload", true);
         xhr.setRequestHeader("X-API-Key", apiKey);
 
         xhr.upload.onprogress = (evt) => {{

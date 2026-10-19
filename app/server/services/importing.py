@@ -1256,12 +1256,17 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
             import zipfile
 
             dest_dir = settings.data_dir.parent / "deliveries" / "extracted_zips" / path.stem
+            # Fresh each time: this runs at preview and again at start, and two archives
+            # with the same name would otherwise be merged into one folder.
+            shutil.rmtree(dest_dir, ignore_errors=True)
             dest_dir.mkdir(parents=True, exist_ok=True)
+            root = dest_dir.resolve()
             try:
                 with zipfile.ZipFile(path, "r") as zf:
                     for member in zf.infolist():
                         member_path = (dest_dir / member.filename).resolve()
-                        if not str(member_path).startswith(str(dest_dir.resolve())):
+                        # `startswith` let `../<stem>x/…` into a sibling folder.
+                        if not member_path.is_relative_to(root):
                             continue
                         if member.is_dir():
                             member_path.mkdir(parents=True, exist_ok=True)

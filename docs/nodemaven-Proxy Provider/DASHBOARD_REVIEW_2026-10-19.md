@@ -78,9 +78,12 @@ The authoritative source for the gateway, and it matches the project's constants
 | Sticky duration | "Keep IP as long as possible (**Super sticky sessions**)" | super-sticky |
 
 Proxy generator: **username** `<proxy_username>-country-us-region-california-sid-…`, **password**
-(the shared secret), **format** `{host}:{port}:{username}:{password}`. This confirms the username
-grammar the project composes — `-country-<cc>[-region-…][-city-…][-isp-…]-sid-<id>[-filter-…]` —
-and that the password never carries a suffix.
+(the shared secret), **format** `{host}:{port}:{username}:{password}`. This is NodeMaven's username
+grammar — `-country-<cc>[-region-…][-city-…][-isp-…]-sid-<id>[-filter-…]` — and confirms the
+password never carries a suffix. **The project does not build this string**: it dials each account
+with the **sidecar's own NodeMaven username verbatim** (`resolve_username` rewrites only *kookeey*
+usernames; `reproxy` rotates just the `-sid-` for a fresh IP). It appends **no `-ipv4-true` and no
+`-filter-`**, so exits follow the account default — **Mixed IPv4 & IPv6**, filter *medium* (OPEN_QUESTIONS A6).
 
 ## 4. The dashboard's own API — `/api/v1/…` [V]
 

@@ -587,10 +587,13 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `ebfd629` | 2026-10-19T17:01:56+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the proxy protocol fix | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
 | `856705b` | 2026-10-19T17:04:02+06:00 | Md. Rakib | other | Merge pull request #38 from muhammadrakib2299/dev | fix(proxies): a declared SOCKS5 exit is dialled as SOCKS5 — one protocol rule, never a direct dial | `SESSION.md`, `TODO-NOW.md`, `app/server/domain/proxy_kind.py`, `app/server/domain/sidecar.py`, `app/server/infra/telegram/telethon_gateway.py`, `app/server/services/proxies.py`, `docs/nodemaven-Proxy Provider/OPEN_QUESTIONS.md`, `gitcommits.md` (+2 more) | +322 / -80 | named ref |
 | `e338312` | 2026-10-19T18:15:43+06:00 | muhammadrakib2299 | feat | feat(tglab): open a real Telegram for an account, routed through its own exit | TG Lab was a facade: the "Web" client was a React mock sign-in, and Portable/Desktop/Android launched a blank Telegram with no session and no proxy — so every "Open in" was a manual sign-in that dialled from this machine's own IP. This make… | `SESSION.md`, `TODO-NOW.md`, `app/server/api/routes/tglab.py`, `app/server/main.py`, `app/server/services/exit_bridge.py`, `app/server/services/softwares.py`, `app/server/services/tglab_prepare.py`, `app/web/src/api/client.ts` (+7 more) | +1143 / -42 | named ref |
+| `3306181` | 2026-10-19T18:22:50+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the TG Lab exit-bridge feature | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
+| `8af897a` | 2026-10-19T18:25:36+06:00 | Md. Rakib | other | Merge pull request #39 from muhammadrakib2299/dev | feat(tglab): open a real Telegram for an account, routed through its own exit | `SESSION.md`, `TODO-NOW.md`, `app/server/api/routes/tglab.py`, `app/server/main.py`, `app/server/services/exit_bridge.py`, `app/server/services/softwares.py`, `app/server/services/tglab_prepare.py`, `app/web/src/api/client.ts` (+8 more) | +1147 / -43 | named ref |
+| `21ddaf2` | 2026-10-19T18:33:25+06:00 | muhammadrakib2299 | docs | docs: refresh current-state snapshot, README, TECHNOLOGY and the bug ledger | Pre-launch close-out so every current-state doc matches the code after PRs #36–#39. | `README.md`, `SESSION.md`, `bugs.md`, `docs/TECHNOLOGY.md` | +72 / -27 | named ref |
 
 ---
 
-**Inventory check:** 537 rows, 537 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 540 rows, 540 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 
 

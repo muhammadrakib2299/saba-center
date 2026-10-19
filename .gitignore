@@ -124,3 +124,6 @@ app/web/.design-sync/node_modules
 # Tunnel binaries tunnel.bat accepts beside it (~50 MB each)
 /cloudflared.exe
 /ngrok.exe
+
+# Quarantine folder for caches/logs the operator sweeps aside (never committed)
+/Bin/

@@ -27,7 +27,7 @@ below are the history.*
 | **Tests** | **188 passed** (full suite), 0 failed |
 | **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` (16) clean; the app boots through a scratch-dir serve with every route registered |
 | **Schema** | **69 revisions, head `b3d9e2f47a61`** (the model indexes, §PR36). The live `data/app.db` is still at `a8e4c1f92b70` and **upgrades itself on the next start** (`serve` runs migrations) |
-| **Dependencies** | `opentele==1.15.1` + `PyQt5` pinned this session (TG Lab), ~149 MB; installed but **not imported by any runtime path** — `run.cmd`'s `preflight deps` installs them on the next start of an existing machine. Can be dropped with no loss to the shipped feature |
+| **Dependencies** | No change. `opentele`/`PyQt5` were trialled for a TG Lab session export and **removed** (nothing imported them, they could not be exit-routed, ~149 MB). TG Lab's real client runs on `python-socks`, already a dependency |
 | **Secrets** | `.env` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password was committed earlier and is in git history — rotate it. The 2026-09-11 history purge of the two older leaked strings is still the operator's to run |
 
 **This machine's data, 2026-10-19.**
@@ -46,7 +46,7 @@ below are the history.*
    them into the vault and verifies each through its own exit.
 2. First **TG Lab "Open through exit"** on one imported account — proven in miniature already
    (a real account routed out through its own residential IP).
-3. Rotate the NodeMaven proxy password; decide whether to keep `opentele`/PyQt5.
+3. Rotate the NodeMaven proxy password. (`opentele`/PyQt5 — trialled and removed.)
 
 ---
 
@@ -23994,8 +23994,9 @@ was a manual sign-in from this machine's own IP, the new-IP exposure the stock g
 **opentele, checked before building.** It converts a `.session` to a logged-in `tdata`, but
 `SaveTData()` has no proxy option and it has no proxy/settings writer — the tdata would dial direct —
 and it needs an authorised client to convert. It also drags **PyQt5 (~149 MB)**, used at runtime for
-the tdata binary. So session→GUI loading cannot be made exit-only and was not built; opentele is
-pinned for a future explicit, proxy-verified export.
+the tdata binary. So session→GUI loading cannot be made exit-only and was not built; opentele was
+pinned for a future explicit export. **(Update, same day: opentele/PyQt5 were then removed —
+nothing imported them and they could not be exit-routed; `python-socks` already powers the bridge.)**
 
 **Built — the exit bridge** (`services/exit_bridge.py`). Telegram's proxy settings and `tg://socks`
 deep link are SOCKS5-only, the exits here are SOCKS5 **and** HTTP, and the exit credentials are never

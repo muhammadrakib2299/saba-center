@@ -14,7 +14,8 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 `[x]` **Asked.** "Real Telegram interface and workflow — the accounts already have session + json;
 the operator clicks Open in, picks one, the app prepares it from the account's country/json, then
 does the real workflow." Decisions taken: GUI is for **new/registration** accounts (not auto-loading
-existing sessions); keep **opentele** (pinned); always route **through the account's own exit**.
+existing sessions); always route **through the account's own exit**. (opentele was pinned, then
+**removed same day** — nothing imported it and it could not be exit-routed; the bridge uses python-socks.)
 `[x]` **Found.** The old TG Lab was theatre: the "Web" client was a React mockup (no iframe), and
 Portable/Desktop/Android launched a **blank** Telegram with **no session and no proxy** — so every
 "open" was a manual sign-in that dialled from this machine's own IP.

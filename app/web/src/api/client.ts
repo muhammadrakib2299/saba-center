@@ -440,6 +440,19 @@ export const api = {
       body: JSON.stringify({ source_path, note }),
     }),
   imports: () => request<ImportSummary[]>("/imports"),
+  /** Incoming deliveries received via WiFi or API awaiting operator review */
+  incomingDeliveries: (status?: string) =>
+    request<IncomingDelivery[]>(`/imports/incoming${qs({ status })}`),
+  acceptIncomingDelivery: (id: string) =>
+    request<{ ok: boolean; delivery_id: string; task_id: number; status: string; source_path: string }>(
+      `/imports/incoming/${id}/accept`,
+      { method: "POST" },
+    ),
+  deleteIncomingDelivery: (id: string) =>
+    request<{ ok: boolean; delivery_id: string; deleted: boolean }>(
+      `/imports/incoming/${id}`,
+      { method: "DELETE" },
+    ),
   /** Unfinished import runs + their live task, for reconnecting after a refresh. */
   activeImports: () => request<ActiveImport[]>("/imports/active"),
   /** The folders beside the deliveries already imported, newest first — to pick, not type. */
@@ -963,7 +976,11 @@ export const api = {
    *  fetched again — the caller must show it before it is dropped. */
   createApiKey: (body: { name: string; scopes: string[]; expires_in_days: number | null }) =>
     request<ApiKeyMinted>("/api-keys", { method: "POST", body: JSON.stringify(body) }),
-  revokeApiKey: (id: number) => request<ApiKeyRow>(`/api-keys/${id}`, { method: "DELETE" }),
+  revokeApiKey: (id: number) => request<ApiKeyRow>(`/api-keys/${id}/revoke`, { method: "POST" }),
+  deleteApiKey: (id: number) =>
+    request<{ ok: boolean; id: number; deleted: boolean }>(`/api-keys/${id}?purge=true`, {
+      method: "DELETE",
+    }),
 
   /** Who pays most for each country right now, independent of what is in stock. */
   bestPrices: (params: { country?: string; max_age_hours?: number } = {}) =>
@@ -1052,6 +1069,9 @@ export const api = {
     request<{ ok: boolean; action?: string }>("/system/window/strip-frame", { method: "POST" }),
   systemWindowClose: () =>
     request<{ ok: boolean; action?: string }>("/system/window/close", { method: "POST" }),
+  systemStop: () =>
+    request<{ ok: boolean; action?: string }>("/system/window/stop", { method: "POST" }),
+
 
   // --- Device Permissions & System Capabilities (First-Run Permission Setup) ---
   getDevicePermissions: () =>
@@ -1065,9 +1085,75 @@ export const api = {
     request<{ ok: boolean; completed: boolean }>("/system/permissions/reset", {
       method: "POST",
     }),
+
+  // --- Network Telemetry & Local WiFi Connection Info ------------------------
+  networkInfo: () => request<NetworkInfo>("/system/network-info"),
+  setTunnelConfig: (url: string, kind?: string) =>
+    request<{ ok: boolean; tunnel_url: string; tunnel_kind: string; upload_url: string }>(
+      "/system/network/tunnel",
+      {
+        method: "PUT",
+        body: JSON.stringify({ url, kind }),
+      },
+    ),
+  clearTunnelConfig: () =>
+    request<{ ok: boolean; cleared: boolean }>("/system/network/tunnel", {
+      method: "DELETE",
+    }),
+  testTunnel: (url?: string) =>
+    request<{
+      ok: boolean;
+      reachable: boolean;
+      status_code?: number;
+      url: string;
+      kind?: string;
+      message: string;
+      error?: string;
+    }>("/system/network/tunnel/test", {
+      method: "POST",
+      body: JSON.stringify({ url: url || null }),
+    }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
+
+export type NetworkInfo = {
+  lan_ip: string;
+  port: number;
+  lan_url: string;
+  local_url: string;
+  tunnel_url?: string | null;
+  public_url?: string;
+  tunnel_kind?: "cloudflare" | "ngrok" | "custom" | null;
+  tunnel_active?: boolean;
+  tunnel_source?: string | null;
+  /** An ngrok found running on :4040 but not saved. Offered, never trusted. */
+  detected_tunnel_url?: string | null;
+  hostname: string;
+  wifi_connected: boolean;
+  upload_endpoint: string;
+  push_endpoint: string;
+};
+
+export type IncomingDelivery = {
+  id: string;
+  filename: string;
+  note: string;
+  sender: string;
+  sender_ip: string;
+  size_bytes: number;
+  file_count: number;
+  sessions_count: number;
+  json_count: number;
+  pairs_count: number;
+  preview_items: string[];
+  received_at: string;
+  status: "pending" | "accepted" | "rejected";
+  task_id: number | null;
+  accepted_at: string | null;
+  accepted_by: string | null;
+  zip_path: string;
+};
 
 export type DeviceInfo = {
   os: string;
@@ -2716,6 +2802,8 @@ export type RunPreview = {
   live_blockers: string[];
   /** Ticked but not going, each with its reason — the set the token does *not* cover. */
   skipped: SkippedAccount[];
+  /** Raw unmasked phone numbers of eligible candidates for 1-click prune. */
+  eligible_phones?: string[];
   confirm_token: string | null;
   confirm_expires_at: string | null;
   confirmation_phrase: string | null;

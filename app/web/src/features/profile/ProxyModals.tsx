@@ -176,8 +176,12 @@ export function ConnectProviderModal({
   const [developer, setDeveloper] = useState(provider?.developer_id ?? "");
   const [developerToken, setDeveloperToken] = useState("");
 
-  // NodeMaven state (only required API Key)
+  // NodeMaven state
   const [nmKey, setNmKey] = useState("");
+  const [nmUser, setNmUser] = useState("");
+  const [nmPass, setNmPass] = useState("");
+  const [nmPort, setNmPort] = useState<number>(1080);
+  const [nmScheme, setNmScheme] = useState<"socks5" | "http">("socks5");
 
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -185,7 +189,12 @@ export function ConnectProviderModal({
 
   useEffect(() => {
     if (provider?.developer_id) setDeveloper((typed) => typed || provider.developer_id || "");
-  }, [provider?.developer_id]);
+    const nmSummary = provider?.providers?.find((p) => p.id === "nodemaven");
+    if (nmSummary?.gateway_scheme === "http" || nmSummary?.gateway?.includes(":8080")) {
+      setNmScheme("http");
+      setNmPort(8080);
+    }
+  }, [provider]);
 
   const kookeeyIdentity = (): ProviderInput => ({
     security_name: name.trim(),
@@ -202,13 +211,17 @@ export function ConnectProviderModal({
   const through =
     vendor === "kookeey"
       ? provider?.gateway ?? "gate.kookeey.info:1000"
-      : "gate.nodemaven.com:1080";
+      : `gate.nodemaven.com:${nmPort}`;
 
   const test = useMutation({
     mutationFn: () => {
       if (vendor === "nodemaven") {
         return api.testNodeMavenProvider({
           api_key: nmKey.trim(),
+          proxy_username: nmUser.trim() || undefined,
+          proxy_password: nmPass.trim() || undefined,
+          gateway_port: nmPort,
+          gateway_scheme: nmScheme,
         });
       }
       return api.testProxyProvider(kookeeyIdentity());
@@ -226,6 +239,10 @@ export function ConnectProviderModal({
       if (vendor === "nodemaven") {
         return api.connectNodeMavenProvider({
           api_key: nmKey.trim(),
+          proxy_username: nmUser.trim() || undefined,
+          proxy_password: nmPass.trim() || undefined,
+          gateway_port: nmPort,
+          gateway_scheme: nmScheme,
         });
       }
       return api.connectProxyProvider(kookeeyIdentity());
@@ -235,6 +252,8 @@ export function ConnectProviderModal({
       setPass("");
       setDeveloperToken("");
       setNmKey("");
+      setNmUser("");
+      setNmPass("");
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
@@ -448,25 +467,114 @@ export function ConnectProviderModal({
               </div>
             </>
           ) : (
-            <div className="rounded-[8px] border border-line bg-surface/50 p-4 space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
-                <Icon.Badge size={12} {...ICON} />
-                <span>NodeMaven REST API Token</span>
+            <div className="space-y-3">
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Badge size={12} {...ICON} />
+                  <span>NodeMaven REST API Token</span>
+                </div>
+                <Field
+                  label="NodeMaven API Key (x-api-key Token)"
+                  hint="nodemaven.com → Dashboard → Profile → API Key"
+                >
+                  <SecretInput
+                    autoFocus
+                    autoComplete="new-password"
+                    capsHint
+                    className="h-[38px] font-mono text-xs"
+                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                    value={nmKey}
+                    onChange={setNmKey}
+                  />
+                </Field>
               </div>
-              <Field
-                label="NodeMaven API Key (x-api-key Token)"
-                hint="nodemaven.com → Dashboard → Profile → API Key"
-              >
-                <SecretInput
-                  autoFocus
-                  autoComplete="new-password"
-                  capsHint
-                  className="h-[40px] font-mono text-xs"
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                  value={nmKey}
-                  onChange={setNmKey}
-                />
-              </Field>
+
+              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+                  <Icon.Globe size={12} {...ICON} />
+                  <span>Proxy Gateway Credentials & Port Protocol</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field
+                    label="Proxy Username"
+                    hint="nodemaven.com → Proxy Setup / User"
+                  >
+                    <input
+                      className={cx(inputClass, "h-[38px] font-mono")}
+                      value={nmUser}
+                      // The hint is masked (`si…om`), so it can only ever be a placeholder: put
+                      // in the field, Connect sealed those six characters as the real username.
+                      placeholder={
+                        provider?.providers?.find((p) => p.id === "nodemaven")
+                          ?.proxy_username_hint ?? "from the dashboard — blank reads it for you"
+                      }
+                      spellCheck={false}
+                      autoComplete="off"
+                      onChange={(event) => setNmUser(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    label="Proxy Password"
+                    hint="Proxy password configured on dashboard"
+                  >
+                    <SecretInput
+                      autoComplete="new-password"
+                      capsHint
+                      className="h-[38px] font-mono"
+                      placeholder="blank reads it from your NodeMaven account"
+                      value={nmPass}
+                      onChange={setNmPass}
+                    />
+                  </Field>
+                </div>
+
+                <div className="pt-1">
+                  <label className="mb-1.5 block text-xs font-medium text-muted">
+                    Gateway Protocol & Port
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNmScheme("socks5");
+                        setNmPort(1080);
+                      }}
+                      className={cx(
+                        "flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium border transition-all text-left",
+                        nmScheme === "socks5"
+                          ? "border-primary bg-primary/10 text-ink shadow-xs"
+                          : "border-line bg-surface/50 text-muted hover:text-ink hover:border-line-strong",
+                      )}
+                    >
+                      <div>
+                        <div className="font-semibold text-ink">SOCKS5 Protocol</div>
+                        <div className="text-[11px] text-faint">gate.nodemaven.com:1080</div>
+                      </div>
+                      {nmScheme === "socks5" && <Icon.Check size={14} className="text-primary" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNmScheme("http");
+                        setNmPort(8080);
+                      }}
+                      className={cx(
+                        "flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium border transition-all text-left",
+                        nmScheme === "http"
+                          ? "border-primary bg-primary/10 text-ink shadow-xs"
+                          : "border-line bg-surface/50 text-muted hover:text-ink hover:border-line-strong",
+                      )}
+                    >
+                      <div>
+                        <div className="font-semibold text-ink">HTTP Protocol</div>
+                        <div className="text-[11px] text-faint">gate.nodemaven.com:8080</div>
+                      </div>
+                      {nmScheme === "http" && <Icon.Check size={14} className="text-primary" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </form>

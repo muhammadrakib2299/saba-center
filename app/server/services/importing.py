@@ -1251,8 +1251,34 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
     except (OSError, RuntimeError) as exc:
         raise ImportPathError(f"That path could not be opened: {path_str}") from exc
 
-    if not path.is_dir():
-        raise ImportPathError("The import source must be a folder.")
+    if path.is_file():
+        if path.suffix.lower() == ".zip":
+            import zipfile
+
+            dest_dir = settings.data_dir.parent / "deliveries" / "extracted_zips" / path.stem
+            # Fresh each time: this runs at preview and again at start, and two archives
+            # with the same name would otherwise be merged into one folder.
+            shutil.rmtree(dest_dir, ignore_errors=True)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            root = dest_dir.resolve()
+            try:
+                with zipfile.ZipFile(path, "r") as zf:
+                    for member in zf.infolist():
+                        member_path = (dest_dir / member.filename).resolve()
+                        # `startswith` let `../<stem>x/…` into a sibling folder.
+                        if not member_path.is_relative_to(root):
+                            continue
+                        if member.is_dir():
+                            member_path.mkdir(parents=True, exist_ok=True)
+                        else:
+                            member_path.parent.mkdir(parents=True, exist_ok=True)
+                            with zf.open(member) as src, open(member_path, "wb") as dst:
+                                shutil.copyfileobj(src, dst)
+                path = dest_dir
+            except Exception as exc:
+                raise ImportPathError(f"Could not extract zip archive: {exc}") from exc
+        else:
+            raise ImportPathError("The import source must be a folder or a .zip archive.")
 
     if Vault(settings).is_inside_vault(path):
         raise ImportPathError("Refusing to import the vault into itself.")

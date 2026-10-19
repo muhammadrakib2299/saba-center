@@ -197,11 +197,26 @@ def _deep_link_command(url: str) -> str | None:
 def _proxy_tuple(proxy: ProxySpec | None):
     if proxy is None:
         return None
-    kind = _PROXY_TYPE.get(proxy.kind.lower())
+    host = str(proxy.host or "").strip()
+    if "nodemaben" in host.lower():
+        import re
+
+        host = re.sub(r"nodemaben", "nodemaven", host, flags=re.IGNORECASE)
+
+    kind_str = (proxy.kind or "").strip().lower()
+    if "nodemaven" in host.lower():
+        if proxy.port in (8080, 8081, 8082, 9080):
+            kind_str = "http"
+        elif proxy.port in (1080, 1081, 2080):
+            kind_str = "socks5"
+    elif proxy.port in (8080, 80, 3128, 8888) and kind_str in ("socks5", ""):
+        kind_str = "http"
+
+    kind = _PROXY_TYPE.get(kind_str)
     if kind is None:
         log.warning("telegram.proxy_kind_unknown", kind=proxy.kind)
         return None
-    return (kind, proxy.host, proxy.port, proxy.rdns, proxy.username, proxy.password)
+    return (kind, host, proxy.port, proxy.rdns, proxy.username, proxy.password)
 
 
 def _require_proxy_support(proxy: ProxySpec | None) -> None:
@@ -837,7 +852,27 @@ class TelethonAccountSession:
                 "opens a short release window around the operation; none is open for "
                 "this account right now."
             )
-        await self._client.log_out()
+        # Invalidate the authorization on Telegram servers (giving the buyer sole access)
+        # while PERMANENTLY PRESERVING the local .session file on disk (do NOT call self.session.delete()).
+        #
+        # **A sign-out that did not happen must raise.** `settlement` is the one caller, and a
+        # raise is how it learns to roll the archive back and leave the offer needing attention;
+        # returning normally writes the sale as signed out and the account as sold. Catching
+        # everything here did that for a timeout or a dropped connection — our session still
+        # live on an account the buyer now owns. Only a 401 is success: Telegram saying the
+        # key is already not signed in, which is what a sign-out is for.
+        from telethon import errors, functions
+
+        try:
+            await self._client(functions.auth.LogOutRequest())
+        except errors.UnauthorizedError as exc:
+            log.info("telethon.logout_already_gone", phone=self._credential.phone, error=str(exc))
+        finally:
+            if hasattr(self._client, "_mb_entity_cache"):
+                self._client._mb_entity_cache.set_self_user(None, None, None)
+            self._client._authorized = False
+            with contextlib.suppress(Exception):
+                await self._client.disconnect()
 
     async def close(self) -> None:
         # Disconnect must never raise upward: a failure here would mask the verdict.

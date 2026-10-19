@@ -617,3 +617,32 @@ Asked: When project is running after click start.bat for the first time before o
   - `tsc -b && vite build` built cleanly in `app/web/` with zero errors.
   - `ruff check` and `ruff format --check` clean across all 127 files.
 
+---
+
+# todo — Public HTTPS Reverse Tunnel (Cloudflare & ngrok) for Remote Account Import, 2026-10-19
+
+Asked: In settings page API key creation tab for importing accounts via API key, integrate Cloudflare Tunnel or ngrok (recommend the better option, support both), update all bat files and md files, and push all.
+
+## 23. Public HTTPS reverse tunnel (Cloudflare & ngrok) for remote account import & 1-click launchers
+
+- `[x]` **Architecture & Provider Comparison**:
+  - Evaluated **Cloudflare Tunnel (`cloudflared`)** vs **ngrok**:
+    - Cloudflare Quick Tunnels: 100% Free, zero account/token required, unlimited bandwidth, clean direct HTTPS with no warning/interstitial pages. **(Winner & default recommendation)**.
+    - ngrok: Excellent developer standard, auto-detectable via local API (`http://127.0.0.1:4040/api/tunnels`), bandwidth-limited on free tier (1GB/mo) with browser warning page. **(Retained as robust secondary fallback)**.
+- `[x]` **Backend Network & Security Updates**:
+  - `app/server/api/deps.py`: Updated `host_allowed()` to recognize the configured public tunnel host (`get_configured_tunnel_host()`), preventing 403 CSRF/DNS rebinding blocks for valid remote tunnel traffic while maintaining strict loopback protection for unauthorized hosts.
+  - `app/server/api/routes/network.py`: Added in-memory tunnel configuration caching (`_TUNNEL_CACHE`) with explicit cache invalidation on manual update/clear. Enhanced `test_tunnel_reachability` to verify live portal endpoint `/upload` and `/api/v1/health`.
+  - Added test coverage in `tests/test_network_and_remote_imports.py` (9 passed, 100%).
+- `[x]` **Frontend Settings UI (`app/web/src/features/settings/ApiKeys.tsx`)**:
+  - Added dedicated **Public Tunnel & Remote Delivery (Cloudflare / ngrok)** widget.
+  - Live status indicator (Active / Inactive), provider selector (Cloudflare vs ngrok), 1-click launch commands, reachability tester, and custom tunnel URL override.
+  - Smart public URL integration: all minted API keys and upload portal links automatically substitute the active public HTTPS domain (e.g., `https://*.trycloudflare.com/upload?key=...`) instead of local loopback when a tunnel is active.
+- `[x]` **1-Click Launchers & Batch Scripts**:
+  - `tunnel.bat`: Auto-detects `cloudflared` or `ngrok` from PATH, `tools/`, or project root; supports explicit arguments (`tunnel.bat cf`, `tunnel.bat ngrok`); offers automated winget installation for `cloudflared`.
+  - `start.bat`: Added `start.bat tunnel [args]` CLI entrypoint.
+  - `desktop.bat` & `run.cmd`: Added `tunnel` and `stop` delegation commands.
+- `[x]` **Build & Test Verification**:
+  - Frontend: `npm run build` (`tsc -b && vite build`) passed with zero errors.
+  - Backend: `pytest tests/test_network_and_remote_imports.py` passed 9/9.
+
+

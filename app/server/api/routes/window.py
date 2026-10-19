@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from ...services import window
+from ..deps import require_local
 
-router = APIRouter(prefix="/system/window", tags=["window"])
+# No sign-in: the first-run screen draws these buttons before anyone has. This machine only,
+# and never from another site's page — `/stop` ends the server (`deps.require_local`).
+router = APIRouter(prefix="/system/window", tags=["window"], dependencies=[Depends(require_local)])
 
 
 @router.post("/strip-frame")
@@ -31,5 +34,11 @@ def maximize_or_restore() -> dict[str, Any]:
 
 @router.post("/close")
 def close_window() -> dict[str, Any]:
-    """Gracefully close the application window."""
-    return window.close_app_window()
+    """Gracefully close the application window and stop the project."""
+    return window.stop_project()
+
+
+@router.post("/stop")
+def stop_project() -> dict[str, Any]:
+    """Gracefully stop the TG Sell Automations server and close the application window."""
+    return window.stop_project()

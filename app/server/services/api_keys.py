@@ -251,6 +251,24 @@ def revoke(session: Session, key_id: int, *, actor: str = "operator") -> ApiKey:
     return row
 
 
+def delete_key(session: Session, key_id: int, *, actor: str = "operator") -> None:
+    """Permanently delete an API key row from the database."""
+    row = session.get(ApiKey, key_id)
+    if row is None:
+        raise NotFoundError("No such key.")
+    audit.record(
+        session,
+        action="apikey.deleted",
+        actor=actor,
+        entity_type="api_key",
+        entity_id=row.id,
+        before={"name": row.name, "prefix": row.prefix},
+    )
+    session.delete(row)
+    session.flush()
+    log.info("apikey.deleted", name=row.name, prefix=row.prefix)
+
+
 def listing(session: Session, *, include_revoked: bool = False) -> list[ApiKey]:
     """Every key, newest first. Never a secret — there is none stored to leak."""
     stmt = select(ApiKey)

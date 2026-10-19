@@ -208,6 +208,20 @@ export function useImportRun() {
     },
     onError: (error) => setProblem(error),
   });
+  /** Follow an import queued somewhere else — an accepted delivery — as if *Import* had been
+   *  clicked here. Accepting already queued it; filling the folder box instead left the wizard
+   *  at its first step inviting a second click, which imported the same folder twice. */
+  const track = useCallback(
+    (id: number, sourcePath: string) => {
+      reset();
+      setFinished(null);
+      setPath(sourcePath);
+      setTaskId(id);
+      queryClient.invalidateQueries({ queryKey: ["active-imports"] });
+    },
+    [reset, queryClient],
+  );
+
   // The preview is deliberately *not* cleared when the run starts. It is the evidence that a
   // pre-scan happened, and the step rail says so: a run started straight from the folder box
   // shows Pre-scan and Review as skipped rather than as completed, which they were not.
@@ -391,6 +405,7 @@ export function useImportRun() {
     prescanned,
     // the run
     start,
+    track,
     cancel,
     retry,
     rescan,

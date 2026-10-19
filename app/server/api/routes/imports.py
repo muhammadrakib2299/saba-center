@@ -8,13 +8,20 @@ faithful.
 
 from __future__ import annotations
 
+import base64
+import io
+import json
+import zipfile
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import ConflictError, NotFoundError
+from ...domain.errors import ConflictError, NotFoundError, ValidationError
 from ...domain.phones import mask
 from ...domain.states import (
     AccountDisposition,
@@ -33,7 +40,7 @@ from ...infra.models import (
     Task,
 )
 from ...infra.secrets import secret_box
-from ...services import audit, importing
+from ...services import audit, importing, incoming_deliveries
 from ...services.importing import (
     REFUSED_REASONS,
     preview,
@@ -42,8 +49,9 @@ from ...services.importing import (
     schedule_scan,
     validate_source,
 )
+from ...services.upload_portal import portal_response
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission
+from ..deps import ForbiddenError, db_session, is_local, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
@@ -201,6 +209,408 @@ def start_import(
         },
     )
     return TaskOut.model_validate(task)
+
+
+class AccountPushItem(BaseModel):
+    phone: str | None = None
+    stem: str | None = None
+    session_base64: str
+    json_data: dict[str, Any] | str = Field(default_factory=dict)
+
+
+class ImportPushRequest(BaseModel):
+    note: str | None = None
+    accounts: list[AccountPushItem] = Field(default_factory=list)
+
+
+def _too_large() -> ValidationError:
+    limit = incoming_deliveries.MAX_DELIVERY_BYTES // 2**20
+    return ValidationError(
+        f"A delivery may be at most {limit} MB. Split it into smaller ones.", http_status=413
+    )
+
+
+async def _read_capped(upload: UploadFile, spent: int = 0) -> bytes:
+    """The upload's bytes, refusing once the delivery as a whole passes the ceiling.
+
+    Read in pieces rather than whole: ``await file.read()`` holds whatever was sent, and the
+    sender may be anyone holding a key the operator handed out.
+    """
+    chunks: list[bytes] = []
+    while chunk := await upload.read(1024 * 1024):
+        spent += len(chunk)
+        if spent > incoming_deliveries.MAX_DELIVERY_BYTES:
+            raise _too_large()
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _refuse_remote_auto_start(request: Request, auto_start: bool) -> None:
+    """A delivery from another device waits for the operator — that is the promise the portal
+    and the key's own page make. ``auto_start`` stays for programs on this machine."""
+    if auto_start and not is_local(request):
+        raise ForbiddenError(
+            "A delivery from another device waits on the Imports page for the operator to "
+            "accept it; it cannot start itself."
+        )
+
+
+@router.get("/imports/upload", response_class=HTMLResponse)
+async def upload_import_portal(
+    request: Request,
+    key: str = Query("", description="Optional pre-filled API key"),
+):
+    """Serve the interactive Web Upload Portal for browser visitors.
+
+    When opened in a web browser (Chrome, Edge, Safari, Mobile), this returns a rich
+    drag-and-drop file upload form with a Note field and API key verification,
+    allowing accounts to be delivered directly from the browser.
+    """
+    return portal_response(key)
+
+
+@router.post(
+    "/imports/upload",
+    status_code=202,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+async def upload_import(
+    request: Request,
+    file: UploadFile | None = File(None),
+    files: list[UploadFile] | None = File(None),
+    note: str | None = Form(None),
+    auto_start: bool = Query(False),
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+):
+    """Upload a ZIP archive or multipart .session and .json files over HTTP via API key or WiFi.
+
+    By default (auto_start=False), incoming uploads are staged as pending deliveries for the operator
+    to review and accept on the Imports page.
+    When accepted (or when auto_start=True), files are extracted into data/deliveries/upload_<id>
+    and enqueued for atomic background verification.
+    """
+    client_ip = request.client.host if request.client else ""
+    _refuse_remote_auto_start(request, auto_start)
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > incoming_deliveries.MAX_DELIVERY_BYTES + 2**20:
+        raise _too_large()
+
+    # 1. Read files and assemble ZIP buffer if multipart
+    content: bytes | None = None
+    filename: str = "accounts.zip"
+
+    if file is not None and file.filename:
+        filename = file.filename
+        content = await _read_capped(file)
+        if not (
+            filename.lower().endswith(".zip")
+            or (len(content) >= 4 and content[:4] == b"PK\x03\x04")
+        ):
+            # Single session/json wrapped into zip
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr(Path(filename).name, content)
+            content = buf.getvalue()
+            filename = f"{Path(filename).stem}.zip"
+    elif files:
+        buf = io.BytesIO()
+        valid = False
+        spent = 0
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in files:
+                if not f.filename:
+                    continue
+                name = Path(f.filename).name
+                if name.startswith("._") or name.lower() in {
+                    ".ds_store",
+                    "thumbs.db",
+                    "desktop.ini",
+                }:
+                    continue
+                if name.lower().endswith((".session", ".json")):
+                    data = await _read_capped(f, spent)
+                    spent += len(data)
+                    zf.writestr(name, data)
+                    valid = True
+        if not valid:
+            raise ValidationError("No valid .session or .json files found in the upload.")
+        content = buf.getvalue()
+        filename = "multipart_accounts.zip"
+    else:
+        raise ValidationError(
+            "No file provided in request. Send 'file' with a .zip archive or multipart files."
+        )
+
+    # 2. Stage pending delivery
+    manifest = incoming_deliveries.stage_incoming_delivery(
+        content=content,
+        filename=filename,
+        note=note,
+        sender=actor,
+        sender_ip=client_ip,
+    )
+    audit.record(
+        session,
+        action="import.delivery_received",
+        entity_type="delivery",
+        entity_id=0,
+        after={
+            "delivery_id": manifest["id"],
+            "filename": manifest["filename"],
+            "note": manifest["note"],
+            "file_count": manifest["file_count"],
+            "pairs_count": manifest["pairs_count"],
+            "sender": actor,
+        },
+    )
+
+    # 3. If auto_start requested, extract and enqueue immediately
+    if auto_start:
+        if not secret_box.unlocked:
+            raise ConflictError(
+                "The vault is locked, so an import cannot copy anything into it. Unlock it, then import.",
+                code="import.vault_locked",
+            )
+        manifest, dest_dir = incoming_deliveries.extract_and_accept_delivery(
+            manifest["id"], actor=actor
+        )
+        source = validate_source(str(dest_dir))
+        delivery_note = manifest["note"] or f"Uploaded via WiFi/API by {actor}"
+        task = enqueue(
+            session,
+            "import_path",
+            {
+                "source_path": str(source),
+                "note": delivery_note,
+                "verify_after": True,
+                "check_proxies": True,
+                "scan_conversations": True,
+            },
+        )
+        incoming_deliveries.mark_delivery_task(manifest["id"], task.id)
+        audit.record(
+            session,
+            action="import.requested",
+            entity_type="task",
+            entity_id=task.id,
+            after={
+                "source_path": str(source),
+                "note": delivery_note,
+                "verify_after": True,
+                "check_proxies": True,
+                "scan_conversations": True,
+            },
+        )
+        return TaskOut.model_validate(task)
+
+    return {
+        "ok": True,
+        "status": "pending_acceptance",
+        "delivery_id": manifest["id"],
+        "filename": manifest["filename"],
+        "note": manifest["note"],
+        "file_count": manifest["file_count"],
+        "pairs_count": manifest["pairs_count"],
+        "preview_items": manifest.get("preview_items", []),
+        "message": "Delivery received and staged on Imports page. Waiting for operator acceptance.",
+    }
+
+
+@router.get(
+    "/imports/incoming",
+    response_model=list[dict[str, Any]],
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def list_incoming(status: str | None = None) -> list[dict[str, Any]]:
+    """List incoming deliveries received via WiFi or API."""
+    return incoming_deliveries.list_incoming_deliveries(status=status)
+
+
+@router.post(
+    "/imports/incoming/{delivery_id}/accept",
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def accept_incoming(
+    delivery_id: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict[str, Any]:
+    """Accept an incoming delivery staged on the Imports page: extract and enqueue verification."""
+    if not secret_box.unlocked:
+        raise ConflictError(
+            "The vault is locked, so an import cannot copy anything into it. Unlock it, then import.",
+            code="import.vault_locked",
+        )
+
+    manifest, dest_dir = incoming_deliveries.extract_and_accept_delivery(delivery_id, actor=actor)
+    source = validate_source(str(dest_dir))
+    delivery_note = manifest.get("note") or f"Accepted incoming delivery {delivery_id}"
+
+    task = enqueue(
+        session,
+        "import_path",
+        {
+            "source_path": str(source),
+            "note": delivery_note,
+            "verify_after": True,
+            "check_proxies": True,
+            "scan_conversations": True,
+        },
+    )
+    incoming_deliveries.mark_delivery_task(delivery_id, task.id)
+    audit.record(
+        session,
+        action="import.delivery_accepted",
+        entity_type="task",
+        entity_id=task.id,
+        after={
+            "delivery_id": delivery_id,
+            "source_path": str(source),
+            "note": delivery_note,
+        },
+    )
+    return {
+        "ok": True,
+        "delivery_id": delivery_id,
+        "task_id": task.id,
+        "status": "accepted",
+        "source_path": str(source),
+        "note": delivery_note,
+    }
+
+
+@router.delete(
+    "/imports/incoming/{delivery_id}",
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def delete_incoming(
+    delivery_id: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict[str, Any]:
+    """Dismiss or delete a pending incoming delivery."""
+    incoming_deliveries.delete_incoming_delivery(delivery_id)
+    audit.record(
+        session,
+        action="import.delivery_deleted",
+        entity_type="delivery",
+        entity_id=0,
+        after={"delivery_id": delivery_id, "deleted_by": actor},
+    )
+    return {"ok": True, "delivery_id": delivery_id, "deleted": True}
+
+
+@router.post(
+    "/imports/push",
+    status_code=202,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def push_import(
+    request: Request,
+    payload: ImportPushRequest,
+    auto_start: bool = Query(False),
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+):
+    """Push account pairs in JSON format (base64-encoded .session binary and JSON sidecar)."""
+    _refuse_remote_auto_start(request, auto_start)
+    if not payload.accounts:
+        raise ValidationError("No accounts provided in the request payload.")
+
+    buf = io.BytesIO()
+    written = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, acc in enumerate(payload.accounts):
+            stem = (acc.stem or acc.phone or f"account_{idx}").strip()
+            stem = "".join(c for c in stem if c.isalnum() or c in "+-_.")
+            if not stem:
+                stem = f"account_{idx}"
+            try:
+                raw_session = base64.b64decode(acc.session_base64, validate=True)
+            except ValueError:
+                continue
+            zf.writestr(f"{stem}.session", raw_session)
+            sidecar_str = (
+                acc.json_data if isinstance(acc.json_data, str) else json.dumps(acc.json_data)
+            )
+            zf.writestr(f"{stem}.json", sidecar_str)
+            written += 1
+
+    if written == 0:
+        raise ValidationError("Could not decode any valid account pairs from the payload.")
+
+    manifest = incoming_deliveries.stage_incoming_delivery(
+        content=buf.getvalue(),
+        filename="pushed_accounts.zip",
+        note=payload.note,
+        sender=actor,
+        sender_ip=request.client.host if request.client else "",
+    )
+    audit.record(
+        session,
+        action="import.delivery_received",
+        entity_type="delivery",
+        entity_id=0,
+        after={
+            "delivery_id": manifest["id"],
+            "filename": manifest["filename"],
+            "note": manifest["note"],
+            "file_count": manifest["file_count"],
+            "pairs_count": manifest["pairs_count"],
+            "sender": actor,
+        },
+    )
+
+    if auto_start:
+        if not secret_box.unlocked:
+            raise ConflictError(
+                "The vault is locked, so an import cannot copy anything into it. Unlock it, then import.",
+                code="import.vault_locked",
+            )
+        manifest, dest_dir = incoming_deliveries.extract_and_accept_delivery(
+            manifest["id"], actor=actor
+        )
+        source = validate_source(str(dest_dir))
+        delivery_note = manifest["note"] or f"Pushed via WiFi/API by {actor}"
+        task = enqueue(
+            session,
+            "import_path",
+            {
+                "source_path": str(source),
+                "note": delivery_note,
+                "verify_after": True,
+                "check_proxies": True,
+                "scan_conversations": True,
+            },
+        )
+        incoming_deliveries.mark_delivery_task(manifest["id"], task.id)
+        audit.record(
+            session,
+            action="import.requested",
+            entity_type="task",
+            entity_id=task.id,
+            after={
+                "source_path": str(source),
+                "note": delivery_note,
+                "verify_after": True,
+                "check_proxies": True,
+                "scan_conversations": True,
+            },
+        )
+        return TaskOut.model_validate(task)
+
+    return {
+        "ok": True,
+        "status": "pending_acceptance",
+        "delivery_id": manifest["id"],
+        "filename": manifest["filename"],
+        "note": manifest["note"],
+        "file_count": manifest["file_count"],
+        "pairs_count": manifest["pairs_count"],
+        "preview_items": manifest.get("preview_items", []),
+        "message": "Delivery received and staged on Imports page. Waiting for operator acceptance.",
+    }
 
 
 @router.get("/imports/{import_id}/scan", response_model=ImportScanOut)

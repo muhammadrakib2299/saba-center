@@ -10,6 +10,7 @@ inbox/
 quarantine/
 exports/
 backups/
+deliveries/
 *.session
 *.session-journal
 *.dead_session
@@ -61,6 +62,7 @@ htmlcov/
 .tools/
 /tools/
 /softwares/
+/browser/
 data/telegram_portable/
 
 
@@ -118,3 +120,7 @@ app/web/.design-sync/node_modules
 /tgsell-backend.spec
 /desktop/resources/backend/
 /desktop/node_modules/
+
+# Tunnel binaries tunnel.bat accepts beside it (~50 MB each)
+/cloudflared.exe
+/ngrok.exe

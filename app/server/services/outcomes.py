@@ -35,6 +35,7 @@ one door (**B7**, **I3**), and a number that reached this module did not sell.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -75,6 +76,8 @@ class Outcome:
 _FROZEN = Outcome(
     "frozen — the buyer will not take it", Availability.QUARANTINED, AccountDisposition.FROZEN
 )
+_BANNED = Outcome("banned at Telegram", Availability.QUARANTINED, AccountDisposition.BANNED)
+_BANNED_WORD = re.compile(r"\bbanned\b", re.IGNORECASE)
 _SPAM = Outcome("spam-limited at Telegram", Availability.QUARANTINED, AccountDisposition.FROZEN)
 _DELETED = Outcome("the account is deleted", Availability.QUARANTINED, AccountDisposition.DELETED)
 #: A cloud password we hold cannot be sent to a buyer that wants it *removed*, and a buyer that
@@ -119,7 +122,14 @@ def outcome_for(event: BuyerEvent | None) -> Outcome | None:
     if event.kind is EventKind.REJECTED:
         # `refusals.is_spam` reads the same prefix, so one sentence files to one bucket
         # whichever of the three buyers said it and whichever path read it.
-        return _SPAM if event.detail.startswith("refused as spam") else _FROZEN
+        if event.detail.startswith("refused as spam"):
+            return _SPAM
+        # A buyer that says the number is *banned* — the word, not three letters of it: a
+        # substring test read "Bangladesh" and "abandoned" as bans, and "delete" anywhere in a
+        # reply as a deleted account, which has an event of its own (`EventKind.DELETED`).
+        if _BANNED_WORD.search(event.detail or "") or _BANNED_WORD.search(event.raw or ""):
+            return _BANNED
+        return _FROZEN
     return _BY_KIND.get(event.kind)
 
 

@@ -28,7 +28,7 @@
  * that empties the moment the last run ends would cost the same thing again.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
@@ -40,6 +40,7 @@ import { stopReasonWords } from "../../components/readiness";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Flag,
@@ -107,11 +108,13 @@ function RunTile({
   run,
   onOpen,
   onStop,
+  onEmergencyStop,
   stopping,
 }: {
   run: RunCard;
   onOpen: () => void;
   onStop: () => void;
+  onEmergencyStop?: () => void;
   stopping: boolean;
 }) {
   const live = LIVE.has(run.state);
@@ -261,15 +264,28 @@ function RunTile({
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
           {live && (
-            <Button
-              size="sm"
-              variant="danger"
-              loading={stopping}
-              onClick={onStop}
-              title="Finish the account it is on — never mid-settlement — then halt."
-            >
-              Stop
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="default"
+                loading={stopping}
+                onClick={onStop}
+                title="Finish the account it is on cleanly, then stop."
+              >
+                Stop
+              </Button>
+              {onEmergencyStop && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={onEmergencyStop}
+                  title="Immediately abort the selling loop and release queued accounts."
+                >
+                  <Icon.Alert size={12} {...ICON} />
+                  Halt
+                </Button>
+              )}
+            </>
           )}
           <Button size="sm" onClick={onOpen}>
             <Icon.Scan size={12} {...ICON} />
@@ -312,6 +328,19 @@ export function RunsPage() {
       toast.success("Stopping", "It finishes the account it is on — never mid-settlement — then halts.");
     },
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
+  });
+
+  const [haltRunId, setHaltRunId] = useState<number | null>(null);
+  const emergencyStop = useMutation({
+    mutationFn: (id: number) => api.emergencyStopRun(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      queryClient.invalidateQueries({ queryKey: ["live-runs"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      setHaltRunId(null);
+      toast.info("Emergency Stop Executed", "The selling workflow was halted immediately.");
+    },
+    onError: (error) => toast.error("Could not emergency stop", problemOf(error)?.detail),
   });
 
   const runs = useMemo(() => board.data ?? [], [board.data]);
@@ -373,6 +402,7 @@ export function RunsPage() {
                     run={run}
                     onOpen={() => openConsole(run.id)}
                     onStop={() => stop.mutate(run.id)}
+                    onEmergencyStop={() => setHaltRunId(run.id)}
                     stopping={stop.isPending && stop.variables === run.id}
                   />
                 ))}
@@ -418,6 +448,27 @@ export function RunsPage() {
            twice. `onStartAnother` is likewise absent: a run starts from a set of ticked
            accounts, and those live on Inventory. */
         <RunConsole runId={openId} onClose={() => openConsole(null)} onMinimize={() => openConsole(null)} />
+      )}
+
+      {haltRunId !== null && (
+        <ConfirmDialog
+          title={`Emergency Stop Run #${haltRunId}`}
+          tone="danger"
+          confirmLabel="Halt Immediately"
+          loading={emergencyStop.isPending}
+          onConfirm={() => emergencyStop.mutate(haltRunId)}
+          onCancel={() => setHaltRunId(null)}
+          body={
+            <div className="space-y-2 text-sm">
+              <p className="font-medium text-ink">
+                Are you sure you want to emergency stop this active selling run?
+              </p>
+              <p className="text-xs text-muted leading-relaxed">
+                The run stops as soon as the account in front of the buyer is settled — an emergency stop never lands mid-settlement. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
+              </p>
+            </div>
+          }
+        />
       )}
     </Page>
   );

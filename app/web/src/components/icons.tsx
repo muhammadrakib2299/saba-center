@@ -114,6 +114,7 @@ import {
   PinOff,
   Play,
   Plus,
+  Power,
   RefreshCw,
   Rocket,
   RotateCcw,
@@ -154,6 +155,8 @@ import {
   Sticker,
   Smile,
   PhoneCall,
+  Wifi,
+  Share2,
 } from "lucide-react";
 
 /* --------------------------------------------------------------- navigation */
@@ -200,7 +203,7 @@ export const Profile = CircleUserRound;
 
 export const CollapseSidebar = PanelLeftClose;
 export const ExpandSidebar = PanelLeftOpen;
-export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen, Menu };
+export { Sun, Moon, Monitor, Lock, LogOut, Power, Bell, Command, Compass, Keyboard, BookOpen, Menu };
 /** The open padlock, for a vault that is currently unlocked. */
 export const Unlock = LockOpen;
 export const Vault = KeyRound;
@@ -341,4 +344,5 @@ export const Voice = Mic;
 export const Video = Film;
 export const Location = MapPin;
 export const Document = FileText;
-export { Sticker, Contact, Reply, Archive, Send, Smile, PhoneCall, Paperclip, Mic };
+export const Share = Share2;
+export { Sticker, Contact, Reply, Archive, Send, Smile, PhoneCall, Paperclip, Mic, Wifi };

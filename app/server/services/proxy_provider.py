@@ -394,9 +394,10 @@ def try_nodemaven(
                 else:
                     traffic_str = f"{traffic_gb} GB remaining"
 
-            # Auto-retrieve default user if not passed
+            # Auto-retrieve default user & password if not passed
             user_label = proxy_username.strip() if proxy_username else None
-            if not user_label:
+            user_pwd = proxy_password.strip() if proxy_password else None
+            if not user_label or not user_pwd:
                 try:
                     me_req = urllib.request.Request(
                         "https://api.nodemaven.com/api/v2/base/users/me",
@@ -408,13 +409,48 @@ def try_nodemaven(
                     )
                     with urllib.request.urlopen(me_req, timeout=8) as me_resp:
                         me_data = json.loads(me_resp.read().decode())
-                        user_label = me_data.get("proxy_username")
+                        user_label = user_label or me_data.get("proxy_username")
+                        user_pwd = user_pwd or me_data.get("proxy_password")
                 except Exception:
                     pass
 
             user_desc = f" (User: {user_label})" if user_label else ""
+            gw_desc = ""
+
+            # If traffic is allowed and we have credentials, test live gateway connection
+            if traffic_allowed and user_label and user_pwd:
+                try:
+                    from ..domain.sidecar import Proxy as ProxyValue
+                    from . import proxies as proxy_service
+
+                    eff_port = gateway_port or (1080 if gateway_scheme == "socks5" else 8080)
+                    eff_scheme = gateway_scheme or ("socks5" if eff_port == 1080 else "http")
+                    dial_user = (
+                        user_label if "-country-" in user_label else f"{user_label}-country-any"
+                    )
+                    test_pv = ProxyValue(
+                        kind=eff_scheme,
+                        host=gateway_host or "gate.nodemaven.com",
+                        port=eff_port,
+                        username=dial_user,
+                        password=user_pwd,
+                    )
+                    dial_res = proxy_service.probe(test_pv, timeout_s=6.0)
+                    if dial_res.ok:
+                        gw_desc = (
+                            f"; Gateway {eff_scheme.upper()}:{eff_port} verified ({dial_res.ms}ms)"
+                        )
+                    elif dial_res.code == "auth_failed":
+                        return ProxyProbe(
+                            ok=False,
+                            code="auth_failed",
+                            detail=f"API key valid, but NodeMaven Gateway rejected proxy password: {dial_res.detail}",
+                        )
+                except Exception as dial_exc:
+                    log.warning("proxy_provider.nodemaven.probe_dial_failed", error=str(dial_exc))
+
             if traffic_allowed:
-                detail = f"Authenticated OK{user_desc}; {reason}."
+                detail = f"Authenticated OK{user_desc}{gw_desc}; {reason}."
                 if traffic_str:
                     detail += f" Allowance: {traffic_str}"
                 return ProxyProbe(ok=True, code="reachable", detail=detail)

@@ -61,14 +61,31 @@ def config(app: Any, *, host: str, port: int, **options: Any) -> uvicorn.Config:
     return uvicorn.Config(app, host=host, port=port, **options)
 
 
+_running_server: Server | None = None
+
+
+def get_server() -> Server | None:
+    """Return the active Server instance if running."""
+    return _running_server
+
+
+def stop_server() -> None:
+    """Signal the active uvicorn server to initiate graceful shutdown."""
+    global _running_server
+    if _running_server is not None:
+        _running_server.should_exit = True
+
+
 def run(app: Any, *, host: str, port: int, **options: Any) -> None:
     """What ``uvicorn.run`` does, through :class:`Server`: serve until stopped.
 
     ``app`` is an import string or the application itself; ``reload=True`` needs the string,
     as it does for uvicorn.
     """
+    global _running_server
     settings = config(app, host=host, port=port, **options)
     server = Server(settings)
+    _running_server = server
     try:
         if settings.should_reload:
             from uvicorn.supervisors import ChangeReload
@@ -78,5 +95,7 @@ def run(app: Any, *, host: str, port: int, **options: Any) -> None:
             server.run()
     except KeyboardInterrupt:
         pass  # Ctrl+C is the ordinary way to stop, and uvicorn.run swallows it the same way
+    finally:
+        _running_server = None
     if not server.started and not settings.should_reload:
         raise SystemExit(STARTUP_FAILURE)

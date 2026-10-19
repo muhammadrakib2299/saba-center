@@ -28,9 +28,9 @@ class Settings(BaseSettings):
     """Root of everything the app owns at runtime: database, vault, logs, backups."""
 
     # --- server ------------------------------------------------------------
-    host: str = "127.0.0.1"
+    host: str = "0.0.0.0"
     port: int = 8765
-    """Refuse to bind anywhere but loopback unless explicitly overridden."""
+    """Listen on all interfaces (0.0.0.0) so devices on the same WiFi network can access the API."""
 
     open_browser: bool = True
     """Let ``serve --open`` (what ``run.cmd`` passes) open the app in the operator's browser.

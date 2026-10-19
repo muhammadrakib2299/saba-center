@@ -12,7 +12,6 @@ Safely removes eligible account folders from data/vault/accounts/<phone> after:
 
 from __future__ import annotations
 
-import shutil
 from datetime import timedelta
 from pathlib import Path
 
@@ -118,17 +117,13 @@ def _files_not_preserved(session: Session, folder: Path, phone: str) -> list[str
     return missing
 
 
-def _get_folder_size(path: Path) -> int:
-    total = 0
-    if not path.is_dir():
-        return 0
-    try:
-        for p in path.rglob("*"):
-            if p.is_file():
-                total += p.stat().st_size
-    except OSError:
-        pass
-    return total
+def _removable_files(folder: Path) -> list[Path]:
+    """What a cleanup takes away: every file in the folder but a ``.session``.
+
+    Session files are kept for good, at the operator's word — a sold account is signed out at
+    Telegram, and its file stays on disk.
+    """
+    return sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.endswith(".session"))
 
 
 def run_cleanup_job(
@@ -192,14 +187,22 @@ def run_cleanup_job(
         # Account is eligible!
         job.accounts_eligible += 1
 
-        if not folder_exists:
-            # Already deleted or missing folder
+        removable = _removable_files(folder) if folder_exists else []
+        if not removable:
+            # Already deleted, missing — or cleaned before, with only its session files kept.
+            # The folder outlives a cleanup now (the operator keeps every `.session`), so
+            # "the folder is there" no longer means "not yet cleaned": without this, every
+            # sweep re-archived every sold account ever and counted its session as reclaimed.
             job.accounts_cleaned += 1
             log_item = CleanupLog(
                 job_id=job.id,
                 phone=phone,
                 decision="already_cleaned",
-                reason="eligible_sold_and_paid:folder_already_absent",
+                reason=(
+                    "eligible_sold_and_paid:only_sessions_kept"
+                    if folder_exists
+                    else "eligible_sold_and_paid:folder_already_absent"
+                ),
                 sale_id=sale.id if sale else None,
                 sold_at=sale.sold_at if sale else None,
                 payment_verified_at=sale.verified_at if sale else None,
@@ -210,12 +213,12 @@ def run_cleanup_job(
             session.add(log_item)
             continue
 
-        folder_bytes = _get_folder_size(folder)
+        folder_bytes = sum(path.stat().st_size for path in removable)
 
         if dry_run:
             job.accounts_cleaned += 1
             job.reclaimed_bytes += folder_bytes
-            files_to_remove = [p.name for p in folder.iterdir()]
+            files_to_remove = [path.relative_to(folder).as_posix() for path in removable]
             log_item = CleanupLog(
                 job_id=job.id,
                 phone=phone,
@@ -311,10 +314,20 @@ def run_cleanup_job(
             log.error("cleanup.archive_incomplete", phone=phone, missing=unpreserved)
             continue
 
-        # Step 3: Delete folder safely
-        files_removed = [p.name for p in folder.iterdir()]
+        # Step 3: Clean up auxiliary files safely while preserving all .session files —
+        # at any depth, so a session kept in a subfolder is not taken with the folder.
+        files_removed = []
         try:
-            shutil.rmtree(resolved_folder)
+            for path in removable:
+                path.unlink(missing_ok=True)
+                files_removed.append(path.relative_to(folder).as_posix())
+            for sub in sorted(
+                (p for p in folder.rglob("*") if p.is_dir()),
+                key=lambda p: len(p.parts),
+                reverse=True,
+            ):
+                if not any(sub.iterdir()):
+                    sub.rmdir()
         except OSError as exc:
             job.accounts_failed += 1
             log_item = CleanupLog(

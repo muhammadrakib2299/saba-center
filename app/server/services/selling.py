@@ -36,6 +36,7 @@ from ..domain.errors import ConflictError
 from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
     TERMINAL_OFFER_STATES,
+    AccountDisposition,
     Availability,
     OfferStage,
     OfferState,
@@ -2302,6 +2303,52 @@ def _upsert_transcript(
         row.raw_reply = raw_reply
 
 
+def _file_dial_refusal(phone: str, exc: BaseException, *, actor: str) -> bool:
+    """File what Telegram said about the account when the run's dial was refused — at once,
+    so the number is in its tab (Dead, Banned, Frozen) rather than back in Sellable until the
+    hourly verification gets to it. Returns whether it filed anything.
+
+    **Typed evidence only.** The answer is Telegram's own: a 401 (``possession.session_revoked``)
+    or the freeze sentence (``account_frozen``). The first version of this matched ``"ban"``
+    and ``"frozen"`` anywhere in the exception's text, which also reads *"You're banned from
+    sending messages in supergroups/channels"* — a spam limit on a live account — as a ban,
+    and filed it dead for good.
+
+    Called after ``_offer_failed_before_contact`` has closed the offer: a refusal never moves
+    an account with an offer in flight (``inventory.NEVER_REJECT``). The verification is still
+    queued: it is what confirms the verdict, and what lifts it if the number signs in again
+    (``inventory.SESSION_FATES``).
+    """
+    from ..domain.states import QuarantineReason
+    from . import inventory, possession
+    from . import outcomes as outcomes_service
+
+    if possession.session_revoked(exc):
+        banned = exc.__class__.__name__ == "UserDeactivatedBanError"
+        with session_scope() as session:
+            account = get_account(session, phone)
+            if account.availability not in inventory.NEVER_REJECT:
+                inventory.refuse_account(
+                    session,
+                    account,
+                    reason=(
+                        QuarantineReason.BANNED_ACCOUNT if banned else QuarantineReason.DEAD_SESSION
+                    ),
+                    result="banned" if banned else "dead",
+                    detail=str(exc)[:160] or exc.__class__.__name__,
+                    actor=actor,
+                )
+        _verify_after_revoked(phone)
+        return True
+    if account_frozen(exc):
+        with session_scope() as session:
+            outcomes_service.file_telegram_freeze(
+                session, get_account(session, phone), str(exc), actor=actor
+            )
+        return True
+    return False
+
+
 def _verify_after_revoked(phone: str) -> None:
     """Queue the verification that turns a revoked session into a fact (D41), once an hour."""
     from ..worker import enqueue
@@ -2355,7 +2402,15 @@ def _offer_failed_before_contact(
             [{"direction": "system", "text": detail[:500], "at": utcnow().isoformat()}],
         )
         if account.availability is Availability.OFFERED:
-            account.availability = Availability.SELLABLE
+            if account.disposition in (
+                AccountDisposition.BANNED,
+                AccountDisposition.FROZEN,
+                AccountDisposition.DEAD,
+                AccountDisposition.DUPLICATE,
+            ):
+                account.availability = Availability.QUARANTINED
+            else:
+                account.availability = Availability.SELLABLE
         audit.record(
             session,
             action="offer.failed",
@@ -2519,19 +2574,19 @@ def _stage_writer(offer_id: int):
 def _why_the_dial_failed(exc: Exception) -> str:
     """What to write on the offer when opening the account's own client did not work.
 
-    Nearly always the exit, and that is what it says. But not always — and *"could not
-    connect through its exit: database is locked"*, which is what run 24 actually put in
-    front of the operator, sends them to the proxy page for a fault that is not there. That
-    lock is SQLite refusing a **second client on the account's own session file**; the
-    network never came into it. `hold_for_the_offer` is what stops it arising at all. This
-    is what it reads like if one ever gets past that anyway.
+    Distinguishes account session revocation / Telegram bans from proxy exit failures,
+    so the operator is never misled into diagnosing healthy proxies for dead stock.
     """
+    from . import possession
+
     text = str(exc)[:300] or exc.__class__.__name__
     if "database is locked" in text.lower():
         return (
             "something else was signed in as this account at that moment, so its session "
             "file was locked — nothing was sent, and the number is untouched; offer it again"
         )
+    if possession.session_revoked(exc):
+        return f"Telegram rejected this account session (unregistered key, session revoked, or banned): {text}"
     return f"could not connect through its exit: {text}"
 
 
@@ -2570,19 +2625,16 @@ async def _prepare_account_for_handover(
         try:
             account_client = await gateway.account_session(credential)
         except Exception as exc:
-            return _AccountPrep(
-                None,
-                None,
-                [],
-                _offer_failed_before_contact(
-                    offer_id,
-                    phone,
-                    _why_the_dial_failed(exc),
-                    actor=actor,
-                    run_id=run_id,
-                    account_fault=True,
-                ),
+            failed = _offer_failed_before_contact(
+                offer_id,
+                phone,
+                _why_the_dial_failed(exc),
+                actor=actor,
+                run_id=run_id,
+                account_fault=True,
             )
+            _file_dial_refusal(phone, exc, actor=actor)
+            return _AccountPrep(None, None, [], failed)
 
     sessions_ended: int | None = None
     possession_notes: list[dict] = []
@@ -2634,29 +2686,32 @@ async def _prepare_account_for_handover(
                 if possession.session_revoked(exc):
                     # The very first thing the run asked the account was refused: its key is
                     # no longer registered at Telegram, which is what a session terminated
-                    # from another device answers on its next connection. Seen 2026-09-06 on
-                    # a number handed to TG GET nine days earlier and refused as spam — the
-                    # buyer's device was still on it and ended our session four minutes after
-                    # verification. Not ours to sell, and not a row to leave in *Sellable* for
-                    # the next run to trip over: verification is queued, and Telegram's own
-                    # answer takes the number out of inventory (D41).
-                    _verify_after_revoked(phone)
-                    return _AccountPrep(
-                        None,
-                        None,
-                        [],
-                        _offer_failed_before_contact(
-                            offer_id,
-                            phone,
-                            "the account's session is no longer registered at Telegram — another "
-                            "device that holds this number terminated ours "
-                            f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
-                            "queued; if Telegram confirms, the number leaves inventory",
-                            actor=actor,
-                            run_id=run_id,
-                            account_fault=True,
-                        ),
+                    # from another device answers on its next connection. Not ours to sell,
+                    # and not a row to leave in *Sellable* for the next run to trip over.
+                    failed = _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Filed as dead; "
+                        "verification is queued and lifts that if the number signs in again",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
                     )
+                    _file_dial_refusal(phone, exc, actor=actor)
+                    return _AccountPrep(None, None, [], failed)
+                if account_frozen(exc):
+                    failed = _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        f"Telegram says the account is frozen ({str(exc)[:160]}); filed",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
+                    )
+                    _file_dial_refusal(phone, exc, actor=actor)
+                    return _AccountPrep(None, None, [], failed)
                 return _AccountPrep(
                     None,
                     None,
@@ -2706,23 +2761,23 @@ async def _prepare_account_for_handover(
                 with contextlib.suppress(Exception):
                     await account_client.close()
                 if possession.session_revoked(exc):
-                    _verify_after_revoked(phone)
-                    return _AccountPrep(
-                        None,
-                        None,
-                        [],
-                        _offer_failed_before_contact(
-                            offer_id,
-                            phone,
-                            "the account's session is no longer registered at Telegram — another "
-                            "device that holds this number terminated ours "
-                            f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
-                            "queued; if Telegram confirms, the number leaves inventory",
-                            actor=actor,
-                            run_id=run_id,
-                            account_fault=True,
-                        ),
+                    # The very first thing the run asked the account was refused: its key is
+                    # no longer registered at Telegram, which is what a session terminated
+                    # from another device answers on its next connection. Not ours to sell,
+                    # and not a row to leave in *Sellable* for the next run to trip over.
+                    failed = _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Filed as dead; "
+                        "verification is queued and lifts that if the number signs in again",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
                     )
+                    _file_dial_refusal(phone, exc, actor=actor)
+                    return _AccountPrep(None, None, [], failed)
                 if account_frozen(exc):
                     from . import outcomes as outcomes_service
 

@@ -294,3 +294,30 @@ def reset_device_permissions() -> dict[str, Any]:
         except Exception as e:
             log.warning("device_permissions.reset_failed", error=str(e))
     return {"ok": True, "completed": False}
+
+
+def is_capability_granted(capability_name: str) -> bool:
+    """Check if a specific host device capability is granted by the operator."""
+    perms = get_device_permissions()
+    if perms.get("all_access", False):
+        return True
+    granted = perms.get("granted_permissions", [])
+    name_clean = capability_name.strip().lower()
+    return any(p.strip().lower() == name_clean for p in granted)
+
+
+def require_capability(capability_name: str) -> None:
+    """Assert that a host device capability is granted, raising PermissionError if denied."""
+    if not is_capability_granted(capability_name):
+        raise PermissionError(
+            f"Device capability '{capability_name}' is not granted in First-Run Permissions. "
+            "Please enable it in First-Run Setup or Settings."
+        )
+
+
+def get_granted_capabilities() -> set[str]:
+    """Return set of all currently granted capability names."""
+    perms = get_device_permissions()
+    if perms.get("all_access", False):
+        return set(ALL_CAPABILITY_NAMES)
+    return set(perms.get("granted_permissions", []))

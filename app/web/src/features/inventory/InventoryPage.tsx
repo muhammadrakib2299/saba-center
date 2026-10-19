@@ -2254,15 +2254,29 @@ export function InventoryPage() {
               shortcut="/"
             />
             {running.length > 0 && (
-              <Tooltip tip="Watch every selling workflow that is running right now, side by side">
+              <Tooltip
+                tip={
+                  running.length === 1
+                    ? `Run #${running[0].id} selling to ${running[0].buyer} (${
+                        running[0].offered
+                      }/${running[0].candidate_count} offered). Click to open console.`
+                    : "Watch all active selling workflows side by side on Live Runs page"
+                }
+              >
                 <button
                   type="button"
-                  onClick={() => navigate("/runs")}
-                  className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-sm font-medium text-accent hover:brightness-105"
+                  onClick={() =>
+                    running.length === 1 ? openConsole(running[0].id) : navigate("/runs")
+                  }
+                  className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-xs font-semibold text-accent hover:brightness-105 shadow-2xs"
                 >
                   <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
-                  Live runs
-                  <span className="tabular-nums">{running.length}</span>
+                  {running.length === 1 ? `Selling #${running[0].id}` : "Live runs"}
+                  <span className="tabular-nums font-mono">
+                    {running.length === 1
+                      ? `${running[0].offered}/${running[0].candidate_count}`
+                      : running.length}
+                  </span>
                 </button>
               </Tooltip>
             )}
@@ -3225,6 +3239,18 @@ export function InventoryPage() {
             })()
           }
           onClose={() => setSellingBatch(null)}
+          onUpdatePhones={(pruned) => {
+            // Untick only what was pruned: the batch may be a subset of the selection (the
+            // sign-out menu sells `byHand`), and the rest of the ticks are not this modal's.
+            const kept = new Set(pruned);
+            const dropped = sellingBatch.filter((phone) => !kept.has(phone));
+            setSellingBatch(pruned);
+            setSelected((current) => {
+              const next = new Set(current);
+              for (const phone of dropped) next.delete(phone);
+              return next;
+            });
+          }}
           onStarted={() => {
             setSelected(new Set());
             setSellingBatch(null);

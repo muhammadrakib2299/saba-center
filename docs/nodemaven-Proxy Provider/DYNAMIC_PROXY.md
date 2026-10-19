@@ -39,7 +39,12 @@ Kookeey's comes from the password [K]. `""` = `gate.nodemaven.com` is always a c
 | HTTPS proxy | `9443` per account settings | — | **9443 on all four gates** (refused or timed out) |
 
 Any port in the range behaves the same for credential auth. NodeMaven suggests switching to another
-SOCKS5 port (1081, 1082, …) when an ISP blocks 1080 [K]. **IP-whitelist entries are also given
+SOCKS5 port (1081, 1082, …) or HTTP port when an ISP or firewall blocks 1080 or 8080 [K].
+
+> [!NOTE]
+> **Port Rotation vs Exit IP Rotation**: Changing the port number connects to the same gateway cluster across alternate ports. It **does NOT** change or rotate the exit IP. True residential IP rotation is controlled strictly by changing the `-sid-<hex13>` parameter in the username (or omitting `-sid-` for rotating per-request IPs).
+
+**IP-whitelist entries are also given
 ports from the HTTP range** (this account's entry is on 8082; see
 [Authentication modes](#authentication-modes-kv)).
 

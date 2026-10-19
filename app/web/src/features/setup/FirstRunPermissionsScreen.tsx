@@ -131,7 +131,8 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
     api.systemWindowMaximize().catch(() => {});
   };
   const handleClose = () => {
-    if (window.confirm("Close TG Sell Automations?")) {
+    // `/system/window/close` stops the whole project now, server included — say so.
+    if (window.confirm("Stop TG Sell Automations? This closes the window and stops the server.")) {
       api.systemWindowClose().catch(() => window.close());
     }
   };

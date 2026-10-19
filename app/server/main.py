@@ -14,14 +14,14 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors, reference
-from .api.deps import SESSION_COOKIE, host_allowed
+from .api.deps import SESSION_COOKIE, request_allowed
 from .api.routes import (
     accounts,
     buyers,
@@ -30,6 +30,7 @@ from .api.routes import (
     health,
     imports,
     me,
+    network,
     ops,
     sales,
     sellers,
@@ -228,6 +229,11 @@ class LoopbackOnly:
     a file. One check, before routing, closes all of it; the dependency stays as belt and
     braces. Pure ASGI, like ``ActorContext``, and for the same reason: it has to run before
     anything else does.
+
+    The one exception is the account delivery routes (``deps.REMOTE_ROUTES``), which a device
+    on the WiFi or a partner through the saved tunnel may reach — with a key, which the route
+    itself checks. A key alone used to open every ``/api/v1/`` path here, unvalidated, so
+    ``?monkey=1`` on a rebinding host reached the sign-in routes and ``/system/window/stop``.
     """
 
     def __init__(self, app) -> None:
@@ -238,16 +244,20 @@ class LoopbackOnly:
             host = next(
                 (value for key, value in scope.get("headers", ()) if key == b"host"), b""
             ).decode("latin-1")
-            if not host_allowed(host):
+            path = str(scope.get("path") or "/")
+            client = scope.get("client")
+            if not request_allowed(
+                scope.get("method", "GET"), path, client[0] if client else None, host
+            ):
                 response = errors.problem(
                     status=403,
                     code="request.csrf",
                     title="That request was blocked",
                     detail=(
-                        "This app only answers on 127.0.0.1. A request arrived with a "
-                        "different host header."
+                        "This app only answers on 127.0.0.1. Other devices may only deliver "
+                        "accounts, through the upload portal or the import API."
                     ),
-                    instance=str(scope.get("path") or "/"),
+                    instance=path,
                 )
                 await response(scope, receive, send)
                 return
@@ -484,6 +494,16 @@ def create_app() -> FastAPI:
     app.include_router(tglab.router, prefix=api_prefix)
     app.include_router(window.router, prefix=api_prefix)
     app.include_router(device_permissions.router, prefix=api_prefix)
+    app.include_router(network.router, prefix=api_prefix)
+
+    from .services.upload_portal import portal_response
+
+    @app.get("/upload", response_class=HTMLResponse, include_in_schema=False)
+    async def upload_shortcut(
+        request: Request,
+        key: str = Query("", description="Optional pre-filled API key"),
+    ):
+        return portal_response(key)
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the

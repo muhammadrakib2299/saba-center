@@ -23,11 +23,20 @@ REM empty is anything offered for download, and then it is offered rather than d
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
+
+if /i "%~1"=="stop" goto :stop_server
+if /i "%~1"=="/stop" goto :stop_server
+if /i "%~1"=="--stop" goto :stop_server
+if /i "%~1"=="tunnel" goto :launch_tunnel
+if /i "%~1"=="/tunnel" goto :launch_tunnel
+if /i "%~1"=="--tunnel" goto :launch_tunnel
+
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
     title TG Sell Automations
     set "TGSELL_WINDOW_CONFIGURED=1"
 )
+
 
 REM If the server is already running, open the existing project window directly.
 set "PORT=8765"
@@ -157,6 +166,8 @@ exit /b %errorlevel%
 :open_existing
 set "CHROMIUM="
 if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
+if not defined CHROMIUM if exist "%~dp0browser\chromium.exe" if exist "%~dp0browser\chrome.dll" set "CHROMIUM=%~dp0browser\chromium.exe"
+if not defined CHROMIUM if exist "%~dp0tools\browser\chromium.exe" if exist "%~dp0tools\browser\chrome.dll" set "CHROMIUM=%~dp0tools\browser\chromium.exe"
 if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
 if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
 for %%C in (
@@ -177,17 +188,37 @@ for %%B in (
 ) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
 
 if defined CHROMIUM (
-    start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%"
+    start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --user-data-dir="%LOCALAPPDATA%\tgsell_desktop_profile" --log-level=3 --no-first-run --no-default-browser-check
     start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
     goto :eof
 )
 start http://127.0.0.1:%PORT%
 goto :eof
 
+:stop_server
+echo.
+echo   [●] Stopping TG Sell Automations server and background workers...
+curl.exe -s -X POST http://127.0.0.1:8765/api/v1/system/window/stop >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 600" >nul 2>&1
+echo   [✓] TG Sell Automations has been cleanly stopped.
+echo.
+exit /b 0
+
+:launch_tunnel
+if exist "%~dp0tunnel.bat" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b
+)
+echo.
+echo   [!] tunnel.bat was not found in the project root.
+echo.
+exit /b 1
+
 :probe_port
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 goto :eof
+
 
 
 REM =========================================================================================
@@ -527,3 +558,4 @@ echo       carry on from here.
 echo.
 pause
 exit /b 1
+

@@ -761,6 +761,9 @@ export const api = {
     /** Offer numbers this buyer has already seen (B6). Must match the preview that issued
      *  `confirm_token`, or the run is refused as a different set. */
     retry_tried?: boolean;
+    /** Hold every sign-out until the batch has been handed over, then sign out only the
+     *  accounts the buyer received. Off: each is signed out on its own receipt (D29). */
+    sign_out_at_end?: boolean;
   }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
   runs: () => request<RunRow[]>("/sell/runs"),
   /** Every selling workflow as a card: where each one is, and what it is doing this second.

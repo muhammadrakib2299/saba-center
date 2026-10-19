@@ -1951,6 +1951,10 @@ class RunRequest(BaseModel):
     retry_tried: bool = False
     """Offer numbers this buyer has already seen (**B6**'s deliberate re-offer). Off by
     default: a repeat costs an OTP and can hand over an account that is already gone."""
+    sign_out_at_end: bool = False
+    """Hold every sign-out until the whole batch has been handed over, then sign out the
+    accounts the buyer received — and only those. Off: each account is signed out on its own
+    receipt, the moment the buyer has it (**D29**). Live runs only."""
 
 
 class SaleAdjustRequest(BaseModel):

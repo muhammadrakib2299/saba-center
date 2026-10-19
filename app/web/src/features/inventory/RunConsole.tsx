@@ -92,8 +92,8 @@ export const label = (stage: string | null) => (stage ? (STAGE_LABEL[stage] ?? s
 function dimensions(offer: LiveOffer) {
   const stage = offer.stage ?? "";
 
-  // Two facts, not one: `log_out()` ends the authorisation *and* deletes the `.session` file,
-  // and that deletion is the sale.
+  // Signed out is the sale: `log_out()` ends the authorisation at Telegram. The `.session`
+  // file is kept on disk since 2026-10-19 — the operator's rule — so the words say so.
   const account = offer.signed_out
     ? "Signed out · session preserved"
     : offer.verdict === "rejected" && offer.handover_ack

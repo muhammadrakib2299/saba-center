@@ -23913,3 +23913,31 @@ SIGTERM to pytest three seconds later, so the "9/9", "18/18" of the last session
   deliberate commit — but the coverage the notes above describe is mostly gone with it.
 - Remote access to the *whole* app (the WiFi dashboard) is off again by design (§193). If it is wanted,
   it is a product of its own: TLS, a secure cookie, not a boolean.
+
+---
+
+## Session 2026-10-19: *Sign out at the end of the batch*
+
+**Asked** (mid-review): run the selling workflow batch-wise — sign the sold accounts out at the end
+of the whole run, and only the ones the buyer confirms.
+
+**The question that had to be asked first.** Since **D29** the run signs each account out on the
+buyer's *receipt*, because the buyers here verify and pay only after our session is gone ("waiting
+for the Congratulations first is a deadlock"). "Only what the buyer confirms" read as *payment* would
+never sign anything out. The operator chose: **receipt**, and a **switch per run**, off by default.
+
+**Built.** `RunRequest.sign_out_at_end` → task payload → `run_offers(sign_out_at_end=)` →
+`run.params`. In the loop, the branch that called `settle` now either settles (off) or holds the
+account (on: `HELD`, a transcript line, kept out of other runs). After the loop and before the
+post-run listening, `_sign_out_the_batch` walks the held accounts in hand-over order: emergency stop
+→ halt; no longer owed (`check_sign_out_eligibility` — refused, duplicate, taken back) → left signed
+in with a note; otherwise `safety.defuse` → `settle` → confirm button → `relock`, one failure never
+stopping the rest. Anything the pass did not reach is marked `settlement.batch_sign_out_missed` in
+`finally`. The modal has the switch, its consequences in words, and it is part of what the
+confirmation tick names.
+
+**Verified.** 4 new tests; the run, settlement, stop and refusal suites (115) unchanged; the whole
+suite, `ruff`, `tsc`, build and web tests clean.
+
+**Left open.** Not tried against a live buyer. The first live batch with the switch on should be
+small, and watched for TG GET's 60-second *"you haven't logged out"*.

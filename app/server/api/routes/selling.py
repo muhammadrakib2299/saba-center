@@ -642,6 +642,7 @@ def start_run(
             "confirm_token": payload.confirm_token,
             "seller_phone": payload.seller_phone,
             "retry_tried": payload.retry_tried,
+            "sign_out_at_end": payload.sign_out_at_end and not payload.dry_run,
         },
     )
     # A run is never retried by the worker. `run_offers` finishes its own row whatever

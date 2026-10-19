@@ -567,10 +567,14 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `8ee9a9e` | 2026-10-19T07:29:11+06:00 | muhammadrakib2299 | fix(workflows): fix orphaned worker cleanup lane and add transparent zip import extraction | Added cleanup_sold_accounts to maintenance lane and added transparent zip archive extraction in validate_source(). | `lanes.py`, `importing.py`, `TODO-NOW.md`, `SESSION.md` | +39 / -3 | named ref |
 | `0eb7e54` | 2026-10-19T07:55:55+06:00 | muhammadrakib2299 | fix(proxies): auto-detect NodeMaven 8080 HTTP and 1080 SOCKS5 with fallback probing | Auto-detected NodeMaven port 8080 as HTTP and 1080 as SOCKS5, added smart fallback dialer, and database kind self-healing. | `sidecar.py`, `proxies.py`, `telethon_gateway.py`, `verification.py`, `tests/test_nodemaven_proxy_protocols.py` | +400 / -75 | named ref |
 | `a43cc66` | 2026-10-19T08:08:12+06:00 | muhammadrakib2299 | feat(proxy): add username, password, and port controls to NodeMaven connect modal | Added Proxy Username, Proxy Password, and Gateway Protocol & Port toggle to NodeMaven connect modal with live gateway test dial. | `proxy_provider.py`, `ProxyModals.tsx` | +167 / -25 | named ref |
+| `6d5a55f` | 2026-10-19T08:14:02+06:00 | muhammadrakib2299 | docs: update SESSION, TODO-NOW, lessons, gitcommits, and NodeMaven integration docs | Documented NodeMaven proxy integration, port detection, and credential management. | `SESSION.md`, `TODO-NOW.md`, `lessons.md`, `gitcommits.md` | +120 / -10 | named ref |
+| `bec596a` | 2026-10-19T08:25:41+06:00 | muhammadrakib2299 | chore(scripts): harden bat and cmd scripts with npm.cmd prioritization and canonical health checks | Prioritized npm.cmd over raw npm and standardized health check probing. | `start.bat`, `run.cmd`, `desktop.bat` | +45 / -20 | named ref |
+| `cdc2408` | 2026-10-19T09:12:15+06:00 | muhammadrakib2299 | feat(selling): enhance inventory selling modal, live run supervision, and error attribution | Added 1-click prune non-sellable stock, phone simulator loading animation, and live run board controls. | `app/server/`, `app/web/` | +310 / -85 | named ref |
+| `153d272` | 2026-10-19T10:17:29+06:00 | muhammadrakib2299 | feat | feat(tunnel): integrate Cloudflare and ngrok public tunnels for remote account import, update launchers and docs | Integrated Cloudflare Quick Tunnel and ngrok in Settings -> API keys, reachability testing, smart public URLs, tunnel.bat launcher, and updated bat/md docs. | `ApiKeys.tsx`, `client.ts`, `network.py`, `deps.py`, `tunnel.bat`, `start.bat`, `desktop.bat`, `run.cmd`, `README.md`, `SESSION.md`, `TODO-NOW.md`, `todo.md`, `docs/` | +1168 / -68 | named ref |
 
 ---
 
-**Inventory check:** 517 rows, 517 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 523 rows, 523 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 
 

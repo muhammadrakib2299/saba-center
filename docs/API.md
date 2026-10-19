@@ -1558,4 +1558,4 @@ describes the design as though it were the build is the failure this list exists
   inventory (**R6**).
 - **Bulk destructive endpoints.** There is no "sign out these 50". Sign-out exists only as a
   settlement step inside a confirmed run.
-- **Upload of `.session` files over HTTP:** Built for authenticated same-network LAN partner accounts import (`POST /api/v1/imports/upload` and `POST /api/v1/imports/push`) requiring explicit `imports.run` scope and staged safely outside the vault into `deliveries/` before atomic verification. Unauthenticated or public internet uploads remain strictly forbidden.
+- **Upload of `.session` files over HTTP:** Built for authenticated remote partner and LAN imports (`POST /api/v1/imports/upload` and `POST /api/v1/imports/push`) requiring explicit `imports.run` scope with web upload portal (`/upload?key=...`). Supported worldwide over HTTPS reverse tunnels (Cloudflare Tunnel or ngrok) with strict host-header validation; uploaded archives are safely staged outside the vault into `deliveries/` before atomic quarantine and verification. Unauthenticated uploads remain strictly forbidden.

@@ -27,6 +27,9 @@ chcp 65001 >nul
 if /i "%~1"=="stop" goto :stop_server
 if /i "%~1"=="/stop" goto :stop_server
 if /i "%~1"=="--stop" goto :stop_server
+if /i "%~1"=="tunnel" goto :launch_tunnel
+if /i "%~1"=="/tunnel" goto :launch_tunnel
+if /i "%~1"=="--tunnel" goto :launch_tunnel
 
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
@@ -201,6 +204,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Millisecond
 echo   [✓] TG Sell Automations has been cleanly stopped.
 echo.
 exit /b 0
+
+:launch_tunnel
+if exist "%~dp0tunnel.bat" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+echo.
+echo   [!] tunnel.bat was not found in the project root.
+echo.
+exit /b 1
 
 :probe_port
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1

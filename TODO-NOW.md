@@ -9,6 +9,33 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Public HTTPS Reverse Tunnel (Cloudflare & ngrok) for Remote Account Import & Launcher Scripts
+
+`[x]` **Public Reverse Tunnel Management UI (`ApiKeys.tsx`, `client.ts`)**:
+   - **User Request**: In Settings → API keys tab, integrate Cloudflare Tunnel vs ngrok to allow friends/partners to import accounts remotely over HTTPS via API key.
+   - Built a dedicated **Public Tunnel & Remote Delivery (Cloudflare / ngrok)** management panel in `ApiKeys.tsx`.
+   - **Provider Tabs**:
+     - **Cloudflare Tunnel (Recommended 🏆)**: 100% Free, unlimited bandwidth, zero warning interstitial screens, no account required for quick tunnels. Provides 1-click copy command `cloudflared tunnel --url http://127.0.0.1:8765` and `winget install Cloudflare.cloudflared`.
+     - **ngrok (Alternative)**: 1-click copy command `ngrok http 8765`, auto-detects local running ngrok tunnels on port 4040.
+   - **Reachability Testing**: Added **"Test Reachability"** action calling `/system/network/tunnel/test` to probe and verify public HTTPS tunnel reachability to `/upload` and `/health`.
+   - **Smart URL Updating**: When a tunnel is active, automatically switches all 1-click browser portal links (`/upload?key=...`), share packages, cURL commands, and Python scripts from local WiFi (`http://192.168.x.x:8765`) to the public HTTPS tunnel URL (`https://xxxx.trycloudflare.com/upload?key=...`).
+   - Extended `client.ts` with `NetworkInfo` tunnel fields and added `setTunnelConfig`, `clearTunnelConfig`, and `testTunnel` methods.
+
+`[x]` **Security & Host Authorization for Reverse Tunnels (`deps.py`, `network.py`)**:
+   - Updated `host_allowed()` in `app/server/api/deps.py`: added automatic verification against `get_configured_tunnel_host()` so traffic arriving from Cloudflare or ngrok tunnels cleanly passes host checks and CSRF protections.
+   - Added low-overhead in-memory tunnel caching with invalidation in `app/server/api/routes/network.py`.
+   - Updated `test_tunnel_reachability` to probe `/upload` and `/api/v1/health` with flexible redirects and timeouts.
+
+`[x]` **1-Click Tunnel Launcher Batch Script & CLI (`tunnel.bat`, `start.bat`)**:
+   - Created `tunnel.bat`: 1-click launcher that prioritizes Cloudflare Quick Tunnel (`cloudflared tunnel --url http://127.0.0.1:8765`), falls back to ngrok, checks server health on port 8765, and offers 1-click installation via winget if missing.
+   - Updated `start.bat`: added `start.bat tunnel` command line argument routing directly to the tunnel launcher.
+
+`[x]` **Verification & Gates**:
+   - `npm run build` (`tsc -b && vite build`): clean build in 14.71s (0 errors).
+   - `pytest tests/test_network_and_remote_imports.py`: 9/9 passed (100%) in 12.52s.
+
+---
+
 ## 2026-10-19 — Automated Selling Workflow: Permanent Session Preservation, Frozen/Banned/Duplicate Protection & Modal UI Parity
 
 `[x]` **Permanent Session File Preservation (`telethon_gateway.py`, `retention.py`, `cleanup.py`)**:

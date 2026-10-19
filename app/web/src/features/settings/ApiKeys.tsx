@@ -56,10 +56,17 @@ const STATE_TONE: Record<string, "good" | "neutral" | "warn"> = {
   expired: "warn",
 };
 
-function generateFriendScript(serverUrl: string, apiKey: string): string {
+function generateFriendScript(serverUrl: string, apiKey: string, isTunnel: boolean = false): string {
+  const methodDesc = isTunnel
+    ? "over the Internet via secure Cloudflare HTTPS tunnel"
+    : "over local WiFi";
+  const reachabilityNote = isTunnel
+    ? `Ensure your computer has Internet access and ${serverUrl} is reachable.`
+    : `Ensure you are connected to the same WiFi and ${serverUrl} is reachable.`;
+
   return `"""
 TG Sell Automations - Account Importer Script
-Use this script to upload Telegram accounts (.session + .json pairs) directly to TG Sell Automations over WiFi.
+Use this script to upload Telegram accounts (.session + .json pairs) directly to TG Sell Automations ${methodDesc}.
 
 Usage:
     python import_to_tgsell.py "D:\\\\MyAccounts\\\\Batch01"
@@ -75,7 +82,7 @@ SERVER_URL = "${serverUrl}"
 API_KEY = "${apiKey}"
 UPLOAD_URL = f"{SERVER_URL}/api/v1/imports/upload"
 
-def upload_folder(folder_path: str, note: str = "Friend WiFi Delivery"):
+def upload_folder(folder_path: str, note: str = "Friend Delivery"):
     if not os.path.isdir(folder_path):
         print(f"Error: {folder_path} is not a valid directory.")
         sys.exit(1)
@@ -119,7 +126,7 @@ def upload_folder(folder_path: str, note: str = "Friend WiFi Delivery"):
             print(f"❌ Upload failed with status {response.status_code}: {response.text}")
     except Exception as exc:
         print(f"❌ Connection error: {exc}")
-        print(f"Ensure you are connected to the same WiFi and {SERVER_URL} is reachable.")
+        print(f"${reachabilityNote}")
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -127,12 +134,12 @@ if __name__ == "__main__":
     else:
         folder = sys.argv[1].strip('"')
     custom_note = input("Enter a short note for the operator (e.g. 50 accounts from friend): ").strip()
-    upload_folder(folder, note=custom_note if custom_note else "WiFi delivery from friend")
+    upload_folder(folder, note=custom_note if custom_note else "Delivery from friend")
 `;
 }
 
-function downloadScript(serverUrl: string, apiKey: string) {
-  const content = generateFriendScript(serverUrl, apiKey);
+function downloadScript(serverUrl: string, apiKey: string, isTunnel: boolean = false) {
+  const content = generateFriendScript(serverUrl, apiKey, isTunnel);
   const blob = new Blob([content], { type: "text/x-python" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -153,8 +160,53 @@ export function ApiKeysTab() {
   const [deleting, setDeleting] = useState<ApiKeyRow | null>(null);
   const [activeTab, setActiveTab] = useState<"wifi" | "readonly">("wifi");
 
+  // Tunnel configuration state
+  const [tunnelEditing, setTunnelEditing] = useState(false);
+  const [tunnelUrlInput, setTunnelUrlInput] = useState("");
+  const [tunnelGuideTab, setTunnelGuideTab] = useState<"cloudflare" | "ngrok">("cloudflare");
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string; reachable?: boolean } | null>(null);
+
   const keys = useQuery({ queryKey: ["api-keys"], queryFn: () => api.apiKeys(true) });
   const netInfo = useQuery({ queryKey: ["network-info"], queryFn: api.networkInfo });
+
+  const saveTunnel = useMutation({
+    mutationFn: ({ url, kind }: { url: string; kind?: string }) => api.setTunnelConfig(url, kind),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["network-info"] });
+      toast.success("Tunnel Configured", `Traffic routing via ${data.tunnel_url}`);
+      setTunnelEditing(false);
+      setTestResult(null);
+    },
+    onError: (error) => toast.error("Could not save tunnel", problemOf(error)?.detail),
+  });
+
+  const clearTunnel = useMutation({
+    mutationFn: () => api.clearTunnelConfig(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["network-info"] });
+      setTestResult(null);
+      setTunnelUrlInput("");
+      toast.success("Tunnel Cleared", "Reverted to local WiFi access");
+    },
+    onError: (error) => toast.error("Could not clear tunnel", problemOf(error)?.detail),
+  });
+
+  const testTunnel = useMutation({
+    mutationFn: (targetUrl?: string) => api.testTunnel(targetUrl),
+    onSuccess: (res) => {
+      setTestResult(res);
+      if (res.ok) {
+        toast.success("Tunnel Reachable!", res.message);
+      } else {
+        toast.info("Tunnel Notice", res.message);
+      }
+    },
+    onError: (error) => {
+      const msg = problemOf(error)?.detail || "Reachability check failed";
+      setTestResult({ ok: false, message: msg, reachable: false });
+      toast.error("Test Failed", msg);
+    },
+  });
 
   const revoke = useMutation({
     mutationFn: (id: number) => api.revokeApiKey(id),
@@ -183,17 +235,40 @@ export function ApiKeysTab() {
   const live = rows.filter((row) => row.state === "live");
   const lanUrl = netInfo.data?.lan_url || "http://127.0.0.1:8765";
   const lanIp = netInfo.data?.lan_ip || "127.0.0.1";
+  const tunnelUrl = netInfo.data?.tunnel_url || null;
+  const isTunnelActive = Boolean(tunnelUrl);
+  const effectiveUrl = netInfo.data?.public_url || tunnelUrl || lanUrl;
+  const uploadPortalUrl = `${effectiveUrl}/upload`;
 
   return (
     <div className="flex flex-col gap-3">
       <Panel
         title="API keys"
         icon={<Icon.Vault size={13} {...ICON} />}
-        hint="for another program or friend device on the same WiFi — accounts import, prices, live feed"
+        hint="for another program or friend device — accounts import, prices, live feed"
         bodyClassName={rows.length ? "p-0" : undefined}
         actions={
           <div className="flex items-center gap-2">
-            {netInfo.data?.wifi_connected && (
+            {isTunnelActive ? (
+              <div className="flex items-center gap-1.5 rounded-full border border-good/40 bg-good/10 px-2.5 py-1 text-xs text-good font-medium">
+                <span className="h-2 w-2 rounded-full bg-good animate-pulse" />
+                <Icon.Globe size={12} {...ICON} />
+                <span className="font-mono text-xs max-w-[200px] truncate" title={tunnelUrl!}>
+                  {netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare" : netInfo.data?.tunnel_kind === "ngrok" ? "ngrok" : "Tunnel"}: {tunnelUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(tunnelUrl!);
+                    toast.success("Copied Tunnel Address", tunnelUrl!);
+                  }}
+                  className="press ml-0.5 text-good hover:text-ink"
+                  title="Copy Tunnel address"
+                >
+                  <Icon.Copy size={11} {...ICON} />
+                </button>
+              </div>
+            ) : netInfo.data?.wifi_connected ? (
               <div className="flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs text-accent">
                 <Icon.Wifi size={12} {...ICON} />
                 <span className="font-mono font-medium">{netInfo.data.lan_url}</span>
@@ -209,7 +284,7 @@ export function ApiKeysTab() {
                   <Icon.Copy size={11} {...ICON} />
                 </button>
               </div>
-            )}
+            ) : null}
             <Button size="sm" onClick={() => setCreating(true)}>
               <Icon.Plus size={12} {...ICON} />
               New key
@@ -218,7 +293,11 @@ export function ApiKeysTab() {
         }
         footer={
           rows.length
-            ? `${live.length} live ${plural(live.length, "key")}. Keys support local tools and devices connected to your local WiFi network (${lanIp}).`
+            ? `${live.length} live ${plural(live.length, "key")}. Keys support ${
+                isTunnelActive
+                  ? `global remote delivery via ${netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare Tunnel" : "public tunnel"} (${tunnelUrl}) as well as local network (${lanIp}).`
+                  : `local tools and devices connected to your local WiFi network (${lanIp}).`
+              }`
             : undefined
         }
       >
@@ -226,7 +305,7 @@ export function ApiKeysTab() {
           <EmptyState
             icon={<Icon.Vault size={18} {...ICON} />}
             title="No keys yet"
-            hint="Mint one to let your friend on the same WiFi import accounts, or let another project read prices and inventory."
+            hint="Mint one to let your friend import accounts remotely or over WiFi, or let another project read prices and inventory."
             action={<Button onClick={() => setCreating(true)}>New key</Button>}
           />
         ) : (
@@ -300,16 +379,16 @@ export function ApiKeysTab() {
                               size="sm"
                               variant="ghost"
                               onClick={() => {
-                                const uploadUrl = `${lanUrl}/api/v1/imports/upload`;
-                                const text = `TG Sell Automations - Account Delivery Portal
+                                const text = `TG Sell Automations - Account Delivery Portal${isTunnelActive ? " (Remote Access)" : " (WiFi Access)"}
 --------------------------------------------------
-• Browser Upload URL: ${uploadUrl}
-• Server Address: ${lanUrl}
+• Browser Upload URL: ${uploadPortalUrl}
+• Server Address: ${effectiveUrl}
+• Access Mode: ${isTunnelActive ? `${netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare Secure Tunnel" : "Public Tunnel"} (Reachable Worldwide)` : `Local WiFi (${lanIp})`}
 • Key Prefix: tgs_${row.prefix}_…
 
 Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop accounts and add a note!`;
                                 navigator.clipboard.writeText(text);
-                                toast.success("Copied upload portal link & connection info", `${uploadUrl}`);
+                                toast.success("Copied upload portal link & connection info", `${uploadPortalUrl}`);
                               }}
                               className="text-faint hover:text-ink px-1.5"
                               title="Copy Browser Upload URL & connection info"
@@ -320,7 +399,7 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                               size="sm"
                               variant="ghost"
                               onClick={() => {
-                                window.open(`${lanUrl}/api/v1/imports/upload`, "_blank");
+                                window.open(uploadPortalUrl, "_blank");
                               }}
                               className="text-faint hover:text-accent px-1.5"
                               title="Open Web Upload Portal in new browser tab"
@@ -368,8 +447,378 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
         )}
       </Panel>
 
+      {/* Public Reverse Tunnel Section (Cloudflare / ngrok) */}
       <Panel
-        title="Integration & WiFi sharing guide"
+        title="Public Tunnel & Remote Delivery (Cloudflare / ngrok)"
+        icon={<Icon.Globe size={13} {...ICON} />}
+        hint="expose the account upload portal to friends and remote partners over HTTPS without port forwarding"
+        actions={
+          <div className="flex items-center gap-2">
+            {isTunnelActive ? (
+              <span className="flex items-center gap-1.5 rounded-full border border-good/40 bg-good/10 px-2 py-0.5 text-xs font-medium text-good">
+                <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
+                {netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare Active" : "ngrok Active"}
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-xs font-medium text-warn">
+                Local WiFi Only
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant={tunnelEditing ? "ghost" : isTunnelActive ? "default" : "primary"}
+              onClick={() => {
+                if (!tunnelEditing) {
+                  setTunnelUrlInput(tunnelUrl || "");
+                  setTunnelGuideTab(netInfo.data?.tunnel_kind === "ngrok" ? "ngrok" : "cloudflare");
+                }
+                setTunnelEditing(!tunnelEditing);
+              }}
+            >
+              <Icon.Settings size={12} {...ICON} />
+              {tunnelEditing ? "Close Setup" : isTunnelActive ? "Configure / Change Tunnel" : "Enable Remote Tunnel"}
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {/* Active Tunnel Status Banner */}
+          {isTunnelActive ? (
+            <div className="rounded-[8px] border border-good/30 bg-good/5 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-good/20 text-good shadow-sm">
+                    <Icon.Globe size={16} {...ICON} />
+                  </span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-ink text-sm">Public HTTPS Tunnel Active</span>
+                      <Pill
+                        kind="plain"
+                        value={netInfo.data?.tunnel_kind === "cloudflare" ? "Cloudflare 🏆" : "ngrok"}
+                        tone="good"
+                        size="sm"
+                      />
+                      {netInfo.data?.tunnel_source === "auto_detected" && (
+                        <span className="text-2xs text-faint font-normal bg-sunken px-1.5 py-0.5 rounded">
+                          Auto-detected on :4040
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted mt-0.5">
+                      Remote partners worldwide can import accounts directly into your system using their API key.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => window.open(uploadPortalUrl, "_blank")}
+                    className="text-good hover:bg-good/10"
+                    title="Open live browser upload portal"
+                  >
+                    <Icon.Upload size={12} {...ICON} />
+                    Open Portal
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      navigator.clipboard.writeText(uploadPortalUrl);
+                      toast.success("Copied Portal Link", uploadPortalUrl);
+                    }}
+                    title="Copy 1-click browser portal link"
+                  >
+                    <Icon.Copy size={12} {...ICON} />
+                    Copy Link
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={testTunnel.isPending}
+                    onClick={() => testTunnel.mutate(tunnelUrl || undefined)}
+                    className="text-accent hover:bg-accent/10"
+                    title="Verify tunnel reachability over public Internet"
+                  >
+                    <Icon.Activity size={12} {...ICON} />
+                    Test Reachability
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={clearTunnel.isPending}
+                    onClick={() => clearTunnel.mutate()}
+                    className="text-faint hover:text-bad hover:bg-bad/10"
+                    title="Disconnect tunnel and revert to local WiFi"
+                  >
+                    <Icon.Delete size={12} {...ICON} />
+                    Disconnect
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-good/20 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-muted font-medium">Public Upload Endpoint:</span>
+                  <code className="rounded bg-surface px-2 py-0.5 font-mono text-xs font-semibold text-good">
+                    {uploadPortalUrl}
+                  </code>
+                </div>
+                <div className="text-faint text-2xs">
+                  Local WiFi fallback: <code className="font-mono">{lanUrl}/upload</code>
+                </div>
+              </div>
+            </div>
+          ) : !tunnelEditing ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-line bg-sunken/40 p-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent/15 text-accent">
+                  <Icon.Wifi size={15} {...ICON} />
+                </span>
+                <div>
+                  <span className="text-sm font-medium text-ink">Currently on Local WiFi Only ({lanUrl})</span>
+                  <p className="text-xs text-muted">
+                    Remote friends outside your WiFi network cannot access the import portal yet. Launch Cloudflare Tunnel (Recommended) or ngrok to enable global delivery.
+                  </p>
+                </div>
+              </div>
+              <Button size="sm" variant="primary" onClick={() => setTunnelEditing(true)} className="gap-1.5">
+                <Icon.Globe size={12} {...ICON} />
+                Setup Public Tunnel
+              </Button>
+            </div>
+          ) : null}
+
+          {/* Test Reachability Result Notice */}
+          {testResult && (
+            <div
+              className={cx(
+                "rounded-[8px] border p-2.5 text-xs flex items-center justify-between gap-2",
+                testResult.ok
+                  ? "border-good/40 bg-good/10 text-good"
+                  : "border-warn/40 bg-warn/10 text-warn",
+              )}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={cx(
+                    "flex h-5 w-5 items-center justify-center rounded-full font-bold",
+                    testResult.ok ? "bg-good/20 text-good" : "bg-warn/20 text-warn",
+                  )}
+                >
+                  {testResult.ok ? <Icon.Check size={11} {...ICON} /> : <Icon.Alert size={11} {...ICON} />}
+                </span>
+                <span>{testResult.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTestResult(null)}
+                className="text-faint hover:text-ink text-xs px-1"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Setup / Configuration Form */}
+          {tunnelEditing && (
+            <div className="flex flex-col gap-3 rounded-[8px] border border-accent/30 bg-surface p-3.5 shadow-sm">
+              <div className="flex items-center justify-between border-b border-line pb-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-ink text-sm">Configure Reverse Tunnel</span>
+                  <span className="text-xs text-muted">Choose your tunnel provider:</span>
+                </div>
+                <div className="flex items-center gap-1 rounded bg-sunken p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTunnelGuideTab("cloudflare");
+                      if (tunnelUrlInput.includes("ngrok")) setTunnelUrlInput("");
+                    }}
+                    className={cx(
+                      "rounded px-2 py-1 font-medium transition-colors flex items-center gap-1.5",
+                      tunnelGuideTab === "cloudflare"
+                        ? "bg-surface text-ink shadow-sm font-semibold"
+                        : "text-muted hover:text-ink",
+                    )}
+                  >
+                    <span>Cloudflare Tunnel</span>
+                    <span className="rounded bg-accent/20 px-1 text-2xs text-accent">Recommended</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTunnelGuideTab("ngrok");
+                      if (tunnelUrlInput.includes("cloudflare")) setTunnelUrlInput("");
+                    }}
+                    className={cx(
+                      "rounded px-2 py-1 font-medium transition-colors",
+                      tunnelGuideTab === "ngrok"
+                        ? "bg-surface text-ink shadow-sm font-semibold"
+                        : "text-muted hover:text-ink",
+                    )}
+                  >
+                    ngrok
+                  </button>
+                </div>
+              </div>
+
+              {tunnelGuideTab === "cloudflare" ? (
+                <div className="space-y-2.5 text-xs">
+                  <div className="rounded-[6px] bg-accent/5 border border-accent/20 p-2.5 space-y-1">
+                    <div className="flex items-center gap-1.5 text-accent font-semibold">
+                      <Icon.Sparkles size={12} {...ICON} />
+                      Why Cloudflare is the best choice:
+                    </div>
+                    <p className="text-muted leading-relaxed">
+                      100% Free · Unlimited bandwidth · No browser warning screen for friends · No signup required for quick tunnels.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-ink">
+                      Step 1: Open PowerShell / Command Prompt on this computer and run:
+                    </p>
+                    <div className="flex items-center justify-between rounded bg-sunken p-2 font-mono text-ink">
+                      <span>cloudflared tunnel --url http://127.0.0.1:8765</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          navigator.clipboard.writeText("cloudflared tunnel --url http://127.0.0.1:8765");
+                          toast.success("Copied command!", "Paste into your terminal and press Enter.");
+                        }}
+                        className="text-xs h-6 px-1.5"
+                      >
+                        <Icon.Copy size={11} {...ICON} />
+                        Copy
+                      </Button>
+                    </div>
+                    <p className="text-2xs text-faint">
+                      Don't have cloudflared yet? Install in 5 seconds via:{" "}
+                      <code className="font-mono bg-sunken px-1 rounded">winget install Cloudflare.cloudflared</code>{" "}
+                      or download <a href="https://github.com/cloudflare/cloudflared/releases" target="_blank" rel="noreferrer" className="text-accent underline">cloudflared.exe</a>.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-ink">
+                      Step 2: Copy the generated <code className="text-accent">https://...trycloudflare.com</code> link from terminal and paste below:
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <input
+                        className={cx(inputClass, "font-mono text-xs")}
+                        value={tunnelUrlInput}
+                        onChange={(e) => setTunnelUrlInput(e.target.value)}
+                        placeholder="e.g. https://xxxx-xxxx.trycloudflare.com (or your custom domain)"
+                        autoFocus
+                      />
+                      <Button
+                        variant="primary"
+                        loading={saveTunnel.isPending}
+                        disabled={!tunnelUrlInput.trim()}
+                        onClick={() =>
+                          saveTunnel.mutate({
+                            url: tunnelUrlInput.trim(),
+                            kind: "cloudflare",
+                          })
+                        }
+                      >
+                        Save &amp; Activate
+                      </Button>
+                      <Button
+                        variant="default"
+                        loading={testTunnel.isPending}
+                        disabled={!tunnelUrlInput.trim()}
+                        onClick={() => testTunnel.mutate(tunnelUrlInput.trim())}
+                      >
+                        Test URL
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 text-xs">
+                  <div className="rounded-[6px] bg-sunken p-2.5 space-y-1 text-muted">
+                    <p className="text-ink font-medium">ngrok Notes:</p>
+                    <p>Requires an ngrok account and auth token. Free tier has a 1GB monthly bandwidth quota and shows an interstitial warning screen to visitors.</p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-ink">
+                      Step 1: Open PowerShell / Command Prompt and run:
+                    </p>
+                    <div className="flex items-center justify-between rounded bg-sunken p-2 font-mono text-ink">
+                      <span>ngrok http 8765</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          navigator.clipboard.writeText("ngrok http 8765");
+                          toast.success("Copied ngrok command", "Paste into terminal and press Enter.");
+                        }}
+                        className="text-xs h-6 px-1.5"
+                      >
+                        <Icon.Copy size={11} {...ICON} />
+                        Copy
+                      </Button>
+                    </div>
+                    <p className="text-2xs text-faint">
+                      💡 Tip: TG-Sell automatically detects ngrok when running locally! If ngrok is running, you don't even need to paste the link manually.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-ink">
+                      Step 2: Paste your ngrok URL below if not auto-detected:
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <input
+                        className={cx(inputClass, "font-mono text-xs")}
+                        value={tunnelUrlInput}
+                        onChange={(e) => setTunnelUrlInput(e.target.value)}
+                        placeholder="e.g. https://xxxx.ngrok-free.app"
+                      />
+                      <Button
+                        variant="primary"
+                        loading={saveTunnel.isPending}
+                        disabled={!tunnelUrlInput.trim()}
+                        onClick={() =>
+                          saveTunnel.mutate({
+                            url: tunnelUrlInput.trim(),
+                            kind: "ngrok",
+                          })
+                        }
+                      >
+                        Save &amp; Activate
+                      </Button>
+                      <Button
+                        variant="default"
+                        loading={testTunnel.isPending}
+                        disabled={!tunnelUrlInput.trim()}
+                        onClick={() => testTunnel.mutate(tunnelUrlInput.trim())}
+                      >
+                        Test URL
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-line text-xs">
+                <Button size="sm" variant="ghost" onClick={() => setTunnelEditing(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </Panel>
+
+      <Panel
+        title="Integration & Remote Delivery guide"
         icon={<Icon.Guide size={13} {...ICON} />}
         actions={
           <div className="flex items-center gap-1 rounded bg-sunken p-0.5 text-xs">
@@ -381,7 +830,7 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                 activeTab === "wifi" ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
               )}
             >
-              WiFi Account Import
+              Account Import (Web &amp; API)
             </button>
             <button
               type="button"
@@ -403,11 +852,11 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent/20 text-accent">
-                      <Icon.Wifi size={13} {...ICON} />
+                      {isTunnelActive ? <Icon.Globe size={13} {...ICON} /> : <Icon.Wifi size={13} {...ICON} />}
                     </span>
                     <span className="font-semibold text-ink">Browser Upload Portal:</span>
                     <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs font-bold text-accent">
-                      {lanUrl}/api/v1/imports/upload
+                      {uploadPortalUrl}
                     </code>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -415,7 +864,7 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                       size="sm"
                       variant="ghost"
                       onClick={() => {
-                        window.open(`${lanUrl}/api/v1/imports/upload`, "_blank");
+                        window.open(uploadPortalUrl, "_blank");
                       }}
                       className="text-accent"
                     >
@@ -426,8 +875,8 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                       size="sm"
                       variant="ghost"
                       onClick={() => {
-                        navigator.clipboard.writeText(`${lanUrl}/api/v1/imports/upload`);
-                        toast.success("Copied Upload Endpoint", `${lanUrl}/api/v1/imports/upload`);
+                        navigator.clipboard.writeText(uploadPortalUrl);
+                        toast.success("Copied Upload Endpoint", uploadPortalUrl);
                       }}
                     >
                       <Icon.Copy size={11} {...ICON} />
@@ -436,15 +885,17 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                   </div>
                 </div>
                 <p className="mt-1 text-xs text-muted">
-                  Your friend can simply open this link in any web browser (Chrome, Edge, Safari, Mobile) to upload accounts and attach a note! Must be connected to the same WiFi.
+                  {isTunnelActive
+                    ? "Remote partners worldwide can simply open this link in any web browser (Chrome, Edge, Safari, Mobile) to upload accounts and attach a note! Routed securely via HTTPS tunnel."
+                    : "Your friend can simply open this link in any web browser to upload accounts and attach a note! Must be connected to the same WiFi (or enable Cloudflare Tunnel above for worldwide access)."}
                 </p>
               </div>
 
               <div className="space-y-1.5">
                 <p className="font-medium text-ink">1. Open Directly in Web Browser (No coding or scripts needed!):</p>
                 <div className="rounded bg-sunken p-2.5 text-xs text-muted space-y-1">
-                  <p>Send your friend the Upload URL: <code className="font-mono text-accent">{lanUrl}/api/v1/imports/upload</code></p>
-                  <p>When they open it in Chrome/Edge/Safari, they can enter their API key, write a note, drag &amp; drop their ZIP or session files, and hit Upload.</p>
+                  <p>Send your friend the 1-Click Upload URL generated when minting a key: <code className="font-mono text-accent">{uploadPortalUrl}?key=YOUR_API_KEY</code></p>
+                  <p>When they open it in Chrome/Edge/Safari/Mobile, they can enter or verify their API key, write a note, drag &amp; drop their ZIP or .session/.json files, and hit Upload.</p>
                 </div>
               </div>
 
@@ -454,8 +905,8 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
 {`curl -X POST \\
   -H "X-API-Key: $TGSELL_KEY" \\
   -F "file=@accounts.zip" \\
-  -F "note=Sent by friend via WiFi" \\
-  ${lanUrl}/api/v1/imports/upload`}
+  -F "note=Sent by partner batch #1" \\
+  ${effectiveUrl}/api/v1/imports/upload`}
                 </pre>
               </div>
 
@@ -464,7 +915,7 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                 <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">
 {`import requests
 
-url = "${lanUrl}/api/v1/imports/upload"
+url = "${effectiveUrl}/api/v1/imports/upload"
 headers = {"X-API-Key": "YOUR_API_KEY"}
 
 with open("accounts.zip", "rb") as f:
@@ -483,20 +934,20 @@ print(res.status_code, res.json())`}
               </p>
               <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">
 {`# who pays most for each country, right now
-curl -H "X-API-Key: $TGSELL_KEY" ${lanUrl}/api/v1/prices/best
+curl -H "X-API-Key: $TGSELL_KEY" ${effectiveUrl}/api/v1/prices/best
 
 # the stock, by country and state
-curl -H "X-API-Key: $TGSELL_KEY" ${lanUrl}/api/v1/accounts/stats
+curl -H "X-API-Key: $TGSELL_KEY" ${effectiveUrl}/api/v1/accounts/stats
 
 # the live feed: prices, sales and accounts as they change
-curl -N -H "X-API-Key: $TGSELL_KEY" ${lanUrl}/api/v1/events`}
+curl -N -H "X-API-Key: $TGSELL_KEY" ${effectiveUrl}/api/v1/events`}
               </pre>
             </>
           )}
           <p className="text-xs text-faint">
             OpenAPI spec is available at{" "}
-            <code className="rounded bg-sunken px-1 font-mono">{lanUrl}/api/openapi.json</code>, and
-            interactive documentation at <code className="rounded bg-sunken px-1 font-mono">{lanUrl}/api/docs</code>.
+            <code className="rounded bg-sunken px-1 font-mono">{effectiveUrl}/api/openapi.json</code>, and
+            interactive documentation at <code className="rounded bg-sunken px-1 font-mono">{effectiveUrl}/api/docs</code>.
           </p>
         </div>
       </Panel>
@@ -601,16 +1052,18 @@ function CreateKeyDialog({
       current.includes(key) ? current.filter((k) => k !== key) : [...current, key],
     );
 
+  const isTunnelActive = Boolean(netInfo?.tunnel_url);
+
   const applyFriendPreset = () => {
-    setName("Friend Device (WiFi Importer)");
+    setName(isTunnelActive ? "Remote Partner (Cloudflare Importer)" : "Friend Device (WiFi Importer)");
     setScopes(["imports.run", "inventory.write"]);
-    toast.success("Applied preset", "Configured for accounts import over WiFi");
+    toast.success("Applied preset", "Configured for accounts import");
   };
 
   return (
     <Modal
       title="New API key"
-      subtitle="A credential for another program or device on the same WiFi"
+      subtitle={isTunnelActive ? "Credential for remote partner (via Cloudflare tunnel) or local network" : "A credential for another program or device on the same WiFi"}
       icon={<Icon.Vault size={16} {...ICON} />}
       onClose={onClose}
       footer={
@@ -629,19 +1082,19 @@ function CreateKeyDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        {/* Quick preset for Friend WiFi Importer */}
+        {/* Quick preset for Friend / Partner Importer */}
         <div className="flex flex-col gap-2 rounded-[8px] border border-accent/40 bg-accent/5 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-accent">
               <Icon.Sparkles size={13} {...ICON} />
-              Friend WiFi Importer Preset
+              {isTunnelActive ? "Remote Partner Importer Preset" : "Friend WiFi Importer Preset"}
             </span>
             <Button size="sm" variant="primary" onClick={applyFriendPreset}>
               Apply Preset
             </Button>
           </div>
           <p className="text-xs text-muted leading-relaxed">
-            One-click setup: Automatically sets name and grants <code className="font-mono text-ink">imports.run</code> so your friend on the same WiFi ({netInfo?.lan_ip ?? "192.168.x.x"}) can send and import accounts.
+            One-click setup: Automatically sets name and grants <code className="font-mono text-ink">imports.run</code> so your friend or remote partner can deliver accounts directly into your system.
           </p>
         </div>
 
@@ -650,7 +1103,7 @@ function CreateKeyDialog({
             className={inputClass}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. Friend Device (WiFi Importer)"
+            placeholder="e.g. Remote Partner (Batch Importer)"
             maxLength={60}
             autoFocus
           />
@@ -714,16 +1167,20 @@ function MintedDialog({
 }) {
   const toast = useToast();
   const lanUrl = netInfo?.lan_url || "http://127.0.0.1:8765";
-  const uploadUrl = `${lanUrl}/api/v1/imports/upload`;
+  const tunnelUrl = netInfo?.tunnel_url || null;
+  const isTunnelActive = Boolean(tunnelUrl);
+  const effectiveUrl = netInfo?.public_url || tunnelUrl || lanUrl;
+  const uploadUrl = `${effectiveUrl}/api/v1/imports/upload`;
+  const uploadPortal = `${effectiveUrl}/upload`;
   const isImportKey = minted.key.scopes.includes("imports.run");
-
-  const portalUrlWithKey = `${uploadUrl}?key=${minted.token}`;
+  const portalUrlWithKey = `${uploadPortal}?key=${minted.token}`;
 
   const copyFullUrlAndKey = () => {
-    const text = `TG Sell Automations - Account Delivery
+    const text = `TG Sell Automations - Account Delivery${isTunnelActive ? " (Remote Access)" : ""}
 --------------------------------------------------
 • Browser Upload Portal (1-Click): ${portalUrlWithKey}
-• Server Address: ${lanUrl}
+• Server Address: ${effectiveUrl}
+• Network Mode: ${isTunnelActive ? `${netInfo?.tunnel_kind === "cloudflare" ? "Cloudflare Secure Tunnel" : "Public Tunnel"} (Reachable Worldwide)` : `Local WiFi (${netInfo?.lan_ip ?? "192.168.x.x"})`}
 • Full Upload URL: ${uploadUrl}
 • API Key: ${minted.token}
 
@@ -733,26 +1190,27 @@ Quick cURL command to send accounts:
 curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=My batch from friend" "${uploadUrl}"
 `;
     navigator.clipboard.writeText(text);
-    toast.success("Copied Portal Link & Key!", "Ready to share with your friend on chat.");
+    toast.success("Copied Portal Link & Key!", "Ready to share with your partner on chat.");
   };
 
   const copySharePackage = () => {
-    const text = `🔑 TG Sell Automations - Account Delivery Access
+    const text = `🔑 TG Sell Automations - Account Delivery Access${isTunnelActive ? " (Global Remote Access)" : ""}
 --------------------------------------------------
 • 🌐 Browser Upload Portal (1-Click Link):
   ${portalUrlWithKey}
 
-• WiFi Server URL: ${lanUrl}
+• Server URL: ${effectiveUrl}
+• Network Mode: ${isTunnelActive ? `${netInfo?.tunnel_kind === "cloudflare" ? "Cloudflare Secure Tunnel" : "Public Tunnel"} (Worldwide Access)` : `Local WiFi (${netInfo?.lan_ip ?? "192.168.x.x"})`}
 • API Key: ${minted.token}
 
-How to upload Telegram accounts from your computer (Same WiFi):
+How to upload Telegram accounts from your computer${isTunnelActive ? " (Anywhere via Internet)" : " (Same WiFi)"}:
 
 1. Easiest: Open the Browser Portal in Chrome/Edge/Safari:
    ${portalUrlWithKey}
    (Drag & drop your ZIP or .session/.json files, enter a note, and hit Upload)
 
 2. Using cURL (ZIP archive with short note):
-   curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=50 BD accounts" "${uploadUrl}"
+   curl -X POST -H "X-API-Key: ${minted.token}" -F "file=@accounts.zip" -F "note=Batch from friend" "${uploadUrl}"
 
 3. Using Python:
    import requests
@@ -804,7 +1262,9 @@ How to upload Telegram accounts from your computer (Same WiFi):
                 <Icon.Check size={11} {...ICON} />
               </span>
               <span className="text-xs text-ink font-medium">
-                Ready for friend to upload accounts over WiFi ({netInfo?.lan_ip ?? "192.168.x.x"})
+                {isTunnelActive
+                  ? `Ready for remote partner to upload accounts worldwide (${netInfo?.tunnel_kind === "cloudflare" ? "Cloudflare Tunnel" : "Public Tunnel"})`
+                  : `Ready for friend to upload accounts over WiFi (${netInfo?.lan_ip ?? "192.168.x.x"})`}
               </span>
             </div>
             <Button size="sm" variant="primary" onClick={copyFullUrlAndKey} className="text-xs">
@@ -818,13 +1278,19 @@ How to upload Telegram accounts from your computer (Same WiFi):
           <CopyValue value={minted.token} />
         </Row>
 
-        <Row label="WiFi Server URL">
-          <CopyValue value={lanUrl} />
+        <Row label={isTunnelActive ? "Public Tunnel URL" : "WiFi Server URL"}>
+          <CopyValue value={effectiveUrl} />
         </Row>
 
         {isImportKey && (
           <Row label="Browser Upload Portal (1-Click)">
             <CopyValue value={portalUrlWithKey} />
+          </Row>
+        )}
+
+        {isTunnelActive && (
+          <Row label="Local WiFi Fallback">
+            <CopyValue value={`${lanUrl}/upload?key=${minted.token}`} />
           </Row>
         )}
 
@@ -860,12 +1326,16 @@ How to upload Telegram accounts from your computer (Same WiFi):
           <div className="flex flex-col gap-2 rounded-[8px] border border-line bg-sunken/60 p-3 mt-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-ink">
-                Share With Your Friend
+                Share With Your Remote Partner
               </span>
-              <span className="text-xs text-muted">Same WiFi ({netInfo?.lan_ip ?? "192.168.x.x"})</span>
+              <span className="text-xs text-muted">
+                {isTunnelActive
+                  ? `${netInfo?.tunnel_kind === "cloudflare" ? "Cloudflare Tunnel" : "Public Tunnel"} Active`
+                  : `Same WiFi (${netInfo?.lan_ip ?? "192.168.x.x"})`}
+              </span>
             </div>
             <p className="text-xs text-muted leading-relaxed">
-              When your friend sends accounts, their ZIP file and note will appear on your Imports page for acceptance before extracting.
+              When your partner sends accounts, their ZIP file and note will appear on your Imports page for acceptance before extracting.
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button size="sm" variant="primary" onClick={copySharePackage}>
@@ -876,7 +1346,7 @@ How to upload Telegram accounts from your computer (Same WiFi):
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  downloadScript(lanUrl, minted.token);
+                  downloadScript(effectiveUrl, minted.token, isTunnelActive);
                   toast.success("Downloaded script", "Send import_to_tgsell.py to your friend.");
                 }}
               >

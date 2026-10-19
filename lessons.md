@@ -266,4 +266,12 @@ assumed, and what to do differently next time.
   Resolving it via `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` removes the
   developer friction without modifying project code or compromising security.
 
+## 17. Cloudflare Tunnel vs. ngrok & Host Header Security in Loopback Architectures
+
+- **Cloudflare Quick Tunnels outclass ngrok for free, zero-config distribution.** Cloudflare (`cloudflared tunnel --url ...`) requires no account, no authtoken, imposes no monthly bandwidth cap (vs ngrok's 1GB/month limit), and crucially serves zero interstitial warning pages to visitors accessing the account upload portal.
+- **Support ngrok as a zero-setup fallback.** ngrok has a standard local inspection API (`http://127.0.0.1:4040/api/tunnels`) that allows automated detection without parsing console output. Offering both options in UI and CLI guarantees reachability in any network environment.
+- **Host header validation must account for configured reverse tunnels.** Loopback protections like `LoopbackOnly` middleware protect against CSRF and DNS rebinding attacks by verifying incoming `Host` headers. Exposing endpoints through a reverse tunnel changes the Host header to `*.trycloudflare.com` or `*.ngrok-free.app`. Without integrating `get_configured_tunnel_host()` into `host_allowed()`, every tunnel request is rejected with 403 Forbidden.
+- **Smart URL substitution improves usability.** When a public tunnel is active, minted API keys and upload portal links should automatically use the public HTTPS domain (`https://.../upload?key=...`) rather than internal loopback (`http://127.0.0.1:8765`), allowing 1-click sharing with remote partners without manual link editing.
+
+
 

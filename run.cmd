@@ -4,6 +4,24 @@ REM One process, one port, one log.
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
+
+if /i "%~1"=="stop" (
+    call "%~dp0start.bat" stop
+    exit /b %errorlevel%
+)
+if /i "%~1"=="tunnel" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+if /i "%~1"=="/tunnel" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+if /i "%~1"=="--tunnel" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
     title TG Sell Automations

@@ -6,6 +6,23 @@ setlocal
 cd /d "%~dp0"
 title TG Sell Desktop App
 
+if /i "%~1"=="stop" (
+    call "%~dp0start.bat" stop
+    exit /b %errorlevel%
+)
+if /i "%~1"=="tunnel" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+if /i "%~1"=="/tunnel" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+if /i "%~1"=="--tunnel" (
+    call "%~dp0tunnel.bat" %2 %3
+    exit /b %errorlevel%
+)
+
 REM Check if port 8765 is listening
 set "SERVER_UP="
 curl.exe -s -f -o nul http://127.0.0.1:8765/api/v1/health >nul 2>&1

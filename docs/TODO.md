@@ -34,7 +34,15 @@ the six smaller items — five of them could send a number somewhere wrong; one 
 (`c3f7a1e94b26`), 20 new tests across 8 files, every one watched red first where the fault was
 reachable from a test. The one thing that session left open, the report's *Refused 0*, is §262.
 
-Last updated: **2026-10-18** (First-run permission setup, in-app window controls with Win32 frame stripping, and TG Lab real client workbench completed and verified; test suite passing 100%, frontend build clean).
+Last updated: **2026-10-19** (Public HTTPS reverse tunnels via Cloudflare & ngrok integrated for remote account upload portal & API; 1-click launchers in tunnel.bat and start.bat; test suite passing 100%, frontend build clean).
+
+**2026-10-19 — Recent Completed Work:**
+- `[x]` **Public HTTPS Reverse Tunnel (Cloudflare & ngrok) for Remote Account Import**:
+  - Direct integration into Settings -> API keys with provider toggle, 1-click launch commands, reachability probe, and custom URL override.
+  - Automatically formats minted API keys and upload portal links (`/upload?key=...`) with the public HTTPS tunnel URL for seamless worldwide distribution.
+  - Backend host header validation (`app/server/api/deps.py`) allows configured tunnel host while preserving loopback CSRF defense.
+  - `tunnel.bat` provides 1-click zero-config launcher with winget auto-install and ngrok fallback; integrated with `start.bat tunnel`, `desktop.bat tunnel`, and `run.cmd tunnel`.
+  - Unit tests in `tests/test_network_and_remote_imports.py` passing 100% (9/9).
 
 **2026-10-18 — Recent Completed Work:**
 - `[x]` **First-Run Device Permission Setup Workflow (`/setup/permissions`)**:

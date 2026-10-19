@@ -360,3 +360,11 @@ and masks phone numbers in every string it writes.
 **Backups are hourly and encrypted.** The recovery point was 24 hours, on a database that is a
 money ledger; the WAL is no help because it is on the same disk. `backup_keep` rose to 72 so the
 shorter interval did not buy recency at the cost of depth.
+
+## 12. Public HTTPS Reverse Tunnels & Remote Account Uploads
+
+When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** or **ngrok** (`tunnel.bat`):
+- **Host Header Validation (`deps.py`)**: `host_allowed(host)` explicitly validates incoming hostnames. Local loopback (`127.0.0.1`, `localhost`, `[::1]`) is always allowed. When a tunnel is active, only the verified tunnel hostname (e.g., `*.trycloudflare.com` or `*.ngrok-free.app`) returned by `get_configured_tunnel_host()` is allowed. Arbitrary external hosts attempting DNS rebinding or Host-header injection receive a `403 Forbidden` response.
+- **Upload Scope Enforcement**: Public tunnel traffic can only access public asset files, the Account Upload Portal (`/upload`), and upload API endpoints (`/api/v1/imports/upload`). All other administrative routes (sales, vault, keys, inventory, settings) require active authentication cookies or administrative bearer tokens.
+- **Quarantined Staging (`deliveries/`)**: Uploaded archives (`.zip`, `.tar.gz`, `.session` + `.json`) are saved directly into the isolated `deliveries/` staging directory outside the encrypted vault. Archive contents are validated against path traversal (`../`) and screened before being imported into the inventory.
+

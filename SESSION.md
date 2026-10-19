@@ -23813,4 +23813,51 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
   - `ruff format app/`: Clean.
 
 
+## Session 2026-10-19: Public HTTPS Reverse Tunnel (Cloudflare & ngrok) for Remote Partner Account Import & Launcher Scripts
+
+### 1. Context & User Requirements
+* In the Settings page under the **API keys** tab, accounts can be delivered/imported via API key over local WiFi (`http://192.168.x.x:8765/upload`).
+* The operator requested:
+  1. An analysis of **Cloudflare Tunnel (`cloudflared`) vs ngrok** to determine which is better for importing accounts remotely via API keys.
+  2. Integration of the preferred option (and support for both) into the Settings → API keys tab.
+  3. Updates across batch files (`tunnel.bat`, `start.bat`, `desktop.bat`) and markdown documentation (`TODO-NOW.md`, `SESSION.md`, `README.md`, `gitcommits.md`).
+  4. Final commit and push of all changes.
+
+### 2. Architectural Comparison & Design Decisions
+* **Cloudflare Tunnel (`cloudflared`) Selected as Primary / Recommended (🏆)**:
+  * **Zero Interstitial Warning Pages**: Unlike ngrok's free tier (which displays an intrusive "You are visiting an ngrok site" interstitial blocker that confuses non-technical partners and blocks scripts), Cloudflare Quick Tunnels open the upload portal directly.
+  * **100% Free with Unlimited Bandwidth**: No arbitrary 1GB/month transfer limits, ensuring large `.zip` account batches transfer uninterrupted.
+  * **Zero Account Required for Quick Tunnels**: Running `cloudflared tunnel --url http://127.0.0.1:8765` requires no credit card, no sign-up, and no account token.
+  * **Custom Domain Support**: Free custom domain mapping via Cloudflare Zero Trust free tier.
+* **ngrok Supported as Secondary Fallback**:
+  * Auto-detects local running ngrok tunnels via its local inspection API on `http://127.0.0.1:4040/api/tunnels`.
+  * Allows manual URL specification.
+
+### 3. Implementation Details
+* **Frontend UI (`app/web/src/features/settings/ApiKeys.tsx`)**:
+  * Added **Public Tunnel & Remote Delivery (Cloudflare / ngrok)** management panel with live status badge (`🟢 Tunnel Active` / `🟡 Local WiFi Only`).
+  * Provider tabs for Cloudflare (1-click copy command and winget install tip) and ngrok.
+  * Integrated **Test Reachability** button triggering live backend probe over HTTPS.
+  * Dynamically updates 1-click browser upload portal links (`https://xxxx.trycloudflare.com/upload?key=...`), share packages, and python scripts to use the public HTTPS URL when active.
+  * Updated `CreateKeyDialog` and `MintedDialog` to present worldwide remote delivery instructions.
+* **Frontend API Client (`app/web/src/api/client.ts`)**:
+  * Extended `NetworkInfo` type to include `tunnel_url`, `public_url`, `tunnel_kind`, `tunnel_active`, `tunnel_source`.
+  * Added `setTunnelConfig()`, `clearTunnelConfig()`, and `testTunnel()` methods.
+* **Backend Host Authorization (`app/server/api/deps.py`)**:
+  * Updated `host_allowed()` to check `get_configured_tunnel_host()` dynamically so requests arriving through Cloudflare or ngrok tunnels pass CSRF and DNS rebinding protections.
+* **Backend Tunnel Telemetry & Caching (`app/server/api/routes/network.py`)**:
+  * Added in-memory tunnel caching (`_TUNNEL_CACHE`) with invalidation on configuration mutations.
+  * Updated `test_tunnel_reachability` to probe `/upload` and `/api/v1/health` with flexible timeouts.
+* **Batch Scripts (`tunnel.bat`, `start.bat`)**:
+  * Created `tunnel.bat`: 1-click launcher prioritizing Cloudflare Quick Tunnel, ngrok fallback, and winget auto-install helper.
+  * Updated `start.bat`: added `start.bat tunnel` argument routing to `tunnel.bat`.
+
+### 4. Verification & Gates
+* **Backend Network Test Suite**:
+  * `pytest tests/test_network_and_remote_imports.py`: **9/9 passed (100%)** in 12.52s.
+* **Frontend Production Build**:
+  * `npm run build` (`tsc -b && vite build`): Clean build, 0 errors in 14.71s.
+
+
+
 

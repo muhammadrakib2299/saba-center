@@ -159,6 +159,17 @@ def host_allowed(header: str | None) -> bool:
             return True
     except ValueError:
         pass
+
+    # Check configured reverse tunnel hostname (Cloudflare / ngrok)
+    try:
+        from .routes.network import get_configured_tunnel_host
+
+        tunnel_host = get_configured_tunnel_host()
+        if tunnel_host and host.lower() == tunnel_host.lower():
+            return True
+    except Exception:
+        pass
+
     return False
 
 

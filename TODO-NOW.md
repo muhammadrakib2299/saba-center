@@ -43,6 +43,16 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
    - Cataloged 177 accounts (`65` archive, `112` 2fa, `active.zip`) registered with official Telegram Android signatures (`app_id: 6`, `Xiaomi Redmi Note 11`, `SDK 34`) and Kookeey rotating proxies.
    - Formulated cross-platform client architecture unifying `Telegram-portable\Telegram.exe` (225.2 MB, v7.3.1.0), Telegram Android APK (ADB + scrcpy), and Web A/K with direct 1-click MTProto-to-TData conversion and proxy tunneling.
 
+`[x]` **Workflow Audit & Bug Fixes: Lane Scheduling & Direct ZIP Import (`lanes.py`, `importing.py`)**:
+   - **Worker Task Orphan Gap Fixed (`lanes.py`)**:
+     - Discovered that task kind `cleanup_sold_accounts` was implemented in `worker.py` (`@handler("cleanup_sold_accounts")`) but was completely missing from `LANES["maintenance"].kinds`.
+     - Because task claiming queries strictly filter by `Task.kind.in_(lane.kinds)`, any `cleanup_sold_accounts` task (including `Task #9300` stranded in pending state since 2026-10-11) was permanently orphaned from the execution loop.
+     - Registered `"cleanup_sold_accounts"` in `LANES["maintenance"]` and verified 100% parity across all 36 task handlers and lane definitions.
+   - **Direct ZIP File Import Pipeline (`services/importing.py`)**:
+     - Fixed `validate_source()` which previously crashed with `"The import source must be a folder."` if an operator provided a path pointing directly to a `.zip` archive.
+     - Implemented transparent ZIP archive extraction into `deliveries/extracted_zips/<stem>` with ZipSlip directory traversal safeguards.
+     - Verified by automatically unpacking and previewing all 47 accounts in `D:\Sharif\New Best One 65 accounts\sessions\active.zip` with 0 warnings or errors.
+
 ---
 
 ## 2026-10-19 — Header Browser Controls Cleanup, Project Stop Workflow & Global 8px Footer (`AppFooter.tsx`, `App.tsx`, `start.bat`)

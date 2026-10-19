@@ -168,6 +168,7 @@ LANES: tuple[Lane, ...] = (
                 "reconcile_all",
                 "release_abandoned_sales",
                 "prune_login_history",
+                "cleanup_sold_accounts",
             }
         ),
         width=1,

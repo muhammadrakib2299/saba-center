@@ -1251,8 +1251,29 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
     except (OSError, RuntimeError) as exc:
         raise ImportPathError(f"That path could not be opened: {path_str}") from exc
 
-    if not path.is_dir():
-        raise ImportPathError("The import source must be a folder.")
+    if path.is_file():
+        if path.suffix.lower() == ".zip":
+            import zipfile
+
+            dest_dir = settings.data_dir.parent / "deliveries" / "extracted_zips" / path.stem
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                with zipfile.ZipFile(path, "r") as zf:
+                    for member in zf.infolist():
+                        member_path = (dest_dir / member.filename).resolve()
+                        if not str(member_path).startswith(str(dest_dir.resolve())):
+                            continue
+                        if member.is_dir():
+                            member_path.mkdir(parents=True, exist_ok=True)
+                        else:
+                            member_path.parent.mkdir(parents=True, exist_ok=True)
+                            with zf.open(member) as src, open(member_path, "wb") as dst:
+                                shutil.copyfileobj(src, dst)
+                path = dest_dir
+            except Exception as exc:
+                raise ImportPathError(f"Could not extract zip archive: {exc}") from exc
+        else:
+            raise ImportPathError("The import source must be a folder or a .zip archive.")
 
     if Vault(settings).is_inside_vault(path):
         raise ImportPathError("Refusing to import the vault into itself.")

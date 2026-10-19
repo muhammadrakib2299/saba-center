@@ -23639,6 +23639,9 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
     - Cleaned `locales\`: pruned 46 unused language packs, keeping only project-critical locales (`en-US.pak`, `en-GB.pak`, `bn.pak`, `ru.pak`), saving over 30 MB.
   - Hardened Chromium desktop launcher (`_open_desktop_app` in `cli.py`, `desktop.bat`, `start.bat`, `run.cmd`) with `--log-level=3`, `--no-first-run`, and `--no-default-browser-check` to permanently eliminate runtime log pollution.
   - Updated `_find_chromium_candidates()` in `cli.py` to auto-discover repo-local `browser/chromium.exe` and `tools/browser/chromium.exe` ahead of system installations.
+* **Workflow Audit & Bug Fixes: Lane Scheduling & Direct ZIP Import (`lanes.py`, `importing.py`)**:
+  - **Worker Task Orphan Gap Fixed (`lanes.py`)**: Identified that task kind `cleanup_sold_accounts` was implemented in `worker.py` but missing from `LANES["maintenance"].kinds`. Because worker claiming queries filter strictly by `Task.kind.in_(lane.kinds)`, tasks of this kind were permanently unclaimable (including `Task #9300` stranded since 2026-10-11). Added `"cleanup_sold_accounts"` to `maintenance` lane, achieving 100% parity across all 36 worker handlers and lanes.
+  - **Direct ZIP File Import Pipeline (`services/importing.py`)**: Enhanced `validate_source()` to accept `.zip` files directly (e.g. `active.zip`), safely extracting them with ZipSlip protection into `deliveries/extracted_zips/<stem>` before running the preview/import scan. Verified with 47 accounts in `active.zip`.
 
 ### 3. Verification & Test Gates
 * `pytest tests/test_device_permissions.py tests/test_softwares.py`: 5 passed.

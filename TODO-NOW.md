@@ -9,6 +9,38 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-19 — Automated Selling Workflow: Permanent Session Preservation, Frozen/Banned/Duplicate Protection & Modal UI Parity
+
+`[x]` **Permanent Session File Preservation (`telethon_gateway.py`, `retention.py`, `cleanup.py`)**:
+   - **User Request**: When an account is sold, logout/signout from Telegram so the buyer has sole access, but do NOT delete the session file (`account.session`).
+   - Root Cause Discovered: Telethon's `TelegramClient.log_out()` internally calls `self.session.delete()`, which runs `os.remove(self.filename)`.
+   - Updated `TelethonAccountSession.log_out()` in `telethon_gateway.py`: explicitly issues `functions.auth.LogOutRequest()` to terminate authorization on Telegram servers, but intentionally does NOT call `self.session.delete()`, keeping the local `.session` file 100% intact.
+   - Updated `retention.py`: disabled shredding/unlinking of live and archived `.session` files during retention sweeps.
+   - Updated `cleanup.py`: preserved all `.session` files during automated cleanup runs.
+
+`[x]` **Frozen, Banned, and Duplicate Account Safeguards (`selling.py`, `outcomes.py`)**:
+   - **User Request**: If an account is found frozen, banned, or duplicate during selling workflows, do NOT logout the account, do NOT delete the session, and keep them under their respective Frozen, Banned, and Duplicate tab pages in Inventory.
+   - Discovered bug in `_offer_failed_before_contact`: when dial failed on revoked/banned sessions, `_offer_failed_before_contact` previously reset `account.availability = Availability.SELLABLE`, leaving dead/banned stock in active inventory.
+   - Implemented `_quarantine_on_dial_failure`: immediately categorizes dial failures into `AccountDisposition.BANNED`, `AccountDisposition.FROZEN`, or `AccountDisposition.DEAD` under `Availability.QUARANTINED`, preserving them without logout.
+   - Added `_BANNED` outcome in `outcomes.py` and updated `outcome_for` to parse buyer ban rejections directly into `AccountDisposition.BANNED`, routing to the **Banned** tab.
+   - Guaranteed that duplicate rejections route directly to `AccountDisposition.DUPLICATE` (Duplicate tab) and never trigger sign-out or session deletion.
+
+`[x]` **Run Console & Automated Selling Modal UI Parity (`RunConsole.tsx`, `chat.ts`)**:
+   - Upgraded `RunConsole.tsx` modal styling:
+     - Fullscreen toggle support (`isFullscreen`, `onFullscreen`, `width={isFullscreen ? "full" : "3xl"}`).
+     - Floating bottom-right minimized badge matching `SellSelectionModal` (`isInternalMinimized` with live stats and Restore button).
+     - Standardized title: `"Automated Selling Workflow · {Buyer}"`.
+     - Standardized subtitle: `"Automatic code relay & settlement verification in progress"`.
+   - Updated status and transcript indicators from `"Signed out · session deleted"` to `"Signed out · session preserved"`.
+
+`[x]` **Verification & Gates**:
+   - `pytest tests/test_run_offers_end_to_end.py tests/test_emergency_stop.py`: 18/18 passed (100%) in 58.71s.
+   - `npm run build` (`tsc -b && vite build`): clean build in 11.58s (0 errors).
+   - `ruff check app/ tests/`: clean (0 errors).
+   - `ruff format app/`: cleanly formatted.
+
+---
+
 ## 2026-10-19 — Inventory, Automated Selling Modal & Live Run Deep Audit, UI Gap Resolution & Revocation Self-Healing
 
 `[x]` **Backend Telegram Revocation Attribution & Verification Pipeline (`app/server/services/selling.py`)**:

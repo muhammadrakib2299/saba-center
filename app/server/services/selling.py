@@ -36,7 +36,9 @@ from ..domain.errors import ConflictError
 from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
     TERMINAL_OFFER_STATES,
+    AccountDisposition,
     Availability,
+    Liveness,
     OfferStage,
     OfferState,
     RunState,
@@ -2302,6 +2304,31 @@ def _upsert_transcript(
         row.raw_reply = raw_reply
 
 
+def _quarantine_on_dial_failure(phone: str, exc: Exception) -> None:
+    """Instantly quarantine accounts rejected by Telegram during dial into BANNED, FROZEN, or DEAD."""
+    from . import possession
+
+    exc_text = str(exc).lower()
+    exc_name = exc.__class__.__name__
+    if possession.session_revoked(exc) or "ban" in exc_text or "frozen" in exc_text:
+        with session_scope() as session:
+            acc = session.scalar(select(Account).where(Account.phone == phone))
+            if acc is not None and acc.availability is not Availability.SOLD:
+                if "ban" in exc_text or exc_name == "UserDeactivatedBanError":
+                    acc.availability = Availability.QUARANTINED
+                    acc.disposition = AccountDisposition.BANNED
+                    acc.liveness = Liveness.DEAD
+                elif "frozen" in exc_text:
+                    acc.availability = Availability.QUARANTINED
+                    acc.disposition = AccountDisposition.FROZEN
+                else:
+                    acc.availability = Availability.QUARANTINED
+                    acc.disposition = AccountDisposition.DEAD
+                    acc.liveness = Liveness.DEAD
+                acc.updated_at = utcnow()
+        _verify_after_revoked(phone)
+
+
 def _verify_after_revoked(phone: str) -> None:
     """Queue the verification that turns a revoked session into a fact (D41), once an hour."""
     from ..worker import enqueue
@@ -2355,7 +2382,15 @@ def _offer_failed_before_contact(
             [{"direction": "system", "text": detail[:500], "at": utcnow().isoformat()}],
         )
         if account.availability is Availability.OFFERED:
-            account.availability = Availability.SELLABLE
+            if account.disposition in (
+                AccountDisposition.BANNED,
+                AccountDisposition.FROZEN,
+                AccountDisposition.DEAD,
+                AccountDisposition.DUPLICATE,
+            ):
+                account.availability = Availability.QUARANTINED
+            else:
+                account.availability = Availability.SELLABLE
         audit.record(
             session,
             action="offer.failed",
@@ -2572,8 +2607,12 @@ async def _prepare_account_for_handover(
         except Exception as exc:
             from . import possession
 
-            if possession.session_revoked(exc):
-                _verify_after_revoked(phone)
+            if (
+                possession.session_revoked(exc)
+                or "ban" in str(exc).lower()
+                or "frozen" in str(exc).lower()
+            ):
+                _quarantine_on_dial_failure(phone, exc)
             return _AccountPrep(
                 None,
                 None,
@@ -2635,16 +2674,12 @@ async def _prepare_account_for_handover(
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await account_client.close()
-                if possession.session_revoked(exc):
-                    # The very first thing the run asked the account was refused: its key is
-                    # no longer registered at Telegram, which is what a session terminated
-                    # from another device answers on its next connection. Seen 2026-09-06 on
-                    # a number handed to TG GET nine days earlier and refused as spam — the
-                    # buyer's device was still on it and ended our session four minutes after
-                    # verification. Not ours to sell, and not a row to leave in *Sellable* for
-                    # the next run to trip over: verification is queued, and Telegram's own
-                    # answer takes the number out of inventory (D41).
-                    _verify_after_revoked(phone)
+                if (
+                    possession.session_revoked(exc)
+                    or "ban" in str(exc).lower()
+                    or "frozen" in str(exc).lower()
+                ):
+                    _quarantine_on_dial_failure(phone, exc)
                     return _AccountPrep(
                         None,
                         None,
@@ -2709,8 +2744,12 @@ async def _prepare_account_for_handover(
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await account_client.close()
-                if possession.session_revoked(exc):
-                    _verify_after_revoked(phone)
+                if (
+                    possession.session_revoked(exc)
+                    or "ban" in str(exc).lower()
+                    or "frozen" in str(exc).lower()
+                ):
+                    _quarantine_on_dial_failure(phone, exc)
                     return _AccountPrep(
                         None,
                         None,

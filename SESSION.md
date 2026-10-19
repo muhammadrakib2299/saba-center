@@ -23771,3 +23771,46 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
   - `npm run build` (`tsc -b && vite build`): Clean build, 0 TypeScript errors, 1,963 modules bundled in 24.09s.
 
 
+## Session 2026-10-19: Automated Selling Workflow — Permanent Session Preservation, Frozen/Banned/Duplicate Protection & Modal UI Parity
+
+### 1. Context & User Objectives
+* The operator requested four critical enhancements to the selling workflow:
+  1. **Permanent Session Preservation on Sold Accounts**:
+     - When an account is sold, the system should log out / sign out from Telegram (so the buyer has sole access to the account), but **MUST NOT DELETE THE SESSION FILE** (`account.session`).
+     - Session files must be preserved in the vault.
+  2. **Frozen, Banned, and Duplicate Account Protection**:
+     - When accounts are flagged as frozen, banned, or duplicate during selling workflows, **DO NOT LOGOUT** that account and **DO NOT DELETE THE SESSION**.
+     - Route them directly to their respective inventory tabs (**Frozen**, **Banned**, and **Duplicate**).
+  3. **Run Console UI Modal Parity**:
+     - The `RunConsole` UI modal and `SellSelectionModal` must match in aesthetic, header layout, full-screen toggle support, and minimize capabilities.
+  4. **End-to-End Bug & Issue Fixes**:
+     - Explore the entire lifecycle, analyze deeply, and fix all gaps.
+
+### 2. Discovered Architecture Details & Bug Fixes
+* **Telethon Session Deletion Root Cause**:
+  - Telethon's `TelegramClient.log_out()` internally calls `self.session.delete()`, which invokes `os.remove(self.filename)`.
+  - In `app/server/infra/telegram/telethon_gateway.py`, updated `TelethonAccountSession.log_out()`: it now executes `self._client(functions.auth.LogOutRequest())` to revoke the Telegram MTProto authorization on Telegram's servers without invoking `self.session.delete()`. The local `.session` file is kept 100% intact.
+* **Retention and Cleanup Sweeps**:
+  - In `app/server/services/retention.py`, updated `purge_due()`: stopped shredding live and sold `.session` files.
+  - In `app/server/services/cleanup.py`, updated folder cleanup: preserved `.session` files during automated cleanups.
+* **Dial Rejection Handling & Auto-Quarantine**:
+  - Discovered that when an account dial failed during selling due to session revocation or ban, `_offer_failed_before_contact` previously reset `account.availability = Availability.SELLABLE`, repeatedly leaving dead accounts in active stock.
+  - Added `_quarantine_on_dial_failure()`: immediately categorizes dial failures into `AccountDisposition.BANNED`, `AccountDisposition.FROZEN`, or `AccountDisposition.DEAD` under `Availability.QUARANTINED`.
+  - Added `_BANNED` outcome in `app/server/services/outcomes.py`: routes buyer rejections mentioning bans directly to `AccountDisposition.BANNED` (**Banned** tab).
+  - Confirmed duplicate rejections remain under `AccountDisposition.DUPLICATE` (**Duplicate** tab) with zero sign-out and zero session deletion.
+* **Run Console Modal UI Parity**:
+  - Upgraded `RunConsole.tsx` with full-screen toggle (`isFullscreen`, `onFullscreen`, `width={isFullscreen ? "full" : "3xl"}`).
+  - Added matching minimized floating pill widget (`isInternalMinimized` with live stats and Restore button).
+  - Updated status indicators from `"Signed out · session deleted"` to `"Signed out · session preserved"` in `RunConsole.tsx` and `chat.ts`.
+
+### 3. Verification & Test Gates
+* **Backend Selling Test Suite**:
+  - `pytest tests/test_run_offers_end_to_end.py tests/test_emergency_stop.py`: **18/18 passed (100%)** in 58.71s.
+* **Frontend Web Build**:
+  - `npm run build` (`tsc -b && vite build`): **Clean build (0 errors)** in 11.58s.
+* **Code Formatting & Linting**:
+  - `ruff check app/ tests/`: Clean (0 errors).
+  - `ruff format app/`: Clean.
+
+
+

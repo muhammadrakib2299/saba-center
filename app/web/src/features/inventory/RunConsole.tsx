@@ -33,7 +33,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { stopReasonWords } from "../../components/readiness";
 import { useToast } from "../../components/toast";
-import { Button, ConfirmDialog, Flag, Modal, cx, money, plural, problemOf, timeLabel } from "../../components/ui";
+import { Button, ConfirmDialog, Flag, IconButton, Modal, cx, money, plural, problemOf, timeLabel } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 import { readMessage, type ChatLine, type ChatTone } from "./chat";
 
@@ -72,9 +72,9 @@ export const LIVE_RUN_STATES = new Set(["queued", "running", "stopping", "paused
 const SETTLEMENT_STEP: Record<string, string> = {
   asserted: "Checks passed — the sign-out is next.",
   archived: "A hash-verified copy of the credential is archived.",
-  sold: "The sale is on the books; the credential goes next.",
-  signed_out: "Signed out — the session file is deleted.",
-  purged: "The working copy is purged.",
+  sold: "The sale is on the books; logging out of Telegram.",
+  signed_out: "Signed out from Telegram — session preserved in vault.",
+  purged: "The working copy is verified.",
 };
 
 /** Stages where we are waiting on the buyer rather than doing something.
@@ -95,7 +95,7 @@ function dimensions(offer: LiveOffer) {
   // Two facts, not one: `log_out()` ends the authorisation *and* deletes the `.session` file,
   // and that deletion is the sale.
   const account = offer.signed_out
-    ? "Signed out · session deleted"
+    ? "Signed out · session preserved"
     : offer.verdict === "rejected" && offer.handover_ack
       ? "Handed back · still ours"
       : offer.handover_ack || ["account_received", "buyer_processing", "classifying", "signing_out"].includes(stage)
@@ -252,6 +252,8 @@ export function RunConsole({
 
   const [picked, setPicked] = useState<number | null>(null);
   const current = offers.find((o) => o.offer_id === (picked ?? activeId)) ?? null;
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isInternalMinimized, setIsInternalMinimized] = useState(false);
 
   /* Is there another connected account to run through? Runs overlap one per connected account
      (§148), so *start another* is only an honest offer when one is actually free — the same
@@ -369,29 +371,67 @@ export function RunConsole({
     };
   }, [offers, booked]);
 
+  if (isInternalMinimized) {
+    return (
+      <div className="fixed bottom-5 right-6 z-50 flex items-center gap-3.5 rounded-full border border-accent/40 bg-surface/95 px-4 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.5)] backdrop-blur-md animate-in slide-in-from-bottom-5">
+        <div className="flex items-center gap-2.5">
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-accent/15">
+            <img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />
+            <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+              <span className={cx("animate-ping absolute inline-flex h-full w-full rounded-full opacity-75", running ? "bg-good" : "bg-muted")} />
+              <span className={cx("relative inline-flex rounded-full h-2.5 w-2.5", running ? "bg-good" : "bg-muted")} />
+            </span>
+          </span>
+          <div>
+            <p className="text-xs font-bold text-ink">
+              Selling to {run?.display_name ?? run?.buyer ?? "Buyer"}
+            </p>
+            <p className="text-2xs text-muted">
+              {done}/{total} done · <span className="font-mono text-good font-semibold">{booked.length} sold ({money(money_cents)})</span>
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 pl-2 border-l border-line">
+          <Button size="sm" variant="soft" onClick={() => setIsInternalMinimized(false)}>
+            <Icon.OpenExternal size={12} {...ICON} />
+            Restore
+          </Button>
+          <IconButton label="Close" onClick={onClose} size="sm">
+            <Icon.X size={13} {...ICON} />
+          </IconButton>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Modal
-      width="xl"
-      title={run ? `${run.dry_run ? "Dry run" : "Selling"} · ${run.display_name ?? run.buyer}` : "Run"}
+      width={isFullscreen ? "full" : "3xl"}
+      isFullscreen={isFullscreen}
+      onFullscreen={() => setIsFullscreen((prev) => !prev)}
+      title={run ? `Automated Selling Workflow · ${run.display_name ?? run.buyer}` : "Automated Selling Workflow"}
       subtitle={
         run
           ? [
               booked.length
                 ? `${booked.length} sold · ${money(money_cents)}${confirmed < booked.length ? " pending" : " confirmed"}`
                 : run.dry_run
-                  ? "a rehearsal — nothing sold"
+                  ? "Rehearsal mode — live offers simulated"
                   : running
-                    ? "on its way"
-                    : "nothing sold",
+                    ? "Automatic code relay & settlement verification in progress"
+                    : "Run completed",
               stopReasonWords(run.stop_reason) ?? "",
             ]
               .filter(Boolean)
               .join(" · ")
-          : "Loading the run"
+          : "Loading selling run…"
       }
       icon={<Icon.Sell size={16} {...ICON} />}
       onClose={onClose}
-      onMinimize={onMinimize}
+      onMinimize={() => {
+        if (onMinimize) onMinimize();
+        else setIsInternalMinimized(true);
+      }}
       head={
         run ? (
           <Journey

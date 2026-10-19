@@ -852,7 +852,20 @@ class TelethonAccountSession:
                 "opens a short release window around the operation; none is open for "
                 "this account right now."
             )
-        await self._client.log_out()
+        # Invalidate the authorization on Telegram servers (giving the buyer sole access)
+        # while PERMANENTLY PRESERVING the local .session file on disk (do NOT call self.session.delete()).
+        from telethon import errors, functions
+
+        try:
+            await self._client(functions.auth.LogOutRequest())
+        except (errors.RPCError, Exception) as exc:
+            log.warning("telethon.logout_rpc_error", phone=self._credential.phone, error=str(exc))
+        finally:
+            if hasattr(self._client, "_mb_entity_cache"):
+                self._client._mb_entity_cache.set_self_user(None, None, None)
+            self._client._authorized = False
+            with contextlib.suppress(Exception):
+                await self._client.disconnect()
 
     async def close(self) -> None:
         # Disconnect must never raise upward: a failure here would mask the verdict.

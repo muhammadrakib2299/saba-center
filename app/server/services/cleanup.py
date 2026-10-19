@@ -311,10 +311,26 @@ def run_cleanup_job(
             log.error("cleanup.archive_incomplete", phone=phone, missing=unpreserved)
             continue
 
-        # Step 3: Delete folder safely
-        files_removed = [p.name for p in folder.iterdir()]
+        # Step 3: Clean up auxiliary files safely while preserving all .session files
+        files_removed = []
         try:
-            shutil.rmtree(resolved_folder)
+            for item in list(folder.iterdir()):
+                if item.name.endswith(".session"):
+                    continue
+                if item.is_dir() and item.name == "sold":
+                    for sub in list(item.iterdir()):
+                        if not sub.name.endswith(".session"):
+                            if sub.is_dir():
+                                shutil.rmtree(sub, ignore_errors=True)
+                            else:
+                                sub.unlink(missing_ok=True)
+                            files_removed.append(f"sold/{sub.name}")
+                    continue
+                if item.is_dir():
+                    shutil.rmtree(item, ignore_errors=True)
+                else:
+                    item.unlink(missing_ok=True)
+                files_removed.append(item.name)
         except OSError as exc:
             job.accounts_failed += 1
             log_item = CleanupLog(

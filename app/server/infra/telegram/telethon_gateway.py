@@ -854,12 +854,19 @@ class TelethonAccountSession:
             )
         # Invalidate the authorization on Telegram servers (giving the buyer sole access)
         # while PERMANENTLY PRESERVING the local .session file on disk (do NOT call self.session.delete()).
+        #
+        # **A sign-out that did not happen must raise.** `settlement` is the one caller, and a
+        # raise is how it learns to roll the archive back and leave the offer needing attention;
+        # returning normally writes the sale as signed out and the account as sold. Catching
+        # everything here did that for a timeout or a dropped connection — our session still
+        # live on an account the buyer now owns. Only a 401 is success: Telegram saying the
+        # key is already not signed in, which is what a sign-out is for.
         from telethon import errors, functions
 
         try:
             await self._client(functions.auth.LogOutRequest())
-        except (errors.RPCError, Exception) as exc:
-            log.warning("telethon.logout_rpc_error", phone=self._credential.phone, error=str(exc))
+        except errors.UnauthorizedError as exc:
+            log.info("telethon.logout_already_gone", phone=self._credential.phone, error=str(exc))
         finally:
             if hasattr(self._client, "_mb_entity_cache"):
                 self._client._mb_entity_cache.set_self_user(None, None, None)

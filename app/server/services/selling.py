@@ -38,7 +38,6 @@ from ..domain.states import (
     TERMINAL_OFFER_STATES,
     AccountDisposition,
     Availability,
-    Liveness,
     OfferStage,
     OfferState,
     RunState,
@@ -2304,29 +2303,50 @@ def _upsert_transcript(
         row.raw_reply = raw_reply
 
 
-def _quarantine_on_dial_failure(phone: str, exc: Exception) -> None:
-    """Instantly quarantine accounts rejected by Telegram during dial into BANNED, FROZEN, or DEAD."""
-    from . import possession
+def _file_dial_refusal(phone: str, exc: BaseException, *, actor: str) -> bool:
+    """File what Telegram said about the account when the run's dial was refused — at once,
+    so the number is in its tab (Dead, Banned, Frozen) rather than back in Sellable until the
+    hourly verification gets to it. Returns whether it filed anything.
 
-    exc_text = str(exc).lower()
-    exc_name = exc.__class__.__name__
-    if possession.session_revoked(exc) or "ban" in exc_text or "frozen" in exc_text:
+    **Typed evidence only.** The answer is Telegram's own: a 401 (``possession.session_revoked``)
+    or the freeze sentence (``account_frozen``). The first version of this matched ``"ban"``
+    and ``"frozen"`` anywhere in the exception's text, which also reads *"You're banned from
+    sending messages in supergroups/channels"* — a spam limit on a live account — as a ban,
+    and filed it dead for good.
+
+    Called after ``_offer_failed_before_contact`` has closed the offer: a refusal never moves
+    an account with an offer in flight (``inventory.NEVER_REJECT``). The verification is still
+    queued: it is what confirms the verdict, and what lifts it if the number signs in again
+    (``inventory.SESSION_FATES``).
+    """
+    from ..domain.states import QuarantineReason
+    from . import inventory, possession
+    from . import outcomes as outcomes_service
+
+    if possession.session_revoked(exc):
+        banned = exc.__class__.__name__ == "UserDeactivatedBanError"
         with session_scope() as session:
-            acc = session.scalar(select(Account).where(Account.phone == phone))
-            if acc is not None and acc.availability is not Availability.SOLD:
-                if "ban" in exc_text or exc_name == "UserDeactivatedBanError":
-                    acc.availability = Availability.QUARANTINED
-                    acc.disposition = AccountDisposition.BANNED
-                    acc.liveness = Liveness.DEAD
-                elif "frozen" in exc_text:
-                    acc.availability = Availability.QUARANTINED
-                    acc.disposition = AccountDisposition.FROZEN
-                else:
-                    acc.availability = Availability.QUARANTINED
-                    acc.disposition = AccountDisposition.DEAD
-                    acc.liveness = Liveness.DEAD
-                acc.updated_at = utcnow()
+            account = get_account(session, phone)
+            if account.availability not in inventory.NEVER_REJECT:
+                inventory.refuse_account(
+                    session,
+                    account,
+                    reason=(
+                        QuarantineReason.BANNED_ACCOUNT if banned else QuarantineReason.DEAD_SESSION
+                    ),
+                    result="banned" if banned else "dead",
+                    detail=str(exc)[:160] or exc.__class__.__name__,
+                    actor=actor,
+                )
         _verify_after_revoked(phone)
+        return True
+    if account_frozen(exc):
+        with session_scope() as session:
+            outcomes_service.file_telegram_freeze(
+                session, get_account(session, phone), str(exc), actor=actor
+            )
+        return True
+    return False
 
 
 def _verify_after_revoked(phone: str) -> None:
@@ -2605,27 +2625,16 @@ async def _prepare_account_for_handover(
         try:
             account_client = await gateway.account_session(credential)
         except Exception as exc:
-            from . import possession
-
-            if (
-                possession.session_revoked(exc)
-                or "ban" in str(exc).lower()
-                or "frozen" in str(exc).lower()
-            ):
-                _quarantine_on_dial_failure(phone, exc)
-            return _AccountPrep(
-                None,
-                None,
-                [],
-                _offer_failed_before_contact(
-                    offer_id,
-                    phone,
-                    _why_the_dial_failed(exc),
-                    actor=actor,
-                    run_id=run_id,
-                    account_fault=True,
-                ),
+            failed = _offer_failed_before_contact(
+                offer_id,
+                phone,
+                _why_the_dial_failed(exc),
+                actor=actor,
+                run_id=run_id,
+                account_fault=True,
             )
+            _file_dial_refusal(phone, exc, actor=actor)
+            return _AccountPrep(None, None, [], failed)
 
     sessions_ended: int | None = None
     possession_notes: list[dict] = []
@@ -2674,28 +2683,35 @@ async def _prepare_account_for_handover(
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await account_client.close()
-                if (
-                    possession.session_revoked(exc)
-                    or "ban" in str(exc).lower()
-                    or "frozen" in str(exc).lower()
-                ):
-                    _quarantine_on_dial_failure(phone, exc)
-                    return _AccountPrep(
-                        None,
-                        None,
-                        [],
-                        _offer_failed_before_contact(
-                            offer_id,
-                            phone,
-                            "the account's session is no longer registered at Telegram — another "
-                            "device that holds this number terminated ours "
-                            f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
-                            "queued; if Telegram confirms, the number leaves inventory",
-                            actor=actor,
-                            run_id=run_id,
-                            account_fault=True,
-                        ),
+                if possession.session_revoked(exc):
+                    # The very first thing the run asked the account was refused: its key is
+                    # no longer registered at Telegram, which is what a session terminated
+                    # from another device answers on its next connection. Not ours to sell,
+                    # and not a row to leave in *Sellable* for the next run to trip over.
+                    failed = _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Filed as dead; "
+                        "verification is queued and lifts that if the number signs in again",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
                     )
+                    _file_dial_refusal(phone, exc, actor=actor)
+                    return _AccountPrep(None, None, [], failed)
+                if account_frozen(exc):
+                    failed = _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        f"Telegram says the account is frozen ({str(exc)[:160]}); filed",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
+                    )
+                    _file_dial_refusal(phone, exc, actor=actor)
+                    return _AccountPrep(None, None, [], failed)
                 return _AccountPrep(
                     None,
                     None,
@@ -2744,28 +2760,24 @@ async def _prepare_account_for_handover(
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await account_client.close()
-                if (
-                    possession.session_revoked(exc)
-                    or "ban" in str(exc).lower()
-                    or "frozen" in str(exc).lower()
-                ):
-                    _quarantine_on_dial_failure(phone, exc)
-                    return _AccountPrep(
-                        None,
-                        None,
-                        [],
-                        _offer_failed_before_contact(
-                            offer_id,
-                            phone,
-                            "the account's session is no longer registered at Telegram — another "
-                            "device that holds this number terminated ours "
-                            f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
-                            "queued; if Telegram confirms, the number leaves inventory",
-                            actor=actor,
-                            run_id=run_id,
-                            account_fault=True,
-                        ),
+                if possession.session_revoked(exc):
+                    # The very first thing the run asked the account was refused: its key is
+                    # no longer registered at Telegram, which is what a session terminated
+                    # from another device answers on its next connection. Not ours to sell,
+                    # and not a row to leave in *Sellable* for the next run to trip over.
+                    failed = _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Filed as dead; "
+                        "verification is queued and lifts that if the number signs in again",
+                        actor=actor,
+                        run_id=run_id,
+                        account_fault=True,
                     )
+                    _file_dial_refusal(phone, exc, actor=actor)
+                    return _AccountPrep(None, None, [], failed)
                 if account_frozen(exc):
                     from . import outcomes as outcomes_service
 

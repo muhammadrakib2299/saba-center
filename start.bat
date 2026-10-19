@@ -186,7 +186,7 @@ for %%B in (
 ) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
 
 if defined CHROMIUM (
-    start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --log-level=3 --no-first-run --no-default-browser-check
+    start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --user-data-dir="%LOCALAPPDATA%\tgsell_desktop_profile" --log-level=3 --no-first-run --no-default-browser-check
     goto :eof
 )
 start http://127.0.0.1:%PORT%

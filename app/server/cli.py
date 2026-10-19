@@ -798,10 +798,16 @@ def _open_desktop_app(url: str) -> bool:
                 creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
                     subprocess, "CREATE_NEW_PROCESS_GROUP", 0
                 )
+            user_data = (
+                Path(os.environ["LOCALAPPDATA"]) / "tgsell_desktop_profile"
+                if "LOCALAPPDATA" in os.environ
+                else Path.home() / ".tgsell_desktop_profile"
+            )
             subprocess.Popen(
                 [
                     binary,
                     f"--app={url}",
+                    f"--user-data-dir={user_data}",
                     "--log-level=3",
                     "--no-first-run",
                     "--no-default-browser-check",

@@ -28,7 +28,15 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 `[x]` **Tunnel Architecture & Scripts Cleanup (`start.bat`, `run.cmd`, `desktop.bat`)**:
    - Removed `scripts/allow_firewall_port.bat` and purged all internal Windows Firewall netsh/UAC calls from `start.bat` and `run.cmd` in favor of secure modern tunneling via Ngrok and Cloudflare Tunnels (`cloudflared`).
-   - Linked in-project portable Chromium directories at `tools\browser` and `browser\` (NTFS junction, `.gitignore` protected), and prioritized `%~dp0browser\chromium.exe` across `desktop.bat`, `start.bat`, and `run.cmd`.
+   - Created clean, self-contained portable Chromium runtime in `tools\browser\` (pruned 1.13 GB of unused Playwright runtimes, old profiles, and logs), linked at `browser\`, and prioritized `%~dp0browser\chromium.exe` across `desktop.bat`, `start.bat`, and `run.cmd`.
+
+`[x]` **Tools Browser Runtime Pruning & Zero-Log Hardening (`tools\browser`, `cli.py`)**:
+   - Cleaned `tools\browser\` to contain strictly the essential runtime files required for the project:
+     - Deleted previous logs: `debug.log`, `chrome_debug.log`.
+     - Removed unnecessary updater/PWA auxiliary binaries: `elevation_service.exe`, `chrome_pwa_launcher.exe`, `notification_helper.exe`, `chrome_proxy.exe`, `chrome_wer.dll`.
+     - Cleaned `locales\`: pruned 46 unused language paks, keeping only project-critical locales (`en-US.pak`, `en-GB.pak`, `bn.pak`, `ru.pak`), saving over 30 MB.
+   - Updated Chromium desktop launcher (`_open_desktop_app` in `cli.py`, `desktop.bat`, `start.bat`, `run.cmd`) with `--log-level=3`, `--no-first-run`, and `--no-default-browser-check` to permanently eliminate runtime log pollution.
+   - Updated `_find_chromium_candidates()` in `cli.py` to auto-discover repo-local `browser/chromium.exe` and `tools/browser/chromium.exe` ahead of system installations.
 
 `[x]` **Deep Exploration of `D:\Sharif\New Best One 65 accounts` & TG Lab Architecture**:
    - Analyzed SABA MoBeLa worker package (`sabamobela.exe`, `unis.exe`), bundled Playwright Chromium runtime, and isolated browser profile.

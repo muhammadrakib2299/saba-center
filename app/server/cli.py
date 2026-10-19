@@ -651,18 +651,26 @@ def _find_chromium_candidates() -> list[str]:
     if custom_path and Path(custom_path).is_file():
         candidates.append(str(custom_path))
 
-    # (1) Common portable / disk root locations (requires complete distribution with chrome.dll)
+    # (1) Repo-local portable Chromium distributions (requires chrome.dll)
+    repo_root = Path(__file__).resolve().parents[2]
+    for rel in ("browser/chromium.exe", "tools/browser/chromium.exe"):
+        local_p = repo_root / rel
+        if local_p.is_file() and (local_p.parent / "chrome.dll").is_file():
+            candidates.append(str(local_p))
+
+    # (2) Common portable / disk root locations (requires complete distribution with chrome.dll)
     portable_candidates = [
         Path(r"D:\chromium.exe"),
         Path(r"D:\chromium\chrome.exe"),
         Path(r"C:\chromium.exe"),
         Path(r"C:\chromium\chrome.exe"),
+        Path(r"D:\Sharif\New Best One 65 accounts\browser\chromium.exe"),
     ]
     for p in portable_candidates:
         if p.is_file() and (p.parent / "chrome.dll").is_file():
             candidates.append(str(p))
 
-    # (2) Windows registry: authoritative installed applications
+    # (3) Windows registry: authoritative installed applications
     if sys.platform == "win32":
         try:
             import winreg
@@ -791,7 +799,13 @@ def _open_desktop_app(url: str) -> bool:
                     subprocess, "CREATE_NEW_PROCESS_GROUP", 0
                 )
             subprocess.Popen(
-                [binary, f"--app={url}"],
+                [
+                    binary,
+                    f"--app={url}",
+                    "--log-level=3",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,

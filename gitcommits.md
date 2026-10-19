@@ -561,9 +561,10 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `257e436` | 2026-10-19T05:53:10+06:00 | muhammadrakib2299 | feat(startup): automatically ensure Windows Firewall port 8765 on launch in start.bat and run.cmd | Auto-ensured port 8765 inbound rule on startup. | `start.bat` | +25 / -5 | named ref |
 | `b4a2f8b` | 2026-10-19T06:54:12+06:00 | muhammadrakib2299 | feat(infra): optimize db indexing, isolate permissions test, purge firewall bat for ngrok/cloudflare tunnels, and update docs | Added 8 database indexes, isolated permissions test, removed firewall script for tunnels, and updated docs. | `app/server/`, `scripts/`, `start.bat`, `run.cmd` | +120 / -73 | named ref |
 | `700c642` | 2026-10-19T06:56:46+06:00 | muhammadrakib2299 | docs(scripts): synchronize portable chromium discovery across start.bat and run.cmd, update md documentation | Synchronized Chromium candidate discovery in start.bat and run.cmd. | `start.bat`, `run.cmd`, `docs` | +6 / -3 | named ref |
+| `69e57a5` | 2026-10-19T07:01:45+06:00 | muhammadrakib2299 | feat(browser): link in-project portable chromium junctions, update gitignore, and prioritize in bat scripts | Linked portable chromium junction in project root, updated gitignore to exclude heavy browser binary runtimes, and prioritized in launch scripts. | `desktop.bat`, `start.bat`, `run.cmd`, `.gitignore` | +25 / -8 | named ref |
 
 ---
 
-**Inventory check:** 511 rows, 511 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 512 rows, 512 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 

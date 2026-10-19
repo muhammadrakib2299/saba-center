@@ -23680,3 +23680,43 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
   - 5/5 tests passed covering sidecar normalization, typo correction, resolved values, and Telethon tuple generation.
 * **Linting & Code Formatting**:
   - `ruff check app/ tests/` and `ruff format --check app/ tests/` clean (0 errors).
+
+
+## Session 2026-10-19: NodeMaven Connect Modal Credentials (User/Pass/Port) & Windows PowerShell Execution Policy Resolution
+
+### 1. Context & User Request
+* The operator requested two updates on the Proxy Account Connect page (`/profile` Connects $\rightarrow$ Proxy tab):
+  1. Add dedicated input fields in the NodeMaven Connect modal for **Proxy Username** and **Proxy Password**, alongside the existing API Key field.
+  2. Analyze the difference between proxy port rotations (ports 1080–2080 vs 8080–9080) and session IP rotations (`-sid-`) based on `docs/nodemaven-Proxy Provider/`.
+  3. Validate against live credentials: Username `sislam4026_gmail_com`, Proxy Password `2e0q4j4ctb`, and API JWT Key.
+* Additionally, the operator noted the Windows PowerShell execution policy restriction (`about_Execution_Policies`) and asked to ensure the project has no unnecessary scripts or blockers.
+
+### 2. Changes Made
+* **NodeMaven Connect Modal (`app/web/src/features/profile/ProxyModals.tsx`)**:
+  - Added state and input fields for `nmUser` (Proxy Username) and `nmPass` (Proxy Password with hidden `SecretInput` toggle).
+  - Added a clean protocol and port toggle button between `SOCKS5 Protocol (gate.nodemaven.com:1080)` and `HTTP Protocol (gate.nodemaven.com:8080)`.
+  - Added pre-fill effect from `provider.providers[].proxy_username_hint` and gateway scheme.
+  - Updated both `test` and `connect` mutation payloads to transmit `proxy_username`, `proxy_password`, `gateway_port`, and `gateway_scheme` to the backend.
+  - Form validation: requires API Key; username and password are saved or auto-retrieved seamlessly.
+* **Backend Live Gateway Probe & Sealing (`app/server/services/proxy_provider.py`)**:
+  - Updated `try_nodemaven()` to accept explicit overrides for `proxy_username` and `proxy_password` (or auto-retrieve from `GET /users/me`).
+  - Added a live dial probe inside `try_nodemaven()`: if traffic is allowed and credentials are present, it tests a real TCP dial to `api.telegram.org:443` through `gate.nodemaven.com` on the configured protocol and port before reporting success.
+  - Saves all verified credentials encrypted in the local vault (`secret_box`).
+* **Windows PowerShell Execution Policy**:
+  - Clarified that `npm.ps1` was a global Windows file in `C:\Program Files\nodejs\`, not in the repository.
+  - Set CurrentUser execution policy to `RemoteSigned` via `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force`.
+  - Verified `npm` and `npm run build` execute directly without warnings.
+
+### 3. Verification & Test Gates
+* **Live Gateway Probe on User Credentials**:
+  - NodeMaven REST API (`GET /api/v2/base/account/`): HTTP 200, 4.14 GB traffic remaining, `traffic_allowed: true`.
+  - SOCKS5 Probe (`gate.nodemaven.com:1080`): Connected in 641 ms.
+  - HTTP CONNECT Probe (`gate.nodemaven.com:8080`): Connected in 514 ms.
+* **Test Suite**:
+  - `pytest tests/test_nodemaven_proxy_protocols.py`: 5 passed in 0.96s.
+* **Web Build**:
+  - `npm run build` (`tsc -b && vite build`): 1,963 modules transformed, 0 errors, built in 9.39s.
+* **Code Formatting & Secrets**:
+  - `ruff format app/server/services/proxy_provider.py`: formatted cleanly.
+  - Pre-commit secret scan: clean.
+

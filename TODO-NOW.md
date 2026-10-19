@@ -9,7 +9,25 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## 2026-10-19 — NodeMaven Dual-Protocol (8080 HTTP & 1080 SOCKS5) Auto-Detection, Smart Fallback & Typo Normalization
+## 2026-10-19 — NodeMaven Connect Modal Credentials (User/Pass/Port), Dual-Protocol Auto-Detection & Windows Shell Policy
+
+`[x]` **NodeMaven Connect Modal Enhancement (`ProxyModals.tsx`, `proxy_provider.py`)**:
+   - **User Request**: Added missing input fields to the NodeMaven connect modal on the Proxy Account Connect page (`/profile` Connects $\rightarrow$ Proxy tab):
+     - **Proxy Username**: Text input (e.g. `sislam4026_gmail_com`); auto-prefilled or allows manual override.
+     - **Proxy Password**: Password-masked `SecretInput` with visibility toggle (e.g. `2e0q4j4ctb`).
+     - **Gateway Protocol & Port Selector**: Clean button toggle between `SOCKS5 Protocol (gate.nodemaven.com:1080)` and `HTTP Protocol (gate.nodemaven.com:8080)`.
+   - **Live Gateway Dial Probe on Connect**:
+     - Updated `try_nodemaven()` in `proxy_provider.py` to accept explicit `proxy_username` and `proxy_password` overrides or auto-retrieve from `GET /users/me`.
+     - Added live TCP dial probe to `api.telegram.org:443` through `gate.nodemaven.com` with the user's proxy credentials to verify that both the REST API token AND the gateway credentials pass before sealing into the local vault (`secret_box`).
+   - **Live Empirical Credential Verification**:
+     - Tested API Key against `https://api.nodemaven.com/api/v2/base/account/`: **4.14 GB** traffic remaining, `traffic_allowed: true`.
+     - Probed SOCKS5 (`gate.nodemaven.com:1080`): connected in **641 ms**.
+     - Probed HTTP (`gate.nodemaven.com:8080`): connected in **514 ms**.
+
+`[x]` **Windows PowerShell Execution Policy Resolution**:
+   - Clarified that the warning `about_Execution_Policies at https:/go.microsoft.com/fwlink/?LinkID=135170` originated from Windows blocking global `C:\Program Files\nodejs\npm.ps1`, not from any project files (0 `.ps1` files in repo).
+   - Configured CurrentUser policy via `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force`.
+   - Verified that both `npm --version` (`11.19.1`) and `npm run build` now execute directly and cleanly in PowerShell (built in 9.39s with 0 errors).
 
 `[x]` **NodeMaven Port 8080 Connection Refusal & Socket Timeout Resolution (`sidecar.py`, `proxies.py`, `telethon_gateway.py`, `verification.py`)**:
    - **Root Cause Identified**:

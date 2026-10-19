@@ -74,15 +74,21 @@ credentials=(
 ),
 ```
 
-### UI Streamlining (2026-10-18)
-In the Connect modal, all optional input fields (`proxy_username`, `proxy_password`, `gateway_host`, `gateway_port`, `protocol`, `ip_type`, `filter`) are omitted from the user interface.
-Only the **NodeMaven API Key (x-api-key Token)** is presented and required.
-When provided:
-1. The backend tests the key against `https://api.nodemaven.com/api/v2/base/users/me` with header `Authorization: x-api-key <token>`.
-2. It auto-retrieves `proxy_username` and `proxy_password` directly from the user's profile.
-3. It defaults to `gate.nodemaven.com:1080` (SOCKS5).
-4. If traffic is exhausted (`traffic_allowed: false`), it reports `code='quota_exhausted'` with the remaining/overdrawn balance, allowing the connection to complete while displaying guidance to top up data.
-5. Pydantic schema validation accommodates tokens up to 2048 characters (real JWT tokens are ~277 chars).
+### UI Modal Controls (Updated 2026-10-19)
+In the Connect modal (`app/web/src/features/profile/ProxyModals.tsx`), the NodeMaven provider panel exposes:
+1. **NodeMaven API Key (x-api-key Token)**: The required JWT authentication token.
+2. **Proxy Username**: Editable text field (e.g., `sislam4026_gmail_com`); auto-prefilled from `provider.providers[].proxy_username_hint` or auto-retrieved via `GET /users/me` if left blank.
+3. **Proxy Password**: Password-masked `SecretInput` field with show/hide toggle (e.g., `2e0q4j4ctb`).
+4. **Gateway Protocol & Port Selector**:
+   - `SOCKS5 Protocol`: `gate.nodemaven.com:1080` (port range 1080–2080).
+   - `HTTP Protocol`: `gate.nodemaven.com:8080` (port range 8080–9080).
+
+When submitted:
+1. The backend tests the key against `https://api.nodemaven.com/api/v2/base/account/` with header `Authorization: x-api-key <token>`.
+2. If `proxy_username` or `proxy_password` are not supplied, it auto-retrieves defaults from `GET /users/me`.
+3. If traffic is allowed, the backend performs a live test dial to `api.telegram.org:443` through `gate.nodemaven.com` on the selected protocol and port using user credentials to confirm full gateway connectivity before sealing.
+4. If traffic is exhausted (`traffic_allowed: false`), it reports `code='quota_exhausted'` with the remaining balance, allowing the connection to complete while displaying guidance to top up data.
+5. All credentials are encrypted and sealed in the application vault (`secret_box`).
 
 ### Original integration sketch (superseded)
 

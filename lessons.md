@@ -251,3 +251,19 @@ assumed, and what to do differently next time.
   to re-open the desktop app window instantly if closed, without restarting or disturbing the
   background server process.
 
+## 16. Proxy Port Rotations vs. Session IP Rotations & Windows Execution Policies
+
+- **Port rotation does not rotate exit IPs.** In residential proxy gateways like NodeMaven,
+  ports `1080–2080` (SOCKS5) and `8080–9080` (HTTP CONNECT) provide alternate transport paths to
+  bypass local firewall or ISP throttling. They all route into the same cluster. Exit IP stickiness
+  and rotation are strictly governed by the `-sid-<hex13>` parameter embedded within the proxy
+  username. To rotate an IP, generate a new `sid`; to rotate every dial, omit `sid`.
+- **Match proxy client protocol to gateway port.** Sending a SOCKS5 binary greeting to an HTTP CONNECT
+  port (e.g. 8080) results in an immediate connection drop or socket timeout. Always auto-detect and
+  bind the correct protocol (`http` for 8080, `socks5` for 1080).
+- **Distinguish OS system runtimes from repository code.** A PowerShell warning referencing
+  `C:\Program Files\nodejs\npm.ps1` points to a global Windows script, not a file in the project.
+  Resolving it via `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` removes the
+  developer friction without modifying project code or compromising security.
+
+

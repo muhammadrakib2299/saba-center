@@ -564,9 +564,13 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `69e57a5` | 2026-10-19T07:01:45+06:00 | muhammadrakib2299 | feat(browser): link in-project portable chromium junctions, update gitignore, and prioritize in bat scripts | Linked portable chromium junction in project root, updated gitignore to exclude heavy browser binary runtimes, and prioritized in launch scripts. | `desktop.bat`, `start.bat`, `run.cmd`, `.gitignore` | +25 / -8 | named ref |
 | `47828a4` | 2026-10-19T07:10:33+06:00 | muhammadrakib2299 | chore(browser): prune unnecessary browser binaries and logs, add zero-log launcher flags | Pruned unnecessary updater/PWA browser binaries and logs from tools\browser, added zero-log flags to desktop launchers. | `tools\browser\`, `cli.py`, `desktop.bat`, `start.bat`, `run.cmd` | +40 / -11 | named ref |
 | `9fb3064` | 2026-10-19T07:13:07+06:00 | muhammadrakib2299 | chore(browser): isolate user-data-dir in app launchers to prevent profile/log pollution in tools\browser | Isolated browser user-data-dir to AppData to keep portable browser tools directory pristine. | `cli.py`, `desktop.bat`, `start.bat`, `run.cmd` | +9 / -3 | named ref |
+| `8ee9a9e` | 2026-10-19T07:29:11+06:00 | muhammadrakib2299 | fix(workflows): fix orphaned worker cleanup lane and add transparent zip import extraction | Added cleanup_sold_accounts to maintenance lane and added transparent zip archive extraction in validate_source(). | `lanes.py`, `importing.py`, `TODO-NOW.md`, `SESSION.md` | +39 / -3 | named ref |
+| `0eb7e54` | 2026-10-19T07:55:55+06:00 | muhammadrakib2299 | fix(proxies): auto-detect NodeMaven 8080 HTTP and 1080 SOCKS5 with fallback probing | Auto-detected NodeMaven port 8080 as HTTP and 1080 as SOCKS5, added smart fallback dialer, and database kind self-healing. | `sidecar.py`, `proxies.py`, `telethon_gateway.py`, `verification.py`, `tests/test_nodemaven_proxy_protocols.py` | +400 / -75 | named ref |
+| `a43cc66` | 2026-10-19T08:08:12+06:00 | muhammadrakib2299 | feat(proxy): add username, password, and port controls to NodeMaven connect modal | Added Proxy Username, Proxy Password, and Gateway Protocol & Port toggle to NodeMaven connect modal with live gateway test dial. | `proxy_provider.py`, `ProxyModals.tsx` | +167 / -25 | named ref |
 
 ---
 
-**Inventory check:** 514 rows, 514 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 517 rows, 517 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+
 
 

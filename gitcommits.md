@@ -596,10 +596,12 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `746095b` | 2026-10-19T18:48:51+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the opentele/PyQt5 removal | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
 | `ad3325c` | 2026-10-19T18:52:00+06:00 | Md. Rakib | other | Merge pull request #41 from muhammadrakib2299/dev | chore(deps): remove opentele/PyQt5 — unused, not exit-routable, ~149 MB | `SESSION.md`, `TODO-NOW.md`, `bugs.md`, `docs/TECHNOLOGY.md`, `docs/WORKFLOWS.md`, `gitcommits.md`, `lessons.md`, `requirements.txt` | +25 / -20 | named ref |
 | `0f2e6ce` | 2026-10-19T19:35:46+06:00 | muhammadrakib2299 | docs | docs(nodemaven): review the live dashboard end-to-end and refresh the provider docs | Read the operator's NodeMaven account from the logged-in dashboard, its /api/v1 backend, and the Mintlify help centre (2026-10-19). No secret value recorded (the API-key JWT and proxy password were seen and left out; the proxy username is r… | `docs/nodemaven-Proxy Provider/ACCOUNT_CONFIGURATION.md`, `docs/nodemaven-Proxy Provider/API_REFERENCE.md`, `docs/nodemaven-Proxy Provider/DASHBOARD_REVIEW_2026-10-19.md`, `docs/nodemaven-Proxy Provider/LOCATIONS.md`, `docs/nodemaven-Proxy Provider/OPEN_QUESTIONS.md`, `docs/nodemaven-Proxy Provider/PRICING_AND_BILLING.md`, `docs/nodemaven-Proxy Provider/README.md` | +281 / -37 | named ref |
+| `e75ff93` | 2026-10-19T19:36:03+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the NodeMaven dashboard review | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
+| `341bf3a` | 2026-10-19T19:50:09+06:00 | muhammadrakib2299 | docs | docs(nodemaven): clarify the project dials the sidecar username verbatim (no -ipv4/-filter) | The review implied the project composes the NodeMaven username; it passes the sidecar's own username through (only kookeey is rewritten; reproxy rotates the -sid-). It forces no -ipv4-true and no -filter-, so exits follow the account defaul… | `docs/nodemaven-Proxy Provider/DASHBOARD_REVIEW_2026-10-19.md` | +6 / -3 | named ref |
 
 ---
 
-**Inventory check:** 546 rows, 546 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 548 rows, 548 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 
 

@@ -593,10 +593,13 @@ These phases synthesize the commit descriptions with [SESSION.md](./SESSION.md),
 | `53ff32f` | 2026-10-19T18:33:30+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the pre-launch docs refresh | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
 | `9eebe34` | 2026-10-19T18:36:09+06:00 | Md. Rakib | other | Merge pull request #40 from muhammadrakib2299/dev | docs: pre-launch close-out — refresh current-state docs, README, TECHNOLOGY, bug ledger | `README.md`, `SESSION.md`, `bugs.md`, `docs/TECHNOLOGY.md`, `gitcommits.md` | +76 / -28 | named ref |
 | `2d95185` | 2026-10-19T18:48:46+06:00 | muhammadrakib2299 | chore | chore(deps): remove opentele/PyQt5 — unused, not exit-routable, ~149 MB | Nothing imports opentele, PyQt5 or tgcrypto. TG Lab's real client is routed through each account's exit by the loopback SOCKS5 bridge, which runs on python-socks (already a dependency); opentele was pinned for a possible session→tdata expor… | `SESSION.md`, `TODO-NOW.md`, `bugs.md`, `docs/TECHNOLOGY.md`, `docs/WORKFLOWS.md`, `lessons.md`, `requirements.txt` | +21 / -19 | named ref |
+| `746095b` | 2026-10-19T18:48:51+06:00 | muhammadrakib2299 | docs | docs(gitcommits): record the opentele/PyQt5 removal | Not stated in the commit message. | `gitcommits.md` | +4 / -1 | named ref |
+| `ad3325c` | 2026-10-19T18:52:00+06:00 | Md. Rakib | other | Merge pull request #41 from muhammadrakib2299/dev | chore(deps): remove opentele/PyQt5 — unused, not exit-routable, ~149 MB | `SESSION.md`, `TODO-NOW.md`, `bugs.md`, `docs/TECHNOLOGY.md`, `docs/WORKFLOWS.md`, `gitcommits.md`, `lessons.md`, `requirements.txt` | +25 / -20 | named ref |
+| `0f2e6ce` | 2026-10-19T19:35:46+06:00 | muhammadrakib2299 | docs | docs(nodemaven): review the live dashboard end-to-end and refresh the provider docs | Read the operator's NodeMaven account from the logged-in dashboard, its /api/v1 backend, and the Mintlify help centre (2026-10-19). No secret value recorded (the API-key JWT and proxy password were seen and left out; the proxy username is r… | `docs/nodemaven-Proxy Provider/ACCOUNT_CONFIGURATION.md`, `docs/nodemaven-Proxy Provider/API_REFERENCE.md`, `docs/nodemaven-Proxy Provider/DASHBOARD_REVIEW_2026-10-19.md`, `docs/nodemaven-Proxy Provider/LOCATIONS.md`, `docs/nodemaven-Proxy Provider/OPEN_QUESTIONS.md`, `docs/nodemaven-Proxy Provider/PRICING_AND_BILLING.md`, `docs/nodemaven-Proxy Provider/README.md` | +281 / -37 | named ref |
 
 ---
 
-**Inventory check:** 543 rows, 543 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
+**Inventory check:** 546 rows, 546 unique commit IDs. Commits unavailable from this clone are not inferred or fabricated; provide/fetch the source containing the claimed additional history to extend the ledger.
 
 
 

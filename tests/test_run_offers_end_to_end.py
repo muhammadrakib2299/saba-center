@@ -564,7 +564,8 @@ async def test_a_write_that_fails_never_falls_through_to_a_sign_out(env, monkeyp
 
     If the books cannot be written there is no record for the account to have gone against,
     so the one-way door must not open. The failure is injected at the sale write — the first
-    persistence step — and the credential has to survive it intact.
+    persistence step, which the door makes through `ledger.book` — and the credential has to
+    survive it intact.
     """
 
     def _explode(*_args, **_kwargs):
@@ -572,7 +573,7 @@ async def test_a_write_that_fails_never_falls_through_to_a_sign_out(env, monkeyp
 
     phone = "526862462272"
     token = _seed(env, scripts={phone: [tglion_receipt(phone)]})
-    monkeypatch.setattr("app.server.services.settlement.Sale", _explode)
+    monkeypatch.setattr("app.server.services.ledger.book", _explode)
 
     outcome = await _run(env, token, [phone])
 

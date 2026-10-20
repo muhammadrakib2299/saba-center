@@ -59,7 +59,7 @@ from ..infra.models import (
     Transcript,
 )
 from ..infra.telegram import PinnedPeer, SessionTooYoung, account_frozen, get_gateway
-from . import app_settings, audit, verification
+from . import app_settings, audit, ledger, verification
 from .inventory import get_account
 
 log = get_logger("selling")
@@ -290,6 +290,20 @@ def preflight(
             "Sell to this buyer by hand from Inventory.",
         )
 
+    # One number, one sale, per buyer. A credit is the end of a pair's story: the buyer has the
+    # number and has paid for it, so nothing about it goes to that buyer again — not even on the
+    # deliberate re-offer, which skips **B6**'s offer check below on purpose and so has to be
+    # asked this in its own right. Otherwise the number goes over, the buyer acknowledges it, and
+    # the door holds a second sale for one pair that it can neither write nor sign out on
+    # (`ledger`). Every other buyer may still have it.
+    if (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:
+        return PreflightResult(
+            False,
+            Verdict.SKIPPED_ALREADY_TRIED,
+            f"already sold to {buyer.display_name} and paid for "
+            f"({paid.verified_at:%d %b %Y}) — one number, one sale, per buyer",
+        )
+
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
     # made the ritual every document prescribes impossible — dry-run three accounts, read the
@@ -485,9 +499,10 @@ class SkipReason:
     """
 
     kind: str
-    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_offered``
-    · ``country_full`` · ``country_closed`` · ``dead_exit``. **B6**'s deliberate re-offer
-    covers exactly ``already_offered``; ``shared`` is a date, and the account goes on its own
+    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_sold`` ·
+    ``already_offered`` · ``country_full`` · ``country_closed`` · ``dead_exit``. **B6**'s
+    deliberate re-offer covers exactly ``already_offered`` — never ``already_sold``, a number the
+    buyer has paid for; ``shared`` is a date, and the account goes on its own
     once it comes; ``twofa_gap`` is the hourly sweep's to move (**D84**); ``country_closed``
     is the operator's own hand and only the operator lifts it (§242)."""
     text: str
@@ -509,8 +524,9 @@ def eligible(
     ticked will be skipped"* described the very case that broke it.
 
     Skipped, in order: not in inventory · not sellable · a cloud password nobody holds (**D84**)
-    · already offered to this buyer (**B6**) · a country this buyer has full (**B27**) · an
-    exit the last probe found dead.
+    · already sold to this buyer and paid for (one number, one sale, per buyer — *not* lifted by
+    ``retry_tried``) · already offered to this buyer (**B6**) · a country this buyer has full
+    (**B27**) · an exit the last probe found dead.
     """
     known = {
         a.phone: a
@@ -518,6 +534,16 @@ def eligible(
             select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
         )
     }
+    # Pre-flight's own question, asked of the whole selection at once (`ledger.paid_sale`).
+    paid = set(
+        session.scalars(
+            select(Sale.account_phone).where(
+                Sale.buyer_id == buyer.id,
+                Sale.account_phone.in_(list(known)),
+                Sale.verified_at.is_not(None),
+            )
+        )
+    )
     already_offered: set[str] = set()
     if not retry_tried:
         already_offered = set(
@@ -569,6 +595,15 @@ def eligible(
                         "shared",
                         "another device is signed in; this session can sign it out from "
                         f"{until:%d %b %H:%M} UTC",
+                    ),
+                )
+            )
+        elif phone in paid:
+            skipped.append(
+                (
+                    phone,
+                    SkipReason(
+                        "already_sold", f"already sold to {buyer.display_name} and paid for"
                     ),
                 )
             )

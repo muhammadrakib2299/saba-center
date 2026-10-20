@@ -360,3 +360,25 @@ assumed, and what to do differently next time.
 - **Elevation is not a licence to change security settings.** Even elevated, the app changes no
   firewall/registry/security setting by code — Windows prompts for the LAN firewall allow itself. The
   elevation exists so the operator can grant rights, not so the app can take them.
+
+## 23. One number, one sale, per buyer: a constraint is a question the writers must ask first
+
+- **An index is a promise the writers keep, not a net that catches them.** `b8d4f6a20c37` made
+  `(buyer_id, account_phone)` unique; both writers still looked a sale up by its *offer*. The index
+  did its job — refused the second row — at the worst moment there is, after the hand-over. Whoever
+  adds a constraint owns every `INSERT` it can refuse.
+- **Where a refusal lands decides what it costs.** The same "already sold" in pre-flight costs
+  nothing; at the door, after the login code has gone over, it costs the account. Ask the expensive
+  question as early as the facts allow, and make the late one a refusal in words.
+- **A failed flush expires the whole session.** Reading an already-loaded attribute inside the
+  `except IntegrityError` handler tried to reload it through the dead transaction and raised
+  `PendingRollbackError` instead. Capture what the handler needs *before* the write. The guard test
+  found it; reading the code had not.
+- **Move a test's injection point with the code it injects into.** The failed-write test patched
+  `settlement.Sale`; once the write moved to the ledger the patch injected nothing and the test
+  "found" a sign-out. Patching `ledger.Sale` then broke a read-only lookup. Inject at the write
+  (`ledger.book`), never at a name the reads share.
+- **A finding that says "the fix is a decision" still has a default.** The backlog offered
+  *re-open* or *refuse*. At the door only one of them leaves the account recoverable, so the door
+  re-opens what can be re-opened and refuses only what is already paid — the refusal moved to where
+  it is free.

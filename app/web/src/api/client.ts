@@ -2873,10 +2873,11 @@ export type SkippedAccount = {
   phone_masked: string;
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
-   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_offered` ·
-   *  `country_full` · `country_closed` · `dead_exit`.
-   *  A `retry_tried` recovers exactly the `already_offered` ones; `country_closed` is the
-   *  operator's own close on the Prices page and only they lift it (§242). */
+   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_sold` ·
+   *  `already_offered` · `country_full` · `country_closed` · `dead_exit`.
+   *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
+   *  number this buyer has paid for; `country_closed` is the operator's own close on the
+   *  Prices page and only they lift it (§242). */
   kind: string;
 };
 

@@ -854,3 +854,24 @@ behind the account's own exit via a loopback SOCKS5 bridge that refuses to run w
 run the first live import of `AC files/Battch01` and a TG Lab open (both need the vault unlocked);
 `opentele`/PyQt5 were trialled for a session export and removed (unused, not exit-routable, ~149 MB).
 
+
+---
+
+## 2026-10-20 — one number, one sale, per buyer (the whole-project read, finding 1)
+
+Read from `docs/TODO.md`, where it had led the backlog since 2026-09-23 as *reproduced, not fixed*,
+and reproduced again here before anything was changed.
+
+- **Critical — a re-sale to the same buyer failed the run after the hand-over.** `sales` is unique on
+  `(buyer_id, account_phone)` (migration `b8d4f6a20c37`); `settlement.settle()` and
+  `manual_sales.record()` looked a sale up by `offer_id` alone and inserted. A number the buyer refused
+  after the hand-over (sale voided) or whose sign-out failed (sale pending), released and offered again
+  with *Offer again*, met the index as `IntegrityError` **after** the number and its login code had
+  gone over: the run `failed` with the SQL string as its reason, the rest of the batch was never
+  offered, and the account sat *held · awaiting sign-out* with no retry that could pass. The hand-sale
+  panel answered the same case with a 500. **Fixed:** `services/ledger.py` books every pair's sale —
+  a refused or pending row is re-opened for the offer that sold the number (a price difference is a
+  `SaleAdjustment`, **B19**); a paid row is refused in words, and pre-flight and the preview refuse it
+  before a byte is sent, even under *Offer again*. A write race is asked again once, then refused in
+  words. (`tests/test_one_sale_per_number_per_buyer.py` — 8, 6 watched red; the log line was the
+  finding's own: `UNIQUE constraint failed: sales.buyer_id, sales.account_phone`.)

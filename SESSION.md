@@ -24089,3 +24089,49 @@ prompts for the LAN firewall allow on first bind on its own. The Device Access t
 
 **Checks.** device-permissions suite 14 tests (4 new); ruff, tsc, build clean. Full suite run
 launched.
+
+---
+
+## Session 2026-10-20: one number, one sale, per buyer — the re-sale that failed the run
+
+**Asked:** "explore the project and see yesterday's git work, what's done and what's left, and start to
+build the rest." Read first: yesterday's 47 commits (PRs #36–#41 merged; nine more on `dev`, not yet in
+`main`), `TODO-NOW.md`, this file, `lessons.md`, `bugs.md`, and `docs/TODO.md` — whose lead section, the
+2026-09-23 whole-project read, was checked against the code rather than taken on trust: findings 1–6
+are all still open in the source (8 is half done — `run.logs` is ignored now; `SESSION.md` is still
+tracked). Baseline before any change: **195 passed**, 0 failed.
+
+**Finding 1 — reproduced.** On the end-to-end rig (real `run_offers`, in-memory Telegram, scratch data
+folder), a number with a *voided* TG-LioN sale, released and offered again under *Offer again*, sold —
+and the door wrote a second `Sale` for the pair: `IntegrityError: UNIQUE constraint failed:
+sales.buyer_id, sales.account_phone`, after the hand-over. The run `failed`, the second number in the
+batch was never offered, the account stayed *held*.
+
+**The decision the finding left open** ("re-open the voided row, or refuse it") was taken by where each
+answer leaves the account: at the door, after the login code went over, only re-opening leaves it
+recoverable — so the door re-opens what can be re-opened and refuses only a **paid** row, and that
+refusal moved to pre-flight, where it costs nothing.
+
+**Built.** `app/server/services/ledger.py` — the one place a pair's sale is booked:
+- `book()` — this offer's own row (a resumed door), a new row, or the pair's refused/pending row
+  **re-opened**: offer, sold-at, deadline, quote, the buyer's sentence and the source move to the sale
+  that stands; the money is restated by `restate()` as a signed `SaleAdjustment` (**B19**), measured
+  against the row's *net* so a correction already on it is counted once; a blank (`unstated`) figure is
+  filled rather than "corrected". The old fields go into a `settlement.sale_reopened` audit line.
+- A **paid** row raises `AlreadySold` (`settlement.already_sold_to_this_buyer`); a lost write race
+  raises `SaleWriteRaced` — `settle()` asks once more (finding the other writer's row), then refuses
+  in words and gives the window and its own hold back (`_step_aside`).
+- `settle()` asks `paid_sale()` before taking the hold; `preflight()` and `eligible()` refuse a number
+  this buyer has paid for even under `retry_tried` (skip kind `already_sold`); `manual_sales` previews
+  it as a blocker and refuses it on *Record*; both doors book through `ledger.book`.
+
+**Verified.** `tests/test_one_sale_per_number_per_buyer.py`, 8 tests — the refused-then-re-sold and
+failed-sign-out-then-re-sold workflows (one row, re-pointed, net right, the earlier offer superseded,
+the rest of the batch offered), the paid number never sent, the door's refusal in words with the
+batch going on, a write race asked again and given up, and both hand-sale cases. With the three
+service files taken back out, 6 of them failed — five on the `IntegrityError` verbatim. The race test
+found a fault in the first draft: the flush-failure handler read `offer.account_phone`, which a failed
+flush had expired, so it raised `PendingRollbackError` instead of the refusal — the phone is captured
+before the write now. `test_a_write_that_fails_never_falls_through_to_a_sign_out` injected its failure
+by patching `settlement.Sale`; the write lives in the ledger now, so it injects at `ledger.book`.
+Neighbouring selling suites: 120 passed + that one, fixed. ruff clean.

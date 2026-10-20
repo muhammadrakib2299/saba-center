@@ -7,6 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-10-20 — the whole-project read is being worked through, in order.** Finding 1, its red one
+— a re-sale to a buyer holding the pair's sale row failing the run after the hand-over — is fixed
+(`services/ledger.py`); the rest follow as they are built. Each one's line below says what was
+done.
+
 **2026-09-23 — the whole-project read leads, and nothing in it is fixed.** A read of the tree end
 to end, with every candidate fault checked against the live database rather than against the code.
 **Eight findings, one of them red:** a re-offer to a buyer that already holds a sale row meets the
@@ -620,8 +625,15 @@ column, it is a silent zero on two screens** (`Offer.seller_account_id`, all 856
 are `Buyer.sold_rate`, read by the router and written by nobody, and `qty_wanted`, parsed, stored,
 drawn on screen and asked by nothing.
 
-- [ ] **1. A re-offer to a buyer that already holds a sale row crashes the run and strands the
-  account after the hand-over.** **Reproduced**, against the real fixtures:
+- [x] **1. A re-offer to a buyer that already holds a sale row crashes the run and strands the
+  account after the hand-over.** **Fixed 2026-10-20** — `services/ledger.py` books every pair's
+  sale for both doors (the run's `settle` and the hand sale): a refused or pending row is
+  **re-opened** for the offer that sold the number (a price difference is a `SaleAdjustment`,
+  **B19**; the row's old fields go into the `settlement.sale_reopened` audit line); a **paid** row
+  is refused in words, and pre-flight and the preview refuse it before a byte is sent — even under
+  *Offer again* (skip kind `already_sold`). A write race is asked again once, then refused in words.
+  `tests/test_one_sale_per_number_per_buyer.py` (8; 6 watched red). The original finding, as read:
+  **Reproduced**, against the real fixtures:
   `(sqlite3.IntegrityError) UNIQUE constraint failed: sales.buyer_id, sales.account_phone`.
   `settlement.settle()` looks an existing sale up **by `offer_id` alone**
   (`services/settlement.py:453`) and then inserts (`:455`), but migration `b8d4f6a20c37` put a

@@ -9,6 +9,32 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — One number, one sale, per buyer: the re-sale that failed the run (`docs/TODO.md`, finding 1)
+
+`[x]` **Asked.** "See yesterday's work, what is left, and build the rest." The backlog's lead item
+since 2026-09-23 — the whole-project read's one red finding — was still open in the code:
+`settle()` looked a sale up by `offer_id` alone, while `sales` is unique on `(buyer_id, account_phone)`.
+`[x]` **Reproduced** on the end-to-end rig: a number refused after the hand-over (sale voided),
+re-offered with *Offer again* and sold → `IntegrityError: UNIQUE constraint failed:
+sales.buyer_id, sales.account_phone` **after** the hand-over; the run `failed` with the SQL string;
+the account stranded *held*; the rest of the batch never offered. The same for a failed sign-out
+re-offered — and the hand-sale panel answered the same case with a 500.
+`[x]` **Fixed** — `services/ledger.py`, the one place a pair's sale is booked (the run's door and
+the hand sale both go through it): no row → written; a refused or pending row → **re-opened** for
+the offer that sold it (offer, sold-at, deadline, quote, sentence and source move; a price
+difference is a `SaleAdjustment`, **B19**; the old fields in the `settlement.sale_reopened` audit
+line); a **paid** row → refused in words (`settlement.already_sold_to_this_buyer`). A write race for
+the pair is asked once more, then refused in words — nothing escapes as a constraint.
+`[x]` **Before a byte is sent**: pre-flight and the preview refuse a number this buyer has already
+paid for — even under *Offer again* (skip kind `already_sold`); the hand-sale preview blocks it too.
+`[x]` **Tests** `test_one_sale_per_number_per_buyer.py` (8): both workflows, the batch going on,
+the paid number never sent, the door's refusal in words, a race asked again / given up, both hand
+sales — 6 watched red on the old code. The race test caught a fault in my first draft: reading the
+offer inside the flush-failure handler re-raised as `PendingRollbackError`. The failed-write test
+now injects at `ledger.book`, where the sale is written.
+
+---
+
 ## 2026-10-19 — Every capability enforced + Run-as-Administrator (follow-up)
 
 `[x]` **Asked.** After the detect+enforce+trim rework, the operator said: enforce **all** of them

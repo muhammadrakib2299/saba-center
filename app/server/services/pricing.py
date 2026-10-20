@@ -670,7 +670,6 @@ def quotes_for(
                     closed_by=shut.get(pair),
                     price_age_seconds=age,
                     active=buyer.active,
-                    live_runs_enabled=buyer.live_runs_enabled,
                     sold_rate=buyer.sold_rate,
                     already_offered=(buyer.key, iso) in offered_pairs,
                 )

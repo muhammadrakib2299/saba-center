@@ -695,7 +695,9 @@ drawn on screen and asked by nothing.
   (`services/notifications.py:533`), so this is dead code rather than a silent gap — but the
   stale-check half reaches nobody, and least of all at the moment *Sell* is pressed.
 
-- [ ] **5. `BuyerQuote.live_runs_enabled` is populated and never read.** Set from the buyer row at
+- [x] **5. `BuyerQuote.live_runs_enabled` is populated and never read.** **Deleted 2026-10-20**
+  — routing is about price; the switch is enforced where a run is armed
+  (`tests/test_routing_is_about_price_not_the_switch.py`). The finding: Set from the buyer row at
   `services/pricing.py:668`; `_blocked_reason` never asks. Defensible — routing is about price and
   the switch is an arming control, and `readiness.py` does not ask either, so the two agree — but
   it is an unused field on a frozen dataclass, and the next reader has to prove that on purpose.

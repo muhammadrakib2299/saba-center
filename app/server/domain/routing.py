@@ -26,7 +26,9 @@ class BuyerQuote:
     capacity: Capacity = Capacity.UNKNOWN
     price_age_seconds: int | None = None
     active: bool = True
-    live_runs_enabled: bool = False
+    # No `live_runs_enabled`: routing answers who pays most, and that still matters for a buyer
+    # whose live runs are off — a hand sale is a sale. The switch is enforced where a run is
+    # armed (`run_offers`, the Sell dialog's live blockers), not by dropping the buyer here.
     sold_rate: float | None = None
     already_offered: bool = False
     policy_blocked: str = ""

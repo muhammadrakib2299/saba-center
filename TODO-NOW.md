@@ -16,7 +16,10 @@ Asked: "continue with the remaining backlog findings 2 to 6." One commit each, t
 `[x]` **6 · `reporting.decay()` read a month of events and queried per row.** Two aggregates now
 (totals; per country through one join). `test_decay_reads_in_one_pass.py` pins the whole answer
 (passed before and after) and counts the reads: 5 for 4 events before, 2 whatever the count now.
-`[ ]` **5 · `BuyerQuote.live_runs_enabled` populated and never read.**
+`[x]` **5 · `BuyerQuote.live_runs_enabled` populated and never read.** Deleted: routing answers
+who pays most, which still matters for a buyer with live runs off (a hand sale is a sale); the
+switch is enforced where a run is armed. `test_routing_is_about_price_not_the_switch.py` — the
+field is gone (red before), and a switched-off buyer still prices its country (a guard).
 `[ ]` **4 · `breaker_open`'s warning reaches nobody** — the Sell dialog's preview and the run.
 `[ ]` **2 · `Buyer.sold_rate` — the routing tie-break — computed nowhere.**
 `[ ]` **3 · `qty_wanted` parsed, stored, shown, never routed on** — the estimates over-state.

@@ -24363,3 +24363,18 @@ test setup (422) and was then stopped by the low-memory guard; the browser exten
 **Open.** P2 (batch open; signing the GUI session out through D57; a default list filter). Two limits
 in `docs/TODO.md`: a new Portable profile's first start is direct for a moment (a firewall rule would
 close it — Administrator, the operator's call); Android's Telegram shares one proxy across its accounts.
+
+---
+
+## Session 2026-10-20 (cont.): a start opens the app's own window
+
+**Asked**, after the first start on the pushed code: "it opened in the web browser — I need it to open
+like Windows software, using the Chromium browser; don't open the web browser."
+
+Both `serve --open` switches defaulted to on, so every start opened the app's own Chromium window and
+a tab in the default browser too (the log showed `window.frame_stripped` — the window was there). The
+window already preferred the portable Chromium in `browser\` (`cli._find_chromium_candidates`).
+`TGSELL_OPEN_BROWSER` now defaults to `false`; a tab still opens when no Chromium window can.
+`tests/test_start_opens_the_app_window_only.py` — 4 (the default red before; the fallback and the
+first choice pinned). Docs: `env.md`, README, OPERATIONS §9, `run.cmd`'s comment.
+

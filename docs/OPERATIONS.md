@@ -388,7 +388,7 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 
 ## 9. Starting, Re-Opening & Exiting the Project
 
-- **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens both the Chromium desktop app window and browser tab.
+- **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
 - **Re-Opening Active Instances**: If the project is already running, clicking `start.bat`, `run.cmd` or `desktop.bat` detects the active server immediately via fast HTTP health check, focuses and opens the existing application window, and exits cleanly with zero errors or duplicate processes. `start.bat open` does only that — it never starts a server.
 - **From a command line** (`start.bat help`): `start.bat status` says whether it is running and on which port; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat tunnel cf|ngrok` opens a public tunnel. `run.cmd` and `desktop.bat` take the same words.
 - **The port** is `TGSELL_PORT` — from the window's environment, else `.env`, else `8765` — in every launcher, the order the app reads it in.

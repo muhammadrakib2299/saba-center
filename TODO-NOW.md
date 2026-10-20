@@ -9,6 +9,22 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — A start opens the app's own window, not a browser tab
+
+`[x]` **Asked** (after the first start): "it opened in the web browser — I need it to open like
+Windows software, in the Chromium browser; don't open the web browser."
+`[x]` **Found.** Both switches defaulted to on: every start opened the app's own Chromium window
+**and** a tab in the default browser. The window already used the portable Chromium in `browser\`
+first.
+`[x]` **Fixed.** `TGSELL_OPEN_BROWSER` defaults to `false`: the window is the app; a tab opens only
+when no Chromium window can (a machine with none still gets the app), or when `.env` asks for one.
+`test_start_opens_the_app_window_only.py` (4; the default red before). Docs: `env.md`, README,
+OPERATIONS §9; `run.cmd`'s comment (CRLF kept).
+`[!]` **Operator**: the running app read the old default when it started — close the browser tab,
+then `start.bat stop` and `start.bat` (or just next time).
+
+---
+
 ## 2026-10-20 — Docs and launchers brought up to date; pushed to `dev`
 
 `[x]` **Asked.** "Now update all md files and bat files, then push to dev — then I will run the

@@ -79,8 +79,9 @@ if errorlevel 1 (
   echo.
 )
 
-REM Every start opens the app: its own Chromium window (TGSELL_OPEN_DESKTOP_APP) and a tab in the
-REM operator's browser (TGSELL_OPEN_BROWSER). Either can be set to false in .env (docs/env.md).
+REM Every start opens the app in its own Chromium window (TGSELL_OPEN_DESKTOP_APP) -- the portable
+REM one in browser\ first -- and no browser tab: a tab opens only when no Chromium window can, or
+REM with TGSELL_OPEN_BROWSER=true in .env (docs/env.md).
 echo   [●] Starting project services... Opening application window very soon...
 echo.
 .venv\Scripts\python.exe -m app.server.cli serve --open

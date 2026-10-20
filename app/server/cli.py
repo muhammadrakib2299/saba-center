@@ -838,14 +838,13 @@ def _open_when_listening(
     host: str,
     port: int,
     timeout: float = 60.0,
-    open_browser: bool = True,
+    open_browser: bool = False,
     open_desktop_app: bool = True,
 ) -> None:
     """Open the UI once the port actually answers.
 
-    When both open_browser and open_desktop_app are enabled, opens both a standard web
-    browser tab and a dedicated Chromium desktop app window. If Chromium is not found,
-    it falls back cleanly to opening the standard web browser.
+    The app's own window — Chromium in application mode — and, only when asked
+    (``open_browser``) or when no Chromium window could open, a tab in the operator's browser.
     """
     target = browser_target(host)
     url = f"http://{target}:{port}"

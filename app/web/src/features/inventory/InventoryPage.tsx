@@ -79,7 +79,7 @@ import { readNote, type NoteLine, type NoteTone } from "../../components/notes";
 import { ChangeExitDialog, ClearAllDialog } from "./AccountActions";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
-import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
+import { LIVE_RUN_STATES } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
 import { UnreachableReview } from "./UnreachableReview";
@@ -3219,9 +3219,10 @@ export function InventoryPage() {
         />
       )}
 
-      {sellingBatch && sellingBatch.length > 0 && (
+      {((sellingBatch && sellingBatch.length > 0) || (consoleRunId !== null && !Number.isNaN(consoleRunId))) && (
         <SellSelectionModal
-          phones={sellingBatch}
+          phones={sellingBatch ?? []}
+          initialRunId={consoleRunId ?? undefined}
           canSubmit={inventorySnapshot.canBulkAct}
           /* The buyer this page already names as best for the ticked rows.
              Computed from the same `best` map the Worth column renders, so the modal cannot
@@ -3229,6 +3230,7 @@ export function InventoryPage() {
              what happened when both pay the same and each screen broke the tie its own way. */
           preferBuyer={
             (() => {
+              if (!sellingBatch || sellingBatch.length === 0) return undefined;
               const totals = new Map<string, number>();
               for (const row of rows) {
                 if (!sellingBatch.includes(row.phone) || !row.country_iso) continue;
@@ -3238,10 +3240,34 @@ export function InventoryPage() {
               return [...totals.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
             })()
           }
-          onClose={() => setSellingBatch(null)}
+          onClose={() => {
+            setSellingBatch(null);
+            if (consoleRunId !== null) {
+              setMinimized((ids) => ids.filter((id) => id !== consoleRunId));
+              openConsole(null);
+            }
+          }}
+          onMinimize={() => {
+            if (consoleRunId !== null) {
+              setMinimized((ids) => (ids.includes(consoleRunId) ? ids : [...ids, consoleRunId]));
+            }
+            setSellingBatch(null);
+            openConsole(null);
+          }}
+          onStartAnother={() => {
+            if (consoleRunId !== null) {
+              setMinimized((ids) => (ids.includes(consoleRunId) ? ids : [...ids, consoleRunId]));
+            }
+            openConsole(null);
+            setSellingBatch(null);
+            setSelected(new Set());
+            toast.success(
+              "Pick the next set",
+              "Tick the accounts for the second run and press Sell. It goes through a different connected account — the first run keeps its own.",
+            );
+          }}
           onUpdatePhones={(pruned) => {
-            // Untick only what was pruned: the batch may be a subset of the selection (the
-            // sign-out menu sells `byHand`), and the rest of the ticks are not this modal's.
+            if (!sellingBatch) return;
             const kept = new Set(pruned);
             const dropped = sellingBatch.filter((phone) => !kept.has(phone));
             setSellingBatch(pruned);
@@ -3251,43 +3277,12 @@ export function InventoryPage() {
               return next;
             });
           }}
-          onStarted={() => {
+          onStarted={(newId) => {
             setSelected(new Set());
             setSellingBatch(null);
-            // Watch it. The run id is not known here — the worker creates the run when it
-            // picks the task up — so the console is opened on the newest run that started
-            // after this click.
-            setWatchSince(Date.now());
-          }}
-        />
-      )}
-
-      {consoleRunId !== null && !Number.isNaN(consoleRunId) && (
-        <RunConsole
-          runId={consoleRunId}
-          onClose={() => {
-            setMinimized((ids) => ids.filter((id) => id !== consoleRunId));
-            openConsole(null);
-          }}
-          /* Put away, not ended. The run was never held up by this dialog — closing it was
-             always safe — but nothing said so, so an operator watching one could not use the
-             table underneath without feeling they had abandoned it. */
-          onMinimize={() => {
-            setMinimized((ids) => (ids.includes(consoleRunId) ? ids : [...ids, consoleRunId]));
-            openConsole(null);
-          }}
-          /* Start a second workflow without leaving this one. It minimises rather than
-             closes — the first run is still going and is still worth a glance — and clears
-             the ticks, because the accounts that started *this* run are exactly the ones the
-             next one must not take. */
-          onStartAnother={() => {
-            setMinimized((ids) => (ids.includes(consoleRunId) ? ids : [...ids, consoleRunId]));
-            openConsole(null);
-            setSelected(new Set());
-            toast.success(
-              "Pick the next set",
-              "Tick the accounts for the second run and press Sell. It goes through a different connected account — the first run keeps its own.",
-            );
+            if (newId) {
+              openConsole(newId);
+            }
           }}
         />
       )}

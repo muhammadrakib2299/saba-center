@@ -1854,6 +1854,7 @@ export function BrandMark({
   const containerRef = useRef<HTMLDivElement>(null);
   const leftPupilRef = useRef<SVGGElement>(null);
   const rightPupilRef = useRef<SVGGElement>(null);
+  const headRef = useRef<SVGGElement>(null);
   const isHoveredRef = useRef(false);
 
   useEffect(() => {
@@ -1880,7 +1881,20 @@ export function BrandMark({
       }
     };
 
-    const clearPupilTransform = () => {
+    const setHeadTransform = (
+      x: number,
+      y: number,
+      rotateDeg: number,
+      scale = 1,
+      transition = "transform 110ms cubic-bezier(0.2, 0.8, 0.4, 1)",
+    ) => {
+      if (headRef.current) {
+        headRef.current.style.transition = transition;
+        headRef.current.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${rotateDeg.toFixed(2)}deg) scale(${scale})`;
+      }
+    };
+
+    const clearTransforms = () => {
       if (leftPupilRef.current) {
         leftPupilRef.current.style.transition = "transform 400ms ease-out";
         leftPupilRef.current.style.transform = "";
@@ -1889,13 +1903,17 @@ export function BrandMark({
         rightPupilRef.current.style.transition = "transform 400ms ease-out";
         rightPupilRef.current.style.transform = "";
       }
+      if (headRef.current) {
+        headRef.current.style.transition = "transform 450ms ease-out";
+        headRef.current.style.transform = "";
+      }
     };
 
     const resetIdleTimer = () => {
       if (idleTimeout) clearTimeout(idleTimeout);
       idleTimeout = setTimeout(() => {
         if (!isHoveredRef.current) {
-          clearPupilTransform();
+          clearTransforms();
         }
       }, 3200);
     };
@@ -1918,9 +1936,9 @@ export function BrandMark({
 
         if (dist === 0) return;
 
-        // Map screen distance to max 2.25px pupil offset within the 64x64 SVG space
-        const factor = Math.min(dist / 220, 1);
-        const maxOffset = 2.25;
+        // Smooth pupil tracking across screen reach (up to 480px)
+        const factor = Math.min(dist / 480, 1);
+        const maxOffset = 2.4;
         const offset = factor * maxOffset;
         const angle = Math.atan2(dy, dx);
 
@@ -1928,6 +1946,17 @@ export function BrandMark({
         const targetY = Math.sin(angle) * offset;
 
         setPupilTransform(targetX, targetY, 1);
+
+        // 3D subtle head tilt & turn towards cursor direction
+        const winW = window.innerWidth || 1200;
+        const winH = window.innerHeight || 800;
+        const normDx = Math.max(-1, Math.min(1, dx / (winW * 0.45)));
+        const normDy = Math.max(-1, Math.min(1, dy / (winH * 0.45)));
+        const tiltX = normDx * 1.8;
+        const tiltY = normDy * 1.4;
+        const rot = normDx * 2.8;
+
+        setHeadTransform(tiltX, tiltY, rot, 1);
         resetIdleTimer();
       });
     };
@@ -1937,6 +1966,7 @@ export function BrandMark({
 
       // When operator types on keyboard, eyes glance down at input activity
       setPupilTransform(0, 2.1, 1.08, "transform 60ms ease-out");
+      setHeadTransform(0, 0.8, 0, 1, "transform 80ms ease-out");
       resetIdleTimer();
 
       if (typingTimeout) clearTimeout(typingTimeout);
@@ -1962,8 +1992,12 @@ export function BrandMark({
     if (leftPupilRef.current && rightPupilRef.current) {
       leftPupilRef.current.style.transition = "transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)";
       rightPupilRef.current.style.transition = "transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)";
-      leftPupilRef.current.style.transform = "translate(0px, 0px) scale(1.18)";
-      rightPupilRef.current.style.transform = "translate(0px, 0px) scale(1.18)";
+      leftPupilRef.current.style.transform = "translate(0px, 0px) scale(1.2)";
+      rightPupilRef.current.style.transform = "translate(0px, 0px) scale(1.2)";
+    }
+    if (headRef.current) {
+      headRef.current.style.transition = "transform 160ms cubic-bezier(0.2, 0.9, 0.3, 1.3)";
+      headRef.current.style.transform = "translate(0px, -1.2px) scale(1.03)";
     }
   };
 
@@ -1974,6 +2008,10 @@ export function BrandMark({
       rightPupilRef.current.style.transition = "transform 350ms ease-out";
       leftPupilRef.current.style.transform = "";
       rightPupilRef.current.style.transform = "";
+    }
+    if (headRef.current) {
+      headRef.current.style.transition = "transform 400ms ease-out";
+      headRef.current.style.transform = "";
     }
   };
 
@@ -2012,109 +2050,159 @@ export function BrandMark({
           </linearGradient>
 
           <clipPath id={headClipId}>
-            <rect x="16" y="18" width="32" height="28" rx="5" />
+            <rect x="18" y="13.5" width="28" height="19" rx="6.5" />
           </clipPath>
 
           <clipPath id={leftLensId}>
-            <circle cx="26" cy="32" r="5" />
+            <ellipse cx="25.5" cy="22.5" rx="3.2" ry="4.2" />
           </clipPath>
           <clipPath id={rightLensId}>
-            <circle cx="38" cy="32" r="5" />
+            <ellipse cx="38.5" cy="22.5" rx="3.2" ry="4.2" />
           </clipPath>
 
-          <linearGradient id={beamGradId} x1="16" y1="0" x2="48" y2="0" gradientUnits="userSpaceOnUse">
+          <linearGradient id={beamGradId} x1="18" y1="0" x2="46" y2="0" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#00e5ff" stopOpacity="0" />
             <stop offset="50%" stopColor="#00e5ff" stopOpacity="0.95" />
             <stop offset="100%" stopColor="#1de9b6" stopOpacity="0" />
           </linearGradient>
         </defs>
 
-        {/* Outer Circle Frame with subtle glow */}
-        <circle
+        {/* Modern Squircle Badge Container */}
+        <rect
           className="anim-frame"
-          cx="32"
-          cy="32"
-          r="30"
+          x="2.5"
+          y="2.5"
+          width="59"
+          height="59"
+          rx="14"
           fill="#040a14"
           stroke={`url(#${gradId})`}
-          strokeWidth="2"
+          strokeWidth="1.8"
+        />
+        <rect
+          x="4"
+          y="4"
+          width="56"
+          height="56"
+          rx="12.5"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="0.5"
+          strokeOpacity="0.12"
         />
 
-        {/* Robot Group with Floating Animation */}
+        {/* Robot Group with Floating Animation & Cursor Tracking 3D Tilt */}
         <g className="anim-body">
-          {/* Antenna Pole */}
-          <line x1="32" y1="12" x2="32" y2="8" stroke="#00e5ff" strokeWidth="2" strokeLinecap="round" />
+          <g ref={headRef} style={{ transformOrigin: "32px 28px" }}>
+            {/* Antenna Pole */}
+            <line x1="32" y1="12" x2="32" y2="7" stroke="#00e5ff" strokeWidth="1.5" strokeLinecap="round" />
 
-          {/* Radiating antenna radar wave */}
-          <circle className="anim-wave" cx="32" cy="7" r="3" fill="none" stroke="#00e5ff" strokeWidth="1" />
+            {/* Radiating antenna radar wave */}
+            <circle className="anim-wave" cx="32" cy="6" r="2.4" fill="none" stroke="#00e5ff" strokeWidth="0.8" />
 
-          {/* Antenna Tip with Glowing Beacon Pulse */}
-          <circle className="anim-beacon" cx="32" cy="7" r="3" fill="#00e5ff" />
+            {/* Antenna Tip with Glowing Beacon Pulse */}
+            <circle className="anim-beacon" cx="32" cy="6" r="1.8" fill="#00e5ff" />
 
-          {/* Robot Head Shell */}
+            {/* Cute Headphone Ear Pods */}
+            <rect x="13" y="18" width="3.5" height="10" rx="1.75" fill={`url(#${gradId})`} />
+            <rect x="47.5" y="18" width="3.5" height="10" rx="1.75" fill={`url(#${gradId})`} />
+
+            {/* Chubby Helmet Outer Shell */}
+            <rect
+              x="15"
+              y="11"
+              width="34"
+              height="24"
+              rx="9"
+              fill="#060e1c"
+              stroke={`url(#${gradId})`}
+              strokeWidth="1.2"
+            />
+
+            {/* Visor Faceplate Screen */}
+            <rect
+              x="18"
+              y="13.5"
+              width="28"
+              height="19"
+              rx="6.5"
+              fill="#020610"
+            />
+
+            {/* Visor Specular Glass Gloss Curve */}
+            <path
+              d="M 19.5 15.5 C 24 14.5, 40 14.5, 44.5 15.5 C 45 17, 43 19.5, 38 20 C 30 20.5, 22 18, 19.5 15.5 Z"
+              fill="#ffffff"
+              opacity="0.18"
+            />
+
+            {/* Laser Scanner Beam Sweeping across visor */}
+            <g clipPath={`url(#${headClipId})`}>
+              <line className="anim-beam" x1="18" y1="0" x2="46" y2="0" stroke={`url(#${beamGradId})`} strokeWidth="1.2" />
+            </g>
+
+            {/* Eyes Monitoring Assembly with Blinking */}
+            <g className="anim-eyes-blink">
+              {/* Left Eye: Sclera */}
+              <ellipse className="anim-socket" cx="25.5" cy="22.5" rx="3.2" ry="4.2" fill="#00e5ff" opacity="0.95" />
+
+              {/* Right Eye: Sclera */}
+              <ellipse className="anim-socket" cx="38.5" cy="22.5" rx="3.2" ry="4.2" fill="#1de9b6" opacity="0.95" />
+
+              {/* Left Pupil (Active Monitoring Tracking clipped to lens) */}
+              <g clipPath={`url(#${leftLensId})`}>
+                <g ref={leftPupilRef} className="anim-pupil" style={{ transformOrigin: "25.5px 22.5px" }}>
+                  <circle cx="25.5" cy="22.5" r="1.8" fill="#020610" />
+                  <circle cx="26.3" cy="21.3" r="0.8" fill="#ffffff" opacity="0.95" />
+                  <circle cx="24.5" cy="23.5" r="0.4" fill="#ffffff" opacity="0.85" />
+                </g>
+              </g>
+
+              {/* Right Pupil (Active Monitoring Tracking clipped to lens) */}
+              <g clipPath={`url(#${rightLensId})`}>
+                <g ref={rightPupilRef} className="anim-pupil" style={{ transformOrigin: "38.5px 22.5px" }}>
+                  <circle cx="38.5" cy="22.5" r="1.8" fill="#020610" />
+                  <circle cx="39.3" cy="21.3" r="0.8" fill="#ffffff" opacity="0.95" />
+                  <circle cx="37.5" cy="23.5" r="0.4" fill="#ffffff" opacity="0.85" />
+                </g>
+              </g>
+            </g>
+
+            {/* Soft Anime Blush Cheeks */}
+            <ellipse cx="21" cy="26" rx="1.8" ry="0.9" fill="#ff4081" opacity="0.4" />
+            <ellipse cx="43" cy="26" rx="1.8" ry="0.9" fill="#ff4081" opacity="0.4" />
+
+            {/* Friendly Digital Smile */}
+            <path d="M 30 26 Q 32 27.8 34 26" stroke="#00e5ff" strokeWidth="1" strokeLinecap="round" fill="none" />
+          </g>
+        </g>
+
+        {/* SABA CENTER Pill Ribbon Badge */}
+        <g>
           <rect
-            x="16"
-            y="18"
-            width="32"
-            height="28"
-            rx="5"
-            fill="#060e1c"
+            x="7.5"
+            y="42.5"
+            width="49"
+            height="13"
+            rx="6.5"
+            fill="#060d1c"
             stroke={`url(#${gradId})`}
-            strokeWidth="1.5"
-            opacity="0.95"
+            strokeWidth="0.9"
           />
-
-          {/* Laser Scanner Beam Sweeping across visor */}
-          <g clipPath={`url(#${headClipId})`}>
-            <line className="anim-beam" x1="16" y1="0" x2="48" y2="0" stroke={`url(#${beamGradId})`} strokeWidth="1.5" />
-          </g>
-
-          {/* Eyes Monitoring Assembly with Blinking */}
-          <g className="anim-eyes-blink">
-            {/* Left Eye: Sclera + Rotating HUD Reticle */}
-            <circle className="anim-socket" cx="26" cy="32" r="5" fill="#00e5ff" opacity="0.92" />
-            <circle
-              className="anim-reticle-left"
-              cx="26"
-              cy="32"
-              r="6.2"
-              fill="none"
-              stroke="#00e5ff"
-              strokeWidth="0.5"
-              strokeDasharray="2 1.5"
-              opacity="0.45"
-            />
-
-            {/* Right Eye: Sclera + Rotating HUD Reticle */}
-            <circle className="anim-socket" cx="38" cy="32" r="5" fill="#1de9b6" opacity="0.92" />
-            <circle
-              className="anim-reticle-right"
-              cx="38"
-              cy="32"
-              r="6.2"
-              fill="none"
-              stroke="#1de9b6"
-              strokeWidth="0.5"
-              strokeDasharray="2 1.5"
-              opacity="0.45"
-            />
-
-            {/* Left Pupil (Active Monitoring Tracking clipped to lens) */}
-            <g clipPath={`url(#${leftLensId})`}>
-              <g ref={leftPupilRef} className="anim-pupil" style={{ transformOrigin: "26px 32px" }}>
-                <circle cx="26" cy="32" r="2.1" fill="#040a14" />
-                <circle cx="25.2" cy="31.2" r="0.75" fill="#ffffff" opacity="0.9" />
-              </g>
-            </g>
-
-            {/* Right Pupil (Active Monitoring Tracking clipped to lens) */}
-            <g clipPath={`url(#${rightLensId})`}>
-              <g ref={rightPupilRef} className="anim-pupil" style={{ transformOrigin: "38px 32px" }}>
-                <circle cx="38" cy="32" r="2.1" fill="#040a14" />
-                <circle cx="37.2" cy="31.2" r="0.75" fill="#ffffff" opacity="0.9" />
-              </g>
-            </g>
-          </g>
+          <circle cx="11.5" cy="49" r="0.9" fill="#00e5ff" opacity="0.85" />
+          <circle cx="52.5" cy="49" r="0.9" fill="#00ffb3" opacity="0.85" />
+          <text
+            x="32"
+            y="51.2"
+            textAnchor="middle"
+            fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+            fontSize="5.4"
+            fontWeight="900"
+            letterSpacing="0.8"
+            fill="#ffffff"
+          >
+            SABA <tspan fill="#00e5ff">CENTER</tspan>
+          </text>
         </g>
       </svg>
     </div>
@@ -3032,30 +3120,30 @@ export function Modal({
         className={cx(
           "float dialog-in flex w-full flex-col overflow-hidden mx-auto transition-all duration-200",
           isFullscreen
-            ? "fixed inset-2 sm:inset-4 z-50 h-[calc(100vh-16px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-[16px] shadow-2xl"
-            : cx("max-h-[94vh] sm:max-h-[88vh]", max),
+            ? "fixed inset-1 sm:inset-4 z-50 h-[calc(100vh-8px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-[14px] sm:rounded-[16px] shadow-2xl"
+            : cx("max-h-[96vh] sm:max-h-[90vh] md:max-h-[88vh]", max),
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 sm:gap-4 border-b border-line px-3.5 py-3 sm:px-4 sm:py-3.5">
-          <div className="flex min-w-0 items-start gap-3">
+        <div className="flex shrink-0 items-start justify-between gap-2 sm:gap-4 border-b border-line px-3 py-2.5 sm:px-4 sm:py-3.5">
+          <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
             {icon && (
               <span
                 className={cx(
-                  "mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]",
+                  "mt-0.5 flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[7px]",
                   tone === "danger" ? "bg-bad-soft text-bad" : "bg-accent-soft text-accent",
                 )}
               >
                 {icon}
               </span>
             )}
-            <div className="min-w-0">
-              <h2 className="text-md font-semibold leading-tight text-ink">{title}</h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-md font-semibold leading-tight text-ink line-clamp-1 sm:line-clamp-none">{title}</h2>
               {subtitle && (
-                <p className="mt-1 text-sm leading-snug text-muted">{subtitle}</p>
+                <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm leading-snug text-muted line-clamp-1 sm:line-clamp-none">{subtitle}</p>
               )}
             </div>
           </div>
-          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-1">
+          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5 sm:gap-1">
             {onMinimize && (
               <IconButton
                 label="Minimize"
@@ -3084,14 +3172,14 @@ export function Modal({
           </span>
         </div>
 
-        {head && <div className="shrink-0 border-b border-line px-4 py-2">{head}</div>}
+        {head && <div className="shrink-0 border-b border-line px-3 py-1.5 sm:px-4 sm:py-2">{head}</div>}
 
-        <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "px-4 py-3.5")}>
+        <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "px-3 py-2.5 sm:px-4 sm:py-3.5")}>
           {children}
         </div>
 
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-3 py-2 sm:px-4 sm:py-2.5 flex-wrap">
             {footer}
           </div>
         )}

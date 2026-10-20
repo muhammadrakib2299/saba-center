@@ -9,6 +9,18 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-21 — Saba Center Logo, Unified Selling Modal, Responsive Breakpoints & Cyber Cursor Engine
+
+`[x]` **Asked.** 1) Modify the logo: update shape, add "Saba Center", make it more attractive and cartoon type. 2) Unify seller selection and RunConsole into a single modal; after selecting, show loading transition then open RunConsole UI with live selling styling. 3) Make the modal responsive across devices (mobile, tablet, laptop, desktop). 4) Add cyber cursor trail and interactive cartoon mascot tracking (glowing trailing cursor ring on buttons + mascot eyes and 3D head following cursor).
+`[x]` **Brandmark & Logo Redesign.** Created modern squircle shield badge (`saba_logo.svg`, `favicon.svg`) with cyan/teal/purple gradient border, cute cartoon robot mascot with antenna beacon, headphone ear pods, visor laser scanner, digital smile, and "SABA CENTER" pill ribbon badge.
+`[x]` **Unified Sell & RunConsole Modal.** Merged selection form, animated mascot countdown transition, and live execution console into a single modal flow (`SellSelection.tsx`, `InventoryPage.tsx`). Sized modal headers, facts cards, and phone simulator with brand logo watermark.
+`[x]` **Responsive Multi-Device Layout.** Sized modal max-height (`max-h-[96vh] sm:max-h-[90vh] md:max-h-[88vh]`) and clamping in `ui.tsx`. Added viewport tab switcher (`< lg`) in `RunConsole.tsx` (`[ 📱 Telegram Simulator ]` / `[ 📋 Accounts & Facts ]`) while retaining side-by-side view on desktop (`lg+`).
+`[x]` **Cyber Cursor Engine.** Built `CyberCursor.tsx` featuring precision dot + lerp trailing ring with interactive button hover aura (`#1de9b6`), mousedown contraction, radiating click shockwaves, and `pointer-events: none` safety. Mounted globally in `App.tsx`.
+`[x]` **Interactive Cartoon Mascot Tracking.** Upgraded `BrandMark` in `ui.tsx` with full-window 3D head and body tilt (`headRef` nested inside `anim-body`) and 480px pupil reach; embedded into the selling loading screen (`SellSelection.tsx`).
+`[x]` **Interactive Demo.** Built `app/web/public/modal_preview.html` with stage tabs, device preset switchers, and cyber cursor demonstration.
+
+---
+
 ## 2026-10-20 — A new PC sets TG Lab's tools up by itself
 
 `[x]` **Asked.** "Download TG Lab's tools itself on a new PC, also Chromium and the emulator — install

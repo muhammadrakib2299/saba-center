@@ -24417,3 +24417,20 @@ with `-silence -downloader -openid=… -path="…"`. The registry here said LDPl
 **The permission point.** The app's Device Permissions are its own allow-list — honoured by the setup —
 not Windows rights. A driver install needs Windows' consent: one UAC *Yes*, or none when TG Sell runs as
 Administrator. Nothing goes around it.
+
+---
+
+## Session 2026-10-21: Saba Center brandmark, unified selling modal, responsive viewports & cyber cursor engine
+
+**Asked:** 1) Logo redesign with cartoon sentinel styling and "Saba Center" pill ribbon. 2) Single unified modal combining seller selection, loading transition, and live `RunConsole` with visual parity. 3) Responsive multi-device screen support (mobile, tablet, laptop, desktop). 4) Custom cyber cursor follower and interactive mascot tracking across the interface.
+
+**Built.**
+- `saba_logo.svg` & `favicon.svg`: Modern squircle shield badge, glowing cyan/teal/purple gradient boundary, cartoon robot mascot with antenna beacon, ear pods, visor laser scanner, blush cheeks, and "SABA CENTER" ribbon.
+- `SellSelection.tsx` & `InventoryPage.tsx`: Single continuous workflow replacing separate dialogs. Operator selects accounts and parameters, presses sell, sees an animated sentinel countdown, and seamlessly transitions into the live execution console without modal jumping.
+- `RunConsole.tsx`: Mobile simulator phone frame with metallic bezel, dynamic island, verified bot header, centered Saba watermark, and modernized facts dimension cards.
+- Multi-device responsiveness: Adaptive modal height clamping in `ui.tsx` (`max-h-[96vh]` on mobile to `max-h-[88vh]` on desktop) and responsive `< lg` tab switcher between Telegram simulator and facts/accounts cards.
+- `CyberCursor.tsx`: Hardware-accelerated dual-element follower with zero-delay center dot, smooth lerp physics ring (`0.22`), interactive button hover expansion (`#1de9b6`), click shockwaves, and `pointer-events: none` safety. Mounted in `App.tsx`.
+- `BrandMark` (`ui.tsx`): 3D head and body tilt tracking cursor across the entire window with 480px pupil reach and perky hover reactions.
+
+**Verified.** `tsc -b && vite build` clean (0 errors), `npm test` clean (16 passed).
+

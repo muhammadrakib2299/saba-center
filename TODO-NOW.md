@@ -9,6 +9,23 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — Docs and launchers brought up to date; pushed to `dev`
+
+`[x]` **Asked.** "Now update all md files and bat files, then push to dev — then I will run the
+project."
+`[x]` **Docs.** TG Lab had no place in the API reference, the architecture, the UI spec, the security
+notes, the operations guide, the decisions or the roadmap — it has now (`API.md` *TG Lab*;
+`ARCHITECTURE` §8; `UI-UX` §4.12c; `SECURITY` §13; `OPERATIONS` §10; **D94**; `ROADMAP`). The login
+code's `fresh_only` is in `API.md`. `SESSION.md`'s *Where this stands* is this machine's, read today.
+`[x]` **Launchers** — current since this morning (`615f5a0`); `start.bat stop` now also says what
+happens to TG Lab's Telegram windows: they stay open and cannot connect until the app runs again.
+`[x]` **Interface rebuilt**, so the first start does not have to.
+`[x]` **Pushed** `dev` → `origin/dev`, a fast-forward. GitHub Actions has no balance, so the gates
+were run here: 276 tests, ruff, `tsc`, build.
+`[!]` **Operator**: run the project; try TG Lab on one account per client.
+
+---
+
 ## 2026-10-20 — TG Lab: the fixes, then faster (P0 + P1 of the review)
 
 Asked: "Go with your recommendation — fix, and complete all; then I will say what I actually need
@@ -60,8 +77,8 @@ and faster." Read end to end, with this machine's state; nothing changed. Findin
 P0/P1/P2 proposals are in `docs/TODO.md` (top). Worst: the bridge uses the sidecar's exit, not the
 account's current one (T1); exit-bypassing launches and the mock Web sign-in are still on the page
 (T2); *Kill Telegram* kills every Telegram (T3); search sees 200 of 1,623 accounts (T4).
-`[!]` **Operator**: choose what to build. The shared Portable profile looks signed in — say whether
-it may move to `Bin/`.
+`[x]` **Operator** chose: "go with your recommendation" — P0 + P1, built (next section). The
+shared Portable profile turned out **not** to be signed in; nothing to move to `Bin/`.
 
 ---
 

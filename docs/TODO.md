@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-10-20 — TG Lab reviewed end to end; nothing built yet.** Read the routes, `tglab_prepare`,
+**2026-10-20 — TG Lab reviewed end to end, then P0 and P1 built the same day.** Read the routes, `tglab_prepare`,
 `exit_bridge`, `softwares`, the OTP reader and `TgLabPage.tsx` against this machine's own state
 (two per-account profiles exist; the bundle is Portable 7.3.1, the Desktop installer, a 79 MB APK and
 LDPlayer). Findings, worst first:

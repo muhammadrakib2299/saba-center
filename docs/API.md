@@ -464,6 +464,10 @@ GET    /accounts/export.csv      the current filter as CSV; phones masked unless
 POST   /accounts/{phone}/login-code          → 202 task; result {code_available, source,
                                              waited_s}. Reads the login code Telegram sends to
                                              the account while a buyer signs in (manual sale).
+                                             Body {timeout_s?, fresh_only?}: `fresh_only` takes
+                                             only a code that arrives after the request — TG
+                                             Lab's *Open* listens before the number is typed,
+                                             so a code already in the chat is another sign-in's.
                                              Also moves an open hand-sale reservation to
                                              `otp_requested` — the drawer's button reads "The
                                              buyer asked", so the request *is* that assertion.
@@ -1326,6 +1330,58 @@ POST   /backup                   → 202 task: an **encrypted** database + vault
 GET    /backups                  every encrypted file in `data/backups`, newest first —
                                  name, kind, bytes, date. Never a byte of a file
 ```
+
+### TG Lab
+
+A real Telegram for one account — Telegram Portable in the account's own profile, or the Android
+app on an emulator or a device — that leaves **only** through that account's exit, by a loopback
+SOCKS5 bridge (`services/exit_bridge.py`). The exit is the one every dial uses
+(`proxies.current_exit`); its credentials never leave the server (**I7**). Every route needs an
+operator session.
+
+```
+POST   /tglab/prepare/portable   {phone, resend_proxy?} → {client, account{phone, country_iso,
+                                 country_name, device}, bridge{client, host, port, socks_url,
+                                 exit_kind, proxy_confirmed}, launch, proxy_handed,
+                                 signed_in_here, steps[]}. Starts the account's bridge on its own
+                                 port — kept for good in `data/tglab/bridges.json` — and launches
+                                 Portable in `data/telegram_portable/{phone}`. The proxy deep link
+                                 only while the profile's Telegram has not used the port;
+                                 `resend_proxy` sends it anyway. 409 `tglab.no_exit` for an account
+                                 with no exit — never a direct launch
+POST   /tglab/prepare/android    {phone, serial?} → the same shape, plus {serial, apk{action:
+                                 installed · updated · kept · none, version, package}}. `adb
+                                 reverse` to the account's Android port; the APK only when the
+                                 device lacks it or has an older version (read from the APK's own
+                                 manifest); the deep link every time — Android's Telegram keeps
+                                 one proxy for all its accounts. 409 `tglab.no_adb` · `tglab.no_device`
+POST   /tglab/close              {phone} → {closed, bridge_stopped, message}. Ends the Telegram
+                                 whose `-workdir` is this account's profile — no other — takes the
+                                 Android port back from the device, closes the bridges and the
+                                 connections on them
+GET    /tglab/clients/{phone}    {portable{running, port, proxy_confirmed, exit_kind, active,
+                                 connections, carried, refused, last_error, bytes_up, bytes_down,
+                                 idle_s, profile, signed_in_here}, android{…, serial}} — the
+                                 bridges' own counts, from memory: no process list, no adb. The
+                                 page asks every 2 s. A bridge idle for 15 minutes closes itself
+POST   /tglab/clipboard          {text ≤ 256} → {ok}. Writes the server machine's clipboard — for
+                                 the login code, which arrives while the page is in the background
+                                 and cannot write it. Never logged
+GET    /tglab/softwares          what is installed: Portable (path, version), the APK (path, size,
+                                 package and version from its manifest), ADB and its devices,
+                                 scrcpy, the LDPlayer installer. No process list
+POST   /tglab/android/emulator   starts the installed emulator — the emulator only, never Telegram
+GET    /tglab/android/devices · POST /tglab/android/connect {address} · /tglab/android/input-text
+       {text, serial?} · /tglab/android/scrcpy · /tglab/android/install-apk ·
+       /tglab/android/install-emulator · /tglab/launch/apk · /tglab/open-folder ·
+       /tglab/open-profile-folder {phone}
+```
+
+Removed on 2026-10-20 (`docs/TODO.md`, the TG Lab review, T2/T3) — each a Telegram that skipped the
+exit, or every Telegram on the machine: `/tglab/launch/portable` (the shared profile, no proxy),
+`/tglab/launch/desktop-app` (the operator's own Telegram), `/tglab/launch/desktop-installer`,
+`/tglab/android/launch` (*open blank*), `/tglab/kill-telegram`, and `/tglab/prepare/stop` (now
+`/tglab/close`).
 
 ### People
 

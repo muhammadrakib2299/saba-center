@@ -10,43 +10,43 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-10-19
+## Where this stands · 2026-10-20
 
 *Read from `data/app.db` (read-only, app not running), from `git`, and from the migration files —
 not from memory. Replace this block each session rather than appending to it; the dated entries
 below are the history.*
 
-> **This machine is `D:\Software\SBpro\TG_sell`.** §194's rule still holds: **code travels
-> between machines, data and `.env` do not.** No stock yet, and no owner created.
+> **This machine is `D:\Saba Center\SB Projects\Saba Master TG-Sell\TG_Sell_Automation`.**
+> §194's rule still holds: **code travels between machines, data and `.env` do not.**
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main`, `dev`, `origin/main` and `origin/dev` are all at **`8af897a`** — in sync. Four pull requests merged this session: **#36** the pre-merge review fixes, **#37** sign-out at the end of a batch, **#38** the one proxy-protocol rule, **#39** TG Lab's real exit-routed client |
-| **Tests** | **188 passed** (full suite), 0 failed |
-| **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` (16) clean; the app boots through a scratch-dir serve with every route registered |
-| **Schema** | **69 revisions, head `b3d9e2f47a61`** (the model indexes, §PR36). The live `data/app.db` is still at `a8e4c1f92b70` and **upgrades itself on the next start** (`serve` runs migrations) |
-| **Dependencies** | No change. `opentele`/`PyQt5` were trialled for a TG Lab session export and **removed** (nothing imported them, they could not be exit-routed, ~149 MB). TG Lab's real client runs on `python-socks`, already a dependency |
-| **Secrets** | `.env` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password was committed earlier and is in git history — rotate it. The 2026-09-11 history purge of the two older leaked strings is still the operator's to run |
+| **Branch** | `dev` and `origin/dev` in sync after the 2026-10-20 push — the commit that wrote this block. `main` is behind `dev`: the next pull request, when the operator asks. GitHub Actions does not run (no balance on the account), so every gate below was run here |
+| **Tests** | **276 passed** (full suite), 0 failed |
+| **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` clean |
+| **Schema** | **69 revisions, head `b3d9e2f47a61`** — `data/app.db` is at it; nothing to upgrade |
+| **Dependencies** | No change |
+| **Secrets** | `.env`, `data/` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password is in git history — rotate it |
 
-**This machine's data, 2026-10-19.**
+**This machine's data, 2026-10-20.**
 
 | | |
 |---|---|
-| **Stock** | **none yet** — 0 accounts, 0 imports, 0 sales, 0 exits |
-| **People** | **0 users** — the owner is created at first sign-in |
-| **Buyers** | 4, seeded |
-| **The worker** | 16 tasks, the seeded startup jobs. (This session's own test rows — 12 keys, 4 pending imports, 52 audit lines, 4 delivery folders — were removed with the operator's approval.) |
-| **The machine** | Windows 11, Python 3.12.10, Node v24.21 / npm 11.19 |
+| **Stock** | **1,623 accounts** — 12 sellable, 216 *2FA*, 1,289 set aside, 106 sold |
+| **Exits** | 1,275 accounts on kookeey, 37 on NodeMaven, 35 on other exits, 276 with none. NodeMaven is the connected proxy account; kookeey is not connected in the app |
+| **People · buyers · money** | 1 user, 4 buyers, 1,054 sales, 77 imports |
+| **TG Lab** | Two per-account Portable profiles in `data/telegram_portable/`; the port record `data/tglab/bridges.json` is written on the first *Open* |
+| **The machine** | Windows 11, Python 3.12.10, Node v26.10.0 |
 
-**Next, in order (needs the operator — the vault is locked and these touch real stock):**
-1. First real **import of `D:\Software\SBpro\AC files\Battch01`** (33 accounts, all NodeMaven
-   HTTP:8080). Preview already parsed 33/33 and probed 31/33 exits live; the real import writes
-   them into the vault and verifies each through its own exit.
-2. First **TG Lab "Open through exit"** on one imported account — proven in miniature already
-   (a real account routed out through its own residential IP).
-3. Rotate the NodeMaven proxy password. (`opentele`/PyQt5 — trialled and removed.)
+**Next, in order (needs the operator):**
+1. **Run the project and try TG Lab** — one account in Portable, one on Android; watch the light.
+2. **Move the active stock to NodeMaven** (Inventory → *Change proxy → From a proxy account*) — Fresh
+   exit no longer moves an account back to kookeey.
+3. Rotate the NodeMaven proxy password; remove the test import rows #52–#74 from `data/app.db`.
+4. Say what TG Lab still needs — the P2 proposals (batch open, signing the GUI session out, a default
+   filter) wait on that list.
 
 ---
 

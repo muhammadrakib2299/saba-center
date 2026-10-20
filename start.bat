@@ -290,6 +290,11 @@ exit /b 1
 
 :stopped
 echo   [✓] TG Sell Automations has stopped.
+REM TG Lab's Telegram windows are not the server's to close. With their bridges gone they cannot
+REM connect at all -- they never dial direct -- so say so, rather than leave a window that sits
+REM at "Connecting..." looking like a fault.
+echo   [i] Telegram windows opened from TG Lab stay open. They cannot connect until
+echo       TG Sell runs again -- they go out only through its exit bridges.
 echo.
 exit /b 0
 

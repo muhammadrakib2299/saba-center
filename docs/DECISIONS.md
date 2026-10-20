@@ -2906,3 +2906,28 @@ blocker that does not say what to change, and where, is a riddle.
 **Reconsider if:** a gate is ever genuinely not the operator's to open — something that must
 be earned by the system rather than chosen by a person. Then it needs a *different* name and a
 refusal that says what would earn it, not a switch with the handle filed off.
+
+### D94 — TG Lab leaves only through the account's exit, as every dial does, on a port that does not move
+
+*2026-10-20, the TG Lab review (`docs/TODO.md`, T1–T5).*
+
+**The rule.** Three parts. (1) An account's exit is its row, resolved by `proxies.current_exit()` —
+the dialer and TG Lab's bridge ask the same function, and *Fresh exit* rotates the exit the account
+is on. (2) Every TG Lab launch is a prepared one: the bridge first, the client pointed at it; there
+is no launch without one. (3) Each account and client has its own bridge port for good, written in
+`data/tglab/bridges.json`; a port an account moves off is retired, never handed to another.
+
+**Why.** The bridge read the sidecar while the dialer read the row, so after any change of exit the
+GUI and *Live OTP* signed one account in from two IPs; *Fresh exit* had the same root and moved
+NodeMaven accounts back to kookeey every hour. Four launches on the page went around the exit
+altogether. And a port that moved on every open broke the proxy Telegram had saved — the operator
+enabled a new one each time — while a port reassigned to another account would carry one account's
+Telegram out through another's exit.
+
+**What it costs.** A small file to keep (it is not in the backup; lost, each proxy is enabled once
+more). The first start of a brand-new Portable profile still reaches Telegram directly for a moment —
+Telegram Desktop cannot start with a proxy — which only a firewall rule outside the app can close.
+
+**Reconsider if:** Telegram Desktop gains a way to start with a proxy (then the first start can be
+proxied too), or TG Lab moves off this machine (the clipboard route and the loopback bridge both
+assume the operator sits at the server).

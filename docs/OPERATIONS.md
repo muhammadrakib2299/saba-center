@@ -393,3 +393,31 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 - **From a command line** (`start.bat help`): `start.bat status` says whether it is running and on which port; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat tunnel cf|ngrok` opens a public tunnel. `run.cmd` and `desktop.bat` take the same words.
 - **The port** is `TGSELL_PORT` — from the window's environment, else `.env`, else `8765` — in every launcher, the order the app reads it in.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
+
+## 10. TG Lab — opening an account in a real Telegram
+
+1. **Find the account** — TG Lab's search takes any part of the number, a name, `@username`, or a
+   country code (`mx`). From Inventory: open the account, then the flask button, *Open in TG Lab*.
+2. **Choose the client** with the two icons beside *Open* — Telegram Portable (this PC) or Android
+   (an emulator or a device on ADB). The choice is remembered.
+3. **Open.** The number goes onto the clipboard and the code listener starts.
+   - Portable, first time for this account: Telegram offers a proxy — **Enable** it. From then on
+     it opens already on its proxy and asks nothing.
+   - Android: *Enable* the proxy every time — its Telegram keeps one proxy for all its accounts.
+   - *Signed in here*: nothing to sign in; Open just reopens it.
+4. **Sign in.** Paste the number. The code arrives with a chime and is already on the clipboard
+   (on Android it can be typed for you — tick *Type the code into the app*). Then the 2FA password,
+   if it has one: *Reveal* and paste.
+5. **Close** when done. It ends this account's Telegram only — every other Telegram stays — and its
+   bridge. A bridge nobody uses closes itself after 15 minutes.
+
+**Reading the light.** Green — connected through the exit. Amber *waiting* — Telegram has not
+connected: enable the proxy it offered, or press *Send the proxy again*. Red — the exit refused, in
+its own words: try *Fresh exit* on the account in Inventory, then Open again.
+
+**When the app stops,** TG Lab's Telegram windows stay open and cannot connect at all — they go out
+only through the app's bridges — until it is started again.
+
+**`data/tglab/bridges.json`** is the record of each account's port. It is not in the backup. Lost,
+every account's proxy has to be enabled once more in its Telegram, and ports an account moved off
+are no longer known — keep it.

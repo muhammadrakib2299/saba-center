@@ -2164,6 +2164,44 @@ dead at 04:05* are one question asked twice, and they used to live two pages apa
   redirects to it** — an old link that lands somewhere plausible but wrong is worse than one
   that lands nowhere.
 
+### 4.12c TG Lab — a real Telegram, through the account's exit
+
+*Rebuilt 2026-10-20 (`docs/TODO.md`, the TG Lab review).* Two columns.
+
+**Left.** The search — the server's: any part of a phone, a name, `@username`, or a two-letter
+country code — with the count of every account, 100 a page and *Show more*. Above the list, the
+selected account's card: number (copy), name, country, the 2FA / status / availability badges, then
+**Open** — one primary button, with a two-icon toggle beside it for the client it opens
+(Portable · Android, remembered). Under it **the light**, the bridge's own word:
+
+| Light | Means |
+|---|---|
+| green *Connected through the exit · N connections* | Telegram is on the bridge now |
+| amber *Waiting for Telegram — enable the proxy it offered* | the bridge is up, nothing on it yet |
+| amber *Not connected now — last activity …* | Telegram was on it and is not now |
+| red *The exit refused: …* | the exit's own words — nothing it can carry |
+| grey *Not open* | no bridge |
+
+Then *Signed in in its Portable profile* when the profile says so, the code panel (listening · the
+code, digit by digit, already on the clipboard · *No code came* with why · *Listen for a code*), and
+the 2FA password (reveal · copy).
+
+**Right.** With no client chosen, two cards — *Telegram Portable*, *Telegram Android* — each one
+click to open. With one chosen: a Portable · Android switch, the target number, the light again,
+and the client's panel. *Portable*: Open through exit · Profile folder · **Close** (this account's
+Telegram only), and — when the bridge is up and nothing is on it for 10 s — *Send the proxy again*.
+*Android*: Open through exit · Live screen mirror · Sideload · Show APK; the auto-input rows (type
+the number, the code, the 2FA password into the focused field) with *Type the code into the app
+when it arrives*; the devices, *Connect ADB*, and — with none attached — *Start emulator* and the
+LDPlayer installer. After an open, a panel with the account's phone, country, recorded device, what
+was done with the APK, and the steps.
+
+**From Inventory.** The account drawer's header has a flask button, *Open in TG Lab*: it selects the
+account there and opens nothing.
+
+There is no Telegram Web panel and no Desktop panel: one was a mock sign-in, the other the
+operator's own Telegram (T2).
+
 ### 4.13 The gate — set up, sign in, the vault key, the code
 
 *Everything in front of the shell. `features/account/Gate.tsx`, §216.*

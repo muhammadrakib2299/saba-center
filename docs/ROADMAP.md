@@ -400,6 +400,15 @@ audit log said where the operator's 647 actions actually went.
 The reasoning for all of it, and for what was deliberately *not* built, is in
 [`ASSESSMENT.md`](ASSESSMENT.md).
 
+## Since the phases — TG Lab through the exit · 2026-10-20
+
+Reviewed end to end, then rebuilt the same day (`docs/TODO.md`, T1–T5; **D94**). One exit for the
+GUI and every dial; no launch around it; *Close* that ends one account's Telegram; search over every
+account; and one-click *Open* — a port per account kept for good (the proxy prompt once), the
+*connected through the exit* light, the code onto the clipboard as it arrives, the APK only when
+missing or older. Next is the operator's list; the P2 proposals wait on it (batch open, signing the
+GUI session out, a default filter).
+
 ## Later, only when a real need appears
 
 | Trigger | Then build |

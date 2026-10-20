@@ -175,6 +175,9 @@ LANES: tuple[Lane, ...] = (
                 "consistency_sweep",
                 "reconcile_buyer",
                 "reconcile_all",
+                # An aggregate over `offers` written to `buyers.sold_rate`; reads the ledger the
+                # reconcilers rewrite, so it waits its turn behind them.
+                "buyer_stats",
                 "release_abandoned_sales",
                 "prune_login_history",
                 "cleanup_sold_accounts",

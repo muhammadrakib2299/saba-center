@@ -14,12 +14,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..domain.price_parsers import PriceQuote, parse_price_list
 from ..domain.routing import BuyerQuote
-from ..domain.states import Capacity
+from ..domain.states import Capacity, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
@@ -27,6 +27,7 @@ from ..infra.models import (
     BuyerCountryPrice,
     BuyerPriceHistory,
     CountryCapacity,
+    Offer,
     PriceAlert,
 )
 from . import audit
@@ -618,6 +619,66 @@ def _maybe_alert(
             "to_cents": quote.price_cents,
         }
     )
+
+
+#: How much a buyer's own offers must add up to before they outweigh everybody's: a buyer seen
+#: ten times sits halfway between its own rate and the pooled one. The whole-project read
+#: proposed exactly this shrinkage (`docs/TODO.md`, F4) so that six lucky offers cannot outrank
+#: five hundred and fifty.
+SOLD_RATE_PRIOR_WEIGHT = 10
+
+#: The buyer's own word about a number it was sent: kept it, refused it, or already had it. A dial
+#: that failed is ours, silence is nobody's, a full country is capacity — none of them is the
+#: buyer's decision, so none of them counts for or against it.
+_DECIDED = (Verdict.SOLD, Verdict.REJECTED, Verdict.DUPLICATE)
+
+
+def refresh_sold_rates(session: Session) -> dict[str, float | None]:
+    """Write each buyer's historical sold-rate: the routing tie-break, computed at last.
+
+    ``routing.best_buyer`` ranks on ``(price, sold_rate)`` — *"the highest advertised price is
+    worthless if that buyer refuses half of what it is sent"* — and three documents say the same.
+    Nothing ever wrote the column, so every buyer's rate was ``NULL``, read as ``0.0``, and a tie
+    went to whichever buyer the list named first (`docs/TODO.md`, the whole-project read,
+    finding 2).
+
+    A buyer's rate is kept ÷ decided over its live, non-aborted offers (a superseded attempt is
+    aborted, and counting it would count one number's sale twice), shrunk toward the pooled
+    rate by :data:`SOLD_RATE_PRIOR_WEIGHT`. A buyer never sent anything gets the pooled rate;
+    with no decided offer anywhere, nothing is invented and every rate is ``None``. Returns the
+    rates by buyer key, as written.
+    """
+    rows = session.execute(
+        select(
+            Offer.buyer_id,
+            func.count(Offer.id),
+            func.sum(case((Offer.verdict == Verdict.SOLD, 1), else_=0)),
+        )
+        .where(
+            Offer.dry_run.is_(False),
+            Offer.state != OfferState.ABORTED,
+            Offer.verdict.in_(_DECIDED),
+        )
+        .group_by(Offer.buyer_id)
+    ).all()
+    decided = {buyer_id: (int(count), int(kept or 0)) for buyer_id, count, kept in rows}
+    total = sum(count for count, _ in decided.values())
+    pooled = sum(kept for _, kept in decided.values()) / total if total else None
+
+    rates: dict[str, float | None] = {}
+    for buyer in session.scalars(select(Buyer).order_by(Buyer.id)):
+        count, kept = decided.get(buyer.id, (0, 0))
+        rate = (
+            None
+            if pooled is None
+            else round(
+                (kept + SOLD_RATE_PRIOR_WEIGHT * pooled) / (count + SOLD_RATE_PRIOR_WEIGHT), 4
+            )
+        )
+        buyer.sold_rate = rate
+        rates[buyer.key] = rate
+    log.info("pricing.sold_rates", **{key: str(rate) for key, rate in rates.items()})
+    return rates
 
 
 def quotes_for(

@@ -662,7 +662,10 @@ drawn on screen and asked by nothing.
   door and convert it — a constraint must never strand a handed-over account — and say it in
   `preflight`, **before** the number goes out.
 
-- [ ] **2. `Buyer.sold_rate` is documented in three places and computed nowhere.**
+- [x] **2. `Buyer.sold_rate` is documented in three places and computed nowhere.** **Fixed
+  2026-10-20** — `pricing.refresh_sold_rates`, written hourly by the `buyer_stats` job: kept ÷
+  (kept + refused + already-had) over live, non-aborted offers, shrunk toward the pooled rate
+  (weight 10) (`tests/test_sold_rate_breaks_the_tie.py`). The finding:
   `routing.best_buyer` ranks on `(price_cents, sold_rate)` (`domain/routing.py:116,119`) and its
   own docstring says *"Ties break toward the better historical sold-rate: the highest advertised
   price is worthless if that buyer refuses half of what it is sent"* (`:85`). `DATABASE.md:241`

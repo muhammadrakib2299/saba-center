@@ -25,7 +25,11 @@ The Sell dialog now shows a dead pool as a **blocker** (before, it drew a run re
 the first click failed) and the breaker's warning — no exit proven, or none checked in a day — as a
 warning; a run that starts with one keeps it in `params.proxy_warning` and on `run.started`. The
 stale sentence now says what to do. `test_the_breaker_says_what_it_knows.py` (6, all red before).
-`[ ]` **2 · `Buyer.sold_rate` — the routing tie-break — computed nowhere.**
+`[x]` **2 · `Buyer.sold_rate` — the routing tie-break — computed nowhere.** `pricing.refresh_sold_rates`:
+kept ÷ (kept + refused + already-had) over live, non-aborted offers, shrunk toward the pooled rate
+(weight 10); the hourly `buyer_stats` job writes it (job, handler and maintenance lane, all three).
+`test_sold_rate_breaks_the_tie.py` (6, all red before; the tie itself proven — with no rates the
+tie went to `botstar` over a buyer keeping 9 in 10).
 `[ ]` **3 · `qty_wanted` parsed, stored, shown, never routed on** — the estimates over-state.
 
 ---

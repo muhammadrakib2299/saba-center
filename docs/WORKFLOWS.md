@@ -1282,10 +1282,13 @@ operating an account that is already imported, the app's own proxied connection 
    - returns the account's own **phone, country and recorded device** for the sign-in.
 3. **The operator signs in by hand.** The login code for a fresh number arrives by SMS to the
    number itself, which this app does not read.
-4. **Done** (`POST /tglab/prepare/stop`) closes the bridge.
+4. **Close** (`POST /tglab/close`) ends the Telegram running *this account's* profile — matched
+   by its `-workdir`, never by name — and closes the bridge. No other Telegram is touched.
 
-A brand-new account not yet in inventory has no exit to bridge, so Android also offers *open
-blank* — a clean emulator Telegram where the operator sets a proxy by hand.
+There is no launch around the exit. The *shared* Portable profile, the operator's own Telegram
+Desktop, Android's *open blank* and the Telegram Web panel's mock sign-in were removed on
+2026-10-20 (`docs/TODO.md`, the TG Lab review, T2): each was a Telegram dialling from this
+machine's own IP. *Start emulator* (`POST /tglab/android/emulator`) starts the emulator only.
 
 **Considered and removed.** Converting an existing `.session` into a logged-in Telegram Desktop
 profile (`opentele`) was trialled and dropped: it cannot route the resulting `tdata` through the

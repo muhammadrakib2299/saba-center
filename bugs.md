@@ -905,3 +905,17 @@ and reproduced again here before anything was changed.
   password, where a row a past rotation stored keeps the password of its day).
   (`tests/test_tglab_uses_the_current_exit.py` — 7; 4 watched red, the other 3 pin what must not
   change.)
+- **High — four ways to a Telegram that skipped the exit were still on TG Lab's page** (T2): the
+  Telegram Web panel was the mock sign-in lessons.md §20 says was replaced — it drew *Live Session
+  Active* and a made-up user id, and its *Launch .exe* opened Portable with no bridge;
+  `POST /tglab/launch/portable` opened the **shared** profile with no proxy by default; Android's
+  *open blank* installed and launched the app with no exit; *Launch Desktop* opened the operator's
+  own Telegram. **Fixed:** all four removed (route, function and panel); a Portable launch now
+  always takes the account's phone and its own profile; Android's emulator is started on its own
+  (*Start emulator*), never the app.
+- **Medium — *Kill Telegram* ended every Telegram on the machine** (T3) — `taskkill /F /IM
+  Telegram.exe`, the operator's own included. **Fixed:** *Close* ends only the process whose
+  `-workdir` is this account's profile (`softwares.close_portable`), and closes its bridge.
+  (`tests/test_tglab_no_way_around_the_exit.py` — 4, all red before.)
+- **Not a bug, corrected:** the review said the shared Portable profile looked signed in. It is
+  not — no `D877F783D5D3EF8C/maps`, and its log has no traffic past the start-up lines.

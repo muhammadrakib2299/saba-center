@@ -1,10 +1,14 @@
 """Telegram software directory discovery, client status inspection, and native application launcher.
 
-Discovers and launches:
-1. Telegram Portable (official Telegram.exe standalone desktop application with multi-instance support).
-2. Telegram Desktop (installed client or Windows x64 setup installer).
-3. Telegram Android (official Telegram.apk package, WSA/emulator detection).
-4. Telegram Web (Web A / Web K clients).
+What TG Lab opens, and only through the account's exit (``tglab_prepare``):
+
+1. Telegram Portable (official Telegram.exe standalone desktop application with multi-instance
+   support), always in the account's **own** profile — ``data/telegram_portable/<phone>``.
+2. Telegram Android (official Telegram.apk package, in an emulator or on a device over ADB).
+
+Gone on 2026-10-20 (``docs/TODO.md``, the TG Lab review, T2): a Portable launch in the *shared*
+profile with no proxy, the operator's own installed Telegram Desktop, Android's *open blank*, and
+the Telegram Web panel's mock sign-in. Each was a Telegram dialling from this machine's own IP.
 """
 
 from __future__ import annotations
@@ -13,7 +17,9 @@ import contextlib
 import csv
 import io
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -211,77 +217,41 @@ def _read_pe_file_version(path: Path) -> str | None:
         return None
 
 
+def portable_exe() -> Path | None:
+    """Telegram Portable's ``Telegram.exe``, found without asking the system anything else."""
+    root = _find_softwares_root()
+    candidates = [root / "Telegram-portable" / "Telegram.exe"] if root else []
+    candidates += [
+        REPO_ROOT / "tools" / "softwares" / "Telegram-portable" / "Telegram.exe",
+        Path(
+            r"D:\Saba Center\SB Projects\Saba Master TG-Sell\Softwares\Telegram-portable\Telegram.exe"
+        ),
+    ]
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def portable_profile(phone: str) -> Path:
+    """The account's own Telegram Portable profile — the one ``-workdir`` it is ever given."""
+    return get_settings().data_dir / "telegram_portable" / phone.strip().lstrip("+")
+
+
 def get_softwares_status() -> dict[str, Any]:
     """Inspect and return the availability, paths, versions, and running status of all software."""
     root = _find_softwares_root()
     running_pids = _get_running_telegram_pids()
 
     # 1. Telegram Portable
-    portable_exe: Path | None = None
-    if root:
-        cand = root / "Telegram-portable" / "Telegram.exe"
-        if cand.is_file():
-            portable_exe = cand
-    if not portable_exe:
-        # Check direct sibling or tools
-        for p in [
-            REPO_ROOT / "tools" / "softwares" / "Telegram-portable" / "Telegram.exe",
-            Path(
-                r"D:\Saba Center\SB Projects\Saba Master TG-Sell\Softwares\Telegram-portable\Telegram.exe"
-            ),
-        ]:
-            if p.is_file():
-                portable_exe = p
-                break
-
+    exe = portable_exe()
     portable_info: dict[str, Any] = {
-        "available": portable_exe is not None and portable_exe.is_file(),
-        "path": str(portable_exe) if portable_exe else None,
-        "version": "7.3.1.0" if portable_exe else None,
-        "size_mb": round(portable_exe.stat().st_size / (1024 * 1024), 1) if portable_exe else None,
+        "available": exe is not None,
+        "path": str(exe) if exe else None,
+        "version": "7.3.1.0" if exe else None,
+        "size_mb": round(exe.stat().st_size / (1024 * 1024), 1) if exe else None,
         "is_running": len(running_pids) > 0,
         "running_pids": running_pids,
     }
 
-    # 2. Telegram Desktop (Installed or Installer)
-    installed_exe: Path | None = None
-    if sys.platform == "win32":
-        appdata = os.environ.get("APPDATA")
-        localappdata = os.environ.get("LOCALAPPDATA")
-        progfiles = os.environ.get("PROGRAMFILES")
-        for test_path in [
-            Path(appdata) / "Telegram Desktop" / "Telegram.exe" if appdata else None,
-            Path(localappdata) / "Programs" / "Telegram Desktop" / "Telegram.exe"
-            if localappdata
-            else None,
-            Path(progfiles) / "Telegram Desktop" / "Telegram.exe" if progfiles else None,
-        ]:
-            if test_path and test_path.is_file():
-                installed_exe = test_path
-                break
-
-    installer_exe: Path | None = None
-    if root:
-        cand_installer = root / "td-setup-win-x64-7.3.1.exe"
-        if cand_installer.is_file():
-            installer_exe = cand_installer
-        else:
-            matches = list(root.glob("td-setup*.exe"))
-            if matches:
-                installer_exe = matches[0]
-
-    desktop_info: dict[str, Any] = {
-        "installed": installed_exe is not None,
-        "installed_path": str(installed_exe) if installed_exe else None,
-        "installer_available": installer_exe is not None,
-        "installer_path": str(installer_exe) if installer_exe else None,
-        "installer_size_mb": round(installer_exe.stat().st_size / (1024 * 1024), 1)
-        if installer_exe
-        else None,
-        "is_running": len(running_pids) > 0,
-    }
-
-    # 3. Telegram Android APK & ADB Runtime
+    # 2. Telegram Android APK & ADB Runtime
     apk_file: Path | None = None
     if root:
         cand_apk = root / "Telegram.apk"
@@ -311,50 +281,33 @@ def get_softwares_status() -> dict[str, Any]:
         "emulator_installer_available": ldplayer_setup is not None and ldplayer_setup.is_file(),
     }
 
-    # 4. Telegram Web
-    web_info: dict[str, Any] = {
-        "available": True,
-        "web_a_url": "https://web.telegram.org/a/",
-        "web_k_url": "https://web.telegram.org/k/",
-    }
-
     return {
         "softwares_root": str(root) if root else None,
         "portable": portable_info,
-        "desktop": desktop_info,
         "android": android_info,
-        "web": web_info,
     }
 
 
-def launch_portable(
-    phone: str | None = None, isolated: bool = False, deep_link: str | None = None
-) -> dict[str, Any]:
-    """Launch the real official Telegram Portable application in a detached desktop window.
+def launch_portable(phone: str, *, deep_link: str | None = None) -> dict[str, Any]:
+    """Launch the real official Telegram Portable in **this account's own profile**.
 
-    ``deep_link`` is a ``tg://`` URL handed to this instance — TG Lab uses it to deliver the
-    account's exit as a credential-free ``tg://socks`` proxy, so the operator enables it with
-    one click (``tglab_prepare``).
+    There is no shared-profile launch any more: the folder beside ``Telegram.exe`` is nobody's,
+    and a Telegram started in it had no proxy at all (T2). ``deep_link`` is a ``tg://`` URL
+    handed to this instance — TG Lab uses it to deliver the account's exit as a credential-free
+    ``tg://socks`` proxy, so the operator enables it with one click (``tglab_prepare``).
     """
     device_permissions.require_capability("Browser Automation")
-    status = get_softwares_status()
-    exe_path_str = status["portable"]["path"]
-    if not exe_path_str or not Path(exe_path_str).is_file():
+    exe = portable_exe()
+    if exe is None:
         raise RuntimeError(
             "Telegram Portable executable (Telegram.exe) was not found in the softwares directory."
         )
 
-    exe = Path(exe_path_str)
-    args: list[str] = [str(exe), "-many"]
-
-    settings = get_settings()
-    workdir_desc = "shared"
-    if isolated and phone:
-        # Create an isolated per-account profile session folder so accounts never overwrite each other
-        workdir = settings.data_dir / "telegram_portable" / phone.strip().lstrip("+")
-        workdir.mkdir(parents=True, exist_ok=True)
-        args.extend(["-workdir", str(workdir)])
-        workdir_desc = f"isolated ({workdir.name})"
+    # The account's own folder, so accounts never overwrite each other and no two share one.
+    workdir = portable_profile(phone)
+    workdir.mkdir(parents=True, exist_ok=True)
+    args: list[str] = [str(exe), "-many", "-workdir", str(workdir)]
+    workdir_desc = f"isolated ({workdir.name})"
 
     # A `--` separator, then the URL: Telegram Desktop reads the trailing `tg://` argument and
     # opens it in this instance (here, the add-proxy prompt for the account's exit).
@@ -378,65 +331,6 @@ def launch_portable(
         "path": str(exe),
         "message": f"Telegram Portable launched successfully (PID: {proc.pid}, mode: {workdir_desc}).",
     }
-
-
-def launch_desktop_installer() -> dict[str, Any]:
-    """Launch the Telegram Desktop Windows x64 setup installer."""
-    device_permissions.require_capability("Command Execution")
-    status = get_softwares_status()
-    installer_path_str = status["desktop"]["installer_path"]
-    if not installer_path_str or not Path(installer_path_str).is_file():
-        raise RuntimeError("Telegram Desktop installer was not found in the softwares directory.")
-
-    installer = Path(installer_path_str)
-    creationflags = 0
-    if sys.platform == "win32":
-        creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-
-    proc = subprocess.Popen(
-        [str(installer)],
-        creationflags=creationflags,
-        close_fds=True,
-    )
-    log.info("tglab.desktop_installer_launched", pid=proc.pid, installer=str(installer))
-    return {
-        "ok": True,
-        "pid": proc.pid,
-        "path": str(installer),
-        "message": f"Telegram Desktop installer started (PID: {proc.pid}).",
-    }
-
-
-def launch_desktop_app(phone: str | None = None) -> dict[str, Any]:
-    """Launch installed Telegram Desktop or trigger the tg:// protocol."""
-    device_permissions.require_capability("Browser Automation")
-    status = get_softwares_status()
-    installed_exe = status["desktop"]["installed_path"]
-
-    if installed_exe and Path(installed_exe).is_file():
-        args = [str(installed_exe), "-many"]
-        creationflags = 0
-        if sys.platform == "win32":
-            creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        proc = subprocess.Popen(args, creationflags=creationflags, close_fds=True)
-        return {
-            "ok": True,
-            "pid": proc.pid,
-            "path": installed_exe,
-            "message": f"Installed Telegram Desktop launched (PID: {proc.pid}).",
-        }
-
-    # Fallback to deep link protocol
-    protocol = (
-        f"tg://msg?to=+{phone.strip().lstrip('+')}" if phone else "tg://resolve?domain=telegram"
-    )
-    if sys.platform == "win32":
-        os.startfile(protocol)
-        return {"ok": True, "protocol": protocol, "message": f"Triggered protocol: {protocol}"}
-
-    raise RuntimeError(
-        "Telegram Desktop is not installed and protocol handler could not be triggered."
-    )
 
 
 def reveal_softwares_folder() -> dict[str, Any]:
@@ -474,130 +368,46 @@ def reveal_apk() -> dict[str, Any]:
     return {"ok": True, "path": apk_path}
 
 
-def launch_android_app(phone: str | None = None, serial: str | None = None) -> dict[str, Any]:
-    """Launch the real official Telegram Android application via ADB or interactive emulator."""
+#: Where the Android emulators this stock is worked on install themselves.
+_EMULATORS = (
+    Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe"),
+    Path(r"D:\LDPlayer\LDPlayer9\dnplayer.exe"),
+    Path(r"C:\Program Files\BlueStacks_nxt\HD-Player.exe"),
+    Path(r"C:\Program Files\Nox\bin\Nox.exe"),
+    Path(r"C:\Program Files\Microvirt\MEmu\MEmu.exe"),
+)
+
+
+def start_emulator() -> dict[str, Any]:
+    """Start an Android emulator installed on this machine, for *Open through exit* to use.
+
+    The emulator only — never Telegram in it. The app is opened by ``tglab_prepare``, behind the
+    account's bridge. Android's *open blank* used to install and launch it here with no exit at
+    all (``docs/TODO.md``, the TG Lab review, T2).
+    """
     device_permissions.require_capability("Browser Automation")
-    status = get_softwares_status()
-    apk_path_str = status["android"]["apk_path"]
-    if not apk_path_str or not Path(apk_path_str).is_file():
-        raise RuntimeError("Telegram.apk was not found in the softwares directory.")
-
-    apk = Path(apk_path_str)
-    adb = _find_adb_path()
-    scrcpy = _find_scrcpy_path()
-    devices = get_adb_devices() if adb else []
-
-    target_serial = serial
-    if not target_serial and devices:
-        online = [d for d in devices if d["state"] == "device"]
-        target_serial = online[0]["serial"] if online else devices[0]["serial"]
-
-    # If no devices attached, attempt quick connect to local emulator ports
-    if not target_serial and adb:
-        for port in ["127.0.0.1:5555", "127.0.0.1:58526", "127.0.0.1:62001"]:
-            try:
-                connect_res = subprocess.run(
-                    [str(adb), "connect", port],
-                    capture_output=True,
-                    text=True,
-                    timeout=2,
-                )
-                if "connected to" in connect_res.stdout.lower():
-                    devices = get_adb_devices()
-                    if devices:
-                        online = [d for d in devices if d["state"] == "device"]
-                        target_serial = online[0]["serial"] if online else devices[0]["serial"]
-                        break
-            except Exception:
-                pass
-
-    # 1. Connected Device/Emulator Flow
-    if target_serial and adb:
-        log.info("tglab.adb_installing_apk", serial=target_serial, apk=str(apk))
-        install_res = subprocess.run(
-            [str(adb), "-s", target_serial, "install", "-r", str(apk)],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-
-        cmd_launch = [
-            str(adb),
-            "-s",
-            target_serial,
-            "shell",
-            "monkey",
-            "-p",
-            "org.telegram.messenger",
-            "-c",
-            "android.intent.category.LAUNCHER",
-            "1",
-        ]
-        subprocess.run(cmd_launch, capture_output=True, text=True, check=False, timeout=10)
-
-        # Launch scrcpy interactive mirroring
-        scrcpy_launched = False
-        if scrcpy:
-            creationflags = (
-                subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-                if sys.platform == "win32"
-                else 0
-            )
-            clean_phone = phone.strip().lstrip("+") if phone else "Studio"
-            title = f"Telegram Android (+{clean_phone})"
-            scrcpy_proc = subprocess.Popen(
-                [str(scrcpy), "-s", target_serial, "--window-title", title],
-                creationflags=creationflags,
-                close_fds=True,
-            )
-            scrcpy_launched = True
-            log.info("tglab.scrcpy_launched", pid=scrcpy_proc.pid, serial=target_serial)
-
+    found = [path for path in _EMULATORS if path.is_file()] if sys.platform == "win32" else []
+    if not found:
         return {
-            "ok": True,
-            "mode": "device",
-            "serial": target_serial,
-            "installed": "Success" in install_res.stdout,
-            "scrcpy_active": scrcpy_launched,
-            "message": f"Telegram Android APK installed and launched on '{target_serial}'"
-            + (" with real-time screen mirror." if scrcpy_launched else "."),
+            "ok": False,
+            "mode": "no_emulator",
+            "message": "No Android emulator is installed here. Install LDPlayer 9, or connect a "
+            "device over USB or Wi-Fi.",
         }
-
-    # 2. Check for installed Emulators on machine
-    emulator_found = None
-    if sys.platform == "win32":
-        for cand in [
-            Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe"),
-            Path(r"D:\LDPlayer\LDPlayer9\dnplayer.exe"),
-            Path(r"C:\Program Files\BlueStacks_nxt\HD-Player.exe"),
-            Path(r"C:\Program Files\Nox\bin\Nox.exe"),
-            Path(r"C:\Program Files\Microvirt\MEmu\MEmu.exe"),
-        ]:
-            if cand.is_file():
-                emulator_found = cand
-                break
-
-    if emulator_found:
-        creationflags = (
-            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-            if sys.platform == "win32"
-            else 0
-        )
-        proc = subprocess.Popen([str(emulator_found)], creationflags=creationflags, close_fds=True)
-        return {
-            "ok": True,
-            "mode": "emulator_launched",
-            "path": str(emulator_found),
-            "pid": proc.pid,
-            "message": f"Launched Android Emulator ({emulator_found.name}). Once ready, click 'Launch Android App' to stream.",
-        }
-
-    # 3. If no active device or emulator, return clear instructions
+    emulator = found[0]
+    creationflags = (
+        subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        if sys.platform == "win32"
+        else 0
+    )
+    proc = subprocess.Popen([str(emulator)], creationflags=creationflags, close_fds=True)
+    log.info("tglab.emulator_started", pid=proc.pid, path=str(emulator))
     return {
-        "ok": False,
-        "mode": "awaiting_device",
-        "message": "No active Android device or emulator detected. Connect your device via USB/Wi-Fi or click 'Install / Launch LDPlayer 9 Emulator' below.",
+        "ok": True,
+        "mode": "emulator_started",
+        "path": str(emulator),
+        "pid": proc.pid,
+        "message": f"Started {emulator.name}. When it has booted, use Open through exit.",
     }
 
 
@@ -719,9 +529,8 @@ def launch_emulator_installer() -> dict[str, Any]:
 def open_isolated_folder(phone: str) -> dict[str, Any]:
     """Open the isolated portable profile directory for an account in Windows File Explorer."""
     device_permissions.require_capability("Browser Profile Access")
-    settings = get_settings()
     clean_phone = phone.strip().lstrip("+")
-    workdir = settings.data_dir / "telegram_portable" / clean_phone
+    workdir = portable_profile(clean_phone)
     workdir.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
         subprocess.Popen(["explorer.exe", str(workdir)])
@@ -733,26 +542,75 @@ def open_isolated_folder(phone: str) -> dict[str, Any]:
     return {"ok": True, "path": str(workdir)}
 
 
-def kill_telegram_processes() -> dict[str, Any]:
-    """Terminate running Telegram.exe processes."""
+#: ``-workdir <folder>`` in a Telegram command line — quoted when the folder has a space in it.
+_WORKDIR = re.compile(r'-workdir\s+(?:"([^"]+)"|(\S+))', re.IGNORECASE)
+
+
+def _telegram_processes() -> list[tuple[int, str]]:
+    """Every running ``Telegram.exe`` with its command line. Asked on demand — not on a poll.
+
+    ``tasklist`` gives no command line, and the command line is the only thing that says which
+    profile — so which account — a Telegram is running.
+    """
+    if sys.platform != "win32":
+        return []
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"Name='Telegram.exe'\" | "
+        'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
+    )
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+    except Exception as exc:
+        log.warning("tglab.process_list_failed", error=str(exc)[:120])
+        return []
+    found: list[tuple[int, str]] = []
+    for line in out.splitlines():
+        pid, _tab, command = line.partition("\t")
+        if pid.strip().isdigit():
+            found.append((int(pid), command))
+    return found
+
+
+def _same_folder(a: str, b: str) -> bool:
+    def norm(path: str) -> str:
+        return os.path.normcase(os.path.normpath(os.path.abspath(path)))
+
+    return norm(a) == norm(b)
+
+
+def _terminate(pid: int) -> None:
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
+
+
+def close_portable(phone: str) -> dict[str, Any]:
+    """End the Telegram Portable running **this account's** profile — and nothing else.
+
+    *Kill Telegram* ran ``taskkill /F /IM Telegram.exe``: the operator's own Telegram and every
+    other account's window went with the one it meant to close (``docs/TODO.md``, the TG Lab
+    review, T3). A Telegram belongs to an account by its ``-workdir``; only that one is ended.
+    """
     device_permissions.require_capability("Process Control")
-    pids = _get_running_telegram_pids()
-    killed = 0
-    if sys.platform == "win32" and pids:
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/IM", "Telegram.exe"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            killed = len(pids)
-        except Exception:
-            pass
+    mine = str(portable_profile(phone))
+    pids = [
+        pid
+        for pid, command in _telegram_processes()
+        if (match := _WORKDIR.search(command))
+        and _same_folder(match.group(1) or match.group(2), mine)
+    ]
+    for pid in pids:
+        _terminate(pid)
+    log.info("tglab.portable_closed", phone=phone, closed=len(pids))
     return {
         "ok": True,
-        "killed_count": killed,
-        "message": f"Terminated {killed} running Telegram process(es)."
-        if killed
-        else "No running Telegram processes found.",
+        "closed": len(pids),
+        "message": f"Closed this account's Telegram ({len(pids)} process(es))."
+        if pids
+        else "This account's Telegram is not running.",
     }

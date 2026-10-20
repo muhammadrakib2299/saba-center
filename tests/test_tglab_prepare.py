@@ -76,8 +76,8 @@ def test_portable_is_prepared_through_the_exit_with_the_accounts_details(db, mon
     )
     launched: dict = {}
 
-    def fake_launch(phone=None, isolated=False, deep_link=None):
-        launched.update(phone=phone, isolated=isolated, deep_link=deep_link)
+    def fake_launch(phone, *, deep_link=None):
+        launched.update(phone=phone, deep_link=deep_link)
         return {"ok": True, "pid": 4242, "mode": "isolated"}
 
     monkeypatch.setattr(softwares, "launch_portable", fake_launch)
@@ -87,8 +87,9 @@ def test_portable_is_prepared_through_the_exit_with_the_accounts_details(db, mon
         exit_bridge.stop_bridge("15551230001")
 
     assert result["client"] == "portable"
-    # Launched in an isolated profile, handed the bridge's credential-free socks deep link.
-    assert launched["isolated"] is True
+    # Launched for this account (always its own profile — `test_tglab_no_way_around_the_exit`),
+    # handed the bridge's credential-free socks deep link.
+    assert launched["phone"] == "15551230001"
     assert launched["deep_link"] == result["bridge"]["socks_url"]
     assert launched["deep_link"].startswith("tg://socks?server=127.0.0.1&port=")
     # The account's own details are surfaced for the hand sign-in — and no exit creds anywhere.

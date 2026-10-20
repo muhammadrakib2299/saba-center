@@ -20,17 +20,21 @@ a default filter) is left for the operator's list.
 port. Found on the way: *Fresh exit* (and the hourly unreachable ladder) rotated from the sidecar
 too — a NodeMaven account went back onto kookeey, a hand-picked exit was replaced — now it
 rotates the exit the account is on. `test_tglab_uses_the_current_exit.py` (7).
-`[ ]` **T2 · paths around the exit** — the mock Web sign-in, `launch/portable` (shared profile, no
-proxy), Android *open blank*, *Launch Desktop* (the operator's own Telegram).
-`[ ]` **T3 · *Kill Telegram* killed every Telegram** — *Close* ends this account's only.
+`[x]` **T2 · paths around the exit** — the mock Web sign-in, `launch/portable` (shared profile, no
+proxy), Android *open blank* (now *Start emulator*: the emulator only), *Launch Desktop* (the
+operator's own Telegram): routes, functions and panels gone. The page lost 550 lines.
+`[x]` **T3 · *Kill Telegram* killed every Telegram** — *Close* ends the Telegram whose `-workdir` is
+this account's profile (read on demand from the process list), and its bridge.
+`test_tglab_no_way_around_the_exit.py` (4, all red before).
 `[ ]` **T4 · search saw 200 of 1,623** — the server's `q`.
 `[ ]` **P1 · faster** — a stable port per account and client; the bridge counts its connections
 (the *connected through the exit* light) and stops when its Telegram is gone; one-click *Open*
 (+ *Open in TG Lab* from the drawer); Live OTP started by Open, fresh codes only; the code
 copied by the server (a background tab cannot); Android: the APK only when missing or older,
 the code typed on request; status without `tasklist` every 4 s.
-`[ ]` **Correct the review:** the shared Portable profile is **not** signed in (no `maps` file, no
-traffic in its log) — the review said it looked signed in.
+`[x]` **Correct the review:** the shared Portable profile is **not** signed in (no `maps` file, no
+traffic in its log) — the review said it looked signed in. Corrected in `docs/TODO.md`; nothing to
+move to `Bin/`.
 
 ---
 

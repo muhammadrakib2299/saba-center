@@ -18,14 +18,16 @@ LDPlayer). Findings, worst first:
   sell, and TG Lab's own Live OTP read — uses `account.proxy_id`; `exit_bridge._exit_for` reads the
   sidecar. After *Fresh exit*, *Change proxy* or a move to NodeMaven the GUI leaves through the old
   (possibly dead) exit while the OTP read uses the new one: one sign-in from two IPs.
-- [ ] **T2. Paths that bypass the exit are still on the page.** The *Telegram Web* panel is still the
+- [x] **T2. Paths that bypass the exit are still on the page.** The *Telegram Web* panel is still the
   mock sign-in (NEXT → CONFIRM → "Live Session Active", a made-up user id fallback) and its *Launch
   .exe* opens Portable with no bridge; `POST /tglab/launch/portable` defaults to the **shared** profile
-  with no proxy; Android *open blank*; *Launch Desktop* opens the operator's own Telegram. The shared
-  profile (`tools/softwares/Telegram-portable/tdata`) holds what looks like a signed-in session
-  (written 2026-10-20 00:08, no proxy in its log).
-- [ ] **T3. *Kill Telegram* is `taskkill /F /IM Telegram.exe`** — every Telegram on the machine,
-  the operator's own and every other account's window included.
+  with no proxy; Android *open blank*; *Launch Desktop* opens the operator's own Telegram. *Fixed
+  2026-10-20 — all four gone; a Portable launch is always the account's own profile. Corrected: the
+  shared profile (`tools/softwares/Telegram-portable/tdata`) is **not** signed in, as first read —
+  it has no `D877F783D5D3EF8C/maps` (what a signed-in profile writes) and its log shows no traffic.*
+- [x] **T3. *Kill Telegram* is `taskkill /F /IM Telegram.exe`** — every Telegram on the machine,
+  the operator's own and every other account's window included. *Fixed 2026-10-20 — *Close* ends
+  the Telegram whose `-workdir` is this account's profile, and its bridge.*
 - [ ] **T4. Search reaches the first 200 of 1,623 accounts** (`page_size: 200`, filtered in the
   browser); the API's own `q` is unused.
 - [ ] **T5. Slow by construction:** a random bridge port per open (the proxy saved in the account's

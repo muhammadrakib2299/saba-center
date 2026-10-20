@@ -66,7 +66,7 @@ def prepare_portable(phone: str) -> dict[str, Any]:
     """
     ctx = _account_context(phone)
     packet = exit_bridge.start_bridge(phone)  # refuses, loudly, if the account has no exit
-    launched = sw.launch_portable(phone=phone, isolated=True, deep_link=str(packet["socks_url"]))
+    launched = sw.launch_portable(phone, deep_link=str(packet["socks_url"]))
     log.info("tglab.prepared_portable", phone=phone, bridge_port=packet["port"])
     return {
         "ok": True,
@@ -142,9 +142,21 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
     }
 
 
-def stop(phone: str) -> dict[str, Any]:
-    """Close the account's exit bridge when the operator is done with the client."""
-    return {"ok": True, "stopped": exit_bridge.stop_bridge(phone)}
+def close(phone: str) -> dict[str, Any]:
+    """Done with this account: end the Telegram running its own profile, close its bridge.
+
+    A Telegram still running on the account's proxy after its bridge closes cannot connect at
+    all — it never falls back to a direct dial — so closing the bridge alone was safe, but left
+    the window behind. This ends both, and touches no other Telegram (T3).
+    """
+    closed = sw.close_portable(phone)
+    stopped = exit_bridge.stop_bridge(phone)
+    return {
+        "ok": True,
+        "closed": closed["closed"],
+        "bridge_stopped": stopped,
+        "message": closed["message"],
+    }
 
 
 def _pick_device(adb) -> str | None:

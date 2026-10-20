@@ -1014,25 +1014,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ phone, serial }),
     }),
-  tglabPrepareStop: (phone: string) =>
-    request<{ ok: boolean; stopped: boolean }>("/tglab/prepare/stop", {
-      method: "POST",
-      body: JSON.stringify({ phone }),
-    }),
-  tglabLaunchPortable: (payload?: { phone?: string; isolated?: boolean }) =>
-    request<{ ok: boolean; pid: number; mode: string; path: string; message: string }>(
-      "/tglab/launch/portable",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
-    ),
-  tglabLaunchDesktopInstaller: () =>
-    request<{ ok: boolean; pid: number; path: string; message: string }>(
-      "/tglab/launch/desktop-installer",
-      { method: "POST" },
-    ),
-  tglabLaunchDesktopApp: (payload?: { phone?: string }) =>
-    request<{ ok: boolean; pid?: number; protocol?: string; message: string }>(
-      "/tglab/launch/desktop-app",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
+  /** Done with this account: end the Telegram running *its* profile and close its bridge. No
+   *  other Telegram on the machine is touched — the operator's own included. */
+  tglabClose: (phone: string) =>
+    request<{ ok: boolean; closed: number; bridge_stopped: boolean; message: string }>(
+      "/tglab/close",
+      { method: "POST", body: JSON.stringify({ phone }) },
     ),
   tglabLaunchApk: () =>
     request<{ ok: boolean; path: string; message: string }>("/tglab/launch/apk", {
@@ -1047,22 +1034,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ phone }),
     }),
-  tglabKillProcesses: () =>
-    request<{ ok: boolean; killed_count: number; message: string }>("/tglab/kill-telegram", {
-      method: "POST",
-    }),
-  tglabLaunchAndroid: (payload?: { phone?: string; serial?: string }) =>
-    request<{
-      ok: boolean;
-      mode: string;
-      serial?: string;
-      installed?: boolean;
-      scrcpy_active?: boolean;
-      message: string;
-    }>("/tglab/android/launch", {
-      method: "POST",
-      body: JSON.stringify(payload ?? {}),
-    }),
+  /** Start the Android emulator installed here — the emulator only, never Telegram in it. */
+  tglabStartEmulator: () =>
+    request<{ ok: boolean; mode: string; path?: string; pid?: number; message: string }>(
+      "/tglab/android/emulator",
+      { method: "POST" },
+    ),
   tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
     request<{ ok: boolean; pid: number; serial?: string; message: string }>(
       "/tglab/android/scrcpy",
@@ -1259,14 +1236,6 @@ export type TgLabSoftwaresResponse = {
     is_running: boolean;
     running_pids: number[];
   };
-  desktop: {
-    installed: boolean;
-    installed_path: string | null;
-    installer_available: boolean;
-    installer_path: string | null;
-    installer_size_mb: number | null;
-    is_running: boolean;
-  };
   android: {
     apk_available: boolean;
     apk_path: string | null;
@@ -1285,11 +1254,6 @@ export type TgLabSoftwaresResponse = {
     devices_count?: number;
     emulator_detected: boolean;
     emulator_installer_available?: boolean;
-  };
-  web: {
-    available: boolean;
-    web_a_url: string;
-    web_k_url: string;
   };
 };
 

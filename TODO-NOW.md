@@ -9,6 +9,30 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — The launchers brought up to the project as it is
+
+`[x]` **Asked.** "Also update all bat files based on the current project structure and status."
+`[x]` **Read all four against the code, not assumed.** Two suspicions were wrong and left alone:
+`curl` POSTing `/system/window/stop` is accepted (`require_local` lets a POST with no `Origin`
+in), and `/api/docs` is still right (the app's own rendered reference).
+`[x]` **Fixed:** every launcher hardcoded 8765 — now `TGSELL_PORT` from the window, else `.env`,
+else 8765, the app's own order (a port moved in `.env` read as *not running* and started a
+second instance); `start.bat stop` printed *cleanly stopped* whatever happened — now it says
+*not running*, or refuses in words, or waits for the port to close before saying *stopped*;
+the browser lookup was in three copies that had drifted (personal `D:\` paths in all three, the
+app's `C:\` ones in none) — now one, in the app's order, behind `start.bat open`; new
+`status` and `help`; `desktop.bat` is `start.bat` (it was a fourth copy); `run.cmd` hands every
+word to `start.bat` and now keeps the exit code (it answered 0 for *not running*);
+`tunnel.bat` — one start per provider, the port rule, and the app's own words: *Setup Public
+Tunnel → Save & Activate*, *Use running ngrok* (a tunnel is trusted only once saved, since
+2026-10-19). `timeout` swapped for a sleep that works without a console.
+`[x]` **Proved by running them** — by full path, port 8799, a scratch data folder, loopback,
+windows off: every verb with nothing running; `.env` port with a comment, spaces and quotes;
+then a real start (32 s), `status`, `run.cmd status`, `stop` (said *stopped* after the server's
+own shutdown line), `status` again. CRLF kept (`.gitattributes`).
+
+---
+
 ## 2026-10-20 — The whole-project read, findings 2–6 (`docs/TODO.md`)
 
 Asked: "continue with the remaining backlog findings 2 to 6." One commit each, test first.

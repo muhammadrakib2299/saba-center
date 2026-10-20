@@ -24,21 +24,37 @@ setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
 
+REM The port every launcher and the app agree on (:resolve_port): TGSELL_PORT from this window,
+REM else from .env, else 8765 -- the order the app reads its own settings in. Hardcoding 8765 here
+REM while .env moved the app elsewhere made this file call a running app "not running" and start
+REM a second one, which then refused with "another instance is already running".
+call :resolve_port
+
+REM The verbs (`start.bat help` lists them). run.cmd and desktop.bat forward theirs here, so each
+REM is written once. With none, this starts the app -- or opens its window if it already runs.
 if /i "%~1"=="stop" goto :stop_server
 if /i "%~1"=="/stop" goto :stop_server
 if /i "%~1"=="--stop" goto :stop_server
 if /i "%~1"=="tunnel" goto :launch_tunnel
 if /i "%~1"=="/tunnel" goto :launch_tunnel
 if /i "%~1"=="--tunnel" goto :launch_tunnel
+if /i "%~1"=="open" goto :open_verb
+if /i "%~1"=="/open" goto :open_verb
+if /i "%~1"=="--open" goto :open_verb
+if /i "%~1"=="status" goto :status_verb
+if /i "%~1"=="/status" goto :status_verb
+if /i "%~1"=="--status" goto :status_verb
+if /i "%~1"=="help" goto :usage
+if /i "%~1"=="/help" goto :usage
+if /i "%~1"=="--help" goto :usage
+if /i "%~1"=="-h" goto :usage
+if "%~1"=="/?" goto :usage
 
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
     title TG Sell Automations
     set "TGSELL_WINDOW_CONFIGURED=1"
 )
-
-
-set "PORT=8765"
 
 REM Relaunched elevated by the app's "Restart as Administrator" button? Step past the normal
 REM "already running" shortcut and wait for the standard-user instance to free the port first.
@@ -55,22 +71,19 @@ echo   Restarting TG Sell Automations as Administrator...
 for /l %%i in (1,1,40) do (
     curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
     if errorlevel 1 goto :after_running_check
-    timeout /t 1 /nobreak >nul
+    call :sleep_1s
 )
 goto :after_running_check
 
 :normal_running_check
 REM If the server is already running, open the existing project window directly.
-set "SERVER_UP="
-curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
-if not defined SERVER_UP call :probe_port
+call :is_running
 if defined SERVER_UP (
     echo.
     echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
     echo   Opening existing running project window...
     echo.
-    call :open_existing
+    call :open_window
     exit /b 0
 )
 
@@ -185,13 +198,16 @@ call "%~dp0run.cmd"
 exit /b %errorlevel%
 
 
-:open_existing
+:open_window
+REM The one place a launcher looks for a browser to open the app in -- run.cmd and desktop.bat
+REM come here through `start.bat open` rather than keeping copies of this list, which had drifted
+REM apart. The order is the app's own (cli.py `_find_chromium_candidates`): TGSELL_CHROMIUM_PATH;
+REM the portable Chromium this project ships (browser\ is a link to tools\browser\); a portable
+REM one at a drive's root, whole -- chrome.dll beside it; then Chrome, Edge and Brave.
 set "CHROMIUM="
 if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
-if not defined CHROMIUM if exist "%~dp0browser\chromium.exe" if exist "%~dp0browser\chrome.dll" set "CHROMIUM=%~dp0browser\chromium.exe"
-if not defined CHROMIUM if exist "%~dp0tools\browser\chromium.exe" if exist "%~dp0tools\browser\chrome.dll" set "CHROMIUM=%~dp0tools\browser\chromium.exe"
-if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
-if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
+for %%P in ("%~dp0browser" "%~dp0tools\browser") do if not defined CHROMIUM if exist "%%~P\chromium.exe" if exist "%%~P\chrome.dll" set "CHROMIUM=%%~P\chromium.exe"
+for %%P in ("D:\chromium.exe" "D:\chromium\chrome.exe" "C:\chromium.exe" "C:\chromium\chrome.exe") do if not defined CHROMIUM if exist "%%~P" if exist "%%~dpPchrome.dll" set "CHROMIUM=%%~P"
 for %%C in (
     "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
     "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
@@ -214,15 +230,81 @@ if defined CHROMIUM (
     start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
     goto :eof
 )
-start http://127.0.0.1:%PORT%
+start "" "http://127.0.0.1:%PORT%"
 goto :eof
 
-:stop_server
+:open_verb
+REM `start.bat open`: the window of a server that is already running -- what desktop.bat and
+REM run.cmd ask for. It never starts one: a window onto nothing is not what was asked.
+call :is_running
+if defined SERVER_UP (
+    call :open_window
+    exit /b 0
+)
 echo.
-echo   [●] Stopping TG Sell Automations server and background workers...
-curl.exe -s -X POST http://127.0.0.1:8765/api/v1/system/window/stop >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 600" >nul 2>&1
-echo   [✓] TG Sell Automations has been cleanly stopped.
+echo   TG Sell Automations is not running on port %PORT%. Run start.bat to start it.
+echo.
+exit /b 1
+
+:status_verb
+call :is_running
+echo.
+if defined SERVER_UP (
+    echo   TG Sell Automations is running: http://127.0.0.1:%PORT%
+    echo.
+    exit /b 0
+)
+echo   TG Sell Automations is not running on port %PORT%.
+echo.
+exit /b 1
+
+:stop_server
+REM Said only once it is true. This used to print "cleanly stopped" whatever happened -- with
+REM nothing running, or with the request refused -- the same promise the app's own Stop button
+REM stopped making on 2026-10-19.
+echo.
+call :is_running
+if not defined SERVER_UP (
+    echo   [i] TG Sell Automations is not running on port %PORT% -- nothing to stop.
+    echo.
+    exit /b 0
+)
+echo   [●] Stopping TG Sell Automations -- the server and its background workers...
+curl.exe -s -f -o nul -X POST http://127.0.0.1:%PORT%/api/v1/system/window/stop >nul 2>&1
+if errorlevel 1 (
+    echo   [X] The server did not take the stop request. Press Ctrl+C in its own window,
+    echo       or use the close button inside the app.
+    echo.
+    exit /b 1
+)
+REM The answer arrives before the process has gone. Wait for the port to close, so "stopped"
+REM is said about a server that has stopped, not one that has only been asked to.
+for /l %%i in (1,1,20) do (
+    call :is_running
+    if not defined SERVER_UP goto :stopped
+    call :sleep_1s
+)
+echo   [!] Asked to stop, and still answering after 20 seconds. Close its window.
+echo.
+exit /b 1
+
+:stopped
+echo   [✓] TG Sell Automations has stopped.
+echo.
+exit /b 0
+
+:usage
+echo.
+echo   start.bat            start TG Sell Automations -- or open its window if it is running
+echo   start.bat open       open the app window of the server that is running
+echo   start.bat status     say whether it is running, and where
+echo   start.bat stop       stop the server and its workers, and wait until it has
+echo   start.bat tunnel     a public HTTPS tunnel for remote deliveries (tunnel.bat);
+echo                        add cf or ngrok to choose the provider
+echo   start.bat help       this list
+echo.
+echo   desktop.bat and run.cmd take the same words. The port is TGSELL_PORT -- from this
+echo   window, else from .env -- else 8765. Now: %PORT%.
 echo.
 exit /b 0
 
@@ -236,9 +318,34 @@ echo   [!] tunnel.bat was not found in the project root.
 echo.
 exit /b 1
 
-:probe_port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+:is_running
+REM The app's own health route, else anything listening on the port -- a server still starting,
+REM or one too busy to answer within curl's patience, is not a free port to start a second on.
+set "SERVER_UP="
+curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
+if not defined SERVER_UP call :probe_port
+goto :eof
+
+:probe_port
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 set "SERVER_UP=1"
+goto :eof
+
+:resolve_port
+set "PORT=8765"
+if defined TGSELL_PORT (
+    set "PORT=%TGSELL_PORT%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
+goto :eof
+
+:sleep_1s
+REM One second that needs no console: `timeout` refuses to run when input is redirected, which
+REM is how a launcher is run from another program, and then waits for nothing at all.
+ping -n 2 127.0.0.1 >nul 2>&1
 goto :eof
 
 
@@ -451,7 +558,7 @@ echo   [!] Node.js was not found, and the interface has never been built here.
 echo.
 echo       The interface is built from source the first time this runs, and that
 echo       needs Node. Without it the app starts with no screens at all -- only the
-echo       raw API at http://127.0.0.1:8765/api/docs
+echo       API reference at http://127.0.0.1:%PORT%/api/docs
 echo.
 echo       I can download Node %NODE_VERSION% now. About 34 MB. This one is not an
 echo       installer: it unpacks into .tools\node inside this folder, so nothing is

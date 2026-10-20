@@ -107,8 +107,8 @@ nobody — `run.cmd` and the bell say so.
 
 | Variable | Default | What it is |
 |---|---|---|
-| `TGSELL_HOST` | `127.0.0.1` | |
-| `TGSELL_PORT` | `8765` | |
+| `TGSELL_HOST` | `0.0.0.0` | Every interface since 2026-10-19, so a device on the WiFi can deliver accounts; another device reaches only the delivery routes, with a key (`REMOTE_ROUTES`). `127.0.0.1` keeps the app to this machine |
+| `TGSELL_PORT` | `8765` | The launchers read it too — from the window, else `.env` — so `start.bat`, `run.cmd`, `desktop.bat` and `tunnel.bat` check, open and stop the port the app is really on |
 | `TGSELL_OPEN_BROWSER` | `true` | `serve --open` (what `start.bat` and `run.cmd` pass) opens the app in the operator's own browser once the port answers — **one tab per start**. The app never starts a browser of its own and never closes this one. `false` leaves the browser alone, for whoever keeps a tab open. |
 | `TGSELL_OPEN_DESKTOP_APP` | `true` | `serve --open` (what `start.bat` and `run.cmd` pass) launches the app in a dedicated Chromium Desktop Application window (`--app=http://127.0.0.1:8765`) using Google Chrome, Microsoft Edge, or Brave. Frameless, with no omnibox or tabs, behaving like a native desktop app. Falls back to standard browser if Chromium is absent. `false` disables opening the desktop app window. |
 | `TGSELL_CHROMIUM_PATH` | *(unset)* | Explicit absolute path to a Chromium binary (e.g. `C:\path\to\chrome.exe` or `D:\chromium\chrome.exe`). Overrides automatic detection when set. |

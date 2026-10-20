@@ -24248,3 +24248,42 @@ account or an elevated process). Left for the operator, with the commands.
 
 **Verified after.** `tsc -b`, `npm run build` (`dist/` now carries one favicon), `npm test` 16/16,
 and the full Python suite: **219 passed**.
+
+---
+
+## Session 2026-10-20 (cont.): the launchers brought up to the project as it is
+
+**Asked:** "also update all bat files based on the current project structure and status." Read
+`start.bat`, `run.cmd`, `desktop.bat` and `tunnel.bat` against the code they drive.
+
+**Checked before changing, and two suspicions were wrong** — left as they were: `start.bat stop`'s
+`curl -X POST /system/window/stop` is accepted (`require_local` admits a local POST with no
+`Origin`, which is exactly what a script sends), and `/api/docs` is still the API reference (the app
+renders its own there; only FastAPI's Swagger page went).
+
+**What was wrong, and is not now.**
+- **The port.** Every launcher hardcoded 8765 while the app reads `TGSELL_PORT` (`config.py`). One
+  rule now, in each launcher's `:resolve_port`: the window's `TGSELL_PORT`, else `.env`'s, else 8765.
+- **`start.bat stop` lied.** It printed *cleanly stopped* with nothing running, or with the request
+  refused. Now: *not running — nothing to stop*; or a refusal in words; or it waits up to 20 s for the
+  port to close and only then says *stopped*.
+- **Three copies of the browser lookup** (`start.bat`, `run.cmd`, `desktop.bat`) had drifted: two
+  personal `D:\` paths in all three, the app's own `C:\` portable paths in none. One copy now, in the
+  app's order (`cli._find_chromium_candidates`), behind a new `start.bat open`.
+- **New words:** `status`, `help`, `open`. `desktop.bat` *is* `start.bat` now (it did exactly what
+  `start.bat` does, in a fourth copy). `run.cmd` hands any word to `start.bat` — through a label, since
+  inside a block `%errorlevel%` is read before the call runs and `run.cmd status` answered 0.
+- **`tunnel.bat`**: one start per provider (it had three near-identical blocks each), the port rule,
+  and the app's own words since 2026-10-19's security change — *Setup Public Tunnel → Save & Activate*
+  for Cloudflare, *Use running ngrok* for ngrok; a tunnel is trusted only once saved.
+- `timeout /t 1` → a one-second `ping`: `timeout` refuses to run with input redirected.
+
+**Proved by running them,** by full path, on port 8799 with a scratch data folder, loopback only and
+both window switches off — never the operator's data or port: every verb with nothing running
+(exit codes included); a temporary `.env` with a commented line, then `TGSELL_PORT = "8797"`; then a
+real start through `start.bat` (32 s, migrations on a fresh database), `status`, `run.cmd status`,
+`stop` (*stopped* printed after the server's own *Finished server process*), `status` again.
+The first attempt at that cycle never started anything — the test harness's own quoting (cmd strips
+a line's outer quotes after `/c`) — and was rerun correctly. CRLF line endings kept, as
+`.gitattributes` requires. Docs: README, OPERATIONS §9, `docs/env.md` (`TGSELL_HOST` has been
+`0.0.0.0` since 2026-10-19; the table still said `127.0.0.1`).

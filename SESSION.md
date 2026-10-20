@@ -24213,3 +24213,38 @@ field. tsc, `npm run build`, `npm test` (16) clean.
 **Not verified here:** a live move through the operator's NodeMaven — the probes and the verify dial
 real networks, and this session does not dial the operator's stock. The operator's first run: select
 a few kookeey rows, *Change proxy… → From a proxy account → NodeMaven*, and watch the Health badges.
+
+---
+
+## Session 2026-10-20 (cont.): the project reviewed, and what it does not use moved to `Bin/`
+
+**Asked:** "review the full project, all folders and files; keep unnecessary files, folders,
+duplicates and anything our project does not use in the Bin folder." `Bin/` is the operator's own
+quarantine (gitignored 2026-10-19: *swept into Bin rather than deleted*), so everything was
+**moved, not deleted**, to `Bin/2026-10-20/<its original path>`, with `MANIFEST.md` beside it.
+
+**How each thing was judged.** Tracking status and size of every top-level entry; references in the
+code, the launchers, CI and the docs; the live `data/app.db` read-only (which import rows point at
+which delivery folder, whether their numbers are accounts); an AST import scan of all 120 server
+modules (only `app.server.banner` is not imported, and `start.bat`/`run.cmd` run it); an import scan
+of the 86 web source files; and a content hash of every tracked file for duplicates.
+
+**Moved (44, 78 MB).** Caches and logs; the remote-import tests' leftovers from before
+`tests/conftest.py` (22 delivery folders and `data/deliveries/`, holding only `19995554443` /
+`19998887776`, no account rows); `deliveries/extracted_zips/active` (47 accounts unpacked from
+`D:\Sharif\…\active.zip` during yesterday's ZIP check, used by no import); a 0-byte `data/tg_sell.db`;
+three pre-migration copies of the database in `data/snapshots/` (2026-09-23 and 2026-10-04 —
+their migrations are long applied, nothing reads the folder; `data/backups/` untouched). From git:
+`QuarantinePanel.tsx`, imported by nothing since `d447b4a` (2026-09-07), and `saba_favicon.svg`, a
+byte-for-byte twin of `favicon.svg` that the web manifest listed as a second icon.
+
+**Kept, and why** (also in the manifest): the Electron installer (`desktop/`, `desktop_backend.py`,
+`requirements-build.txt` — `windows-desktop.yml` builds it on `v*` tags); both `adb.exe`
+(`platform-tools` for TG Lab, scrcpy's own); the `browser` junction; `tools/softwares`; every script;
+the record files; the app's live data folders.
+
+**Not moved:** `.pytest_cache/` — access denied even to read its permissions (made by another
+account or an elevated process). Left for the operator, with the commands.
+
+**Verified after.** `tsc -b`, `npm run build` (`dist/` now carries one favicon), `npm test` 16/16,
+and the full Python suite: **219 passed**.

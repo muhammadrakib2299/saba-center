@@ -9,6 +9,31 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — The project reviewed; what it does not use moved to `Bin/2026-10-20/`
+
+`[x]` **Asked.** "Review the full project, all folders and files; keep unnecessary files, folders,
+duplicates and anything our project does not use in the Bin folder."
+`[x]` **Moved, not deleted** — 44 items, 78 MB, each at its original relative path under
+`Bin/2026-10-20/` with a `MANIFEST.md` saying where it came from and why: caches (`.ruff_cache`,
+`scratch/`, 11 `__pycache__`, `tsconfig.tsbuildinfo`), logs (`run.logs`, Chromium's `debug.log`),
+test leftovers (22 `deliveries/push|upload|upload_del_*` and `data/deliveries/` — only the fake
+numbers `19995554443`/`19998887776`; `deliveries/extracted_zips/active`; a 0-byte
+`data/tg_sell.db`), three obsolete pre-migration DB copies (`data/snapshots/`), and from git: the
+dead `QuarantinePanel.tsx` (imported by nothing since 2026-09-07) and `saba_favicon.svg` (a
+byte-identical twin of `favicon.svg`; the manifest now lists the icon once).
+`[x]` **Checked before moving**: references in code, launchers, CI, docs and the live database
+(read-only); an AST import scan of every Python module and an import scan of every web file.
+**Kept** what only looks unused: the Electron installer (`desktop/`, built by
+`windows-desktop.yml` on tags), both `adb.exe`s, the `browser` junction, `scripts/*`, the record
+files, `data/backups/`.
+`[x]` **Verified after**: tsc, `npm run build`, `npm test` 16/16; full suite **219 passed**.
+`[!]` **Operator**: `.pytest_cache/` could not be moved — this account may not read its permissions
+(another account or an elevated process made it). Harmless; `Bin/2026-10-20/MANIFEST.md` has the
+two admin commands if you want it gone. Import rows #52–#74 in `data/app.db` are test rows (their
+folders are in the Bin) — still yours to remove.
+
+---
+
 ## 2026-10-20 — Change proxy → *From a proxy account*: each account its own exit from NodeMaven / Kookeey
 
 `[x]` **Asked.** "NodeMaven is connected; Inventory's *Change proxy* is manual. Select rows and

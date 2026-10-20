@@ -687,7 +687,10 @@ drawn on screen and asked by nothing.
   even where the runner-up could take the overflow at a good price. Forty Indonesian numbers
   against a buyer wanting five is thirty-five *country full* replies, learned one at a time.
 
-- [ ] **4. `proxies.breaker_open` returns a warning nobody reads.** It computes two
+- [x] **4. `proxies.breaker_open` returns a warning nobody reads.** **Fixed 2026-10-20** — the
+  Sell dialog's preview asks the breaker: a dead pool is a blocker before the click, the warning
+  is a warning, and a run started with one keeps it on its record
+  (`tests/test_the_breaker_says_what_it_knows.py`). The finding: It computes two
   `(False, "<warning>")` cases — *"no exit has been tested with its credentials"* and *"proxy
   health has not been checked in over a day"* — under a comment that says *"never let silence read
   as consent"*. Its only caller reads the boolean and drops the string

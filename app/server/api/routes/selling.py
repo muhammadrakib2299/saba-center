@@ -406,6 +406,20 @@ def preview_run(
         warnings.append(f"no price for {', '.join(sorted(unpriced))}")
     if expected:
         warnings.append(f"expected revenue {format_cents(expected)}")
+    # **R5**, said before the click. `run_offers` asks the breaker first and refuses a pool that
+    # is down entirely; the preview never asked, so it drew a run ready to start that the first
+    # click then failed. The breaker's warning — no exit proven with its credentials, or none
+    # checked in a day — was computed and read by nobody (`docs/TODO.md`, finding 4).
+    from ...services.proxies import breaker_open
+
+    tripped, proxy_word = breaker_open(session)
+    if tripped:
+        blockers.append(
+            f"proxy health check failed: {proxy_word} — fix the exits on Connects → Proxy "
+            "before selling"
+        )
+    elif proxy_word:
+        warnings.append(proxy_word)
     if not buyer.active:
         blockers.append(f"{buyer.display_name} is not active")
     if buyer.peer_id is None:

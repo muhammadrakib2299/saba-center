@@ -20,7 +20,11 @@ Asked: "continue with the remaining backlog findings 2 to 6." One commit each, t
 who pays most, which still matters for a buyer with live runs off (a hand sale is a sale); the
 switch is enforced where a run is armed. `test_routing_is_about_price_not_the_switch.py` — the
 field is gone (red before), and a switched-off buyer still prices its country (a guard).
-`[ ]` **4 · `breaker_open`'s warning reaches nobody** — the Sell dialog's preview and the run.
+`[x]` **4 · `breaker_open`'s warning reached nobody — and the preview never asked the breaker.**
+The Sell dialog now shows a dead pool as a **blocker** (before, it drew a run ready to start that
+the first click failed) and the breaker's warning — no exit proven, or none checked in a day — as a
+warning; a run that starts with one keeps it in `params.proxy_warning` and on `run.started`. The
+stale sentence now says what to do. `test_the_breaker_says_what_it_knows.py` (6, all red before).
 `[ ]` **2 · `Buyer.sold_rate` — the routing tie-break — computed nowhere.**
 `[ ]` **3 · `qty_wanted` parsed, stored, shown, never routed on** — the estimates over-state.
 

@@ -601,7 +601,10 @@ def breaker_open(session: Session) -> tuple[bool, str]:
         or 0
     )
     if stale == total:
-        return False, "proxy health has not been checked in over a day"
+        return False, (
+            "proxy health has not been checked in over a day — check the exits on Connects → "
+            "Proxy before trusting a run to them"
+        )
     return False, ""
 
 

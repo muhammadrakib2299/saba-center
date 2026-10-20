@@ -1429,6 +1429,12 @@ async def run_offers(
                 f"Proxy health check failed: {why}. Fix the exits before selling.",
                 code="proxy.breaker_open",
             )
+        # Not a refusal, and not nothing either: no exit proven, or none checked in a day. The
+        # preview showed it; the run keeps it on its record, so a run that goes badly can be
+        # read against what was known when it started (`docs/TODO.md`, finding 4).
+        proxy_warning = why or None
+        if proxy_warning:
+            log.warning("run.proxy_warning", buyer=buyer_key, warning=proxy_warning)
 
         # What the run will actually touch, and why the rest of the ticked set will not go —
         # the same filter the preview showed, so the confirm token describes this set (B15).
@@ -1510,6 +1516,7 @@ async def run_offers(
                 "limit": limit,
                 "retry_tried": retry_tried,
                 "sign_out_at_end": sign_out_at_end,
+                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
             },
             candidate_count=len(eligible_phones),
             rules_version=version,
@@ -1535,6 +1542,7 @@ async def run_offers(
                 "dry_run": dry_run,
                 "candidates": len(eligible_phones),
                 "skipped": len(skipped),
+                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
             },
         )
 

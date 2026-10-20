@@ -31,19 +31,34 @@ LDPlayer). Findings, worst first:
 - [x] **T4. Search reaches the first 200 of 1,623 accounts** (`page_size: 200`, filtered in the
   browser); the API's own `q` is unused. *Fixed 2026-10-20 — the server's `q` (or `country` for two
   letters), 100 a page, *Show more*.*
-- [ ] **T5. Slow by construction:** a random bridge port per open (the proxy saved in the account's
+- [x] **T5. Slow by construction:** a random bridge port per open (the proxy saved in the account's
   profile breaks, *Enable proxy* every time); Live OTP started by hand after the sign-in began; phone,
   code and 2FA copied by hand on Portable; the APK reinstalled on every Android open (20–60 s); a
   4 s poll running `tasklist` (120–270 ms) and `adb devices` for as long as the page is open; a
   profile already signed in is not recognised, so every open looks like the first; no sign that the
-  client is actually using the exit.
+  client is actually using the exit. *Built 2026-10-20 — P1 below.*
 
-Proposals (none decided): P0 — fix T1–T4. P1 — a stable per-account bridge port and a bridge that
+Proposals: P0 — fix T1–T4. P1 — a stable per-account bridge port and a bridge that
 lives while that account's Telegram runs; one-click *Open* (also from Inventory) that prepares,
 launches, starts the OTP listener and copies the phone; the code delivered (copied, and typed on
 Android, opt-in); *already signed in here* → reopen without a sign-in; the APK only when missing or
 older; cheap status; a live *connected through the exit* indicator. P2 — batch open; signing the TG
 Lab session out when done, through the D57 path, so the GUI session never trips a sale.
+
+*2026-10-20: **P0 and P1 built** (the operator: "go with your recommendation — fix, and complete
+all; then I will say what I actually need from TG Lab"). **P2 is open**, for that list. Two limits
+found on the way, recorded rather than fixed:*
+
+- [ ] **A Portable profile's first launch talks to Telegram directly, for a moment.** Telegram
+  Desktop has no start-with-a-proxy flag: a new profile starts with no proxy, connects to fetch its
+  config, and only then shows the proxy prompt. No account is signed in by then, but the profile's
+  first key is made from this machine's own IP. Every later open is through the exit from its first
+  packet (the port no longer moves). The fix is outside the app: a Windows Firewall rule that blocks
+  `tools\softwares\Telegram-portable\Telegram.exe` from everything but loopback — needs
+  Administrator once. The operator's call.
+- [ ] **Android's Telegram keeps one proxy for every account in it.** Two accounts signed in on one
+  emulator both leave through whichever account's proxy was enabled last. *Open on Android* switches
+  it each time; one account per emulator instance keeps them apart.
 
 **2026-10-20 — the whole-project read is worked through.** Findings 1–7 are fixed, each line below
 says how (1: `services/ledger.py`; 2: `Buyer.sold_rate` computed hourly; 3: `qty_wanted` honoured,

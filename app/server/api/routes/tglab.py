@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...domain.errors import AppError, ValidationError
 from ...services import softwares, tglab_prepare
@@ -24,6 +24,9 @@ router = APIRouter(prefix="/tglab", tags=["tglab"])
 class PrepareIn(BaseModel):
     phone: str
     serial: str | None = None
+    resend_proxy: bool = False
+    """Hand Portable the proxy again even though its profile has it saved — *Send the proxy
+    again*, for a Telegram whose proxy was switched off by hand."""
 
 
 @router.post("/prepare/portable")
@@ -35,7 +38,7 @@ def prepare_portable(payload: PrepareIn, _: str = Depends(require_operator)) -> 
     than dialling direct, if the account has no exit.
     """
     try:
-        return tglab_prepare.prepare_portable(payload.phone)
+        return tglab_prepare.prepare_portable(payload.phone, resend_proxy=payload.resend_proxy)
     except AppError:
         raise
     except Exception as exc:
@@ -67,9 +70,32 @@ def close(payload: CloseIn, _: str = Depends(require_operator)) -> dict[str, Any
     return tglab_prepare.close(payload.phone)
 
 
+@router.get("/clients/{phone}")
+def client_status(phone: str, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """What this account's Telegram is doing: each bridge's connections — the *connected through
+    the exit* light — whether the proxy is saved in its profile, whether it is signed in there.
+    Cheap enough to ask every couple of seconds: no process list, no adb."""
+    return tglab_prepare.client_status(phone)
+
+
+class ClipboardIn(BaseModel):
+    text: str = Field(min_length=1, max_length=256)
+
+
+@router.post("/clipboard")
+def clipboard(payload: ClipboardIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Put a phone, a login code or a 2FA password on this machine's clipboard.
+
+    The login code arrives while the operator is in the Telegram window, and a page in the
+    background cannot write the clipboard. The server runs on the operator's own machine, so it
+    does. Never logged.
+    """
+    return {"ok": softwares.set_clipboard(payload.text)}
+
+
 @router.get("/softwares")
 def softwares_status(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Inspect availability, paths, versions, and running status of Telegram software packages."""
+    """What is installed and attached: Portable, the APK and its version, ADB and its devices."""
     return softwares.get_softwares_status()
 
 

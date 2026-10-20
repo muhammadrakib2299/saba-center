@@ -14,14 +14,15 @@ the Telegram Web panel's mock sign-in. Each was a Telegram dialling from this ma
 from __future__ import annotations
 
 import contextlib
-import csv
-import io
 import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
+import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -177,29 +178,6 @@ def _find_softwares_root() -> Path | None:
     return None
 
 
-def _get_running_telegram_pids() -> list[int]:
-    """Return list of running process IDs for Telegram.exe."""
-    if sys.platform != "win32":
-        return []
-    try:
-        out = subprocess.check_output(
-            ["tasklist", "/FI", "IMAGENAME eq Telegram.exe", "/FO", "CSV"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        )
-        pids: list[int] = []
-        reader = csv.reader(io.StringIO(out))
-        for row in reader:
-            if len(row) >= 2 and row[0].lower() == "telegram.exe":
-                try:
-                    pids.append(int(row[1]))
-                except ValueError:
-                    continue
-        return pids
-    except Exception:
-        return []
-
-
 def _read_pe_file_version(path: Path) -> str | None:
     """Read Windows PE Product/File Version string via PowerShell if on Windows."""
     if sys.platform != "win32" or not path.is_file():
@@ -235,10 +213,99 @@ def portable_profile(phone: str) -> Path:
     return get_settings().data_dir / "telegram_portable" / phone.strip().lstrip("+")
 
 
-def get_softwares_status() -> dict[str, Any]:
-    """Inspect and return the availability, paths, versions, and running status of all software."""
+def apk_path() -> Path | None:
+    """The Telegram APK in the softwares folder — ``Telegram.apk``, else the first ``*.apk``."""
     root = _find_softwares_root()
-    running_pids = _get_running_telegram_pids()
+    if root is None:
+        return None
+    named = root / "Telegram.apk"
+    if named.is_file():
+        return named
+    return next(iter(sorted(root.glob("*.apk"))), None)
+
+
+#: ``(path, size, mtime) → (package, versionCode, versionName)`` — an APK is read once.
+_manifests: dict[tuple[str, int, float], tuple[str, int, str] | None] = {}
+
+
+def apk_manifest(path: Path) -> tuple[str, int, str] | None:
+    """The APK's own package name, ``versionCode`` and ``versionName``, from its manifest.
+
+    What lets *Open through exit* leave a Telegram that is already installed alone: it compares
+    this with what the device has, and installs only when the app is missing or older. ``None``
+    when the manifest cannot be read — the caller then installs, as it always did.
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (str(path), stat.st_size, stat.st_mtime)
+    if key not in _manifests:
+        try:
+            with zipfile.ZipFile(path) as apk:
+                _manifests[key] = _read_axml_manifest(apk.read("AndroidManifest.xml"))
+        except (OSError, KeyError, ValueError, struct.error, zipfile.BadZipFile, IndexError):
+            _manifests[key] = None
+    return _manifests[key]
+
+
+def _read_axml_manifest(data: bytes) -> tuple[str, int, str] | None:
+    """The three attributes of ``<manifest>`` in Android's binary XML. Just enough of the format
+    to read them: the string pool, then the first start tag."""
+
+    def u16(offset: int) -> int:
+        return struct.unpack_from("<H", data, offset)[0]
+
+    def u32(offset: int) -> int:
+        return struct.unpack_from("<I", data, offset)[0]
+
+    strings: list[str] = []
+    pos = 8  # past the file header
+    while pos < len(data):
+        kind, header_size, size = u16(pos), u16(pos + 2), u32(pos + 4)
+        if kind == 0x0001:  # the string pool
+            count, flags, start = u32(pos + 8), u32(pos + 16), u32(pos + 20)
+            utf8 = bool(flags & 0x100)
+            for index in range(count):
+                at = pos + start + u32(pos + header_size + 4 * index)
+                if utf8:
+                    at += 2 if data[at] & 0x80 else 1  # the length in characters
+                    length = data[at]
+                    if length & 0x80:
+                        length = ((length & 0x7F) << 8) | data[at + 1]
+                        at += 1
+                    strings.append(data[at + 1 : at + 1 + length].decode("utf-8", "replace"))
+                else:
+                    length = u16(at)
+                    if length & 0x8000:
+                        length = ((length & 0x7FFF) << 16) | u16(at + 2)
+                        at += 2
+                    strings.append(
+                        data[at + 2 : at + 2 + 2 * length].decode("utf-16-le", "replace")
+                    )
+        elif kind == 0x0102 and strings[u32(pos + 20)] == "manifest":  # its start tag
+            first, step, count = u16(pos + 24), u16(pos + 26), u16(pos + 28)
+            found: dict[str, Any] = {}
+            for index in range(count):
+                at = pos + 16 + first + index * step
+                raw = u32(at + 8)
+                found[strings[u32(at + 4)]] = strings[raw] if raw != 0xFFFFFFFF else u32(at + 16)
+            package, code = found.get("package"), found.get("versionCode")
+            if isinstance(package, str) and isinstance(code, int):
+                return package, code, str(found.get("versionName") or code)
+            return None
+        pos += size
+    return None
+
+
+def get_softwares_status() -> dict[str, Any]:
+    """What is in the softwares folder and what is attached — no process list.
+
+    It ran ``tasklist`` for "is Telegram running" on every poll, every four seconds for as long
+    as TG Lab was open. Whether *an account's* Telegram runs is its bridge's to say
+    (``GET /tglab/clients/{phone}``); this says what is installed.
+    """
+    root = _find_softwares_root()
 
     # 1. Telegram Portable
     exe = portable_exe()
@@ -247,20 +314,11 @@ def get_softwares_status() -> dict[str, Any]:
         "path": str(exe) if exe else None,
         "version": "7.3.1.0" if exe else None,
         "size_mb": round(exe.stat().st_size / (1024 * 1024), 1) if exe else None,
-        "is_running": len(running_pids) > 0,
-        "running_pids": running_pids,
     }
 
     # 2. Telegram Android APK & ADB Runtime
-    apk_file: Path | None = None
-    if root:
-        cand_apk = root / "Telegram.apk"
-        if cand_apk.is_file():
-            apk_file = cand_apk
-        else:
-            matches_apk = list(root.glob("*.apk"))
-            if matches_apk:
-                apk_file = matches_apk[0]
+    apk_file = apk_path()
+    manifest = apk_manifest(apk_file) if apk_file else None
 
     adb_path = _find_adb_path()
     scrcpy_path = _find_scrcpy_path()
@@ -271,6 +329,8 @@ def get_softwares_status() -> dict[str, Any]:
         "apk_available": apk_file is not None,
         "apk_path": str(apk_file) if apk_file else None,
         "apk_size_mb": round(apk_file.stat().st_size / (1024 * 1024), 1) if apk_file else None,
+        "apk_package": manifest[0] if manifest else None,
+        "apk_version": manifest[2] if manifest else None,
         "adb_available": adb_path is not None,
         "adb_path": str(adb_path) if adb_path else None,
         "scrcpy_available": scrcpy_path is not None,
@@ -614,3 +674,51 @@ def close_portable(phone: str) -> dict[str, Any]:
         if pids
         else "This account's Telegram is not running.",
     }
+
+
+def set_clipboard(text: str) -> bool:
+    """Put ``text`` on this machine's clipboard. ``False`` when it cannot (not Windows, or another
+    program holds the clipboard past a short wait).
+
+    For TG Lab's login code: it arrives while the operator is in the Telegram window, and a page
+    in the background cannot write the clipboard (the browser refuses an unfocused document). The
+    server is on the operator's own machine, so it does it. What is written is never logged.
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = wintypes.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+
+    data = text.encode("utf-16-le") + b"\x00\x00"
+    for _attempt in range(10):  # another program can hold the clipboard for a moment
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        return False
+    try:
+        user32.EmptyClipboard()
+        handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+        if not handle:
+            return False
+        target = kernel32.GlobalLock(handle)
+        ctypes.memmove(target, data, len(data))
+        kernel32.GlobalUnlock(handle)
+        if not user32.SetClipboardData(13, handle):  # CF_UNICODETEXT; the clipboard owns it now
+            kernel32.GlobalFree(handle)
+            return False
+        return True
+    finally:
+        user32.CloseClipboard()

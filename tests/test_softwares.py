@@ -13,9 +13,10 @@ def test_softwares_status_structure():
     assert {"portable", "android"} <= set(status)
     assert "desktop" not in status and "web" not in status
 
-    # Portable check
+    # Portable check. No process list any more: whether an account's Telegram runs is its
+    # bridge's to say (`GET /tglab/clients/{phone}`), not a `tasklist` every four seconds.
     assert isinstance(status["portable"]["available"], bool)
-    assert isinstance(status["portable"]["is_running"], bool)
+    assert "is_running" not in status["portable"]
 
 
 def test_tglab_softwares_endpoint():

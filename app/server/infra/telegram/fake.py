@@ -64,6 +64,9 @@ class FakeAccount:
     recent_login_code: str | None = None
     """What is already in the service chat when we start listening. None by default so
     tests that assert on the *wait* path keep meaning what they say."""
+    recent_login_code_age_s: int = 0
+    """How long ago ``recent_login_code`` arrived. A read asking for younger codes than this
+    does not get it — which is how a code from an earlier sign-in is told from this one."""
     service_chat: ServiceChatState = field(default_factory=lambda: ServiceChatState())
     """What the service chat holds when no code is found — the evidence a miss reports."""
     other_authorizations: list[str] = field(default_factory=list)
@@ -253,6 +256,8 @@ class FakeAccountSession:
 
     async def recent_login_code(self, max_age_s: int) -> str | None:
         self._gateway.calls.append(("recent_login_code", self._credential.phone))
+        if self._state.recent_login_code_age_s > max_age_s:
+            return None
         return self._state.recent_login_code
 
     async def service_chat_state(self) -> ServiceChatState:

@@ -428,3 +428,22 @@ assumed, and what to do differently next time.
 - **A test rig's convention is not the data's.** `"MX"` in the rig, `"mx"` in all 1,623 live rows —
   check the live shape before calling a mismatch a bug.
 
+## 27. TG Lab: a port a client has saved is a promise
+
+- **The exit is the row; a file written at import is history.** The bridge read the sidecar, every
+  dial read the row — and after any change of exit, one sign-in left through two IPs. *Fresh exit*
+  had the same root and quietly undid a move to NodeMaven every hour. Two readers of "the account's
+  exit" must be one function, or they drift the first time anything moves.
+- **A port saved in a client is a promise.** Telegram keeps the proxy it was handed. A random port
+  broke it on every open; a reassigned one would carry one account's Telegram out through another
+  account's exit. So the port is written down, and a port an account moves off is retired for good.
+- **A loop stopped from inside a coroutine never hands back its result.** `loop.stop()` at the end of
+  the shutdown coroutine exited before the callback that reports *done* could run, so every stop
+  waited out its whole timeout — 25 bridges made a test look hung. Stop the loop after the result.
+- **Read the file before trusting your own sentence.** The review said the shared profile "looked
+  signed in". `D877F783D5D3EF8C/maps` — what a signed-in Telegram Desktop writes — was not there.
+- **A page in the background cannot write the clipboard.** The code arrives while the operator is in
+  Telegram; the browser refuses an unfocused document. The server is on the same machine — it can.
+- **A bundled binary names itself.** The APK is `org.telegram.messenger.web`; the removed *open
+  blank* launched `org.telegram.messenger`, so it never opened the app it had just installed. Its own
+  manifest says the package and version — read them rather than assume them.

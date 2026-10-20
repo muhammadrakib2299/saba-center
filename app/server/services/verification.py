@@ -699,7 +699,11 @@ def _explain_missing_code(state) -> str:
 
 
 async def read_login_code(
-    phone: str, *, timeout_s: int | None = None, owner: str = "worker"
+    phone: str,
+    *,
+    timeout_s: int | None = None,
+    owner: str = "worker",
+    since: float | None = None,
 ) -> LoginCodeReport:
     """Read the login code Telegram sends *to this account* when a buyer signs in.
 
@@ -708,11 +712,16 @@ async def read_login_code(
     lands in the account's own service chat. It is read once, shown once, and never
     written to the audit trail — the trail records that a code was read, not what it was.
 
+    ``since`` (a ``time.time()``) narrows it to codes that arrived after it — TG Lab's *Open*
+    starts listening before the number is typed, so anything older is another sign-in's. The
+    hand sale leaves it unset: there the buyer may well have asked before the operator did.
+
     Read-only. Nothing here can sign anything out.
     """
     import time
 
     wait = timeout_s or get_settings().login_code_wait_seconds
+    recent_s = get_settings().login_code_recent_seconds
 
     with session_scope() as session:
         account = session.scalar(
@@ -733,7 +742,11 @@ async def read_login_code(
     client = None
     try:
         client = await get_gateway().account_session(credential)
-        code = await client.recent_login_code(get_settings().login_code_recent_seconds)
+        if since is not None:
+            # Codes that landed while the reader was queued or connecting are this sign-in's;
+            # anything older is not. A second of slack for the message date's resolution.
+            recent_s = max(1, int(time.time() - since) + 1)
+        code = await client.recent_login_code(recent_s)
         if code:
             source = "recent"
         else:

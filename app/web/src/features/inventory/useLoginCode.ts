@@ -46,6 +46,10 @@ export type LoginCodeReader = {
   codeIsStale: boolean;
   /** Ask for a code now. Safe to call again: it replaces whatever was on screen. */
   request: () => void;
+  /** The same, taking only a code that arrives after the ask — TG Lab's *Open* listens before
+   *  the number is typed, so one already in the chat is another sign-in's. The hand sale uses
+   *  `request`: there the buyer may have asked first. */
+  requestFresh: (timeoutS?: number) => void;
   requesting: boolean;
   /** Forget what is on screen, without asking for anything. */
   reset: () => void;
@@ -54,6 +58,8 @@ export type LoginCodeReader = {
    *  the screen opens at *read a fresh one* rather than at step 1. */
   markMissed: (why: string) => void;
 };
+
+export type LoginCodeOptions = { fresh?: boolean; timeoutS?: number };
 
 export function useLoginCode(phone: string): LoginCodeReader {
   const [phase, setPhase] = useState<LoginCodePhase>("idle");
@@ -94,7 +100,8 @@ export function useLoginCode(phone: string): LoginCodeReader {
   revealRef.current = reveal;
 
   const fetchCode = useMutation({
-    mutationFn: () => api.loginCode(phone),
+    mutationFn: (options?: LoginCodeOptions) =>
+      api.loginCode(phone, options?.timeoutS, options?.fresh),
     onMutate: () => {
       setPhase("waiting");
       setCode(null);
@@ -177,7 +184,8 @@ export function useLoginCode(phone: string): LoginCodeReader {
     waitedSeconds: startedAt ? Math.round((now - startedAt) / 1000) : 0,
     codeAgeSeconds: revealedAt ? Math.round((now - revealedAt) / 1000) : 0,
     codeIsStale: !!revealedAt && Math.round((now - revealedAt) / 1000) >= CODE_STALE_AFTER_S,
-    request: () => fetchCode.mutate(),
+    request: () => fetchCode.mutate(undefined),
+    requestFresh: (timeoutS?: number) => fetchCode.mutate({ fresh: true, timeoutS }),
     requesting: fetchCode.isPending,
     reset,
     markMissed,

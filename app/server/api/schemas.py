@@ -1195,6 +1195,10 @@ class BackupFileOut(BaseModel):
 
 class LoginCodeRequest(BaseModel):
     timeout_s: int | None = Field(default=None, ge=10, le=600)
+    fresh_only: bool = False
+    """Only a code that arrives after this request. TG Lab's *Open* starts listening before the
+    operator has typed the number, so a code already in the chat is from another sign-in — the
+    hand-sale reader, where the buyer may have asked first, keeps offering recent ones."""
 
 
 class ManualSalePreviewRequest(BaseModel):

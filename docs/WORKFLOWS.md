@@ -1267,9 +1267,11 @@ existing auth key from a new client, the revocation risk the whole stock guards 
 operating an account that is already imported, the app's own proxied connection is used
 (verification, selling); the GUI is for the hand work — a fresh registration, or a sign-in.*
 
-1. **Pick an account** by phone / country / status (or none, for a brand-new registration).
-2. **Open in → Telegram Portable** (`POST /tglab/prepare/portable`) or **→ Android**
-   (`POST /tglab/prepare/android`): the server
+1. **Pick an account** — the server's search: any part of a phone, a name, `@username`, or a
+   two-letter country code. From Inventory, the account drawer's *Open in TG Lab* selects it.
+2. **Open** — one click (`POST /tglab/prepare/portable`, or `/prepare/android` on the toggle). The
+   page puts the number on the clipboard and starts *Live OTP* for codes that arrive **after** the
+   click (`fresh_only`), unless the account is signed in in its profile already. The server
    - starts a **loopback SOCKS5 exit bridge** for that account (`services/exit_bridge.py`) —
      a tiny `127.0.0.1` proxy that forwards every connection through the account's real exit
      (HTTP **or** SOCKS5), with the exit's credentials kept server-side (**I7** — never shown,
@@ -1280,10 +1282,22 @@ operating an account that is already imported, the app's own proxied connection 
      `tg://socks?server=127.0.0.1&port=…` deep link; Android via `adb reverse` + the same
      deep link, so the emulator's own `127.0.0.1` reaches the host bridge (no LAN exposure);
    - returns the account's own **phone, country and recorded device** for the sign-in.
-3. **The operator signs in by hand.** The login code for a fresh number arrives by SMS to the
-   number itself, which this app does not read.
+
+   **The port is the account's for good** (`data/tglab/bridges.json`, one per account and client;
+   a port an account moved off is retired, never handed to another). So once a Portable profile's
+   Telegram has used it, the next open goes **without** the deep link — Telegram connects through the
+   saved proxy from its first packet and asks nothing. *Send the proxy again* hands it anyway.
+   Android gets the link every time: its Telegram keeps one proxy for all its accounts. Its APK is
+   installed only when the device lacks it or has an older version (read from the APK's manifest).
+3. **The operator signs in.** The code lands in the account's own service chat; *Live OTP* reads it
+   through the same exit and the server puts it on the clipboard (a page in the background cannot) —
+   on Android it can be typed into the app. A fresh number's code comes by SMS.
+   *The light* — `GET /tglab/clients/{phone}`, every 2 s — is the bridge's own count: connected through
+   the exit, waiting for Telegram, or the exit's refusal in its own words.
 4. **Close** (`POST /tglab/close`) ends the Telegram running *this account's* profile — matched
-   by its `-workdir`, never by name — and closes the bridge. No other Telegram is touched.
+   by its `-workdir`, never by name — takes the Android port back from the device, and closes the
+   bridges, cutting their connections. No other Telegram is touched. A bridge nothing has used for
+   15 minutes closes by itself.
 
 There is no launch around the exit. The *shared* Portable profile, the operator's own Telegram
 Desktop, Android's *open blank* and the Telegram Web panel's mock sign-in were removed on

@@ -370,10 +370,12 @@ export const api = {
 
   // --- selling one account by hand -------------------------------------------
   /** Read the login code Telegram sends to the account while a buyer signs in. A task. */
-  loginCode: (phone: string, timeout_s?: number) =>
+  loginCode: (phone: string, timeout_s?: number, fresh_only?: boolean) =>
     request<Task>(`/accounts/${phone}/login-code`, {
       method: "POST",
-      body: JSON.stringify(timeout_s ? { timeout_s } : {}),
+      // `fresh_only`: only a code that arrives after this — TG Lab listens before the number
+      // is typed, so one already in the chat is another sign-in's.
+      body: JSON.stringify({ ...(timeout_s ? { timeout_s } : {}), ...(fresh_only ? { fresh_only } : {}) }),
     }),
   /** Take the held login code — **once**. It is never persisted, so a second call finds nothing
    *  and a leaked database contains no codes. A POST with an audit line, like revealSecret. */
@@ -1004,10 +1006,21 @@ export const api = {
   /** Open a real Telegram for one account, routed through that account's own exit. The GUI is
    *  for registering or signing in by hand; the exit is a credential-free loopback proxy and
    *  the account's phone/country/device come back for the sign-in. Refused if it has no exit. */
-  tglabPreparePortable: (phone: string) =>
+  tglabPreparePortable: (phone: string, opts: { resendProxy?: boolean } = {}) =>
     request<TgLabPrepared>("/tglab/prepare/portable", {
       method: "POST",
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, resend_proxy: opts.resendProxy ?? false }),
+    }),
+  /** What this account's Telegram is doing — its bridges' connections (the *connected through
+   *  the exit* light), whether its profile has the proxy, whether it is signed in there. Cheap:
+   *  no process list, no adb — the page asks every couple of seconds. */
+  tglabClient: (phone: string) => request<TgLabClientStatus>(`/tglab/clients/${phone}`),
+  /** Put text on the server machine's clipboard — the operator's own. For the login code, which
+   *  arrives while the page is in the background and cannot write the clipboard itself. */
+  tglabClipboard: (text: string) =>
+    request<{ ok: boolean }>("/tglab/clipboard", {
+      method: "POST",
+      body: JSON.stringify({ text }),
     }),
   tglabPrepareAndroid: (phone: string, serial?: string) =>
     request<TgLabPrepared>("/tglab/prepare/android", {
@@ -1222,8 +1235,54 @@ export type TgLabPrepared = {
     device: { device?: string | null; app_version?: string | null; sdk?: string | null };
   };
   /** Where the client was pointed — the loopback bridge. Never carries the exit's credentials. */
-  bridge: { host: string; port: number; socks_url: string; exit_kind: string };
+  bridge: {
+    client?: string;
+    host: string;
+    port: number;
+    socks_url: string;
+    exit_kind: string;
+    proxy_confirmed?: boolean;
+  };
+  /** The proxy was handed over (the deep link) — Telegram asks to enable it. False when the
+   *  account's profile already has it saved: Telegram connects through it without asking. */
+  proxy_handed: boolean;
+  /** The account is signed in in its own Portable profile already — nothing to sign in. */
+  signed_in_here: boolean;
+  /** Android: what was done with the bundled APK — installed only when missing or older. */
+  apk?: {
+    action: "installed" | "updated" | "kept" | "none";
+    version?: string | null;
+    package?: string;
+    detail?: string;
+  };
   steps: string[];
+};
+
+/** One bridge, as `exit_bridge.status` tells it. */
+export type TgLabBridgeState = {
+  running: boolean;
+  /** The account's own port for this client — kept even while the bridge is closed. */
+  port: number | null;
+  /** This client's Telegram has used the proxy on this port, so it is saved there. */
+  proxy_confirmed: boolean;
+  exit_kind: string | null;
+  /** Connections open now. Telegram holds one for as long as it runs and is connected. */
+  active: number;
+  connections: number;
+  /** Connections the exit accepted, and refused — with the last refusal in its own words. */
+  carried: number;
+  refused: number;
+  last_error: string | null;
+  bytes_up: number;
+  bytes_down: number;
+  /** Seconds since anything used the bridge (0 while a connection is open). */
+  idle_s: number;
+};
+
+export type TgLabClientStatus = {
+  phone: string;
+  portable: TgLabBridgeState & { profile: boolean; signed_in_here: boolean };
+  android: TgLabBridgeState & { serial: string | null };
 };
 
 export type TgLabSoftwaresResponse = {
@@ -1233,13 +1292,14 @@ export type TgLabSoftwaresResponse = {
     path: string | null;
     version: string | null;
     size_mb: number | null;
-    is_running: boolean;
-    running_pids: number[];
   };
   android: {
     apk_available: boolean;
     apk_path: string | null;
     apk_size_mb: number | null;
+    /** Read from the APK's own manifest — what Open compares with the device's. */
+    apk_package?: string | null;
+    apk_version?: string | null;
     adb_available?: boolean;
     adb_path?: string | null;
     scrcpy_available?: boolean;

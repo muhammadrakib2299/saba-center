@@ -919,3 +919,6 @@ and reproduced again here before anything was changed.
   (`tests/test_tglab_no_way_around_the_exit.py` — 4, all red before.)
 - **Not a bug, corrected:** the review said the shared Portable profile looked signed in. It is
   not — no `D877F783D5D3EF8C/maps`, and its log has no traffic past the start-up lines.
+- **Found with T2, gone with it:** the bundled APK is `org.telegram.messenger.web` (12.9.0, read from
+  its manifest); Android's *open blank* launched `org.telegram.messenger` — the Play Store build — so
+  on an emulator with only the bundle it installed Telegram and then failed to open it.

@@ -29,11 +29,24 @@ this account's profile (read on demand from the process list), and its bridge.
 `[x]` **T4 · search saw 200 of 1,623** — the server's `q`; two letters are a country code; 100 a
 page and *Show more*; the header counts all of them. `test_tglab_search_reaches_every_account.py`
 (2 — the server's half, which already held; the page's half has no test harness, typecheck + build).
-`[ ]` **P1 · faster** — a stable port per account and client; the bridge counts its connections
-(the *connected through the exit* light) and stops when its Telegram is gone; one-click *Open*
-(+ *Open in TG Lab* from the drawer); Live OTP started by Open, fresh codes only; the code
-copied by the server (a background tab cannot); Android: the APK only when missing or older,
-the code typed on request; status without `tasklist` every 4 s.
+`[x]` **P1 · faster** — a stable port per account and client (`data/tglab/bridges.json`; a port
+an account moved off is retired, never re-issued); the bridge counts what it carries (the
+*connected through the exit* light, `GET /tglab/clients/{phone}`), and stops after 15 minutes
+with nothing on it; *Stop* cuts its live connections. One-click *Open* (+ *Open in TG Lab* in the
+account drawer): the number on the clipboard, Live OTP started — codes after the click only
+(`fresh_only` → `since`); the proxy prompt only until the profile's Telegram has used the port;
+*Send the proxy again*; *signed in here* read from the profile. The code goes onto the clipboard
+through the server (`POST /tglab/clipboard`; a page in the background cannot write it), and on
+Android is typed into the app if asked. The APK only when missing or older (its own manifest:
+`org.telegram.messenger.web` 12.9.0). No `tasklist` on the poll; `adb devices` only while the
+Android panel is open. `test_tglab_bridge_keeps_its_port.py` (8), `test_tglab_opens_in_one_click.py`
+(13). Found while testing: every bridge stop waited out its full 5 s timeout (the loop was stopped
+from inside the shutdown coroutine, so its result never came back) — fixed before commit.
+`[!]` **Not checked live:** no real Telegram was launched and no real account touched. A throwaway
+server on :8799 was started for an HTTP pass — the setup call refused the test payload (422), then
+the server was stopped by the low-memory guard; the browser extension was not connected. Gates:
+46 TG Lab tests, ruff, `tsc`, `npm run build`, `npm test`. **Operator:** open one account on each
+client and watch the light.
 `[x]` **Correct the review:** the shared Portable profile is **not** signed in (no `maps` file, no
 traffic in its log) — the review said it looked signed in. Corrected in `docs/TODO.md`; nothing to
 move to `Bin/`.

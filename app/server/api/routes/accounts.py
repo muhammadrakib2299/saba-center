@@ -7,6 +7,7 @@ deleted by a request.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -984,7 +985,12 @@ def login_code(
     task = enqueue(
         session,
         "read_login_code",
-        {"phone": account.phone, "timeout_s": payload.timeout_s if payload else None},
+        {
+            "phone": account.phone,
+            "timeout_s": payload.timeout_s if payload else None,
+            # When it was asked, so the reader can refuse a code that was already there.
+            **({"since": time.time()} if payload and payload.fresh_only else {}),
+        },
         account_id=account.id,
     )
     # Asking for the code *is* the operator saying the buyer has asked for it — the drawer's

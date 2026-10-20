@@ -261,6 +261,7 @@ async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
         str(payload["phone"]),
         timeout_s=int(payload["timeout_s"]) if payload.get("timeout_s") else None,
         owner=worker_id(),
+        since=float(payload["since"]) if payload.get("since") else None,
     )
     if report.code:
         login_codes.stash(report.phone, report.code)

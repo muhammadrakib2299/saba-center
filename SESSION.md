@@ -24325,3 +24325,41 @@ each.
 said so). Full suites: 235 passed after findings 6, 5, 4 and 2; **242 passed** after finding 3. ruff, `tsc`,
 `npm run build`, `npm test` (16) clean. Docs: `docs/TODO.md` (findings 2–6 and F5 marked),
 `DATABASE.md` (`sold_rate`).
+
+---
+
+## Session 2026-10-20 (cont.): TG Lab — the fixes, then faster
+
+**Asked:** "explore the TG Lab workflow, deeply analyse it, and think how to make it better and
+faster" — analysed and filed (T1–T5, P0/P1/P2) — then: "go with your recommendation; fix, and
+complete all; then I will say what I actually need from TG Lab." P0 and P1 built, one commit per
+item, test first. P2 left for the operator's list.
+
+- **T1 — one exit.** The bridge read the sidecar's exit; every dial reads the row. `proxies.current_exit()`
+  is now the one answer (`build_credential` and the bridge both ask it); an account whose exit was
+  cleared is refused; a running bridge follows a changed exit on the same port. Same root, found on
+  the way: *Fresh exit* (and the hourly unreachable ladder) rotated from the sidecar — a NodeMaven
+  account went back to kookeey, a hand-picked exit was replaced. It rotates the exit the account is on.
+- **T2 — no Telegram around the exit.** The mock Web sign-in, `launch/portable` (shared profile, no
+  proxy), Android's *open blank*, *Launch Desktop* — routes, functions and panels removed; the page
+  lost 550 lines. *Start emulator* starts the emulator only.
+- **T3 — Close is this account's.** `taskkill /IM Telegram.exe` → the process whose `-workdir` is
+  this account's profile.
+- **T4 — search** is the server's `q` (or `country`), 100 a page, *Show more*.
+- **P1 — faster.** A port per account and client for good (`data/tglab/bridges.json`, retired ports
+  never re-issued); the bridge counts what it carries (the light) and closes after 15 idle minutes;
+  one-click *Open* (+ *Open in TG Lab* in the drawer) copies the number and starts Live OTP for codes
+  after the click; the proxy prompt only until the profile has used the port; *signed in here* from the
+  profile; the code onto the clipboard by the server, typed on Android if asked; the APK only when
+  missing or older; no `tasklist` on the poll.
+- **Corrected:** the review said the shared Portable profile looked signed in — it is not.
+
+**Verified.** 46 TG Lab tests (31 new in five files; the T1, T2/T3 and P1 ones red before their fix,
+the search pair a guard and said so). `clipboard` checked once on this machine with the operator's
+clipboard saved and put back. ruff, `tsc`, `npm run build`, `npm test` clean. **Not verified live:** no
+real Telegram launched, no real account touched; a throwaway server for an HTTP pass refused the
+test setup (422) and was then stopped by the low-memory guard; the browser extension was offline.
+
+**Open.** P2 (batch open; signing the GUI session out through D57; a default list filter). Two limits
+in `docs/TODO.md`: a new Portable profile's first start is direct for a moment (a firewall rule would
+close it — Administrator, the operator's call); Android's Telegram shares one proxy across its accounts.

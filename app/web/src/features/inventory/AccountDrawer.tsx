@@ -33,6 +33,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -53,6 +54,7 @@ import {
   CountryCell,
   Drawer,
   ErrorState,
+  IconButton,
   Pill,
   RelativeTime,
   SkeletonText,
@@ -95,6 +97,9 @@ export function AccountDrawer({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const navigate = useNavigate();
+  // TG Lab opens this drawer too (its *Account Inspector*); there the button would lead nowhere.
+  const inTgLab = useLocation().pathname.startsWith("/tglab");
   const account = useQuery({ queryKey: ["account", phone], queryFn: () => api.account(phone) });
   const data = account.data;
 
@@ -239,7 +244,23 @@ export function AccountDrawer({
       onClose={onClose}
       // The tab strip sticks to the top of the body, so the padding moves inside it.
       bodyClassName="p-0"
-      header={<CopyButton value={`+${phone}`} label="Copy the number" size="md" />}
+      header={
+        <>
+          {!inTgLab && (
+            <IconButton
+              label="Open in TG Lab"
+              title="Open in TG Lab — a real Telegram for this account, through its own exit"
+              onClick={() => {
+                onClose();
+                navigate(`/tglab?phone=${encodeURIComponent(phone)}`);
+              }}
+            >
+              <Icon.Lab size={14} {...ICON} />
+            </IconButton>
+          )}
+          <CopyButton value={`+${phone}`} label="Copy the number" size="md" />
+        </>
+      }
       footer={
         data && (
           <>

@@ -24392,3 +24392,28 @@ Portable, the APK, ADB, scrcpy, the LDPlayer installer), `data\`, `.env` — OPE
 copy and where each comes from officially (telegram.org, dl.google.com, GitHub — the links answered).
 Found on the way and fixed: the banner hard-coded port 8765.
 
+---
+
+## Session 2026-10-20 (cont.): TG Lab's tools set themselves up on a new PC
+
+**Asked:** "download TG Lab's tools itself on a new PC, also Chromium and the emulator — install and fully
+set up automatically, so the user does not click anything." Then, on the UAC prompt: "our system takes
+full access of the device already — the permission feature."
+
+**Built.** `app/server/tools_setup.py`, run by `run.cmd` before the server. Six tools, each from its maker
+and checked before use: ADB (Google-signed), scrcpy (the release's SHA-256), Telegram Portable
+(Telegram-signed), the APK (its manifest), Chromium at the current stable release's branch point
+(Google's MD5), LDPlayer 9.5.39.2 (its publisher's signature; installed with LDPlayer's own `-silence`,
+read from LDPlayer's downloader). Unpacking refuses paths that leave their folder and never puts an
+unchecked copy in place. *Open on Android* starts the emulator and waits for it. The window finds a
+downloaded `chrome.exe`.
+
+**Read, not guessed.** Chrome for Testing was the first choice; Chromium's own
+`infobar_utils.cc` shows it puts a "for automated testing" bar on every window — so plain Chromium.
+LDPlayer's silent switch is undocumented; the downloader's strings show it launching the package
+with `-silence -downloader -openid=… -path="…"`. The registry here said LDPlayer 9.5.39.2 lived at
+`D:\LDPlayer\LDPlayer9` — the folder is gone; the setup checks for the file, not the registry entry.
+
+**The permission point.** The app's Device Permissions are its own allow-list — honoured by the setup —
+not Windows rights. A driver install needs Windows' consent: one UAC *Yes*, or none when TG Sell runs as
+Administrator. Nothing goes around it.

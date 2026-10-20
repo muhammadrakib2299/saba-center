@@ -2931,3 +2931,30 @@ Telegram Desktop cannot start with a proxy — which only a firewall rule outsid
 **Reconsider if:** Telegram Desktop gains a way to start with a proxy (then the first start can be
 proxied too), or TG Lab moves off this machine (the clipboard route and the loopback bridge both
 assume the operator sits at the server).
+
+### D95 — A new PC fetches TG Lab's tools from their makers at the first start, and runs nothing it cannot vouch for
+
+*2026-10-20. Asked: "download TG Lab's tools itself on a new PC, also Chromium and the emulator —
+install and fully set up automatically, so the user does not click anything."*
+
+**The rule.** `run.cmd` runs `tools_setup` before the server. A missing tool is downloaded from its
+maker over HTTPS and checked — a valid signature by the expected publisher, or the source's own
+checksum — before it is unpacked into place or run. The emulator is installed with LDPlayer's own
+silent switch, through Windows' consent prompt (or directly, when TG Sell already runs elevated).
+Nothing in the setup can stop a start.
+
+**Why these sources.** Each is the maker's: telegram.org, dl.google.com, Genymobile's GitHub, LDPlayer's
+CDN, Google's Chromium build store. **Not Chrome for Testing**, though it is Google's and versioned:
+its own source puts a bar across every window saying it is only for automated testing
+(`chrome/browser/ui/startup/infobar_utils.cc`). The plain Chromium build at the stable release's branch
+point carries no such bar; its *API keys missing* bar is quieted the way Chromium reads its keys
+(`GOOGLE_API_KEY=no`, the project's own Chromium only).
+
+**What it costs.** About 1.3 GB on the first start. LDPlayer is pinned (9.5.39.2, the version this stock's
+PC ran) — a newer one is a one-line change — and its silent switch is LDPlayer's own but undocumented:
+if it is ever ignored, the installer's window appears and asks for one click. The UAC prompt cannot be
+removed by anything short of running TG Sell as Administrator, and should not be.
+
+**Reconsider if:** a maker stops signing or publishing a checksum (then that tool goes back to manual),
+or LDPlayer's publisher signs under a new name (the setup refuses it and says the name — add it to
+`tools_setup.LDPLAYER` once checked).

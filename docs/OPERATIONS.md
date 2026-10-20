@@ -422,35 +422,54 @@ only through the app's bridges — until it is started again.
 every account's proxy has to be enabled once more in its Telegram, and ports an account moved off
 are no longer known — keep it.
 
-## 11. A new PC — what `start.bat` does by itself, and what to copy
+## 11. A new PC — `start.bat` sets everything up by itself
 
 *Checked 2026-10-20 with a fresh clone of `dev` from GitHub, started by its own `start.bat` on a spare
-port: the server answered after **182 s** with the first-run screen.*
+port: the server answered after **182 s** with the first-run screen. TG Lab's tools were added to the
+first start the same day — five of them downloaded for real into a scratch folder and checked.*
 
-**By itself, on the first start** (nothing to install by hand):
+**Double-click `start.bat`. On the first start, by itself:**
 
-- **Python 3.12** — used if it is there; if not, `start.bat` offers to download and install
-  3.12.10 for your user only (about 26 MB, python.org). Press a key to accept.
-- **Node.js** — the same: offered if it is missing (about 34 MB, nodejs.org), unpacked into
-  `.tools\node` inside the project — nothing installed on the machine.
-- **The Python packages** (`requirements.txt`, into `.venv`), **the web packages** (`npm install`),
-  **the interface** (`npm run build`), **the database** (created and migrated). Then the app opens.
+1. **Python 3.12** and **Node.js** — used if they are there; if not, offered (python.org, nodejs.org).
+2. **The Python packages**, **the web packages**, **the interface**, **the database**.
+3. **TG Lab's tools** (`app/server/tools_setup.py`, run by `run.cmd` before the server) — each from its
+   maker, and **checked before it is used**:
 
-**Not in git, so not on the new PC until you copy it** — on purpose: too large, or yours alone.
+   | Tool | From | Checked by | Size |
+   |---|---|---|---|
+   | ADB | dl.google.com | `adb.exe` signed by Google LLC | 8 MB |
+   | scrcpy | Genymobile's GitHub releases | the release's SHA-256 | 11 MB |
+   | Telegram Portable | telegram.org | `Telegram.exe` signed by Telegram FZ-LLC | 77 MB |
+   | Telegram for Android | telegram.org | its manifest names Telegram | 71 MB |
+   | Chromium — the app's window | Google's Chromium build store, the build at the current stable release | Google's own MD5 | 356 MB |
+   | LDPlayer 9.5.39.2 — the Android emulator | LDPlayer's CDN | the installer signed by LDPlayer's publisher | 809 MB |
 
-| Copy from this PC | What it is | Without it |
+   About 1.3 GB the first time; a tool that is already there is skipped (the check takes under a
+   second on every later start). One that fails — no internet, a checksum that does not match — says
+   why in one line and is tried again on the next start; the app opens regardless.
+4. **The app opens** in its own Chromium window.
+
+**The one thing Windows asks.** LDPlayer installs a hypervisor driver, and Windows lets nothing do that
+without your consent: one *Yes* on the User Account Control prompt — the same prompt TG Sell's own
+*Restart as Administrator* shows. Nothing in the app can skip it, and nothing tries to: the app's
+*Device Permissions* are the app's own allow-list (honoured here — *Command Execution* and
+*Administrator Privilege*), not Windows rights. **Started as Administrator** (right-click
+`start.bat` → *Run as administrator*, or *Restart as Administrator* in the app), it installs with no
+prompt at all. LDPlayer is installed with its own silent switch (`-silence`, read from LDPlayer's
+downloader); if a future version ignores it, LDPlayer's installer window appears instead — click
+*Install* once.
+
+**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* starts the emulator when none is
+attached and waits for it to boot (up to 150 s), installs Telegram into it when missing or older, and
+switches its proxy to the account's exit.
+
+**Switches** (`.env`): `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone; `TGSELL_TOOLS_EMULATOR=false`
+skips only the emulator. Chromium is not updated by itself — delete `tools\browser\` and the next start
+fetches the current stable build.
+
+**What is still yours to copy** — your data never travels in git:
+
+| Copy from the old PC | What it is | Without it |
 |---|---|---|
 | `data\` (with the app **stopped** on both PCs) | the database, the vault, every account's session, `tglab\bridges.json` | the app starts **empty**, at the first-run screen |
 | `.env` | this machine's settings and provider secrets | the defaults; connect the proxy accounts again |
-| `tools\browser\` (312 MB) | the portable Chromium for the app window | the window opens in **Microsoft Edge** instead — the same app-style window (Edge is Chromium and is on every Windows 10/11) |
-| `tools\softwares\` (402 MB) | Telegram Portable, `Telegram.apk`, the LDPlayer installer | **TG Lab cannot open Telegram** (Portable or Android) |
-| `tools\platform-tools\`, `tools\scrcpy\` | ADB and the screen mirror | TG Lab's Android side finds no device tools (an ADB installed with winget or on `PATH` is used if present) |
-
-`tools\softwares` on this PC is a link to `..\Softwares` — copy the folder it points to. `browser\` is a
-link to `tools\browser\`; a copied `tools\browser\` is found either way.
-
-The official sources for TG Lab's tools, if you would rather download them on the new PC: Telegram
-Portable — telegram.org/dl/desktop/win64_portable (77 MB zip, unpack to
-`tools\softwares\Telegram-portable\`); the APK — telegram.org/dl/android/apk (71 MB, save as
-`tools\softwares\Telegram.apk`); ADB — dl.google.com/android/repository/platform-tools-latest-windows.zip
-(8 MB, unpack to `tools\platform-tools\`); scrcpy — github.com/Genymobile/scrcpy/releases.

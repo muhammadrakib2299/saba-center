@@ -29,6 +29,7 @@ from test_run_offers_end_to_end import (
 
 from app.server.api.routes.accounts import login_code
 from app.server.api.schemas import LoginCodeRequest
+from app.server.domain.errors import ConflictError
 from app.server.infra.models import Task
 from app.server.services import exit_bridge, softwares, tglab_prepare
 from app.server.services.verification import read_login_code
@@ -228,3 +229,40 @@ def test_the_new_routes_are_served_and_ask_who_is_calling():
     ):
         response = client.request(method, path, json=body)
         assert response.status_code == 401, (path, response.text)
+
+
+def test_open_on_android_starts_the_installed_emulator_and_waits_for_it(adb, monkeypatch):
+    """Nothing attached and LDPlayer installed: Open starts it and waits, rather than send the
+    operator off to start it by hand (asked: "fully set up, so the user does not click anything")."""
+    _write_sidecar(PHONE, EXIT)
+    attached = iter([None, None, "emulator-5554"])  # booting, booting, up
+    monkeypatch.setattr(tglab_prepare, "_pick_device", lambda _adb: next(attached))
+    monkeypatch.setattr(
+        softwares, "find_emulator", lambda: Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe")
+    )
+    started: list[str] = []
+    monkeypatch.setattr(
+        softwares, "start_emulator", lambda: started.append("ldconsole") or {"ok": True}
+    )
+    monkeypatch.setattr(tglab_prepare.time, "sleep", lambda _s: None)
+
+    result = tglab_prepare.prepare_android(PHONE)
+
+    assert started == ["ldconsole"]
+    assert result["serial"] == "emulator-5554"
+
+
+def test_an_emulator_that_never_comes_up_is_said_not_waited_on_forever(adb, monkeypatch):
+    _write_sidecar(PHONE, EXIT)
+    monkeypatch.setattr(tglab_prepare, "_pick_device", lambda _adb: None)
+    monkeypatch.setattr(
+        softwares, "find_emulator", lambda: Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe")
+    )
+    monkeypatch.setattr(softwares, "start_emulator", lambda: {"ok": True})
+    monkeypatch.setattr(tglab_prepare, "EMULATOR_BOOT_S", 0)
+
+    with pytest.raises(ConflictError) as refused:
+        tglab_prepare.prepare_android(PHONE)
+
+    assert refused.value.code == "tglab.no_device"
+    assert "did not come up" in refused.value.message

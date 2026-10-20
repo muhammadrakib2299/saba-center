@@ -652,9 +652,15 @@ def _find_chromium_candidates() -> list[str]:
     if custom_path and Path(custom_path).is_file():
         candidates.append(str(custom_path))
 
-    # (1) Repo-local portable Chromium distributions (requires chrome.dll)
+    # (1) Repo-local portable Chromium distributions (requires chrome.dll). `chrome.exe` is the
+    # name in Google's own Chromium builds — what `tools_setup` puts in tools\browser\ on a new PC.
     repo_root = Path(__file__).resolve().parents[2]
-    for rel in ("browser/chromium.exe", "tools/browser/chromium.exe"):
+    for rel in (
+        "browser/chromium.exe",
+        "browser/chrome.exe",
+        "tools/browser/chromium.exe",
+        "tools/browser/chrome.exe",
+    ):
         local_p = repo_root / rel
         if local_p.is_file() and (local_p.parent / "chrome.dll").is_file():
             candidates.append(str(local_p))
@@ -779,6 +785,28 @@ def _find_chromium_candidates() -> list[str]:
     return unique_candidates
 
 
+def chromium_env(binary: str) -> dict[str, str] | None:
+    """The environment for the app window's browser.
+
+    Google's own Chromium builds — what ``tools_setup`` puts in ``tools\\browser\\`` on a new PC —
+    carry no Google API keys, and say so in a bar across the top of every window. Chromium reads
+    its keys from the environment first, and a key set to ``no`` is a key it will not ask about:
+    the bar goes, and nothing this app uses needs one. Only for the project's own Chromium — an
+    installed Chrome or Edge keeps its own keys (``None``: the environment as it is).
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    folder = Path(binary).resolve().parent
+    own = {(repo_root / "browser").resolve(), (repo_root / "tools" / "browser").resolve()}
+    if folder not in own:
+        return None
+    return {
+        **os.environ,
+        "GOOGLE_API_KEY": "no",
+        "GOOGLE_DEFAULT_CLIENT_ID": "no",
+        "GOOGLE_DEFAULT_CLIENT_SECRET": "no",
+    }
+
+
 def _find_chromium() -> str | None:
     """Find an installed Chromium-based browser to run the app in desktop application mode."""
     candidates = _find_chromium_candidates()
@@ -815,6 +843,7 @@ def _open_desktop_app(url: str) -> bool:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
+                env=chromium_env(binary),
             )
 
             # Strip native OS title bar and browser window controls so they don't show

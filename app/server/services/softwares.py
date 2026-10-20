@@ -437,37 +437,111 @@ _EMULATORS = (
     Path(r"C:\Program Files\Microvirt\MEmu\MEmu.exe"),
 )
 
+#: The keys LDPlayer's own installer writes its folder under (read from its downloader).
+_LDPLAYER_KEYS = (
+    r"SOFTWARE\XuanZhi\LDPlayer9",
+    r"SOFTWARE\XuanZhi9",
+    r"SOFTWARE\ChangZhi\LDPlayer9",
+    r"SOFTWARE\ChangZhi\LDPlayer",
+    r"SOFTWARE\leidian\ldplayer9",
+)
+
+#: Every installer that registers itself is listed here — LDPlayer's included.
+_UNINSTALL_KEYS = (
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+)
+
+
+def _ldplayer_folders() -> list[Path]:
+    """Where Windows says LDPlayer 9 was installed — wherever its installer chose."""
+    if sys.platform != "win32":
+        return []
+    import winreg
+
+    folders: list[Path] = []
+
+    def add(raw: object, *, is_file: bool) -> None:
+        text = str(raw or "").strip().strip('"').split(",")[0].strip('"')
+        if text:
+            folders.append(Path(text).parent if is_file else Path(text))
+
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for key_path in _LDPLAYER_KEYS:
+            with contextlib.suppress(OSError), winreg.OpenKey(hive, key_path) as key:
+                add(winreg.QueryValueEx(key, "InstallDir")[0], is_file=False)
+        for key_path in _UNINSTALL_KEYS:
+            with contextlib.suppress(OSError), winreg.OpenKey(hive, key_path) as root:
+                for index in range(winreg.QueryInfoKey(root)[0]):
+                    with (
+                        contextlib.suppress(OSError),
+                        winreg.OpenKey(root, winreg.EnumKey(root, index)) as app,
+                    ):
+                        name = str(winreg.QueryValueEx(app, "DisplayName")[0])
+                        if "ldplayer" not in name.lower():
+                            continue
+                        for value, is_file in (
+                            ("InstallLocation", False),
+                            ("DisplayIcon", True),
+                            ("UninstallString", True),
+                        ):
+                            with contextlib.suppress(OSError):
+                                add(winreg.QueryValueEx(app, value)[0], is_file=is_file)
+    return folders
+
+
+def find_emulator() -> Path | None:
+    """The Android emulator installed here: LDPlayer 9 wherever Windows says it went, else the
+    usual places of LDPlayer, BlueStacks, Nox and MEmu."""
+    if sys.platform != "win32":
+        return None
+    for folder in _ldplayer_folders():
+        for name in ("dnplayer.exe", "LDPlayer.exe"):
+            if (folder / name).is_file():
+                return folder / name
+    return next((path for path in _EMULATORS if path.is_file()), None)
+
 
 def start_emulator() -> dict[str, Any]:
     """Start an Android emulator installed on this machine, for *Open through exit* to use.
 
     The emulator only — never Telegram in it. The app is opened by ``tglab_prepare``, behind the
     account's bridge. Android's *open blank* used to install and launch it here with no exit at
-    all (``docs/TODO.md``, the TG Lab review, T2).
+    all (``docs/TODO.md``, the TG Lab review, T2). LDPlayer is started through its own console,
+    ``ldconsole launch --index 0`` — its first instance, the one ADB sees as ``emulator-5554`` —
+    rather than its multi-instance window.
     """
     device_permissions.require_capability("Browser Automation")
-    found = [path for path in _EMULATORS if path.is_file()] if sys.platform == "win32" else []
-    if not found:
+    emulator = find_emulator()
+    if emulator is None:
         return {
             "ok": False,
             "mode": "no_emulator",
-            "message": "No Android emulator is installed here. Install LDPlayer 9, or connect a "
-            "device over USB or Wi-Fi.",
+            "message": "No Android emulator is installed here. start.bat sets LDPlayer 9 up on its "
+            "next start, or connect a device over USB or Wi-Fi.",
         }
-    emulator = found[0]
     creationflags = (
         subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         if sys.platform == "win32"
         else 0
     )
-    proc = subprocess.Popen([str(emulator)], creationflags=creationflags, close_fds=True)
-    log.info("tglab.emulator_started", pid=proc.pid, path=str(emulator))
+    console = next(
+        (
+            emulator.parent / name
+            for name in ("ldconsole.exe", "dnconsole.exe")
+            if (emulator.parent / name).is_file()
+        ),
+        None,
+    )
+    command = [str(console), "launch", "--index", "0"] if console else [str(emulator)]
+    proc = subprocess.Popen(command, creationflags=creationflags, close_fds=True)
+    log.info("tglab.emulator_started", pid=proc.pid, path=str(command[0]))
     return {
         "ok": True,
         "mode": "emulator_started",
         "path": str(emulator),
         "pid": proc.pid,
-        "message": f"Started {emulator.name}. When it has booted, use Open through exit.",
+        "message": f"Started {emulator.parent.name or emulator.name}. Open on Android waits for it.",
     }
 
 

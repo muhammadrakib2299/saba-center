@@ -9,6 +9,27 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — A new PC sets TG Lab's tools up by itself
+
+`[x]` **Asked.** "Download TG Lab's tools itself on a new PC, also Chromium and the emulator — install
+and fully set up for our project automatically, so the user does not click anything." And: "the
+system takes full access of the device already — our permission feature."
+`[x]` **Built** `app/server/tools_setup.py`, run by `run.cmd` before the server: ADB, scrcpy, Telegram
+Portable, the APK, Chromium (the window), LDPlayer 9.5.39.2 — each from its maker, checked before use
+(signatures: Telegram FZ-LLC, Google LLC, JUST OKAY LIMITED; checksums: GitHub's SHA-256, Google's
+MD5). Present ones skipped in under a second. *Open on Android* now starts the emulator and waits for
+it. The window finds a downloaded `chrome.exe`; its *API keys* bar is quieted (project Chromium only).
+`[x]` **The permission point, answered:** Device Permissions are the app's own allow-list — honoured by
+the setup — not Windows rights; installing the emulator's driver needs Windows' own consent, once. Run
+TG Sell as Administrator and there is no prompt.
+`[x]` **Found on the way:** Chrome for Testing puts a "for automated testing" bar on every window (read in
+Chromium's source) — so plain Chromium at the stable branch point instead. LDPlayer 9.5.39.2 had been
+installed on this PC at `D:\LDPlayer\LDPlayer9` and its folder deleted; the registry still names it.
+`[!]` **Operator:** the next `start.bat` on **this** PC installs LDPlayer (it is missing here) — 809 MB,
+and one Windows *Yes*. `TGSELL_TOOLS_EMULATOR=false` in `.env` skips it.
+
+---
+
 ## 2026-10-20 — A new PC from a fresh clone: checked
 
 `[x]` **Asked.** "After push all — if I clone the project on another device and click start.bat, will

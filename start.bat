@@ -205,8 +205,13 @@ REM apart. The order is the app's own (cli.py `_find_chromium_candidates`): TGSE
 REM the portable Chromium this project ships (browser\ is a link to tools\browser\); a portable
 REM one at a drive's root, whole -- chrome.dll beside it; then Chrome, Edge and Brave.
 set "CHROMIUM="
+set "OWN_CHROMIUM="
 if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
+REM The project's own: chromium.exe as shipped, or chrome.exe -- the name in Google's Chromium
+REM builds, which the first start downloads into tools\browser\ on a new PC (tools_setup).
 for %%P in ("%~dp0browser" "%~dp0tools\browser") do if not defined CHROMIUM if exist "%%~P\chromium.exe" if exist "%%~P\chrome.dll" set "CHROMIUM=%%~P\chromium.exe"
+for %%P in ("%~dp0browser" "%~dp0tools\browser") do if not defined CHROMIUM if exist "%%~P\chrome.exe" if exist "%%~P\chrome.dll" set "CHROMIUM=%%~P\chrome.exe"
+if defined CHROMIUM if not defined TGSELL_CHROMIUM_PATH set "OWN_CHROMIUM=1"
 for %%P in ("D:\chromium.exe" "D:\chromium\chrome.exe" "C:\chromium.exe" "C:\chromium\chrome.exe") do if not defined CHROMIUM if exist "%%~P" if exist "%%~dpPchrome.dll" set "CHROMIUM=%%~P"
 for %%C in (
     "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
@@ -225,6 +230,14 @@ for %%B in (
     "%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"
 ) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
 
+REM Google's own Chromium builds carry no API keys and put a bar across the window saying so;
+REM a key set to "no" is one Chromium does not ask about. The project's Chromium only
+REM (cli.py chromium_env): an installed Chrome or Edge keeps its own.
+if defined OWN_CHROMIUM (
+    set "GOOGLE_API_KEY=no"
+    set "GOOGLE_DEFAULT_CLIENT_ID=no"
+    set "GOOGLE_DEFAULT_CLIENT_SECRET=no"
+)
 if defined CHROMIUM (
     start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --user-data-dir="%LOCALAPPDATA%\tgsell_desktop_profile" --log-level=3 --no-first-run --no-default-browser-check
     start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1

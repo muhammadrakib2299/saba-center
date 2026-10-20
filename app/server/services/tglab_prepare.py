@@ -23,6 +23,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from typing import Any
 
 from ..domain.errors import ConflictError
@@ -158,10 +159,20 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
             code="tglab.no_adb",
         )
     target = serial or _pick_device(adb)
+    if not target and sw.find_emulator() is not None:
+        # Nothing attached, and the emulator is installed: start it and wait for it, rather than
+        # send the operator off to start it by hand — Open is the one click.
+        sw.start_emulator()
+        target = _wait_for_device(adb, EMULATOR_BOOT_S)
     if not target:
         raise ConflictError(
-            "No Android device or emulator is connected. Start the emulator (or connect a "
-            "device) first.",
+            "No Android device or emulator is connected"
+            + (
+                f" — the emulator was started and did not come up within {EMULATOR_BOOT_S} s. "
+                "Open again once it has booted."
+                if sw.find_emulator() is not None
+                else ". start.bat sets the emulator up on its next start, or connect a device."
+            ),
             code="tglab.no_device",
         )
 
@@ -249,6 +260,21 @@ def client_status(phone: str) -> dict[str, Any]:
         },
         "android": {**bridges["android"], "serial": serial},
     }
+
+
+#: How long Open on Android waits for an emulator it started to show up on ADB. LDPlayer boots in
+#: 20–60 s on an ordinary PC; the first boot after an install takes longer.
+EMULATOR_BOOT_S = 150
+
+
+def _wait_for_device(adb, seconds: int) -> str | None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        found = _pick_device(adb)
+        if found:
+            return found
+        time.sleep(3)
+    return None
 
 
 def _pick_device(adb) -> str | None:

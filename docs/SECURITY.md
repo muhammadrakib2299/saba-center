@@ -396,3 +396,20 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
   moment before its proxy prompt (no account is signed in yet; a firewall rule would close it — needs
   Administrator, the operator's call); Android's Telegram keeps one proxy for all accounts on a
   device.
+
+## 14. Tools downloaded on a new PC
+
+*2026-10-20 — `app/server/tools_setup.py`, run by `run.cmd` before the server starts.*
+
+- **From the maker, over HTTPS, checked before use.** Telegram Portable — `Telegram.exe` validly signed
+  by *Telegram FZ-LLC*; ADB — `adb.exe` by *Google LLC*; the emulator installer by LDPlayer's publisher
+  (*JUST OKAY LIMITED*, or *XUANZHI INTERNATIONAL CO., LIMITED* on older builds); scrcpy — the
+  release's own SHA-256; Chromium — Google's storage's own MD5; the APK — its manifest. A check that
+  fails leaves nothing in place, and an installer that fails one is deleted, never run.
+- **An archive that would write outside its folder is refused** (absolute paths, drive letters, `..`).
+- **A download that stops short never looks finished**: it is written to `*.part` and renamed only when
+  every announced byte arrived.
+- **Administrator rights only through Windows' own prompt.** The emulator's installer is started with
+  `runas` — the UAC dialog — or directly when TG Sell already runs elevated. Nothing goes around UAC.
+- **Device Permissions are honoured**: no *Command Execution* or *Administrator Privilege*, no emulator
+  install.

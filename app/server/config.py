@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     address bar, no tabs — the portable Chromium this project ships (``browser\\``) first, then
     an installed Chrome, Edge or Brave (``cli._find_chromium_candidates``)."""
 
+    tools_autosetup: bool = True
+    """Let ``run.cmd`` download and set up TG Lab's tools when they are missing — the portable
+    Chromium, Telegram Portable and its APK, ADB, scrcpy and the Android emulator
+    (``tools_setup``). What is there already is skipped in a moment. Off leaves ``tools\\`` alone."""
+
+    tools_emulator: bool = True
+    """Include the Android emulator (LDPlayer 9, 809 MB) in that setup. It is the one tool Windows
+    asks about — it installs a driver — unless TG Sell already runs as Administrator."""
+
     chromium_path: Path | None = None
     """Optional explicit path to a Chromium binary (e.g. Chrome, Edge, Brave, or custom chromium.exe).
     If set, overrides automatic detection."""

@@ -200,7 +200,7 @@ def system_state(
     from ...infra.models import Offer, Sale, SellRun
     from ...lanes import LANES
     from ...main import worker_is_running
-    from ...services import consistency, selling
+    from ...services import consistency, ledger, selling
 
     settings = get_settings()
 
@@ -271,7 +271,7 @@ def system_state(
         },
         "ledger": {
             "sales": session.scalar(select(func.count(Sale.id))) or 0,
-            "cents": session.scalar(select(func.coalesce(func.sum(Sale.price_cents), 0))) or 0,
+            "cents": session.scalar(select(func.coalesce(func.sum(ledger.net_sql()), 0))) or 0,
             "verified": session.scalar(
                 select(func.count(Sale.id)).where(Sale.verified_at.is_not(None))
             )

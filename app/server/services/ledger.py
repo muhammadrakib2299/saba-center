@@ -119,6 +119,24 @@ def net_cents(session: Session, sale: Sale) -> int:
     return sale.price_cents + int(adjustments or 0)
 
 
+def net_sql():
+    """:func:`net_cents` as one SQL expression, for any query over ``sales``.
+
+    Summed, it is the money. The Sales page's *net* has always been this arithmetic; most other
+    screens summed ``price_cents`` alone, which is the money only while nothing was ever
+    corrected — so an operator's correction never reached them, and a credit that differed from
+    its receipt reached them only because it overwrote the booked figure (and was then counted
+    twice by the screens that did add the corrections). One definition, read by every screen
+    that shows money.
+    """
+    return Sale.price_cents + (
+        select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
+        .where(SaleAdjustment.sale_id == Sale.id)
+        .correlate(Sale)
+        .scalar_subquery()
+    )
+
+
 def restate(
     session: Session,
     sale: Sale,

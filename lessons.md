@@ -382,3 +382,16 @@ assumed, and what to do differently next time.
   *re-open* or *refuse*. At the door only one of them leaves the account recoverable, so the door
   re-opens what can be re-opened and refuses only what is already paid — the refusal moved to where
   it is free.
+
+## 24. One money figure, said once
+
+- **Two designs half-applied is worse than either.** `_finalize_sale` both overwrote the price and
+  wrote the difference as a correction; each half alone was a coherent design. Together they
+  counted the difference twice wherever the corrections were added, and nowhere else — so the
+  screens disagreed and none of them looked wrong on its own.
+- **A test can pin a bug as a feature.** The late-credit test asserted the overwritten price *and*
+  the adjustment row, with a comment calling that B19. Read a test's assertions against the rule
+  it cites, not against the code it was written beside.
+- **When ten queries compute "the money", give it a name.** `ledger.net_sql()` is the arithmetic
+  the Sales page always had; the other nine screens summed the booked figure alone. A correction
+  that reaches one screen and not the next is a figure nobody can trust.

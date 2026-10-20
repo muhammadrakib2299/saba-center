@@ -9,6 +9,25 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — A credit is counted once (found while fixing finding 1)
+
+`[x]` **Found.** `reconciliation._finalize_sale` wrote a credit's difference from its receipt as a
+`SaleAdjustment` **and** overwrote `sale.price_cents` with the credit. Every figure that honours
+**B19** adds the rows to the price, so receipt 0.45 → credit 0.50 read **0.55** on the Sales row,
+the Sales net and the Dashboard's *earned*. The figures that ignored adjustments (*received* /
+*pending* on Sales, the run's *booked*, the buyer card, the bell, `/health`, `tgsell sales`) were
+right only by the accident of the overwrite — and never saw an operator's own correction at all.
+`[x]` **Fixed.** `ledger.restate` (the B19 rule, also used by the re-open): the booked figure stays,
+the difference is one row measured against the *net* (so an operator's correction is not stacked
+under the credit), and a sale whose buyer named no figure gets the first one filled in. One SQL
+expression for the money, `ledger.net_sql()`, now read by every money screen listed above.
+`[x]` **Tests** `test_a_credit_is_counted_once.py` (4, all red before): every money figure reads
+0.50 for one sale; an operator correction reaches every screen; a credit matching a corrected net
+adds nothing; a blank is filled, not "corrected". `test_the_later_credit_…` pinned the overwrite
+(`price_cents == 50`) and now pins B19 (45 booked, +5 row, net 50). Full suite **207 passed**.
+
+---
+
 ## 2026-10-20 — One number, one sale, per buyer: the re-sale that failed the run (`docs/TODO.md`, finding 1)
 
 `[x]` **Asked.** "See yesterday's work, what is left, and build the rest." The backlog's lead item

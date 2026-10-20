@@ -24135,3 +24135,32 @@ flush had expired, so it raised `PendingRollbackError` instead of the refusal �
 before the write now. `test_a_write_that_fails_never_falls_through_to_a_sign_out` injected its failure
 by patching `settlement.Sale`; the write lives in the ledger now, so it injects at `ledger.book`.
 Neighbouring selling suites: 120 passed + that one, fixed. ruff clean.
+
+---
+
+## Session 2026-10-20 (cont.): a credit is counted once
+
+**Found while fixing finding 1.** `restate()` was written to the rule **B19** states — *sales are
+never edited; corrections are signed adjustment rows* — and the existing `_finalize_sale` did both:
+it wrote the credit's difference as a `SaleAdjustment` and overwrote `price_cents` with the credit.
+The Sales row's *net*, the Sales summary's net and the Dashboard's *earned* add the rows to the price,
+so a receipt of 0.45 credited at 0.50 read **0.55**. The other money figures — the Sales page's
+*received* (documented as "the figure that is *received*") and *pending*, the run's *booked*
+(`booked_by_run`, read by the board, the console, the Dashboard and the bell) and its own tally
+(`recount`), the buyer card's revenue, the bell's "credited" and "not yet confirmed" lines, `/health`'s
+ledger and `tgsell sales` — summed `price_cents` alone: right for the credit only because of the
+overwrite, and blind to the operator's own *Adjust* (the correction B19 was written for).
+
+**Fixed.** `_finalize_sale` restates through `ledger.restate`: the booked figure stays, the
+difference is one row measured against the net (so an operator's earlier correction is not stacked
+under the credit), and a sale whose buyer named no figure (`unstated`) gets its first figure filled in
+rather than a correction of a zero nobody said. `ledger.net_sql()` — `price_cents` plus the row's
+corrections as one correlated expression, the arithmetic the Sales page always used — is now what
+every money figure above sums. Fields explicitly named *gross* stay gross.
+
+**Verified.** `tests/test_a_credit_is_counted_once.py` (4, all watched red): one sale credited above
+its receipt reads 0.50 on all eight screens; an operator's −5 reaches every one (the run's stored
+tally excepted — it is written when a run ends or a buyer's word lands); a credit equal to a corrected
+net adds nothing (before: a second −5, 0.30); a blank is filled (before: 0.70 + 0.70). The one
+existing test that pinned the overwrite now pins B19 — every other assertion in it unchanged.
+Neighbouring suites 52 passed; full suite **207 passed**; ruff clean.

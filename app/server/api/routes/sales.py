@@ -18,7 +18,7 @@ from ...domain.money import format_cents
 from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, SellerAccount, Transcript
-from ...services import audit, reconciliation, sellers
+from ...services import audit, ledger, reconciliation, sellers
 from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesByAccountOut, SalesSummaryOut
@@ -478,11 +478,14 @@ def summary(
     # Money by what has actually happened to it. `gross` answers "what was agreed"; read as
     # "what came in" it overstates by every sale still inside its verification window — and
     # that is exactly how a tile labelled with a currency symbol gets read.
+    #
+    # Net of corrections (**B19**, `ledger.net_sql`): *received* is what the buyer paid, and a
+    # credit that differs from its receipt — or the operator's own correction — is part of that.
     def _money(*clauses) -> tuple[int, int]:
         count, cents = session.execute(
             select(
                 func.count(Sale.id),
-                func.coalesce(func.sum(Sale.price_cents), 0),
+                func.coalesce(func.sum(ledger.net_sql()), 0),
             ).where(*window, *clauses)
         ).one()
         return int(count or 0), int(cents or 0)

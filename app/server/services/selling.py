@@ -55,6 +55,7 @@ from ..infra.models import (
     Offer,
     Proxy,
     Sale,
+    SaleAdjustment,
     SellRun,
     Transcript,
 )
@@ -2102,11 +2103,28 @@ def recount(session: Session, run: SellRun) -> dict[str, int]:
         else {}
     )
 
+    # The sale's *net* — its booked figure plus every correction (**B19**), the arithmetic the
+    # Sales page has always shown. A credit that differs from its receipt is one of those
+    # corrections, and so is the operator's own; neither is ever written into `price_cents`.
+    adjusted: dict[int, int] = (
+        dict(
+            session.execute(
+                select(SaleAdjustment.sale_id, func.sum(SaleAdjustment.delta_cents))
+                .where(SaleAdjustment.sale_id.in_([sale.id for sale in sales.values()]))
+                .group_by(SaleAdjustment.sale_id)
+            ).all()  # type: ignore[arg-type]
+        )
+        if sales
+        else {}
+    )
+
     def money(offer: Offer) -> int:
         sale = sales.get(offer.id)
         if sale is None:
             return offer.price_cents or 0
-        return 0 if sale.rejected_at is not None else sale.price_cents or 0
+        if sale.rejected_at is not None:
+            return 0
+        return (sale.price_cents or 0) + int(adjusted.get(sale.id, 0))
 
     run.offered = len(offers)
     run.sold = len(sold)
@@ -2140,7 +2158,8 @@ def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, 
         select(
             Offer.run_id,
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.price_cents), 0),
+            # Net of corrections (**B19**) — see `ledger.net_sql`.
+            func.coalesce(func.sum(ledger.net_sql()), 0),
         )
         .join(Sale, Sale.offer_id == Offer.id)
         .where(Offer.run_id.in_(run_ids), Sale.rejected_at.is_(None))

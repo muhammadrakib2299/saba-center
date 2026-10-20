@@ -875,3 +875,11 @@ and reproduced again here before anything was changed.
   before a byte is sent, even under *Offer again*. A write race is asked again once, then refused in
   words. (`tests/test_one_sale_per_number_per_buyer.py` — 8, 6 watched red; the log line was the
   finding's own: `UNIQUE constraint failed: sales.buyer_id, sales.account_phone`.)
+- **High — a credit that differed from its receipt was counted twice.** `_finalize_sale` booked the
+  difference as a `SaleAdjustment` *and* overwrote `sale.price_cents` with the credit, so every
+  B19 reader (`price + adjustments`: the Sales row and net, the Dashboard's *earned*) read 0.55 for
+  a 0.45 receipt credited at 0.50. Those that ignored adjustments (Sales *received*/*pending*, the
+  run's *booked*, the buyer card, the bell, `/health`, `tgsell sales`) never saw an operator's own
+  correction. **Fixed:** `ledger.restate` keeps the booked figure and books the difference once,
+  against the net; every money reader sums `ledger.net_sql()`. (`tests/test_a_credit_is_counted_once.py`
+  — 4, all red before.)

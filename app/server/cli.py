@@ -395,15 +395,16 @@ def cmd_sales(args: argparse.Namespace) -> int:
 
     from .domain.money import format_cents
     from .infra.models import Buyer, Sale
+    from .services.ledger import net_sql
 
     with session_scope() as session:
         rows = session.execute(
-            select(Buyer.key, func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0))
+            select(Buyer.key, func.count(Sale.id), func.coalesce(func.sum(net_sql()), 0))
             .join(Sale, Sale.buyer_id == Buyer.id)
             .group_by(Buyer.key)
-            .order_by(func.sum(Sale.price_cents).desc())
+            .order_by(func.sum(net_sql()).desc())
         ).all()
-        total = session.scalar(select(func.coalesce(func.sum(Sale.price_cents), 0))) or 0
+        total = session.scalar(select(func.coalesce(func.sum(net_sql()), 0))) or 0
         count = session.scalar(select(func.count(Sale.id))) or 0
 
     if not rows:

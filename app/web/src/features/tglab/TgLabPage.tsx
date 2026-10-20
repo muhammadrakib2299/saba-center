@@ -15,7 +15,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
   api,
@@ -40,6 +46,9 @@ import {
 } from "../../components/ui";
 
 export type ClientViewMode = "android" | "portable";
+
+/** Accounts per page of the list; *Show more* asks for the next. */
+const LIST_PAGE = 100;
 
 function playOtpChime() {
   try {
@@ -216,28 +225,29 @@ export function TgLabPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Inventory accounts query
-  const accountsQuery = useQuery({
-    queryKey: ["tglab-accounts"],
-    queryFn: () => api.accounts({ page_size: 200 }),
+  // The accounts, searched by the server — every one of them. The list used to load the first
+  // 200 and filter those in the browser, so 1,400 of 1,623 could not be found at all (T4). Two
+  // letters are read as a country code (`mx`), anything else as a phone, name or username.
+  const countryCode = /^[a-z]{2}$/i.test(debouncedSearch) ? debouncedSearch.toLowerCase() : null;
+  const accountsQuery = useInfiniteQuery({
+    queryKey: ["tglab-accounts", debouncedSearch],
+    queryFn: ({ pageParam }) =>
+      api.accounts({
+        q: countryCode ? undefined : debouncedSearch.replace(/^\+/, "") || undefined,
+        country: countryCode ? [countryCode] : undefined,
+        page: pageParam,
+        page_size: LIST_PAGE,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.page_size < last.total ? last.page + 1 : undefined,
+    placeholderData: keepPreviousData,
   });
-  const accounts = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
-
-  // Filter accounts by search query
-  const filteredAccounts = useMemo(() => {
-    if (!debouncedSearch) return accounts;
-    const q = debouncedSearch.toLowerCase().replace(/^\+/, "");
-    return accounts.filter((acc) => {
-      const p = acc.phone.replace(/^\+/, "");
-      return (
-        p.includes(q) ||
-        (acc.country_name && acc.country_name.toLowerCase().includes(q)) ||
-        (acc.country_iso && acc.country_iso.toLowerCase().includes(q)) ||
-        (acc.username && acc.username.toLowerCase().includes(q)) ||
-        (acc.first_name && acc.first_name.toLowerCase().includes(q))
-      );
-    });
-  }, [accounts, debouncedSearch]);
+  const accounts = useMemo(
+    () => accountsQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [accountsQuery.data],
+  );
+  const accountsTotal = accountsQuery.data?.pages[0]?.total ?? 0;
 
   // Selected account details
   const accountQuery = useQuery({
@@ -516,7 +526,7 @@ export function TgLabPage() {
               />
               <input
                 type="text"
-                placeholder="Search phone, country, username..."
+                placeholder="Search a phone, name, @username — or a country code (mx)"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full h-8 rounded-lg border border-line bg-sunken pl-8 pr-7 text-xs text-ink placeholder:text-muted focus:border-accent focus:bg-surface focus:outline-none transition-colors"
@@ -826,7 +836,7 @@ export function TgLabPage() {
           <div className="flex-1 min-h-0 flex flex-col bg-surface/40">
             <div className="px-3 py-2 border-b border-line bg-sunken/40 flex items-center justify-between text-2xs text-muted">
               <span className="font-bold uppercase tracking-wider text-ink">
-                Accounts ({filteredAccounts.length})
+                Accounts ({accountsTotal.toLocaleString()})
               </span>
               <span className="font-mono text-2xs">Click to target</span>
             </div>
@@ -837,12 +847,14 @@ export function TgLabPage() {
                   <Icon.Spinner size={18} {...ICON} className="animate-spin mx-auto mb-2 text-accent" />
                   <span>Loading inventory accounts...</span>
                 </div>
-              ) : filteredAccounts.length === 0 ? (
+              ) : accounts.length === 0 ? (
                 <div className="py-12 text-center text-xs text-muted">
-                  No accounts matching search
+                  {countryCode
+                    ? `No accounts in ${countryCode.toUpperCase()}`
+                    : "No accounts matching search"}
                 </div>
               ) : (
-                filteredAccounts.map((acc) => {
+                accounts.map((acc) => {
                   const isSelected = selectedPhone === acc.phone;
                   return (
                     <button
@@ -881,6 +893,18 @@ export function TgLabPage() {
                     </button>
                   );
                 })
+              )}
+              {accountsQuery.hasNextPage && (
+                <button
+                  type="button"
+                  onClick={() => accountsQuery.fetchNextPage()}
+                  disabled={accountsQuery.isFetchingNextPage}
+                  className="press w-full py-2.5 text-2xs font-semibold text-accent hover:bg-sunken"
+                >
+                  {accountsQuery.isFetchingNextPage
+                    ? "Loading…"
+                    : `Show more — ${accounts.length.toLocaleString()} of ${accountsTotal.toLocaleString()}`}
+                </button>
               )}
             </div>
           </div>

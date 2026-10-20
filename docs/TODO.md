@@ -28,8 +28,9 @@ LDPlayer). Findings, worst first:
 - [x] **T3. *Kill Telegram* is `taskkill /F /IM Telegram.exe`** — every Telegram on the machine,
   the operator's own and every other account's window included. *Fixed 2026-10-20 — *Close* ends
   the Telegram whose `-workdir` is this account's profile, and its bridge.*
-- [ ] **T4. Search reaches the first 200 of 1,623 accounts** (`page_size: 200`, filtered in the
-  browser); the API's own `q` is unused.
+- [x] **T4. Search reaches the first 200 of 1,623 accounts** (`page_size: 200`, filtered in the
+  browser); the API's own `q` is unused. *Fixed 2026-10-20 — the server's `q` (or `country` for two
+  letters), 100 a page, *Show more*.*
 - [ ] **T5. Slow by construction:** a random bridge port per open (the proxy saved in the account's
   profile breaks, *Enable proxy* every time); Live OTP started by hand after the sign-in began; phone,
   code and 2FA copied by hand on Portable; the APK reinstalled on every Android open (20–60 s); a

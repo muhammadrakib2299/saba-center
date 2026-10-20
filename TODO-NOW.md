@@ -26,7 +26,9 @@ operator's own Telegram): routes, functions and panels gone. The page lost 550 l
 `[x]` **T3 · *Kill Telegram* killed every Telegram** — *Close* ends the Telegram whose `-workdir` is
 this account's profile (read on demand from the process list), and its bridge.
 `test_tglab_no_way_around_the_exit.py` (4, all red before).
-`[ ]` **T4 · search saw 200 of 1,623** — the server's `q`.
+`[x]` **T4 · search saw 200 of 1,623** — the server's `q`; two letters are a country code; 100 a
+page and *Show more*; the header counts all of them. `test_tglab_search_reaches_every_account.py`
+(2 — the server's half, which already held; the page's half has no test harness, typecheck + build).
 `[ ]` **P1 · faster** — a stable port per account and client; the bridge counts its connections
 (the *connected through the exit* light) and stops when its Telegram is gone; one-click *Open*
 (+ *Open in TG Lab* from the drawer); Live OTP started by Open, fresh codes only; the code

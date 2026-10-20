@@ -9,6 +9,18 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — TG Lab reviewed: how to make it better and faster (analysis only)
+
+`[x]` **Asked.** "Explore the TG Lab workflow, deeply analyse, and think how to improve it — better
+and faster." Read end to end, with this machine's state; nothing changed. Findings T1–T5 and the
+P0/P1/P2 proposals are in `docs/TODO.md` (top). Worst: the bridge uses the sidecar's exit, not the
+account's current one (T1); exit-bypassing launches and the mock Web sign-in are still on the page
+(T2); *Kill Telegram* kills every Telegram (T3); search sees 200 of 1,623 accounts (T4).
+`[!]` **Operator**: choose what to build. The shared Portable profile looks signed in — say whether
+it may move to `Bin/`.
+
+---
+
 ## 2026-10-20 — The launchers brought up to the project as it is
 
 `[x]` **Asked.** "Also update all bat files based on the current project structure and status."

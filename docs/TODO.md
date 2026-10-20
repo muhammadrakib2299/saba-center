@@ -7,6 +7,39 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-10-20 — TG Lab reviewed end to end; nothing built yet.** Read the routes, `tglab_prepare`,
+`exit_bridge`, `softwares`, the OTP reader and `TgLabPage.tsx` against this machine's own state
+(two per-account profiles exist; the bundle is Portable 7.3.1, the Desktop installer, a 79 MB APK and
+LDPlayer). Findings, worst first:
+
+- [ ] **T1. The bridge dials the sidecar's exit, not the account's current one.** Every dial — verify,
+  sell, and TG Lab's own Live OTP read — uses `account.proxy_id`; `exit_bridge._exit_for` reads the
+  sidecar. After *Fresh exit*, *Change proxy* or a move to NodeMaven the GUI leaves through the old
+  (possibly dead) exit while the OTP read uses the new one: one sign-in from two IPs.
+- [ ] **T2. Paths that bypass the exit are still on the page.** The *Telegram Web* panel is still the
+  mock sign-in (NEXT → CONFIRM → "Live Session Active", a made-up user id fallback) and its *Launch
+  .exe* opens Portable with no bridge; `POST /tglab/launch/portable` defaults to the **shared** profile
+  with no proxy; Android *open blank*; *Launch Desktop* opens the operator's own Telegram. The shared
+  profile (`tools/softwares/Telegram-portable/tdata`) holds what looks like a signed-in session
+  (written 2026-10-20 00:08, no proxy in its log).
+- [ ] **T3. *Kill Telegram* is `taskkill /F /IM Telegram.exe`** — every Telegram on the machine,
+  the operator's own and every other account's window included.
+- [ ] **T4. Search reaches the first 200 of 1,623 accounts** (`page_size: 200`, filtered in the
+  browser); the API's own `q` is unused.
+- [ ] **T5. Slow by construction:** a random bridge port per open (the proxy saved in the account's
+  profile breaks, *Enable proxy* every time); Live OTP started by hand after the sign-in began; phone,
+  code and 2FA copied by hand on Portable; the APK reinstalled on every Android open (20–60 s); a
+  4 s poll running `tasklist` (120–270 ms) and `adb devices` for as long as the page is open; a
+  profile already signed in is not recognised, so every open looks like the first; no sign that the
+  client is actually using the exit.
+
+Proposals (none decided): P0 — fix T1–T4. P1 — a stable per-account bridge port and a bridge that
+lives while that account's Telegram runs; one-click *Open* (also from Inventory) that prepares,
+launches, starts the OTP listener and copies the phone; the code delivered (copied, and typed on
+Android, opt-in); *already signed in here* → reopen without a sign-in; the APK only when missing or
+older; cheap status; a live *connected through the exit* indicator. P2 — batch open; signing the TG
+Lab session out when done, through the D57 path, so the GUI session never trips a sale.
+
 **2026-10-20 — the whole-project read is worked through.** Findings 1–7 are fixed, each line below
 says how (1: `services/ledger.py`; 2: `Buyer.sold_rate` computed hourly; 3: `qty_wanted` honoured,
 with F5's fill; 4: the breaker's word reaches the Sell dialog; 5: an unread field deleted; 6: decay in

@@ -23,24 +23,30 @@ def decay(session: Session, *, days: int = 30) -> dict:
     rather than presenting three data points as a trend.
     """
     since = utcnow() - timedelta(days=days)
-    events = session.scalars(
-        select(AccountEvent).where(
-            AccountEvent.kind == AccountEventKind.VERIFIED, AccountEvent.at >= since
-        )
-    ).all()
+    window = (AccountEvent.kind == AccountEventKind.VERIFIED, AccountEvent.at >= since)
+    died = case((AccountEvent.to_state == Availability.QUARANTINED.value, 1), else_=0)
 
-    checks = len(events)
-    deaths = sum(1 for e in events if e.to_state == Availability.QUARANTINED.value)
+    # Two aggregates. This used to load every event in the window as an object and then ask for
+    # each one's account with a `session.get` of its own — with the verify sweep twice a day over
+    # four figures of stock, tens of thousands of rows and a query per event (`docs/TODO.md`,
+    # the whole-project read, finding 6).
+    checks, deaths = session.execute(
+        select(func.count(AccountEvent.id), func.coalesce(func.sum(died), 0)).where(*window)
+    ).one()
+    checks, deaths = int(checks or 0), int(deaths or 0)
 
-    by_country: dict[str, dict[str, int]] = {}
-    for event in events:
-        account = session.get(Account, event.account_id)
-        if account is None or not account.country_iso:
-            continue
-        row = by_country.setdefault(account.country_iso, {"checks": 0, "deaths": 0})
-        row["checks"] += 1
-        if event.to_state == Availability.QUARANTINED.value:
-            row["deaths"] += 1
+    by_country: dict[str, dict[str, int]] = {
+        iso: {"checks": int(count), "deaths": int(dead or 0)}
+        for iso, count, dead in session.execute(
+            select(Account.country_iso, func.count(AccountEvent.id), func.sum(died))
+            .join(Account, Account.id == AccountEvent.account_id)
+            .where(*window, Account.country_iso.is_not(None), Account.country_iso != "")
+            .group_by(Account.country_iso)
+            # Ties in the sort below keep this order, so the answer does not depend on how the
+            # database happened to hand the groups back.
+            .order_by(Account.country_iso)
+        ).all()
+    }
 
     return {
         "window_days": days,

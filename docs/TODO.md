@@ -701,7 +701,9 @@ drawn on screen and asked by nothing.
   it is an unused field on a frozen dataclass, and the next reader has to prove that on purpose.
   Read it or delete it.
 
-- [ ] **6. `reporting.decay()` loads a month of events and then queries per row.** Every `VERIFIED`
+- [x] **6. `reporting.decay()` loads a month of events and then queries per row.** **Fixed
+  2026-10-20** — two aggregates (totals; per country through one join), the answer unchanged
+  (`tests/test_decay_reads_in_one_pass.py`: 5 reads for 4 events before, 2 now). The finding: Every `VERIFIED`
   `account_event` in the window comes back as an object, and `session.get(Account, …)` runs inside
   the loop (`services/reporting.py:37`). With the verify sweep twice a day over four figures of
   stock that is tens of thousands of rows in memory and a query per distinct account. Latent, not

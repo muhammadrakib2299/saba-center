@@ -9,6 +9,20 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — The whole-project read, findings 2–6 (`docs/TODO.md`)
+
+Asked: "continue with the remaining backlog findings 2 to 6." One commit each, test first.
+
+`[x]` **6 · `reporting.decay()` read a month of events and queried per row.** Two aggregates now
+(totals; per country through one join). `test_decay_reads_in_one_pass.py` pins the whole answer
+(passed before and after) and counts the reads: 5 for 4 events before, 2 whatever the count now.
+`[ ]` **5 · `BuyerQuote.live_runs_enabled` populated and never read.**
+`[ ]` **4 · `breaker_open`'s warning reaches nobody** — the Sell dialog's preview and the run.
+`[ ]` **2 · `Buyer.sold_rate` — the routing tie-break — computed nowhere.**
+`[ ]` **3 · `qty_wanted` parsed, stored, shown, never routed on** — the estimates over-state.
+
+---
+
 ## 2026-10-20 — The project reviewed; what it does not use moved to `Bin/2026-10-20/`
 
 `[x]` **Asked.** "Review the full project, all folders and files; keep unnecessary files, folders,

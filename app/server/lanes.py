@@ -107,7 +107,16 @@ LANES: tuple[Lane, ...] = (
     ),
     Lane(
         name="verify",
-        kinds=frozenset({"verify_account", "reproxy_and_verify", "conversation_scan"}),
+        kinds=frozenset(
+            {
+                "verify_account",
+                "reproxy_and_verify",
+                # *Change proxy → From a proxy account* (`services/provider_exits.py`): the
+                # same minutes of one account's own network, so the same lane.
+                "provider_exit_and_verify",
+                "conversation_scan",
+            }
+        ),
         width=4,
         # Not a new key. `verify_concurrency` has been the name of this number since the
         # beginning, it is in `.env.example` and in `docs/env.md`, and renaming it would

@@ -24164,3 +24164,52 @@ tally excepted — it is written when a run ends or a buyer's word lands); a cre
 net adds nothing (before: a second −5, 0.30); a blank is filled (before: 0.70 + 0.70). The one
 existing test that pinned the overwrite now pins B19 — every other assertion in it unchanged.
 Neighbouring suites 52 passed; full suite **207 passed**; ruff clean.
+
+---
+
+## Session 2026-10-20 (cont.): Change proxy → *From a proxy account*
+
+**Asked, mid-session:** "Check the Connects page: NodeMaven is already connected. Inventory has
+*Change proxy*, but it is manual. I need: select the account rows and change the proxy — if two proxy
+accounts are connected, the user selects which one. Active Stock has lots of accounts on kookeey
+proxies; change them to NodeMaven, dynamically."
+
+**What existed.** *Change proxy* (drawer, row menu, selection bar) pointed one account or a whole
+selection at **one** exit — a typed line or a saved proxy (`set_exit`). Over a selection that is one
+address for every account, which a residential exit exists to avoid. `reproxy` already knew how to
+*compose* a fresh sticky session for an unreachable account's own provider; nothing could move an
+account to a *different* provider.
+
+**Read, read-only, from `data/app.db` on this machine:** NodeMaven connected (HTTP
+`gate.nodemaven.com:8080`, residential, filter medium, ~3.0 GB, username and password sealed);
+kookeey not connected in the app; 1,623 accounts, of which on kookeey exits: 12 sellable, 216 in
+2FA Waiting, 943 set aside, 104 sold.
+
+**Built.**
+- `services/provider_exits.py` — `choices()` (each proxy account: connected, usable or why not,
+  gateway, accounts on it), `preview()` (what moving a selection onto each would do), `queue()` (the
+  bulk action: provider refused once if unusable; per account sold / offered / undialable / no
+  country / already on it / already moving named under `skipped`), `compose()` (4 fresh sticky
+  sessions in the account's own country: NodeMaven `<user>-country-<iso>-sid-<13hex>-filter-<f>` on
+  the connected gateway — a connected username's own tail cut back to its base; kookeey
+  `<developer id>-<security name>` with `KOOKEEY_AUTHPWD-<ISO>-<8 digits>`), and `move_and_verify()`
+  (the task: re-check, probe, assign the first that answered with the provider's password **template**
+  stored, audit `account.exit_moved`, verify through it — except a password-wall session, which is
+  moved and not dialled; none answered → the exit stays and `account.exit_move_failed` says why).
+- `POST /accounts/bulk` action `provider_exit` + `provider`; `POST /accounts/exits:providers`;
+  worker handler `provider_exit_and_verify` in the verify lane.
+- *Change proxy* gets a third source, **From a proxy account**, the default when one is usable:
+  provider cards with what each would do to the selection, one usable preselected, two → the
+  operator picks; *Move N to NodeMaven*.
+
+**Verified.** `tests/test_provider_exits.py`, 12: choices and the locked-vault refusal; NodeMaven
+and kookeey composition (country, a session each, templates kept, dialled credentials resolved); the
+batch's queue and every named skip; handler + lane registered; the preview; the route served (401
+unauthenticated, where a missing path is 405); the request validator; the first answering exit kept
+and verified; a wall session moved without a dial (watched red); nothing answering leaves the exit;
+an account offered since queueing left alone. `test_bulk_action_contract.py` given the new required
+field. tsc, `npm run build`, `npm test` (16) clean.
+
+**Not verified here:** a live move through the operator's NodeMaven — the probes and the verify dial
+real networks, and this session does not dial the operator's stock. The operator's first run: select
+a few kookeey rows, *Change proxy… → From a proxy account → NodeMaven*, and watch the Health badges.

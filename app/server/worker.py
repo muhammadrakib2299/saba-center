@@ -388,6 +388,25 @@ async def _reproxy_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("provider_exit_and_verify")
+async def _provider_exit_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    """*Change proxy → From a proxy account*, for one account: its own exit from the chosen
+    provider, in its own country, tested before it is used and verified through after. An
+    account no fresh exit answers for keeps the one it had (`services/provider_exits.py`)."""
+    from .services.provider_exits import move_and_verify
+
+    report = await move_and_verify(
+        str(payload["phone"]), str(payload["provider"]), owner=worker_id()
+    )
+    return {
+        "phone": report.phone,
+        "outcome": report.outcome,
+        "liveness": report.liveness,
+        "availability": report.availability,
+        "detail": report.detail,
+    }
+
+
 @handler("conversation_scan")
 async def _conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
     """Classify one account's conversations. One account per task, so one failure is one

@@ -490,8 +490,8 @@ class ExitOut(BaseModel):
 
 class BulkAction(BaseModel):
     action: str = Field(
-        pattern="^(hold|release|quarantine|verify|refresh_exit|set_exit|end_sessions|scrub"
-        "|frozen|banned|dead|deleted|waiting|duplicate|reset_2fa|recover_frozen)$"
+        pattern="^(hold|release|quarantine|verify|refresh_exit|set_exit|provider_exit|end_sessions"
+        "|scrub|frozen|banned|dead|deleted|waiting|duplicate|reset_2fa|recover_frozen)$"
     )
     """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
     ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
@@ -507,6 +507,11 @@ class BulkAction(BaseModel):
     one number without abandoning the rest. The console's fourth button, *Sign out*, has no
     bulk form on purpose: here a sign-out **is** the sale, and settlement is the one door
     (**B7**, **I3**).
+
+    ``provider_exit`` gives each account its **own** exit from a connected proxy account —
+    ``provider`` names which — in the account's own country, a fresh sticky session tested before
+    it is used and verified through after (``services/provider_exits.py``). One task per account,
+    so it is queued here and proved in the background; ``set_exit`` is the one-exit-for-all form.
 
     ``reset_2fa`` · ``recover_frozen`` are the two recovery workflows, each the bulk form of a
     screen's own button: queue ``account.resetPassword`` for the password-wall stock on the
@@ -530,6 +535,9 @@ class BulkAction(BaseModel):
     Proxy*)."""
     kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
     """For ``set_exit`` only: the transport that line speaks."""
+    provider: str | None = Field(default=None, pattern="^(nodemaven|kookeey)$")
+    """For ``provider_exit`` only, and required there: the connected proxy account each exit is
+    composed from. Never guessed — with two connected, which one is the operator's choice."""
 
     @model_validator(mode="after")
     def _line_belongs_to_set_exit(self) -> BulkAction:
@@ -542,7 +550,42 @@ class BulkAction(BaseModel):
                 )
         elif self.line is not None or self.proxy_id is not None:
             raise ValueError("line and proxy_id are only read by set_exit.")
+        if self.action == "provider_exit":
+            if self.provider is None:
+                raise ValueError("provider_exit needs the proxy account to compose the exits from.")
+        elif self.provider is not None:
+            raise ValueError("provider is only read by provider_exit.")
         return self
+
+
+class ExitProvidersRequest(BaseModel):
+    """The accounts *Change proxy → From a proxy account* would move — asked before it does."""
+
+    phones: list[str] = Field(min_length=1, max_length=500)
+
+
+class ExitProviderOut(BaseModel):
+    """One proxy account exits can be composed from, and what it would do to the selection."""
+
+    key: str
+    name: str
+    connected: bool
+    usable: bool
+    reason: str | None = None
+    """Why it cannot be used right now, in words; ``None`` when it can."""
+    gateway: str
+    accounts: int
+    """Accounts in inventory dialling through this provider now."""
+    movable: int
+    """Of the accounts asked about: how many would be moved onto it."""
+    skipped: dict[str, int] = Field(default_factory=dict)
+    """…and why the rest would not, counted by reason (``already on it`` · ``sold`` · …)."""
+
+
+class ExitProvidersOut(BaseModel):
+    providers: list[ExitProviderOut]
+    on: dict[str, int] = Field(default_factory=dict)
+    """The accounts asked about, by the provider they dial through now (``none`` for no exit)."""
 
 
 class ImportRequest(BaseModel):

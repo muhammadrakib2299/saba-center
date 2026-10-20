@@ -764,6 +764,21 @@ re-runs the settlement those sales never completed and asks for **SIGN OUT** typ
 greys out with the reason when nothing ticked can take it: every row sold, none with another
 device, or Telegram still holding the day it makes a new session wait.
 
+***Change proxy…* has three sources** (2026-10-20), as a segmented control at the top of the
+dialog — the same dialog from the drawer, the row's `…` and the bar:
+
+- **From a proxy account** — the default whenever a connected provider can be used. Each
+  connected proxy account is a card: its name, its gateway, how many accounts are on it now, and
+  what moving *this* selection would do (*30 of 37 would move · 5 already on it · 2 sold*), or —
+  greyed — the reason it cannot be used (a locked vault, credentials not stored). One usable
+  account is preselected; with two, nothing is, and *Move* asks the operator to pick (asked for
+  in so many words). Above the cards, how the selection dials now (*30 on Kookeey · 5 on
+  NodeMaven*). The confirm reads **Move 30 to NodeMaven**; the work is queued — each account its
+  own exit in its own country, tested first, verified through — and the Health column's provider
+  badge changes as each one lands. Over 500 rows it goes in batches of 500.
+- **A saved proxy** · **Type a line** — one exit for every ticked account, as before, with the
+  warning that they would all dial through one address.
+
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
 drawn them; see TODO. Transcripts are still read through `GET /sell/runs/{id}/...` and the

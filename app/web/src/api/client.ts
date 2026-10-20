@@ -313,16 +313,17 @@ export const api = {
    *  door. Queued, because it dials; the task's result names every step. */
   scrubAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/scrub`, { method: "POST" }),
-  /** One action over many accounts. `exit` is read by `set_exit` alone — the line every
-   *  selected account is pointed at and the transport it speaks, or a saved proxy's id. The
-   *  server refuses a `set_exit` with neither rather than reading an empty box as *clear them
-   *  all*. */
+  /** One action over many accounts. `exit` is read by `set_exit` — the line every selected
+   *  account is pointed at and the transport it speaks, or a saved proxy's id — and by
+   *  `provider_exit`, as the proxy account each account's own exit is composed from. The
+   *  server refuses either with nothing named rather than reading an empty box as *clear them
+   *  all*, or guessing a provider. */
   bulk: (
     action: BulkActionKind,
     phones: string[],
     reason?: string,
     until?: string | null,
-    exit?: ExitTarget,
+    exit?: ExitTarget | ProviderTarget,
   ) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
@@ -333,6 +334,15 @@ export const api = {
         until: until ?? null,
         ...(exit ?? {}),
       }),
+    }),
+
+  /** *Change proxy → From a proxy account*, before it is pressed: every proxy account exits can
+   *  be composed from — connected or not, usable or why not — and what moving these accounts
+   *  onto each would do. Writes nothing. */
+  exitProviders: (phones: string[]) =>
+    request<ExitProvidersPreview>("/accounts/exits:providers", {
+      method: "POST",
+      body: JSON.stringify({ phones }),
     }),
 
   // --- conversation classification -------------------------------------------
@@ -1638,6 +1648,10 @@ export type AccountFate =
 /** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
  *  country) and re-verify it — a proved sign-in promotes it to sellable on its own.
  *
+ *  `provider_exit`: give each account its *own* exit from a connected proxy account (NodeMaven,
+ *  Kookeey) in its own country — tested before it is used, verified through after, queued one
+ *  task per account. `set_exit` is the one-exit-for-all form.
+ *
  *  `set_exit`, `end_sessions` and `scrub` are three of the registrator console's four
  *  per-account buttons over a whole selection: point them all at one typed exit line and
  *  prove it, sign every *other* device out of each, clear each back to what a fresh signup
@@ -1650,6 +1664,7 @@ export type BulkActionKind =
   | "verify"
   | "refresh_exit"
   | "set_exit"
+  | "provider_exit"
   | "end_sessions"
   | "scrub"
   | "reset_2fa"
@@ -1879,6 +1894,37 @@ export type ExitKind = "socks5" | "socks4" | "http";
 
 /** Where *Change proxy* points an account: a line typed in, or one of the saved proxies. */
 export type ExitTarget = { line: string; kind: ExitKind } | { proxy_id: number };
+
+/** The proxy accounts an exit can be composed from, one per account (`provider_exit`). */
+export type ExitProviderKey = "nodemaven" | "kookeey";
+
+/** `provider_exit`'s target: the connected proxy account each account's own exit comes from. */
+export type ProviderTarget = { provider: ExitProviderKey };
+
+/** One proxy account as *Change proxy → From a proxy account* offers it, and what moving the
+ *  selection onto it would do. `usable: false` carries its `reason` in words — not connected,
+ *  a locked vault, credentials missing — and is shown but cannot be chosen. */
+export type ExitProvider = {
+  key: ExitProviderKey;
+  name: string;
+  connected: boolean;
+  usable: boolean;
+  reason: string | null;
+  /** `http://gate.nodemaven.com:8080` — where its exits dial. */
+  gateway: string;
+  /** Accounts in inventory dialling through it now. */
+  accounts: number;
+  /** Of the accounts asked about: how many would move onto it… */
+  movable: number;
+  /** …and why the rest would not, counted (`already on it` · `sold` · `no country` · …). */
+  skipped: Record<string, number>;
+};
+
+export type ExitProvidersPreview = {
+  providers: ExitProvider[];
+  /** The accounts asked about, by the provider they dial through now (`none` for no exit). */
+  on: Record<string, number>;
+};
 
 /** What the account dials through after the operator typed a line, and what was queued to
  *  prove it. `proxy: null` is an account with no exit at all — reached from this machine. */

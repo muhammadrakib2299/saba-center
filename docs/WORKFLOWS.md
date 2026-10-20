@@ -577,7 +577,23 @@ out* opens the batch hand-sale on stock that has not sold, and its one destructi
 finishing sales whose sign-out never completed — `POST /offers/{id}/settle` per offer, the resume
 that already existed, idempotent, through the same token, archive and safety window.
 
+**Change proxy has three sources since 2026-10-20.** *A saved proxy* and *Type a line* point
+the account — or every ticked one — at **one** exit. *From a proxy account* gives each account
+its **own**, composed from a connected provider (NodeMaven, Kookeey): the account's own country
+and a fresh sticky session, probed through to Telegram before it is used, then verified through.
+It is queued — `provider_exit`, one `provider_exit_and_verify` task per account, because each
+one dials — and an account no fresh exit answers for keeps the exit it had. With two proxy
+accounts connected the operator chooses; the dialog first shows what each would do to the
+selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
+
 ```
+  Change proxy… → From a proxy account     POST /accounts/bulk {provider_exit, provider}
+        │  per account: compose 4 sessions in its own country → probe them →
+        │  the first that answers becomes its exit (provider template stored,
+        │  resolved per dial) → verify_account through it
+        ▼  none answered: the exit stays, the row says why (stale credentials /
+           the country's pool did not answer)
+
   Change proxy…                            POST /accounts/{phone}/exit {line, kind}
         │  host:port · host:port:user:pass — the shape a provider publishes
         │  parsed in the request (a bad line is 422 and writes nothing)

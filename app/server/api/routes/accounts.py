@@ -56,6 +56,8 @@ from ..schemas import (
     ConversationScanOut,
     ConversationScanRequest,
     ExitOut,
+    ExitProvidersOut,
+    ExitProvidersRequest,
     ExitRequest,
     LoginCodeRequest,
     ManualSaleCancelOut,
@@ -519,6 +521,24 @@ def unreachable_mark_dead(
     from ...services import unreachable
 
     return unreachable.mark_dead(session, payload.phones, actor=actor)
+
+
+@router.post(
+    "/exits:providers",
+    response_model=ExitProvidersOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def exit_providers(
+    payload: ExitProvidersRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ExitProvidersOut:
+    """*Change proxy → From a proxy account*, before it is pressed: each proxy account exits can
+    be composed from — connected or not, usable or why not — and what moving this selection
+    onto it would do. Writes nothing; the move itself is the bulk ``provider_exit``."""
+    from ...services import provider_exits
+
+    return ExitProvidersOut.model_validate(provider_exits.preview(session, payload.phones))
 
 
 @router.get("/{phone}", response_model=AccountDetail)
@@ -1324,6 +1344,15 @@ def bulk(
 
     if payload.action in {"set_exit", "end_sessions", "scrub"}:
         return _console_actions(session, payload, actor=actor, principal=principal)
+
+    if payload.action == "provider_exit":
+        # Each account its *own* exit from the chosen proxy account, in its own country — one
+        # task per account, because each one probes and proves through the network
+        # (`services/provider_exits.py`). A provider that cannot be used refuses the request.
+        from ...services import provider_exits
+
+        assert payload.provider is not None  # the schema requires it for this action
+        return provider_exits.queue(session, payload.phones, payload.provider, actor=actor)
 
     if payload.action == "reset_2fa":
         from ...services import cloud_password

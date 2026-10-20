@@ -2690,7 +2690,7 @@ export function InventoryPage() {
                         <MenuItem
                           icon={<Icon.Link size={13} {...ICON} />}
                           disabled={!dialable.length}
-                          title="Point every ticked account at one exit line — host:port, or host:port:user:pass."
+                          title="Give every ticked account its own exit from a connected proxy account (NodeMaven, Kookeey), in its own country — or point them all at one saved proxy or typed line."
                           onClick={() => {
                             close();
                             setChangingExit(dialable.map((row) => row.phone));
@@ -2910,7 +2910,7 @@ export function InventoryPage() {
                             ? "No API credentials in its sidecar — no exit makes this account dialable."
                             : row.availability === "offered"
                               ? "This account is being offered to a buyer right now; its exit stays until the offer ends."
-                              : "Type the exit this account should dial through — host:port, or host:port:user:pass."
+                              : "A fresh exit of its own from a connected proxy account, in its own country — or a saved proxy, or a line typed in."
                         }
                         onClick={() => {
                           close();

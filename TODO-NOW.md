@@ -9,6 +9,36 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — Change proxy → *From a proxy account*: each account its own exit from NodeMaven / Kookeey
+
+`[x]` **Asked.** "NodeMaven is connected; Inventory's *Change proxy* is manual. Select rows and
+change the proxy — if two proxy accounts are connected, choose which; Active Stock has lots of
+accounts on kookeey proxies, change them to NodeMaven, dynamically."
+`[x]` **Read first** (read-only, `data/app.db` here): NodeMaven connected (HTTP
+`gate.nodemaven.com:8080`, residential, filter medium, ~3.0 GB left); kookeey not connected in the
+app; on kookeey exits: 12 sellable, 216 in 2FA Waiting, 943 set aside.
+`[x]` **Built** `services/provider_exits.py`: per account, compose 4 fresh sticky sessions in the
+account's **own country** from the chosen provider (NodeMaven `<user>-country-<iso>-sid-<13hex>-
+filter-medium`; kookeey `<dev id>-<name>` / `KOOKEEY_AUTHPWD-<ISO>-<8 digits>`), probe them, point
+the account at the first that answers (the provider's password **template** is stored, resolved at
+every dial — a password rotation is one re-connect), then verify through it. None answers → the
+account keeps its exit, the row says why. A password-wall session is moved, not dialled.
+`[x]` **API**: bulk action `provider_exit` (+ `provider`), one `provider_exit_and_verify` task per
+account in the verify lane; `POST /accounts/exits:providers` previews what each provider would do
+to the selection. A provider that cannot be used refuses the request; sold / offered / no country /
+already on it / already moving are named skips.
+`[x]` **UI**: *Change proxy* (selection bar, row menu, drawer) has a third source, **From a proxy
+account** — the default when one is usable: the connected accounts as cards (gateway, accounts on
+it, "30 of 37 would move · 5 already on it"); one usable is preselected, two means the operator
+picks; confirm reads *Move 30 to NodeMaven*. More than 500 rows go in batches of 500 (the
+API's per-request cap), preview and move alike.
+`[x]` **Tests** `test_provider_exits.py` (12) + the bulk contract test told of the new action's
+required field. tsc, build, `npm test` 16/16 clean.
+`[!]` **Operator**: on the running app — Inventory → select the kookeey rows → *Change proxy…* →
+*From a proxy account* → NodeMaven → *Move*. Watch the Health column's badge turn NODEMAVEN.
+
+---
+
 ## 2026-10-20 — A credit is counted once (found while fixing finding 1)
 
 `[x]` **Found.** `reconciliation._finalize_sale` wrote a credit's difference from its receipt as a

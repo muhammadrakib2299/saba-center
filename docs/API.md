@@ -366,8 +366,19 @@ POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_has
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
-POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?}. action ∈
-                                 verify · refresh_exit · set_exit · end_sessions · scrub ·
+POST   /accounts/exits:providers {phones[]} → {providers[], on{}}. *Change proxy → From a proxy
+                                 account*, before it is pressed: every proxy account exits can be
+                                 composed from (NodeMaven, Kookeey) — `connected`, `usable` or the
+                                 `reason` it is not (not connected · the vault is locked · its
+                                 credentials are not stored), its `gateway`, the `accounts` on it
+                                 now — and, for these phones, how many it would move (`movable`)
+                                 and why the rest would not, counted (`skipped`: already on it ·
+                                 sold · being offered · no country · cannot be dialled · not in
+                                 inventory). `on` is the phones by the provider they dial through
+                                 now. Writes nothing. `inventory.write`
+POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind?, provider?}.
+                                 action ∈ verify · refresh_exit · set_exit · provider_exit ·
+                                 end_sessions · scrub ·
                                  hold · release · quarantine · frozen · banned · dead ·
                                  deleted · waiting · duplicate. `until` is
                                  for `waiting` only: when the wait ends, and the hourly
@@ -395,6 +406,19 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  and parsed once before anything is written, so a malformed
                                  line is one 422 rather than the same skip per account. An
                                  empty box is **not** read as *clear every selected exit*.
+                                 `provider_exit` gives each phone its **own** exit from the
+                                 connected proxy account `provider` names (`nodemaven` ·
+                                 `kookeey` — required there, refused elsewhere, never guessed):
+                                 a fresh sticky session in the account's own country, probed
+                                 through to Telegram before it is used, then verified through
+                                 (a session saved at the password wall is moved and not dialled).
+                                 One `provider_exit_and_verify` task per account, in the verify
+                                 lane; an account none of 4 fresh exits answers for keeps the one
+                                 it had, and says why. A provider that cannot be used refuses the
+                                 whole request (409); a number that cannot move — sold, offered,
+                                 no country, already on that provider, already being moved — is
+                                 named under `skipped`. The stored password is the provider's
+                                 template, resolved at every dial.
                                  `end_sessions` additionally requires `sell.run`, which its own
                                  per-account route carries — a batch must not be the cheaper
                                  way past a permission. There is no bulk **sign-out**: here a

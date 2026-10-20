@@ -709,7 +709,8 @@ drawn on screen and asked by nothing.
   `group_by` closes it — worth doing **before** the shelf-life work below reads the same table in
   anger.
 
-- [ ] **7. The README's test count is stale.** `README.md:18` says **"2,105 tests across 198
+- [x] **7. The README's test count is stale.** **Fixed 2026-10-20** — 219, the suite as it
+  runs today (yesterday's refresh had set 188). The original line: `README.md:18` says **"2,105 tests across 198
   files"**; there are **207**. The same line is what `TODO-NOW.md` item 1 already owes an update to
   once the full suite has run.
 

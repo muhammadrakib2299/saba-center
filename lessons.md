@@ -395,3 +395,19 @@ assumed, and what to do differently next time.
 - **When ten queries compute "the money", give it a name.** `ledger.net_sql()` is the arithmetic
   the Sales page always had; the other nine screens summed the booked figure alone. A correction
   that reaches one screen and not the next is a figure nobody can trust.
+
+## 25. A proxy account is the right to compose exits, not an exit
+
+- **"Change the proxy for these rows" had a manual answer already, and it was the wrong shape.**
+  One exit for a whole selection is one address for every account — the thing residential exits
+  exist to avoid. The request was really "give each account its own exit from that provider".
+- **Read the data before designing the switch.** The live database said NodeMaven connected,
+  kookeey not, and which states the kookeey stock sat in — that decided the default (preselect the
+  one usable provider) and surfaced the password-wall stock, which must not be dialled to "prove" a
+  move.
+- **Store the template, resolve per dial.** The importer's sidecars already do this for kookeey;
+  doing it for composed exits makes a provider password rotation one re-connect instead of a
+  repair over every row.
+- **A new task kind is three edits, not one.** Handler, lane, and the request schema's allow-list —
+  each was the missing piece in an earlier outage (`cleanup_sold_accounts`, `reset_2fa`). The test
+  asserts all three.

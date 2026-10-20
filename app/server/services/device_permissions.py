@@ -353,7 +353,10 @@ _DETECT_BY_NAME: dict[str, str] = {
 # Capabilities that need real Administrator rights: granting them is not enough, the process must
 # run elevated. These are the ones the UI offers "Restart as Administrator" for.
 ADMIN_CAPABILITY_NAMES: set[str] = {
-    item[1] for group in CAPABILITIES_DATA for item in group[1] if item[5] in ("admin", "admin_required")
+    item[1]
+    for group in CAPABILITIES_DATA
+    for item in group[1]
+    if item[5] in ("admin", "admin_required")
 }
 
 # Load-bearing capabilities: the app cannot read its own data, database or settings without them,
@@ -472,7 +475,9 @@ def get_device_permissions() -> dict[str, Any]:
     # whether a "Restart as Administrator" would actually change anything (Windows, not already admin).
     record["admin_capabilities"] = sorted(ADMIN_CAPABILITY_NAMES)
     record["needs_elevation"] = sorted(
-        c for c in ADMIN_CAPABILITY_NAMES if availability.get(c, {}).get("granted") and not availability[c]["available"]
+        c
+        for c in ADMIN_CAPABILITY_NAMES
+        if availability.get(c, {}).get("granted") and not availability[c]["available"]
     )
     record["can_elevate"] = can_elevate()
     return record

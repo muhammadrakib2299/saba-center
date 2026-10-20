@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.server.main import create_app
 import app.server.services.device_permissions as dp
+from app.server.main import create_app
 from app.server.services.device_permissions import (
     ALL_CAPABILITY_NAMES,
     CORE_CAPABILITY_NAMES,
@@ -161,7 +161,9 @@ def test_require_admin_capability_demands_real_elevation(monkeypatch):
 def test_core_capabilities_must_be_granted():
     """Withholding a load-bearing capability is reported; granting everything clears it."""
     reset_device_permissions()
-    save_device_permissions(sorted(set(ALL_CAPABILITY_NAMES) - {"Database Access"}), all_access=False)
+    save_device_permissions(
+        sorted(set(ALL_CAPABILITY_NAMES) - {"Database Access"}), all_access=False
+    )
     missing = verify_core_capabilities()
     assert "Database Access" in missing
     assert set(missing) <= CORE_CAPABILITY_NAMES

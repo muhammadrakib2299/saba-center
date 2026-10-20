@@ -386,13 +386,35 @@ def preview_run(
         iso = account.country_iso or "??"
         per_country[iso] = per_country.get(iso, 0) + 1
 
-    prices = {
-        row.country_iso: row.price_cents
+    # What this buyer pays for each country, and how many it says it still wants. A delisted
+    # country is not on offer at any price -- the buyer stopped publishing it -- so it is *no
+    # price* here, as everywhere else that routes (`pricing.quotes_for`). It used to be counted
+    # as money at the last price the buyer had published.
+    listed = {
+        row.country_iso: row
         for row in session.scalars(
-            select(BuyerCountryPrice).where(BuyerCountryPrice.buyer_id == buyer.id)
+            select(BuyerCountryPrice).where(
+                BuyerCountryPrice.buyer_id == buyer.id, BuyerCountryPrice.delisted_at.is_(None)
+            )
         )
     }
-    expected = sum(prices.get(iso, 0) * count for iso, count in per_country.items())
+    prices = {iso: row.price_cents for iso, row in listed.items()}
+    # The estimate is what the buyer said it will take, not every account ticked: past its
+    # published `qty_wanted` the rest most likely come back *country full* (`docs/TODO.md`, the
+    # whole-project read, finding 3). A quantity it never published is no limit.
+    expected = 0
+    beyond: list[str] = []
+    for iso, count in sorted(per_country.items()):
+        row = listed.get(iso)
+        if row is None:
+            continue
+        takes = count if row.qty_wanted is None else min(count, max(0, row.qty_wanted))
+        expected += row.price_cents * takes
+        if takes < count:
+            beyond.append(
+                f"{buyer.display_name} wants {row.qty_wanted} {iso.upper()} — {count - takes} "
+                "more would most likely come back country full"
+            )
 
     warnings: list[str] = []
     blockers: list[str] = []
@@ -404,6 +426,7 @@ def preview_run(
     unpriced = [iso for iso in per_country if iso not in prices]
     if unpriced:
         warnings.append(f"no price for {', '.join(sorted(unpriced))}")
+    warnings.extend(beyond)
     if expected:
         warnings.append(f"expected revenue {format_cents(expected)}")
     # **R5**, said before the click. `run_offers` asks the breaker first and refuses a pool that

@@ -39,6 +39,9 @@ class BuyerQuote:
     ``"operator"`` is the operator's own close on the Prices page (§242) — a different fact
     from the buyer publishing *Full*, and it wants different words: nothing but the operator
     reopens it, so *refresh the prices* is not the answer. ``None`` is the buyer's own."""
+    qty_wanted: int | None = None
+    """How many of this country the buyer still wants, when it publishes that. ``None`` is *not
+    said* — a different fact from zero, and never read as "none wanted"."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,10 +118,10 @@ def best_buyer(
             alternatives=alternatives,
         )
 
-    winner = max(eligible, key=lambda q: (q.price_cents or 0, q.sold_rate or 0.0))
+    winner = max(eligible, key=_rank)
     runners = [q for q in eligible if q.buyer_key != winner.buyer_key]
     if runners:
-        second = max(runners, key=lambda q: (q.price_cents or 0, q.sold_rate or 0.0))
+        second = max(runners, key=_rank)
         margin = (winner.price_cents or 0) - (second.price_cents or 0)
         reason = (
             f"pays {margin / 100:.2f} more than {second.buyer_key}"
@@ -131,6 +134,21 @@ def best_buyer(
     return Recommendation(country_iso, winner.buyer_key, winner.price_cents, reason, alternatives)
 
 
+def _rank(quote: BuyerQuote) -> tuple[int, float]:
+    """Best first: the price, and the sold-rate breaking a tie — one ordering for the
+    recommendation and for the fill, so the buyer recommended is the buyer filled first."""
+    return (quote.price_cents or 0, quote.sold_rate or 0.0)
+
+
+@dataclass(frozen=True, slots=True)
+class Share:
+    """One buyer's part of a country: how many it would take, at what price."""
+
+    buyer_key: str
+    count: int
+    price_cents: int
+
+
 @dataclass(frozen=True, slots=True)
 class PlanRow:
     country_iso: str
@@ -139,6 +157,42 @@ class PlanRow:
     price_cents: int | None
     expected_cents: int
     reason: str
+    allocation: tuple[Share, ...] = ()
+    """Who would take how many, best first: each buyer up to what it says it wants, the rest to
+    the next. Empty when no buyer can take the country."""
+    unplaced: int = 0
+    """How many of the country no buyer wants right now — every eligible buyer's stated
+    ``qty_wanted`` filled. They earn nothing in the estimate."""
+
+
+def _fill(count: int, eligible: list[BuyerQuote]) -> tuple[tuple[Share, ...], int]:
+    """The best buyer up to what it wants, then the next — a quantity not published is no limit."""
+    shares: list[Share] = []
+    left = count
+    for quote in sorted(eligible, key=_rank, reverse=True):  # stable: ties keep list order
+        if left <= 0:
+            break
+        take = left if quote.qty_wanted is None else min(left, max(0, quote.qty_wanted))
+        if take:
+            shares.append(Share(quote.buyer_key, take, quote.price_cents or 0))
+            left -= take
+    return tuple(shares), left
+
+
+def _capacity_note(
+    count: int, shares: tuple[Share, ...], unplaced: int, top: BuyerQuote | None
+) -> str:
+    """What the fill changed, in words — nothing when the best buyer takes the whole country."""
+    if top is None or top.qty_wanted is None or top.qty_wanted >= count:
+        return ""
+    parts = [f"wants {top.qty_wanted} of {count}"]
+    parts += [
+        f"{share.count} to {share.buyer_key} at {share.price_cents / 100:.2f}"
+        for share in shares[1:]
+    ]
+    if unplaced:
+        parts.append(f"{unplaced} wanted by nobody now")
+    return " — " + "; ".join(parts)
 
 
 def plan(
@@ -147,15 +201,25 @@ def plan(
     *,
     max_price_age_seconds: int | None = 6 * 3600,
 ) -> tuple[list[PlanRow], int]:
-    """Route a whole selection. Returns the rows and the expected total in cents."""
+    """Route a whole selection. Returns the rows and the expected total in cents.
+
+    The expected money is what the buyers say they will take (`docs/TODO.md`, the
+    whole-project read, finding 3, and F5's fill): each buyer up to its published
+    ``qty_wanted``, the rest to the next best. This was *best price × every account held*, which
+    over-stated the Dashboard's worth, the Prices overview and the Sell estimate whenever a buyer
+    wanted fewer — and sent a whole country to one buyer when the runner-up could take the rest.
+    The recommendation (``buyer_key``) is still the best buyer; the fill is the estimate.
+    """
     rows: list[PlanRow] = []
     total = 0
     for iso, count in sorted(stock.items(), key=lambda kv: -kv[1]):
-        recommendation = best_buyer(
-            iso, quotes_by_country.get(iso, []), max_price_age_seconds=max_price_age_seconds
-        )
-        expected = (recommendation.price_cents or 0) * count
+        quotes = quotes_by_country.get(iso, [])
+        recommendation = best_buyer(iso, quotes, max_price_age_seconds=max_price_age_seconds)
+        eligible = [q for q in quotes if not _blocked_reason(q, max_price_age_seconds)]
+        shares, unplaced = _fill(count, eligible)
+        expected = sum(share.count * share.price_cents for share in shares)
         total += expected
+        top = next((q for q in eligible if q.buyer_key == recommendation.buyer_key), None)
         rows.append(
             PlanRow(
                 country_iso=iso,
@@ -163,7 +227,9 @@ def plan(
                 buyer_key=recommendation.buyer_key,
                 price_cents=recommendation.price_cents,
                 expected_cents=expected,
-                reason=recommendation.reason,
+                reason=recommendation.reason + _capacity_note(count, shares, unplaced, top),
+                allocation=shares,
+                unplaced=unplaced,
             )
         )
     return rows, total

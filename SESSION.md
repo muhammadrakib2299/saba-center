@@ -24287,3 +24287,41 @@ The first attempt at that cycle never started anything — the test harness's ow
 a line's outer quotes after `/c`) — and was rerun correctly. CRLF line endings kept, as
 `.gitattributes` requires. Docs: README, OPERATIONS §9, `docs/env.md` (`TGSELL_HOST` has been
 `0.0.0.0` since 2026-10-19; the table still said `127.0.0.1`).
+
+---
+
+## Session 2026-10-20 (cont.): the whole-project read, findings 2–6
+
+**Asked:** "continue with the remaining backlog findings 2 to 6." Each was checked against the code as
+it stands before anything was written (all five were still open), then built test first — one commit
+each.
+
+- **6 · `reporting.decay()`** loaded every `VERIFIED` event in its window and ran a `session.get` per
+  event. Two aggregates now. The test pins the whole answer (it passed before and after — a rewrite,
+  not a change) and counts the reads: 5 for 4 events before, at most 2 whatever the count now.
+- **5 · `BuyerQuote.live_runs_enabled`**, filled in and read by nothing: deleted. Routing answers who
+  pays most, which still matters for a buyer whose live runs are off (a hand sale is a sale); the
+  switch is enforced where a run is armed. A guard holds that a switched-off buyer still prices its
+  country.
+- **4 · `breaker_open`'s warning** reached nobody, and the Sell dialog's preview never asked the
+  breaker — a pool that was down entirely drew a run ready to start, refused on the first click. The
+  preview now shows a dead pool as a blocker and the warning (no exit proven; none checked in a day)
+  as a warning; a run started with one keeps it in `params.proxy_warning` and on `run.started`.
+- **2 · `Buyer.sold_rate`**, the documented tie-break, written by nothing. Calibrated on the live
+  database, read-only: most offers there were rebuilt from buyers' chats (no `sent_at`), and the
+  2026-09-23 figures match sold ÷ (sold + rejected + duplicate) over live, non-aborted offers —
+  BOT-STAR exactly 145/175. That is the rate, shrunk toward the pooled one (weight 10), written
+  hourly by a new `buyer_stats` job (job, handler, maintenance lane — all three asserted). The tie
+  itself proven: with the rates unwritten, the same test sends a price tie to `botstar` over a buyer
+  keeping nine in ten.
+- **3 · `qty_wanted`**, with F5's fill: `plan()` gives each buyer up to what it says it wants, the
+  rest to the next, best first; what nobody wants earns nothing and is said. The Dashboard's worth,
+  the Prices overview and the Sell dialog's estimate count only what would be taken — and the Sell
+  estimate stopped counting a **delisted** country at its old price. Found while testing it: the e2e
+  rig seeds `"MX"` while every live table holds lowercase codes (1,623 accounts, 747 prices, 1,054
+  sales checked) — a rig artifact, not a fault; the test seeds the live convention.
+
+**Verified.** 23 new tests across five files, every one red before its fix (the guards excepted, and
+said so). Full suites: 235 passed after findings 6, 5, 4 and 2; **242 passed** after finding 3. ruff, `tsc`,
+`npm run build`, `npm test` (16) clean. Docs: `docs/TODO.md` (findings 2–6 and F5 marked),
+`DATABASE.md` (`sold_rate`).

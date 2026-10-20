@@ -16,7 +16,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > **near-real-time from buyer channels (every minute), hourly from the bots** — and **ninety
 > days of every buyer's bot conversation and channel posts are kept per connected account**,
 > topped up every five minutes, with every screen following the record live. The engine is
-> exercised by **219 tests** against an in-memory Telegram.
+> exercised by **242 tests** against an in-memory Telegram.
 >
 > **NewOne Receiver, the mini-app buyer, became sellable on 2026-10-04 (§275).** Its pipeline
 > was built in §272 and verified against the live backend in §274, but it had never been usable:
@@ -478,7 +478,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 219 tests (run chunked; see below)
+.venv/Scripts/python.exe -m pytest                    # 242 tests (run chunked; see below)
 python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -535,7 +535,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 219 tests, incl. acceptance against the real folders
+├── tests/                    # 242 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

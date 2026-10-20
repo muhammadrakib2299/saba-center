@@ -733,6 +733,9 @@ def quotes_for(
                     active=buyer.active,
                     sold_rate=buyer.sold_rate,
                     already_offered=(buyer.key, iso) in offered_pairs,
+                    # What the buyer says it still wants of the country, so the plan fills it
+                    # rather than pricing every account at the best rate (finding 3).
+                    qty_wanted=price.qty_wanted if price else None,
                 )
             )
         out[iso] = row_quotes
@@ -757,6 +760,17 @@ def matrix(session: Session, stock: dict[str, int]) -> dict:
                 "price_cents": row.price_cents,
                 "expected_cents": row.expected_cents,
                 "reason": row.reason,
+                # Who would take how many — each buyer up to what it wants, best first — and
+                # what nobody wants right now (finding 3). The estimate is the sum of these.
+                "allocation": [
+                    {
+                        "buyer": share.buyer_key,
+                        "count": share.count,
+                        "price_cents": share.price_cents,
+                    }
+                    for share in row.allocation
+                ],
+                "unplaced": row.unplaced,
                 "per_buyer": [
                     {
                         "buyer": q.buyer_key,
@@ -767,6 +781,7 @@ def matrix(session: Session, stock: dict[str, int]) -> dict:
                         "closed_by": q.closed_by,
                         "price_age_seconds": q.price_age_seconds,
                         "active": q.active,
+                        "qty_wanted": q.qty_wanted,
                     }
                     for q in quotes[row.country_iso]
                 ],

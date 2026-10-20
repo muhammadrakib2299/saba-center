@@ -7,10 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-10-20 — the whole-project read is being worked through, in order.** Finding 1, its red one
-— a re-sale to a buyer holding the pair's sale row failing the run after the hand-over — is fixed
-(`services/ledger.py`); the rest follow as they are built. Each one's line below says what was
-done.
+**2026-10-20 — the whole-project read is worked through.** Findings 1–7 are fixed, each line below
+says how (1: `services/ledger.py`; 2: `Buyer.sold_rate` computed hourly; 3: `qty_wanted` honoured,
+with F5's fill; 4: the breaker's word reaches the Sell dialog; 5: an unread field deleted; 6: decay in
+two aggregates; 7: the README count). 8 is half done (`run.logs` ignored; `SESSION.md` is the record
+and stays tracked). The feature proposals F1–F4 and F6–F9 are still undecided.
 
 **2026-09-23 — the whole-project read leads, and nothing in it is fixed.** A read of the tree end
 to end, with every candidate fault checked against the live database rather than against the code.
@@ -680,7 +681,10 @@ drawn on screen and asked by nothing.
   reached a buyer: tglion **0.909** (500/550), tg_get2 **0.789** (374/474), botstar **0.829**
   (145/175) — a twelve-point spread between the two main buyers, invisible to routing.
 
-- [ ] **3. `qty_wanted` is parsed, stored, shown — and never routed on.** Buyers publish how many
+- [x] **3. `qty_wanted` is parsed, stored, shown — and never routed on.** **Fixed 2026-10-20**,
+  with F5's fill — `routing.plan()` fills each buyer up to its `qty_wanted`, the rest to the
+  next; the Dashboard, the Prices overview and the Sell estimate count only what would be taken
+  (`tests/test_qty_wanted_is_honoured.py`). The finding: Buyers publish how many
   they want per country. It is parsed (`domain/price_parsers.py:157`), stored on
   `BuyerCountryPrice` and `BuyerPriceHistory`, and drawn on the Prices page as `×5`
   (`features/prices/BuyerPriceList.tsx:235`). `BuyerQuote` has **no quantity field at all**, so
@@ -824,7 +828,8 @@ gets imported at all.
 
 ### Tier 2 — closing loops the app has already half-built
 
-- [ ] **F5. Capacity-aware allocation.** Finding 3 of the review, as a feature: fill each buyer up
+- [x] **F5. Capacity-aware allocation.** **Built 2026-10-20 with finding 3** — as the estimate
+  and the recommendation's detail; a run still goes to the one buyer the operator picks. Finding 3 of the review, as a feature: fill each buyer up
   to its published `qty_wanted`, then spill the rest to the next-best. Turns `plan()` from an
   argmax into a small greedy fill over sorted expected values, and makes `expected_total_cents`
   honest for the first time.

@@ -411,3 +411,20 @@ assumed, and what to do differently next time.
 - **A new task kind is three edits, not one.** Handler, lane, and the request schema's allow-list —
   each was the missing piece in an earlier outage (`cleanup_sold_accounts`, `reset_2fa`). The test
   asserts all three.
+
+## 26. The whole-project read, findings 2–6: a column nothing writes is a silent zero
+
+- **Calibrate a statistic on the data before defining it.** "Offers that reached a buyer" sounded like
+  `sent_at IS NOT NULL` — which would have excluded most of the history (rebuilt from buyers' chats,
+  no `sent_at`). The old report's own numbers (145/175) pinned the real definition in one query.
+- **A tie-break needs a prior.** Six offers kept out of six is not better than five hundred of five
+  hundred and fifty; shrinking toward the pooled rate says so in one line of arithmetic.
+- **Pin the whole answer before a performance rewrite.** The decay test passed on the old code on
+  purpose: a rewrite that changes no answer is proved by a test that never had to change.
+- **A screen that does not ask the gate shows a door that will not open.** The preview offered runs
+  the breaker would refuse; the warning the breaker computed for exactly this moment was dropped.
+- **An estimate is a promise about money.** `price × every account` ignored what the buyer said it
+  wants and a country the buyer had stopped listing — both were on the row the estimate read.
+- **A test rig's convention is not the data's.** `"MX"` in the rig, `"mx"` in all 1,623 live rows —
+  check the live shape before calling a mismatch a bug.
+

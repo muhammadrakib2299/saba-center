@@ -54,7 +54,13 @@ kept ÷ (kept + refused + already-had) over live, non-aborted offers, shrunk tow
 (weight 10); the hourly `buyer_stats` job writes it (job, handler and maintenance lane, all three).
 `test_sold_rate_breaks_the_tie.py` (6, all red before; the tie itself proven — with no rates the
 tie went to `botstar` over a buyer keeping 9 in 10).
-`[ ]` **3 · `qty_wanted` parsed, stored, shown, never routed on** — the estimates over-state.
+`[x]` **3 · `qty_wanted` parsed, stored, shown, never routed on.** `BuyerQuote.qty_wanted`;
+`routing.plan()` fills — the best buyer up to what it wants, the rest to the next (F5's fill),
+what nobody wants now earns nothing and is said; the recommendation is unchanged. The Dashboard's
+worth, the Prices overview (`allocation`, `unplaced`, per-buyer `qty_wanted`) and the Sell
+dialog's estimate (what this buyer wants, the overflow named) are honest — and the estimate no
+longer counts a **delisted** country at its old price. `test_qty_wanted_is_honoured.py` (7, all
+red before).
 
 ---
 

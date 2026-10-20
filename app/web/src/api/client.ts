@@ -2852,8 +2852,14 @@ export type SellOverview = {
     count: number;
     best_buyer: string | null;
     price_cents: number | null;
+    /** What the buyers would pay for this country: each up to what it says it wants. */
     expected_cents: number;
     reason: string;
+    /** Who would take how many, best first — each buyer up to its published `qty_wanted`, the
+     *  rest to the next. Sums to `expected_cents`. */
+    allocation?: { buyer: string; count: number; price_cents: number }[];
+    /** How many of the country no buyer wants right now; they earn nothing in the estimate. */
+    unplaced?: number;
     per_buyer: {
       buyer: string;
       price_cents: number | null;
@@ -2863,6 +2869,8 @@ export type SellOverview = {
       closed_by: string | null;
       price_age_seconds: number | null;
       active: boolean;
+      /** How many the buyer still wants, when it publishes that; null is *not said*. */
+      qty_wanted?: number | null;
     }[];
   }[];
   expected_total_cents: number;

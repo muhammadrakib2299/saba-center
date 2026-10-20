@@ -28,6 +28,19 @@ def _detect_node() -> str:
     return "Not Detected"
 
 
+def _service_url() -> str:
+    """Where the app is about to serve — the port by the app's own rule: ``TGSELL_PORT`` from the
+    window, else ``.env``, else 8765 (``config.Settings.port``). It was a hard-coded 8765, so a
+    start on another port announced the wrong one. A banner must never stop a start, so anything
+    that goes wrong reading the settings shows the default."""
+    port = 8765
+    with contextlib.suppress(Exception):
+        from .config import get_settings
+
+        port = int(get_settings().port)
+    return f"http://127.0.0.1:{port}"
+
+
 def get_banner_text(py_name: str | None = None, node_ver: str | None = None) -> str:
     """Generate the formatted ASCII/Unicode brand banner in a clean card box."""
     # Terminal colors matching official saba_logo.svg brand gradients
@@ -41,6 +54,8 @@ def get_banner_text(py_name: str | None = None, node_ver: str | None = None) -> 
 
     py_str = (py_name or platform.python_version())[:10]
     node_str = (node_ver or _detect_node())[:10]
+    # Padded to the width the box was drawn for, so its right edge stays put whatever the port.
+    service = _service_url()[:38]
 
     return f"""
   {CYAN}╭────────────────────────────────────────────────────────────────────────────╮{RESET}
@@ -50,7 +65,7 @@ def get_banner_text(py_name: str | None = None, node_ver: str | None = None) -> 
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}╭───────╮{PURPLE}  │{RESET}        {TEAL}●{RESET} {WHITE}Python  {RESET}: {TEAL}{py_str:<10}{RESET} {GRAY}[active interpreter]{RESET}       {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}│ {CYAN}◉   {TEAL}◉ {CYAN}│{PURPLE}  │{RESET}        {CYAN}●{RESET} {WHITE}Node.js {RESET}: {CYAN}{node_str:<10}{RESET} {GRAY}[web compiler]{RESET}             {CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}│  {CYAN}╰───────╯{PURPLE}  │{RESET}        {PURPLE}●{RESET} {WHITE}Engine  {RESET}: {PURPLE}Dynamic Proxy Matrix & TG Lab{RESET}         {CYAN}│{RESET}
-  {CYAN}│{RESET}   {PURPLE}│   {GRAY}──═══──{PURPLE}   │{RESET}        {WHITE}●{RESET} {GRAY}Service {RESET}: {WHITE}http://127.0.0.1:8765{RESET}                 {CYAN}│{RESET}
+  {CYAN}│{RESET}   {PURPLE}│   {GRAY}──═══──{PURPLE}   │{RESET}        {WHITE}●{RESET} {GRAY}Service {RESET}: {WHITE}{service:<38}{RESET}{CYAN}│{RESET}
   {CYAN}│{RESET}   {PURPLE}╰─────────────╯{RESET}        {GRAY}─────────────────────────────────────────────{RESET}     {CYAN}│{RESET}
   {CYAN}╰────────────────────────────────────────────────────────────────────────────╯{RESET}
 """

@@ -24378,3 +24378,17 @@ window already preferred the portable Chromium in `browser\` (`cli._find_chromiu
 `tests/test_start_opens_the_app_window_only.py` — 4 (the default red before; the fallback and the
 first choice pinned). Docs: `env.md`, README, OPERATIONS §9, `run.cmd`'s comment.
 
+---
+
+## Session 2026-10-20 (cont.): a new PC from a fresh clone
+
+**Asked:** "push all — then if I clone on another device and click start.bat, will everything download,
+install and run by itself, including what TG Lab needs?" Pushed (`dev` = `e76891f`), then checked for
+real rather than by reading: a fresh clone of `dev` from GitHub, its own `start.bat`, port 8799, a
+scratch data folder, no windows. `.venv`, the Python packages, the web packages, the interface and the
+database were all made by that first start; the server answered after 182 s with the first-run screen,
+and `status` / `stop` worked. **Not in git, and not downloaded:** `tools\` (portable Chromium, Telegram
+Portable, the APK, ADB, scrcpy, the LDPlayer installer), `data\`, `.env` — OPERATIONS §11 says what to
+copy and where each comes from officially (telegram.org, dl.google.com, GitHub — the links answered).
+Found on the way and fixed: the banner hard-coded port 8765.
+

@@ -90,3 +90,27 @@ def test_the_chromium_this_project_ships_is_the_first_choice(monkeypatch):
     # `browser\` is a link to `tools\browser\`: either name is the shipped one.
     assert first.name == "chromium.exe"
     assert first.parent.resolve() == shipped.parent.resolve()
+
+
+# --------------------------------------------------------------------------- the banner
+
+
+def test_the_banner_shows_the_port_the_app_will_serve_and_keeps_its_box(monkeypatch):
+    """Found on a fresh-clone start on port 8799: the banner said 8765 — a fifth copy of the
+    port, hard-coded, after the launchers had been given one rule (TGSELL_PORT, else .env, else
+    8765) the same morning."""
+    import re
+
+    from app.server import banner
+    from app.server.config import get_settings
+
+    def visible_widths(text: str) -> set[int]:
+        lines = [re.sub(r"\x1b\[[0-9;]*m", "", line) for line in text.splitlines() if line.strip()]
+        return {len(line) for line in lines}
+
+    monkeypatch.setenv("TGSELL_PORT", "8799")
+    get_settings.cache_clear()
+    shown = banner.get_banner_text(py_name="3.12.10", node_ver="v26.10.0")
+
+    assert "http://127.0.0.1:8799" in shown and "8765" not in shown
+    assert len(visible_widths(shown)) == 1, "the box's right edge moved"

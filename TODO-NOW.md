@@ -9,6 +9,26 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — A new PC from a fresh clone: checked
+
+`[x]` **Asked.** "After push all — if I clone the project on another device and click start.bat, will
+everything download, install and run by itself? Will it download what TG Lab needs?"
+`[x]` **Pushed** first (`dev` = `e76891f`).
+`[x]` **Checked for real:** a fresh `git clone --branch dev` from GitHub into a scratch folder, its own
+`start.bat` on port 8799 with a scratch data folder and no windows. It made `.venv`, installed the
+Python and web packages, built the interface, created the database, and answered after **182 s** with
+the first-run screen; `status` and `stop` worked. (Python and Node were already on this PC, so their
+download offers were not exercised; they are `start.bat`'s, with python.org / nodejs.org links.)
+`[x]` **Not in git, so not downloaded:** `tools\` (the portable Chromium, Telegram Portable, the APK,
+ADB, scrcpy, the LDPlayer installer), `data\`, `.env`. Without the Chromium the window opens in Edge;
+without the rest TG Lab cannot open Telegram. Written up: OPERATIONS §11.
+`[x]` **Found on the way:** the banner said `127.0.0.1:8765` on a start on 8799 — hard-coded. It reads
+the port by the app's rule now (test added; the box keeps its width).
+`[!]` **Operator**: say whether `start.bat` should download TG Lab's tools itself (official sources;
+about 160 MB).
+
+---
+
 ## 2026-10-20 — A start opens the app's own window, not a browser tab
 
 `[x]` **Asked** (after the first start): "it opened in the web browser — I need it to open like

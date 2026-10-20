@@ -421,3 +421,36 @@ only through the app's bridges — until it is started again.
 **`data/tglab/bridges.json`** is the record of each account's port. It is not in the backup. Lost,
 every account's proxy has to be enabled once more in its Telegram, and ports an account moved off
 are no longer known — keep it.
+
+## 11. A new PC — what `start.bat` does by itself, and what to copy
+
+*Checked 2026-10-20 with a fresh clone of `dev` from GitHub, started by its own `start.bat` on a spare
+port: the server answered after **182 s** with the first-run screen.*
+
+**By itself, on the first start** (nothing to install by hand):
+
+- **Python 3.12** — used if it is there; if not, `start.bat` offers to download and install
+  3.12.10 for your user only (about 26 MB, python.org). Press a key to accept.
+- **Node.js** — the same: offered if it is missing (about 34 MB, nodejs.org), unpacked into
+  `.tools\node` inside the project — nothing installed on the machine.
+- **The Python packages** (`requirements.txt`, into `.venv`), **the web packages** (`npm install`),
+  **the interface** (`npm run build`), **the database** (created and migrated). Then the app opens.
+
+**Not in git, so not on the new PC until you copy it** — on purpose: too large, or yours alone.
+
+| Copy from this PC | What it is | Without it |
+|---|---|---|
+| `data\` (with the app **stopped** on both PCs) | the database, the vault, every account's session, `tglab\bridges.json` | the app starts **empty**, at the first-run screen |
+| `.env` | this machine's settings and provider secrets | the defaults; connect the proxy accounts again |
+| `tools\browser\` (312 MB) | the portable Chromium for the app window | the window opens in **Microsoft Edge** instead — the same app-style window (Edge is Chromium and is on every Windows 10/11) |
+| `tools\softwares\` (402 MB) | Telegram Portable, `Telegram.apk`, the LDPlayer installer | **TG Lab cannot open Telegram** (Portable or Android) |
+| `tools\platform-tools\`, `tools\scrcpy\` | ADB and the screen mirror | TG Lab's Android side finds no device tools (an ADB installed with winget or on `PATH` is used if present) |
+
+`tools\softwares` on this PC is a link to `..\Softwares` — copy the folder it points to. `browser\` is a
+link to `tools\browser\`; a copied `tools\browser\` is found either way.
+
+The official sources for TG Lab's tools, if you would rather download them on the new PC: Telegram
+Portable — telegram.org/dl/desktop/win64_portable (77 MB zip, unpack to
+`tools\softwares\Telegram-portable\`); the APK — telegram.org/dl/android/apk (71 MB, save as
+`tools\softwares\Telegram.apk`); ADB — dl.google.com/android/repository/platform-tools-latest-windows.zip
+(8 MB, unpack to `tools\platform-tools\`); scrcpy — github.com/Genymobile/scrcpy/releases.

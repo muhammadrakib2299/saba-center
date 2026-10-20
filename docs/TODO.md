@@ -12,7 +12,9 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 (two per-account profiles exist; the bundle is Portable 7.3.1, the Desktop installer, a 79 MB APK and
 LDPlayer). Findings, worst first:
 
-- [ ] **T1. The bridge dials the sidecar's exit, not the account's current one.** Every dial — verify,
+- [x] **T1. The bridge dials the sidecar's exit, not the account's current one.** *Fixed 2026-10-20 —
+  `proxies.current_exit()`, asked by the dialer and the bridge alike; Fresh exit had the same root
+  and moved NodeMaven accounts back to kookeey — fixed with it (bugs.md).* Every dial — verify,
   sell, and TG Lab's own Live OTP read — uses `account.proxy_id`; `exit_bridge._exit_for` reads the
   sidecar. After *Fresh exit*, *Change proxy* or a move to NodeMaven the GUI leaves through the old
   (possibly dead) exit while the OTP read uses the new one: one sign-in from two IPs.

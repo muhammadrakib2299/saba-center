@@ -9,6 +9,31 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-20 — TG Lab: the fixes, then faster (P0 + P1 of the review)
+
+Asked: "Go with your recommendation — fix, and complete all; then I will say what I actually need
+from TG Lab." One commit per item, test first. P2 (batch open, signing the GUI session out,
+a default filter) is left for the operator's list.
+
+`[x]` **T1 · the bridge used the sidecar's exit.** `proxies.current_exit()` is now the one answer
+— the dialer and the bridge both ask it; a running bridge follows a changed exit on the same
+port. Found on the way: *Fresh exit* (and the hourly unreachable ladder) rotated from the sidecar
+too — a NodeMaven account went back onto kookeey, a hand-picked exit was replaced — now it
+rotates the exit the account is on. `test_tglab_uses_the_current_exit.py` (7).
+`[ ]` **T2 · paths around the exit** — the mock Web sign-in, `launch/portable` (shared profile, no
+proxy), Android *open blank*, *Launch Desktop* (the operator's own Telegram).
+`[ ]` **T3 · *Kill Telegram* killed every Telegram** — *Close* ends this account's only.
+`[ ]` **T4 · search saw 200 of 1,623** — the server's `q`.
+`[ ]` **P1 · faster** — a stable port per account and client; the bridge counts its connections
+(the *connected through the exit* light) and stops when its Telegram is gone; one-click *Open*
+(+ *Open in TG Lab* from the drawer); Live OTP started by Open, fresh codes only; the code
+copied by the server (a background tab cannot); Android: the APK only when missing or older,
+the code typed on request; status without `tasklist` every 4 s.
+`[ ]` **Correct the review:** the shared Portable profile is **not** signed in (no `maps` file, no
+traffic in its log) — the review said it looked signed in.
+
+---
+
 ## 2026-10-20 — TG Lab reviewed: how to make it better and faster (analysis only)
 
 `[x]` **Asked.** "Explore the TG Lab workflow, deeply analyse, and think how to improve it — better

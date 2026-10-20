@@ -15,10 +15,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.server.domain.errors import ConflictError
+from app.server.domain.sidecar import parse_sidecar
 from app.server.domain.states import Availability, Liveness
 from app.server.infra.models import Account, Base
+from app.server.infra.secrets import secret_box
 from app.server.infra.vault import Vault
 from app.server.services import exit_bridge, softwares, tglab_prepare
+from app.server.services import proxies as proxy_service
 
 
 @pytest.fixture
@@ -28,11 +31,20 @@ def db(monkeypatch):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr("app.server.infra.db._engine", engine)
     monkeypatch.setattr("app.server.infra.db._SessionFactory", factory)
-    return factory
+    secret_box.unlock(b"12345678901234567890123456789012")
+    yield factory
+    exit_bridge.stop_all()
+    secret_box.lock()
 
 
 def _seed(db, phone: str, *, iso: str | None, proxy: list | None, device: str | None = None):
+    """An account on the exit ``proxy`` — its row, which is what a dial and the bridge read —
+    with the same exit in its sidecar, as an import leaves it."""
     with db() as session:
+        row = None
+        if proxy is not None:
+            value = parse_sidecar({"phone": phone, "proxy": proxy}).proxy
+            row = proxy_service.get_or_create(session, value)
         session.add(
             Account(
                 phone=phone,
@@ -40,6 +52,7 @@ def _seed(db, phone: str, *, iso: str | None, proxy: list | None, device: str | 
                 availability=Availability.SELLABLE,
                 liveness=Liveness.ALIVE,
                 vault_path=f"accounts/{phone}",
+                proxy_id=row.id if row is not None else None,
             )
         )
         session.commit()

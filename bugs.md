@@ -883,3 +883,25 @@ and reproduced again here before anything was changed.
   correction. **Fixed:** `ledger.restate` keeps the booked figure and books the difference once,
   against the net; every money reader sums `ledger.net_sql()`. (`tests/test_a_credit_is_counted_once.py`
   — 4, all red before.)
+
+---
+
+## 2026-10-20 — TG Lab: one exit, the account's own (the TG Lab review, T1)
+
+- **High — TG Lab's Telegram and its *Live OTP* signed one account in from two IPs.** The exit
+  bridge read the exit from the sidecar — the exit the account was *imported* with. Every dial
+  reads the account's row (`account.proxy_id`), and *Change proxy*, *Fresh exit* and a move to a
+  proxy account change the row and leave the file alone. After any of them the GUI left through
+  the old exit (dead, often) while the code was read through the new one. **Fixed:**
+  `proxies.current_exit()` is the one answer — `build_credential` and the bridge both ask it; an
+  account whose exit was cleared is refused, never given its old one back; a running bridge
+  follows a changed exit on the same port.
+- **High — *Fresh exit* moved NodeMaven accounts back onto kookeey, on its own.** The same root:
+  `reproxy` composed its fresh sessions from the sidecar. An account moved to NodeMaven was
+  rotated from its old kookeey template, so the hourly unreachable ladder — automatic — undid the
+  operator's move; an account on a saved exit chosen by hand was taken off it the same way.
+  **Fixed:** it rotates the exit the account is on now; the sidecar's template is used only while
+  the account is still on the provider it was imported with (it resolves with today's kookeey
+  password, where a row a past rotation stored keeps the password of its day).
+  (`tests/test_tglab_uses_the_current_exit.py` — 7; 4 watched red, the other 3 pin what must not
+  change.)

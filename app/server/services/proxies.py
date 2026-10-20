@@ -735,6 +735,40 @@ def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
     return f"{developer_id}-{name}"
 
 
+def stored_exit(session: Session, account: Account) -> ProxyValue | None:
+    """The exit this account is on now, **as stored** — a provider's template still a template.
+
+    The row is the exit (``account.proxy_id``). The sidecar is what the registrator wrote at
+    import, and *Change proxy*, *Fresh exit* and a move to a proxy account all change the row and
+    leave the file alone — so the file names the exit an account had, not the one it has.
+    ``None`` when there is no exit, or its row is gone.
+    """
+    if not account.proxy_id:
+        return None
+    row = session.get(Proxy, account.proxy_id)
+    if row is None:
+        return None
+    return ProxyValue(
+        kind=row.kind,
+        host=row.host,
+        port=row.port,
+        rdns=bool(row.rdns),
+        username=row.username,
+        password=decrypt_password(row),
+    )
+
+
+def current_exit(session: Session, account: Account) -> ProxyValue | None:
+    """The exit a dial goes through — the account's own, resolved as every dial resolves it.
+
+    One function, so the things that leave through an account's exit cannot drift apart again:
+    the dial (``verification.build_credential``) and TG Lab's GUI bridge (``exit_bridge``) both
+    ask here. The bridge used to read the sidecar instead, and after any change of exit the GUI
+    Telegram and *Live OTP* signed one account in from two IPs (``docs/TODO.md``, T1).
+    """
+    return resolved_value(stored_exit(session, account))
+
+
 def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
     """The sidecar's proxy with both credential halves resolved to what the exit expects."""
     if proxy is None:

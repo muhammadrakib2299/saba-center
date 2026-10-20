@@ -28,7 +28,7 @@ from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability, Liveness, QuarantineReason
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Proxy
+from ..infra.models import Account
 from ..infra.secrets import secret_box
 from ..infra.telegram import (
     AccountCredential,
@@ -130,39 +130,24 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
         )
 
     proxy_spec = None
-    if account.proxy_id:
-        row = session.get(Proxy, account.proxy_id)
-        if row is not None:
-            from .proxies import (
-                clean_proxy_host,
-                normalize_proxy_kind,
-                resolve_password,
-                resolve_username,
-            )
+    # Both credential halves are resolved at *dial* time, not only at import. The username
+    # carries the account's security name, an account-wide setting the sidecar cannot know has
+    # changed; the stored password is the sidecar's, and for kookeey exits it is a template that
+    # needs the operator's master password. Resolving them here is what lets a re-verify recover
+    # an account imported before either changed, with no re-import — and TG Lab's GUI bridge
+    # asks the same function, so the two cannot leave through different exits (T1).
+    from .proxies import current_exit
 
-            password = secret_box.decrypt(
-                row.password_enc, table="proxies", column="password", row=f"{row.host}:{row.port}"
-            )
-            host = clean_proxy_host(row.host)
-            kind = normalize_proxy_kind(row.kind, host, row.port)
-            proxy_spec = ProxySpec(
-                kind=kind,
-                host=host,
-                port=row.port,
-                # The username carries the account's security name, and that is an
-                # account-wide setting the sidecar cannot know has changed. Resolving it
-                # here — like the password below — is what lets a re-verify recover an
-                # account imported before the change, with no re-import.
-                username=resolve_username(row.username, host=host),
-                # Resolve a KOOKEEY_AUTHPWD-… template at *dial* time, not only at import.
-                # The stored password is the sidecar's; for kookeey exits it is a template
-                # that needs the operator's master password. Without this, an account imported
-                # before the master was set would keep failing on a re-verify — the dial used
-                # the raw template, so proxy-refresh was the only way through. `resolve_password`
-                # is idempotent: a non-template value (or one already resolved) is returned as-is.
-                password=(resolve_password(password.decode()) if password else None),
-                rdns=bool(row.rdns),
-            )
+    exit_value = current_exit(session, account)
+    if exit_value is not None:
+        proxy_spec = ProxySpec(
+            kind=exit_value.kind,
+            host=exit_value.host,
+            port=exit_value.port,
+            username=exit_value.username,
+            password=exit_value.password,
+            rdns=exit_value.rdns,
+        )
 
     fingerprint = dict(account.device_fingerprint or {})
     if not fingerprint:

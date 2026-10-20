@@ -55,29 +55,20 @@ UPSTREAM_TIMEOUT_S = 20.0
 def _exit_for(phone: str) -> ProxyValue:
     """The account's exit, resolved exactly as a dial resolves it, or a refusal.
 
-    Read from the sidecar in the vault — the same source ``reproxy`` rotates from — then run
-    through ``proxies.resolved_value`` so a kookeey template or a NodeMaven shared password is
-    the real credential, and the protocol is the one the exit actually speaks
-    (``domain.proxy_kind``). No exit is a hard stop: this bridge never dials direct.
+    **The** exit a dial goes through — ``proxies.current_exit``, the function the dialer itself
+    asks — so a kookeey template or a NodeMaven shared password is the real credential and the
+    protocol is the one the exit actually speaks (``domain.proxy_kind``). It used to come from
+    the sidecar, which names the exit the account was *imported* with: after a Fresh exit, a
+    Change proxy or a move to NodeMaven, the GUI left through the old one while Live OTP read the
+    code through the new (``docs/TODO.md``, T1). No exit is a hard stop: this bridge never dials
+    direct, and an account whose exit was cleared is not given its old one back.
     """
-    import json
-
-    from ..infra.vault import Vault
+    from ..infra.db import session_scope
     from . import proxies as proxy_service
+    from .inventory import get_account
 
-    try:
-        raw = json.loads(Vault().sidecar_path(phone).read_text(encoding="utf-8-sig"))
-        from ..domain.sidecar import parse_sidecar
-
-        template = parse_sidecar(raw, fallback_phone=phone).proxy
-    except Exception as exc:  # a missing or unreadable sidecar is "no exit", said plainly
-        raise ConflictError(
-            f"{phone} has no readable proxy sidecar, so a real client cannot be opened through "
-            "its exit. Import or fix the account first.",
-            code="tglab.no_exit",
-        ) from exc
-
-    resolved = proxy_service.resolved_value(template)
+    with session_scope() as session:
+        resolved = proxy_service.current_exit(session, get_account(session, phone))
     if resolved is None:
         raise ConflictError(
             f"{phone} carries no exit; a real client would dial from this machine's own IP, "
@@ -112,7 +103,7 @@ class _Bridge:
             asyncio.set_event_loop(self.loop)
             try:
                 self.server = self.loop.run_until_complete(
-                    asyncio.start_server(self._handle, self.bind_host, 0)
+                    asyncio.start_server(self._handle, self.bind_host, self.port)
                 )
                 self.port = self.server.sockets[0].getsockname()[1]
             except BaseException as exc:  # pragma: no cover - bind failure is environmental
@@ -264,11 +255,16 @@ def start_bridge(phone: str, *, bind_host: str = "127.0.0.1") -> dict[str, objec
     exit_value = _exit_for(phone)
     with _lock:
         existing = _bridges.get(phone)
+        port = 0
         if existing is not None and existing.thread is not None and existing.thread.is_alive():
-            if existing.bind_host == bind_host:
+            if existing.bind_host == bind_host and existing.exit_value == exit_value:
                 return _packet(existing)
+            # The account's exit changed while its Telegram runs (a Fresh exit from Inventory,
+            # say). Telegram keeps the proxy it was handed — this port — so the bridge comes back
+            # on it, carrying the new exit, rather than moving the port out from under it.
+            port = existing.port if existing.bind_host == bind_host else 0
             existing.stop()
-        bridge = _Bridge(phone=phone, exit_value=exit_value, bind_host=bind_host)
+        bridge = _Bridge(phone=phone, exit_value=exit_value, bind_host=bind_host, port=port)
         bridge.start()
         _bridges[phone] = bridge
     log.info(

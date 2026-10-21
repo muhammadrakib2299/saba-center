@@ -35,9 +35,8 @@ from ..infra.models import (
     BuyerMessage,
     Offer,
     Sale,
-    SaleAdjustment,
 )
-from . import audit
+from . import audit, ledger
 
 log = get_logger("reconcile")
 
@@ -494,8 +493,14 @@ def _finalize_sale(
     TG-Lion's ``Congrats +phone Add $X`` is the money-credited event for a country that
     waited (Fiji: 18 hrs). A sale we already hold therefore flips from *pending* to
     *verified* here — at the moment the buyer said so, when the message carries one — and if
-    the credited amount differs from what was booked, the difference is written as a
+    the credited amount differs from what the sale is worth, the difference is written as a
     SaleAdjustment (B19: corrections are new rows, history stays truthful).
+
+    *Only* as a row. This also overwrote ``price_cents`` with the credit, and every screen that
+    honours B19 adds the rows to the price — so a receipt of 0.45 credited at 0.50 read 0.55 on
+    the Sales page and the Dashboard, the difference counted twice. ``ledger.restate`` measures
+    against the *net*, so a correction the operator already made is not stacked under this one,
+    and fills a figure the buyer never named rather than "correcting" a zero nobody said.
     """
     now = at or utcnow()
     was_pending = sale.verified_at is None
@@ -515,19 +520,20 @@ def _finalize_sale(
     sale.raw_price_line = event.raw[:500] or sale.raw_price_line
 
     credited = event.price_cents
-    if credited is not None and credited != sale.price_cents:
-        session.add(
-            SaleAdjustment(
-                sale_id=sale.id,
-                delta_cents=credited - sale.price_cents,
-                reason=f"credited by {source}: {event.raw.strip()[:200]}",
-                created_by=source,
-                created_at=now,
-            )
+    if credited is not None and (
+        credited != ledger.net_cents(session, sale) or sale.price_source == ledger.UNSTATED
+    ):
+        ledger.restate(
+            session,
+            sale,
+            credited,
+            price_source="bot_field",
+            reason=f"credited by {source}: {event.raw.strip()[:200]}",
+            created_by=source,
+            at=now,
         )
-        sale.price_cents = credited
-        # The offer quoted this sale; leave it agreeing with the sale it produced, or the
-        # Sell screen and the ledger show two different numbers for one hand-off.
+        # The offer quoted this sale; leave it agreeing with what the buyer paid, or the Sell
+        # screen and the ledger show two different numbers for one hand-off.
         offer.price_cents = credited
     return was_pending
 

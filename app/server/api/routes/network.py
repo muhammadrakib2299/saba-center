@@ -16,6 +16,7 @@ from ...config import get_settings
 from ...infra.db import session_scope, utcnow
 from ...infra.logging import get_logger
 from ...infra.models import SettingRow
+from ...services import device_permissions
 from ..deps import require_operator, require_permission
 
 log = get_logger("network")
@@ -142,6 +143,7 @@ def get_configured_tunnel_host() -> str | None:
 @router.get("/network/info")
 def get_network_info(_: str = Depends(require_operator)) -> dict[str, Any]:
     """Return local LAN and public tunnel (Cloudflare / Ngrok) connection details."""
+    device_permissions.require_capability("Network Diagnostics")
     settings = get_settings()
     lan_ip = get_lan_ip()
     port = settings.port
@@ -244,6 +246,7 @@ def test_tunnel_reachability(
     _: str = Depends(require_operator),
 ) -> dict[str, Any]:
     """Test whether the public tunnel URL is reachable over the Internet and routes back to our app."""
+    device_permissions.require_capability("Network Diagnostics")
     target_url = payload.url.strip() if payload and payload.url else None
     if not target_url:
         stored = get_stored_tunnel(bypass_cache=True)

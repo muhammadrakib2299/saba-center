@@ -659,10 +659,18 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
     """The door every *Verify now*, *Try a fresh exit* and *Change proxy* goes through (§258).
 
     A sold account is terminal — the task has always refused it, by raising, three times, into a
-    dead task — and a row with no credentials cannot be dialled at all. ``new_exit`` adds the
-    offered account: a fresh exit is written onto the row *before* the verify that follows it
-    takes the account's lease, so pointing one mid-sale would move the exit out from under the
-    run or the hand sale that is dialling it.
+    dead task — and a row with no credentials cannot be dialled at all. ``new_exit`` adds two more,
+    because it writes a new exit onto the row: the offered account (a fresh exit written *before*
+    the verify that follows takes the account's lease would move the exit out from under the run or
+    hand sale dialling it), and the working one.
+
+    **A working account keeps its exit.** An ALIVE account proved a sign-in through the exit it is
+    on now, so that exit works and a new one fixes nothing — while pointing a live, established
+    session at a cold new IP is exactly what made Telegram revoke sessions on 2026-10-20 (a bulk
+    kookeey → NodeMaven move, same country throughout, answered AUTH_KEY_UNREGISTERED /
+    SESSION_REVOKED). So *Change proxy* and *Try a fresh exit* refuse an alive account; only one
+    whose exit is in doubt — unreachable, unknown, a revoked session that might recover — is
+    re-exited. The operator chose this after that loss (2026-10-21: "block moving alive accounts").
     """
     if account.availability is Availability.SOLD:
         raise ConflictError(
@@ -673,6 +681,13 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             "That account is being offered to a buyer right now; its exit stays as it is until "
             "the offer ends.",
             code="account.offered",
+        )
+    if new_exit and account.liveness is Liveness.ALIVE:
+        raise ConflictError(
+            "That account is working on the exit it has, so its exit is not changed — moving a "
+            "live session to a new exit can make Telegram revoke it. Change it only once the "
+            "account stops being reachable.",
+            code="account.alive",
         )
     refuse_undialable(account)
 

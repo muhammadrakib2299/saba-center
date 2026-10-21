@@ -368,3 +368,48 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
 - **Upload Scope Enforcement**: Public tunnel traffic can only access public asset files, the Account Upload Portal (`/upload`), and upload API endpoints (`/api/v1/imports/upload`). All other administrative routes (sales, vault, keys, inventory, settings) require active authentication cookies or administrative bearer tokens.
 - **Quarantined Staging (`deliveries/`)**: Uploaded archives (`.zip`, `.tar.gz`, `.session` + `.json`) are saved directly into the isolated `deliveries/` staging directory outside the encrypted vault. Archive contents are validated against path traversal (`../`) and screened before being imported into the inventory.
 
+
+## 13. TG Lab — a real Telegram, only through the account's exit
+
+*2026-10-20, the TG Lab review (`docs/TODO.md`, T1–T5).*
+
+- **The exit is the account's own, as every dial reads it** (`proxies.current_exit`). The GUI and
+  *Live OTP* used to read different sources — one sign-in from two IPs after any change of exit.
+- **Loopback, CONNECT-only, credential-free.** Telegram is handed `127.0.0.1:<port>`; the exit's
+  username and password stay in the server (**I7**). No exit, no bridge — never a direct dial.
+  Android reaches it through `adb reverse`, not the LAN.
+- **A port is never handed to another account** — not even one an account has moved off (kept as
+  `retired` in `data/tglab/bridges.json`). A port saved in one account's Telegram, served with
+  another account's exit, would carry that Telegram out through the wrong exit. The record failing
+  to read stops TG Lab rather than guess.
+- **No launch around the exit.** The shared Portable profile, the operator's own Telegram Desktop,
+  Android's *open blank* and the mock Web panel are gone; a Portable launch always takes the
+  account's own profile.
+- ***Close* ends only this account's Telegram** — matched by its `-workdir` — and cuts the
+  connections on its bridges.
+- **The clipboard route** (`POST /tglab/clipboard`) needs an operator session, takes at most 256
+  characters, and never logs what it writes. It exists because a page in the background cannot write
+  the clipboard; the server is on the operator's own machine.
+- ***Live OTP* from TG Lab takes only codes newer than the click** (`fresh_only`): an older code in
+  the chat belongs to another sign-in.
+- **Known limits** (`docs/TODO.md`): a brand-new Portable profile talks to Telegram directly for a
+  moment before its proxy prompt (no account is signed in yet; a firewall rule would close it — needs
+  Administrator, the operator's call); Android's Telegram keeps one proxy for all accounts on a
+  device.
+
+## 14. Tools downloaded on a new PC
+
+*2026-10-20 — `app/server/tools_setup.py`, run by `run.cmd` before the server starts.*
+
+- **From the maker, over HTTPS, checked before use.** Telegram Portable — `Telegram.exe` validly signed
+  by *Telegram FZ-LLC*; ADB — `adb.exe` by *Google LLC*; the emulator installer by LDPlayer's publisher
+  (*JUST OKAY LIMITED*, or *XUANZHI INTERNATIONAL CO., LIMITED* on older builds); scrcpy — the
+  release's own SHA-256; Chromium — Google's storage's own MD5; the APK — its manifest. A check that
+  fails leaves nothing in place, and an installer that fails one is deleted, never run.
+- **An archive that would write outside its folder is refused** (absolute paths, drive letters, `..`).
+- **A download that stops short never looks finished**: it is written to `*.part` and renamed only when
+  every announced byte arrived.
+- **Administrator rights only through Windows' own prompt.** The emulator's installer is started with
+  `runas` — the UAC dialog — or directly when TG Sell already runs elevated. Nothing goes around UAC.
+- **Device Permissions are honoured**: no *Command Execution* or *Administrator Privilege*, no emulator
+  install.

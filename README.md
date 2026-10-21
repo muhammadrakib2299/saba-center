@@ -16,7 +16,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > **near-real-time from buyer channels (every minute), hourly from the bots** — and **ninety
 > days of every buyer's bot conversation and channel posts are kept per connected account**,
 > topped up every five minutes, with every screen following the record live. The engine is
-> exercised by **188 tests** against an in-memory Telegram.
+> exercised by **300 tests** against an in-memory Telegram.
 >
 > **NewOne Receiver, the mini-app buyer, became sellable on 2026-10-04 (§275).** Its pipeline
 > was built in §272 and verified against the live backend in §274, but it had never been usable:
@@ -319,7 +319,7 @@ Twelve screens behind one rail (plus the account detail page they open into): **
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
-**Imports**, **Activity log**, **TG Lab** (pick an account and *Open through exit*: it opens a **real** Telegram — Portable on the desktop, or the Android app in an emulator — in an isolated profile routed through that account's own proxy, for registering or signing in by hand; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
+**Imports**, **Activity log**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app in an emulator — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
 imported account's exit is built from, connected and tested there like a Telegram account, and
 every exit in service) and **Settings** — plus **My account** (you: profile, password,
@@ -449,7 +449,9 @@ Everything after that is automatic: the virtualenv, the pinned packages, the UI 
 directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
 the code has a default for each one.
 
-Use `run.cmd` day to day; `start.bat` costs about a second and is equally safe as a habit.
+Use `start.bat` day to day: since 2026-10-21 it is the one that starts the app as Administrator
+(Windows asks once; `TGSELL_RUN_AS_ADMIN=false` never asks). `run.cmd` on its own starts it with
+standard rights.
 
 From a fresh clone:
 
@@ -478,7 +480,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 188 tests (run chunked; see below)
+.venv/Scripts/python.exe -m pytest                    # 300 tests (run chunked; see below)
 python scripts/run_suite_chunked.py                   # ...the same, in several processes
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -535,7 +537,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 188 tests, incl. acceptance against the real folders
+├── tests/                    # 300 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
@@ -547,8 +549,10 @@ Making the repository public would enable real branch protection, and **must not
 
 ### Running the application
 
-* **`start.bat`**: Starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, and opens **both** the standard web browser and a dedicated, frameless **Chromium Desktop Application window** (`--app=http://127.0.0.1:8765`). If the project is **already running**, running `start.bat` immediately detects the active instance, restores and opens the existing application window, and exits cleanly with zero errors or duplicate processes.
-* **`desktop.bat`**: Directly launches the Chromium Desktop Application window. If the server is not yet running, it delegates to `start.bat`.
+* **`start.bat`**: Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, `TGSELL_RUN_AS_ADMIN=false` never asks). Then starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up TG Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB, scrcpy and the LDPlayer emulator, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, running `start.bat` immediately detects the active instance, restores and opens the existing application window, and exits cleanly with zero errors or duplicate processes.
+* **`desktop.bat`**: Opens the Chromium Desktop Application window of a running server, or starts the server first — it is `start.bat` under another name since 2026-10-20, so the browser lookup and the port live in one file.
+* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, and where), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `tunnel [cf|ngrok]`. `run.cmd` and `desktop.bat` hand each one to `start.bat`.
+* **The port** every launcher checks is the app's own: `TGSELL_PORT` from the window, else from `.env`, else `8765` — moved in `.env`, the launchers follow instead of calling a running app *not running* and starting a second one.
 * **`tunnel.bat`** (or `start.bat tunnel`): Launches a public HTTPS reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** (recommended) or **ngrok**. Allows remote partners worldwide to access the Web Upload Portal (`/upload?key=...`) to drag-and-drop `.session` + `.json` account pairs directly into your system over secure HTTPS without needing port forwarding or router access.
 * **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`).
 * **In-App Desktop Controls & Close Protection**: In-app Minimize (`-`), Maximize/Restore toggle (`[]`/`[\\]`), and Close (`X`) controls are integrated in the top-right application header. Clicking close triggers a confirmation dialog preventing accidental workspace termination while background workers or Telegram sessions are active.

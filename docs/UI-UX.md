@@ -764,6 +764,21 @@ re-runs the settlement those sales never completed and asks for **SIGN OUT** typ
 greys out with the reason when nothing ticked can take it: every row sold, none with another
 device, or Telegram still holding the day it makes a new session wait.
 
+***Change proxy…* has three sources** (2026-10-20), as a segmented control at the top of the
+dialog — the same dialog from the drawer, the row's `…` and the bar:
+
+- **From a proxy account** — the default whenever a connected provider can be used. Each
+  connected proxy account is a card: its name, its gateway, how many accounts are on it now, and
+  what moving *this* selection would do (*30 of 37 would move · 5 already on it · 2 sold*), or —
+  greyed — the reason it cannot be used (a locked vault, credentials not stored). One usable
+  account is preselected; with two, nothing is, and *Move* asks the operator to pick (asked for
+  in so many words). Above the cards, how the selection dials now (*30 on Kookeey · 5 on
+  NodeMaven*). The confirm reads **Move 30 to NodeMaven**; the work is queued — each account its
+  own exit in its own country, tested first, verified through — and the Health column's provider
+  badge changes as each one lands. Over 500 rows it goes in batches of 500.
+- **A saved proxy** · **Type a line** — one exit for every ticked account, as before, with the
+  warning that they would all dial through one address.
+
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
 drawn them; see TODO. Transcripts are still read through `GET /sell/runs/{id}/...` and the
@@ -2148,6 +2163,44 @@ dead at 04:05* are one question asked twice, and they used to live two pages apa
 * `?tab=exits` is in the URL, like every other tab here, and **`/settings?tab=exits`
   redirects to it** — an old link that lands somewhere plausible but wrong is worse than one
   that lands nowhere.
+
+### 4.12c TG Lab — a real Telegram, through the account's exit
+
+*Rebuilt 2026-10-20 (`docs/TODO.md`, the TG Lab review).* Two columns.
+
+**Left.** The search — the server's: any part of a phone, a name, `@username`, or a two-letter
+country code — with the count of every account, 100 a page and *Show more*. Above the list, the
+selected account's card: number (copy), name, country, the 2FA / status / availability badges, then
+**Open** — one primary button, with a two-icon toggle beside it for the client it opens
+(Portable · Android, remembered). Under it **the light**, the bridge's own word:
+
+| Light | Means |
+|---|---|
+| green *Connected through the exit · N connections* | Telegram is on the bridge now |
+| amber *Waiting for Telegram — enable the proxy it offered* | the bridge is up, nothing on it yet |
+| amber *Not connected now — last activity …* | Telegram was on it and is not now |
+| red *The exit refused: …* | the exit's own words — nothing it can carry |
+| grey *Not open* | no bridge |
+
+Then *Signed in in its Portable profile* when the profile says so, the code panel (listening · the
+code, digit by digit, already on the clipboard · *No code came* with why · *Listen for a code*), and
+the 2FA password (reveal · copy).
+
+**Right.** With no client chosen, two cards — *Telegram Portable*, *Telegram Android* — each one
+click to open. With one chosen: a Portable · Android switch, the target number, the light again,
+and the client's panel. *Portable*: Open through exit · Profile folder · **Close** (this account's
+Telegram only), and — when the bridge is up and nothing is on it for 10 s — *Send the proxy again*.
+*Android*: Open through exit · Live screen mirror · Sideload · Show APK; the auto-input rows (type
+the number, the code, the 2FA password into the focused field) with *Type the code into the app
+when it arrives*; the devices, *Connect ADB*, and — with none attached — *Start emulator* and the
+LDPlayer installer. After an open, a panel with the account's phone, country, recorded device, what
+was done with the APK, and the steps.
+
+**From Inventory.** The account drawer's header has a flask button, *Open in TG Lab*: it selects the
+account there and opens nothing.
+
+There is no Telegram Web panel and no Desktop panel: one was a mock sign-in, the other the
+operator's own Telegram (T2).
 
 ### 4.13 The gate — set up, sign in, the vault key, the code
 

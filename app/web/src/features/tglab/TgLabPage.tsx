@@ -1,25 +1,40 @@
 /**
- * TG Lab — Real Telegram Multi-Client Desktop Console, Account Launcher & Live MTProto OTP Studio.
+ * TG Lab — open a real Telegram for one account, through that account's own exit.
  *
- * Professional edge-to-edge desktop workbench integrating:
- * - Searchable inventory accounts list on the left sidebar
- * - Streamlined Selected Account card with close/deselect icon (✕), phone copy, country, and inventory status badges (2FA / Frozen / Banned / Active / Availability)
- * - "Live OTP" button to stream Telegram OTP codes from Channel 777000 over MTProto directly into the selected account bottom card
- * - "Open" button with 4 client selections: Telegram Android, Telegram Web, Telegram Portable, Telegram Desktop
- * - NO external popup windows: Everything opens INSIDE the right section
- * - Isolated per-account Profile Page inside the section (never logs out or collides with existing browser Telegram sessions)
- * - Interactive step-by-step sign-in flow: Phone -> Live OTP -> 2FA Cloud Password -> Active Profile Session
+ * - The accounts on the left; the selected account's card with its phone, badges, *Live OTP*
+ *   (the login code read from the account's own service chat) and its 2FA password.
+ * - Two clients, both behind the account's loopback exit bridge: **Telegram Portable** (the
+ *   account's own profile) and **Telegram Android** (an emulator or a device over ADB).
+ * - *Close* ends this account's Telegram and its bridge — no other Telegram on the machine.
+ *
+ * **One click** (the TG Lab review, T5): *Open* starts the bridge, launches the client, puts the
+ * number on the clipboard and starts listening for the login code — codes that arrive after the
+ * click only. The bridge's port is the account's for good, so a profile that has the proxy is not
+ * asked again; the light under the button is the bridge's own count of what it carries; the code
+ * goes onto the clipboard through the server (a page in the background cannot write it), and on
+ * Android can be typed into the app.
+ *
+ * Gone on 2026-10-20 (`docs/TODO.md`, the TG Lab review, T2/T3): the Telegram Web panel — a mock
+ * sign-in that drew "Live Session Active" and a made-up user id, whose *Launch .exe* opened
+ * Portable with no exit — the Desktop panel (the operator's own Telegram), Android's *open
+ * blank*, and *Kill Telegram*, which ended every Telegram on the machine.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
   api,
   type AccountDetail,
-  type AccountFiles,
   type AccountSummary,
+  type TgLabBridgeState,
   type TgLabPrepared,
 } from "../../api/client";
 import * as Icon from "../../components/icons";
@@ -38,7 +53,108 @@ import {
   problemOf,
 } from "../../components/ui";
 
-export type ClientViewMode = "android" | "web" | "portable" | "desktop";
+export type ClientViewMode = "android" | "portable";
+
+/** Accounts per page of the list; *Show more* asks for the next. */
+const LIST_PAGE = 100;
+
+/** How long *Open*'s listener waits for the code — time to type the number, and then some. */
+const OTP_LISTEN_S = 300;
+
+/** Remembered between visits: the client *Open* uses, and whether Android types the code. */
+const CLIENT_KEY = "tglab.client";
+const AUTOTYPE_KEY = "tglab.autotype";
+
+function stored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function store(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // private mode: the choice lasts for this visit only
+  }
+}
+
+/** Copy from a click — the page has focus, so the browser's own clipboard works; the server's
+ *  is the fallback. */
+function copyText(text: string) {
+  navigator.clipboard.writeText(text).catch(() => api.tglabClipboard(text).catch(() => {}));
+}
+
+/** Copy when the page may be in the background (a login code arriving while the operator is in
+ *  Telegram): the server first — the browser refuses a document without focus. */
+function copyInBackground(text: string) {
+  api
+    .tglabClipboard(text)
+    .then((res) => {
+      if (!res.ok) throw new Error("the server could not write the clipboard");
+    })
+    .catch(() => navigator.clipboard.writeText(text).catch(() => {}));
+}
+
+function ago(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  return `${Math.round(seconds / 3600)}h`;
+}
+
+/** The bridge's own word on what it carries — the *connected through the exit* light. */
+function BridgeLight({ state, className }: { state?: TgLabBridgeState; className?: string }) {
+  let tone: "good" | "warn" | "bad" | "idle" = "idle";
+  let text = "Not open — Open starts this account's exit bridge";
+  if (state?.running) {
+    if (state.active > 0) {
+      tone = "good";
+      text = `Connected through the exit · ${state.active} connection${state.active === 1 ? "" : "s"}`;
+    } else if (state.carried === 0 && state.refused > 0) {
+      tone = "bad";
+      text = `The exit refused: ${state.last_error ?? "no answer"}`;
+    } else if (state.carried > 0) {
+      tone = "warn";
+      text = `Not connected now — last activity ${ago(state.idle_s)} ago`;
+    } else {
+      tone = "warn";
+      text = state.proxy_confirmed
+        ? "Waiting for Telegram to connect…"
+        : "Waiting for Telegram — enable the proxy it offered";
+    }
+  }
+  return (
+    <div
+      className={cx(
+        "flex items-center gap-1.5 rounded-md border px-2 py-1 text-2xs font-semibold",
+        tone === "good" && "border-good/40 bg-good-soft/30 text-good",
+        tone === "warn" && "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+        tone === "bad" && "border-bad/40 bg-bad-soft text-bad",
+        tone === "idle" && "border-line bg-surface/60 text-muted",
+        className,
+      )}
+      title={
+        state?.running
+          ? `Port ${state.port} · ${state.carried} carried · ${state.refused} refused · ` +
+            `${Math.round((state.bytes_up + state.bytes_down) / 1024)} KB`
+          : undefined
+      }
+    >
+      <span
+        className={cx(
+          "h-1.5 w-1.5 shrink-0 rounded-full",
+          tone === "good" && "bg-good animate-pulse",
+          tone === "warn" && "bg-amber-500",
+          tone === "bad" && "bg-bad",
+          tone === "idle" && "bg-muted",
+        )}
+      />
+      <span className="truncate">{text}</span>
+    </div>
+  );
+}
 
 function playOtpChime() {
   try {
@@ -146,6 +262,18 @@ function PreparedPanel({ prepared, onDone }: { prepared: TgLabPrepared; onDone: 
           </div>
         )}
       </div>
+      {prepared.apk && prepared.apk.action !== "none" && (
+        <div className="text-2xs text-muted">
+          Telegram {prepared.apk.version ?? ""} on the device:{" "}
+          <strong className="text-ink">
+            {prepared.apk.action === "kept"
+              ? "already installed — left alone"
+              : prepared.apk.action === "updated"
+                ? "updated from an older version"
+                : "installed"}
+          </strong>
+        </div>
+      )}
       <ol className="list-decimal list-inside space-y-1 text-xs text-muted">
         {prepared.steps.map((step, i) => (
           <li key={i}>{step}</li>
@@ -156,7 +284,7 @@ function PreparedPanel({ prepared, onDone }: { prepared: TgLabPrepared; onDone: 
         onClick={onDone}
         className="press text-2xs font-semibold text-muted hover:text-bad"
       >
-        Done — close the exit bridge
+        Done — close this account's Telegram and its bridge
       </button>
     </div>
   );
@@ -170,15 +298,27 @@ export function TgLabPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  // Selected account state — INITIALLY NULL (empty) per requirement
-  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  // Selected account state — INITIALLY NULL (empty) per requirement. `?phone=` — *Open in TG
+  // Lab* from the account drawer — selects it, and opens nothing.
+  const [searchParams] = useSearchParams();
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(
+    () => searchParams.get("phone")?.replace(/^\+/, "") || null,
+  );
+  const selectedRef = useRef(selectedPhone);
+  selectedRef.current = selectedPhone;
 
   // Active client view mode — INITIALLY NULL (does NOT auto-select app) per requirement
   const [selectedClient, setSelectedClient] = useState<ClientViewMode | null>(null);
 
-  // "Open In..." menu state
-  const [openMenuOpen, setOpenMenuOpen] = useState(false);
-  const openMenuRef = useRef<HTMLDivElement>(null);
+  // The client *Open* uses — the last one chosen — and whether Android types the code itself.
+  const [preferredClient, setPreferredClient] = useState<ClientViewMode>(() =>
+    stored(CLIENT_KEY) === "android" ? "android" : "portable",
+  );
+  const [autoType, setAutoType] = useState(() => stored(AUTOTYPE_KEY) === "1");
+  const choosePreferred = useCallback((mode: ClientViewMode) => {
+    setPreferredClient(mode);
+    store(CLIENT_KEY, mode);
+  }, []);
 
   // Inspector & 2FA State
   const [drawerPhone, setDrawerPhone] = useState<string | null>(null);
@@ -187,22 +327,6 @@ export function TgLabPage() {
   const [copiedCodeFeedback, setCopiedCodeFeedback] = useState(false);
   const [copied2faFeedback, setCopied2faFeedback] = useState(false);
 
-  // Per-account isolated profile session states (keyed by phone number)
-  // Ensures existing browser sessions are NEVER overwritten or logged out
-  const [accountSessions, setAccountSessions] = useState<
-    Record<
-      string,
-      {
-        step: "signin" | "otp" | "2fa" | "profile";
-        phoneInput: string;
-        otpInput: string;
-        twofaInput: string;
-        connectedAt?: number;
-      }
-    >
-  >({});
-
-  const [showPassword, setShowPassword] = useState(false);
   const [adbAddress, setAdbAddress] = useState("127.0.0.1:5555");
 
   // The latest "prepared real client" result (exit routed, account details, steps).
@@ -212,86 +336,35 @@ export function TgLabPage() {
     setPrepared(null);
   }, [selectedPhone]);
 
-  // Current session for the selected account
-  const currentSession = useMemo(() => {
-    if (!selectedPhone) return null;
-    return (
-      accountSessions[selectedPhone] || {
-        step: "signin",
-        phoneInput: `+${selectedPhone}`,
-        otpInput: "",
-        twofaInput: "",
-      }
-    );
-  }, [selectedPhone, accountSessions]);
-
-  // Helper to update current session state
-  const updateCurrentSession = useCallback(
-    (updates: Partial<{
-      step: "signin" | "otp" | "2fa" | "profile";
-      phoneInput: string;
-      otpInput: string;
-      twofaInput: string;
-      connectedAt?: number;
-    }>) => {
-      if (!selectedPhone) return;
-      setAccountSessions((prev) => ({
-        ...prev,
-        [selectedPhone]: {
-          ...(prev[selectedPhone] || {
-            step: "signin",
-            phoneInput: `+${selectedPhone}`,
-            otpInput: "",
-            twofaInput: "",
-          }),
-          ...updates,
-        },
-      }));
-    },
-    [selectedPhone],
-  );
-
-  // Close "Open In..." menu when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (openMenuRef.current && !openMenuRef.current.contains(event.target as Node)) {
-        setOpenMenuOpen(false);
-      }
-    }
-    if (openMenuOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }
-  }, [openMenuOpen]);
-
   // Debounce search query
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 150);
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Inventory accounts query
-  const accountsQuery = useQuery({
-    queryKey: ["tglab-accounts"],
-    queryFn: () => api.accounts({ page_size: 200 }),
+  // The accounts, searched by the server — every one of them. The list used to load the first
+  // 200 and filter those in the browser, so 1,400 of 1,623 could not be found at all (T4). Two
+  // letters are read as a country code (`mx`), anything else as a phone, name or username.
+  const countryCode = /^[a-z]{2}$/i.test(debouncedSearch) ? debouncedSearch.toLowerCase() : null;
+  const accountsQuery = useInfiniteQuery({
+    queryKey: ["tglab-accounts", debouncedSearch],
+    queryFn: ({ pageParam }) =>
+      api.accounts({
+        q: countryCode ? undefined : debouncedSearch.replace(/^\+/, "") || undefined,
+        country: countryCode ? [countryCode] : undefined,
+        page: pageParam,
+        page_size: LIST_PAGE,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.page_size < last.total ? last.page + 1 : undefined,
+    placeholderData: keepPreviousData,
   });
-  const accounts = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
-
-  // Filter accounts by search query
-  const filteredAccounts = useMemo(() => {
-    if (!debouncedSearch) return accounts;
-    const q = debouncedSearch.toLowerCase().replace(/^\+/, "");
-    return accounts.filter((acc) => {
-      const p = acc.phone.replace(/^\+/, "");
-      return (
-        p.includes(q) ||
-        (acc.country_name && acc.country_name.toLowerCase().includes(q)) ||
-        (acc.country_iso && acc.country_iso.toLowerCase().includes(q)) ||
-        (acc.username && acc.username.toLowerCase().includes(q)) ||
-        (acc.first_name && acc.first_name.toLowerCase().includes(q))
-      );
-    });
-  }, [accounts, debouncedSearch]);
+  const accounts = useMemo(
+    () => accountsQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [accountsQuery.data],
+  );
+  const accountsTotal = accountsQuery.data?.pages[0]?.total ?? 0;
 
   // Selected account details
   const accountQuery = useQuery({
@@ -301,21 +374,24 @@ export function TgLabPage() {
   });
   const accountDetail: AccountDetail | null = accountQuery.data ?? null;
 
-  // Selected account vault files
-  const accountFilesQuery = useQuery({
-    queryKey: ["account-files", selectedPhone],
-    queryFn: () => (selectedPhone ? api.accountFiles(selectedPhone) : null),
-    enabled: Boolean(selectedPhone),
-  });
-  const accountFiles: AccountFiles | null = accountFilesQuery.data ?? null;
-
-  // Softwares status query (polls running status every 4 seconds)
+  // What is installed and attached. Asked once — and every 5 s only while the Android panel is
+  // open, for its devices. It ran `tasklist` and `adb devices` every 4 s for as long as the page
+  // was open; whether an account's Telegram runs is its bridge's to say (below).
   const softwaresQuery = useQuery({
     queryKey: ["tglab-softwares"],
     queryFn: api.tglabSoftwares,
-    refetchInterval: 4000,
+    refetchInterval: selectedClient === "android" ? 5000 : false,
   });
   const softwares = softwaresQuery.data;
+
+  // The selected account's Telegram, from its bridges — in memory on the server, so cheap.
+  const clientQuery = useQuery({
+    queryKey: ["tglab-client", selectedPhone],
+    queryFn: () => api.tglabClient(selectedPhone as string),
+    enabled: Boolean(selectedPhone),
+    refetchInterval: 2000,
+  });
+  const live = clientQuery.data?.phone === selectedPhone ? clientQuery.data : undefined;
 
   // Telegram OTP Code Reader for selected account
   const codeReader = useLoginCode(selectedPhone || "");
@@ -323,30 +399,41 @@ export function TgLabPage() {
   // Ref to avoid stale closures in effects
   const prevCodeRef = useRef<string | null>(null);
 
-  // Audio chime & Clipboard Auto-Copy when code arrives
+  // A code belongs to the account it was read for: another account starts with none on screen.
+  const resetCode = codeReader.reset;
+  useEffect(() => {
+    resetCode();
+    prevCodeRef.current = null;
+  }, [selectedPhone, resetCode]);
+
+  // The code arrives while the operator is in the Telegram window: a chime, the server puts it
+  // on the clipboard (the page, in the background, cannot), and on Android — when asked to — it
+  // is typed straight into the app's code field.
+  const androidSerial = live?.android.serial ?? null;
+  const typeCodeRef = useRef<(code: string, serial: string) => void>(() => {});
   useEffect(() => {
     if (codeReader.phase === "found" && codeReader.code && codeReader.code !== prevCodeRef.current) {
-      prevCodeRef.current = codeReader.code;
+      const code = codeReader.code;
+      prevCodeRef.current = code;
       playOtpChime();
-      navigator.clipboard.writeText(codeReader.code).catch(() => {});
-      // Auto-fill into current session if on signin/otp step
-      if (currentSession?.step === "signin" || currentSession?.step === "otp") {
-        updateCurrentSession({ otpInput: codeReader.code, step: "otp" });
-      }
+      copyInBackground(code);
+      const typeIt = autoType && selectedClient === "android" && androidSerial;
+      if (typeIt) typeCodeRef.current(code, androidSerial);
       toast.success(
-        "Telegram Login Code Received!",
-        `Code ${codeReader.code} captured and copied to clipboard.`,
+        "Login code received",
+        typeIt
+          ? `Code ${code} typed into Telegram on ${androidSerial}.`
+          : `Code ${code} is on the clipboard — paste it into Telegram.`,
       );
     }
-  }, [codeReader.phase, codeReader.code, currentSession?.step, updateCurrentSession, toast]);
+  }, [codeReader.phase, codeReader.code, toast, autoType, selectedClient, androidSerial]);
 
   // Reveal 2FA Cloud Password Mutation
   const reveal2faMutation = useMutation({
     mutationFn: (phone: string) => api.revealSecret(phone, "twofa_password"),
     onSuccess: (res) => {
       setRevealed2fa(res.value);
-      updateCurrentSession({ twofaInput: res.value });
-      navigator.clipboard.writeText(res.value).catch(() => {});
+      copyText(res.value);
       toast.success("2FA Cloud Password Revealed", "Password copied to clipboard.");
     },
     onError: (err) => {
@@ -354,69 +441,47 @@ export function TgLabPage() {
     },
   });
 
-  // Launch Portable Telegram Mutation
-  const launchPortableMutation = useMutation({
-    mutationFn: (params: { phone: string; isolated: boolean }) =>
-      api.tglabLaunchPortable(params),
-    onSuccess: (res) => {
+  // *Open*: the bridge, the client pointed at it, the account's details and steps — and, unless
+  // the account is signed in there already, the listener for its code. The number went onto the
+  // clipboard at the click, while the page still had the focus.
+  const openMutation = useMutation({
+    mutationFn: (v: { phone: string; client: ClientViewMode; resendProxy?: boolean }) =>
+      v.client === "android"
+        ? api.tglabPrepareAndroid(v.phone)
+        : api.tglabPreparePortable(v.phone, { resendProxy: v.resendProxy }),
+    onSuccess: (res, v) => {
+      queryClient.invalidateQueries({ queryKey: ["tglab-client", v.phone] });
+      if (selectedRef.current !== v.phone) return; // the operator has moved on
+      setPrepared(res);
+      setSelectedClient(v.client);
+      if (!res.signed_in_here && !v.resendProxy) {
+        codeReader.requestFresh(OTP_LISTEN_S);
+      }
       toast.success(
-        "Telegram Portable Launched",
-        `Running PID ${res.pid} in ${res.mode} mode.`,
+        v.resendProxy
+          ? "Proxy sent again"
+          : v.client === "android"
+            ? `Telegram ready on ${res.serial}`
+            : "Telegram Portable opened",
+        res.signed_in_here
+          ? "Signed in here already — nothing to sign in."
+          : res.proxy_handed
+            ? "Enable the proxy it offers, then sign in — the number is on the clipboard."
+            : "It has this account's proxy already — sign in; the number is on the clipboard.",
       );
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
-    },
-    onError: (err) => {
-      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Telegram.exe.");
-    },
-  });
-
-  // Prepare a REAL Telegram for the selected account, routed through that account's own exit.
-  // The result (exit routed, the account's phone/country/device, the steps) is shown in the
-  // client panel; the operator registers or signs in by hand.
-  const preparePortableMutation = useMutation({
-    mutationFn: (phone: string) => api.tglabPreparePortable(phone),
-    onSuccess: (res) => {
-      setPrepared(res);
-      toast.success("Telegram Portable ready", "Opened through this account's exit.");
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
     },
     onError: (err) =>
-      toast.error("Could not prepare", problemOf(err)?.detail ?? "Failed to prepare Telegram."),
+      toast.error("Could not open", problemOf(err)?.detail ?? "Failed to open Telegram."),
   });
 
-  const prepareAndroidMutation = useMutation({
-    mutationFn: (phone: string) => api.tglabPrepareAndroid(phone),
-    onSuccess: (res) => {
-      setPrepared(res);
-      toast.success("Android Telegram ready", `Routed through the exit on ${res.serial}.`);
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
-    },
-    onError: (err) =>
-      toast.error("Could not prepare", problemOf(err)?.detail ?? "Failed to prepare Android."),
-  });
-
-  // Launch Desktop App Mutation
-  const launchDesktopMutation = useMutation({
-    mutationFn: (phone: string) => api.tglabLaunchDesktopApp({ phone }),
-    onSuccess: (res) => {
-      toast.success("Telegram Desktop Triggered", res.message);
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
-    },
-    onError: (err) => {
-      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Desktop app.");
-    },
-  });
-
-  // Launch Desktop Installer Mutation
-  const launchInstallerMutation = useMutation({
-    mutationFn: () => api.tglabLaunchDesktopInstaller(),
-    onSuccess: (res) => {
-      toast.success("Desktop Installer Started", res.message);
-    },
-    onError: (err) => {
-      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch installer.");
-    },
-  });
+  const openAccount = (client: ClientViewMode, resendProxy = false) => {
+    if (!selectedPhone) return;
+    choosePreferred(client);
+    if (!resendProxy && !(client === "portable" && live?.portable.signed_in_here)) {
+      copyText(`+${selectedPhone}`);
+    }
+    openMutation.mutate({ phone: selectedPhone, client, resendProxy });
+  };
 
   // Highlight APK Mutation
   const launchApkMutation = useMutation({
@@ -426,19 +491,6 @@ export function TgLabPage() {
     },
     onError: (err) => {
       toast.error("APK Not Found", problemOf(err)?.detail ?? "Failed to locate APK.");
-    },
-  });
-
-  // Launch Real Android App (ADB + scrcpy / emulator)
-  const launchAndroidMutation = useMutation({
-    mutationFn: (params?: { phone?: string; serial?: string }) =>
-      api.tglabLaunchAndroid(params),
-    onSuccess: (res) => {
-      toast.success("Android App Triggered", res.message);
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
-    },
-    onError: (err) => {
-      toast.error("Launch Failed", problemOf(err)?.detail ?? "Failed to launch Android app.");
     },
   });
 
@@ -494,6 +546,19 @@ export function TgLabPage() {
       toast.error("Input Failed", problemOf(err)?.detail ?? "Failed to inject text into device.");
     },
   });
+  typeCodeRef.current = (code, serial) => injectTextMutation.mutate({ text: code, serial });
+
+  // Start the emulator installed here (the emulator only — Telegram opens through the exit)
+  const startEmulatorMutation = useMutation({
+    mutationFn: () => api.tglabStartEmulator(),
+    onSuccess: (res) => {
+      if (res.ok) toast.success("Emulator starting", res.message);
+      else toast.error("No emulator", res.message);
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+    },
+    onError: (err) =>
+      toast.error("Could not start it", problemOf(err)?.detail ?? "Failed to start the emulator."),
+  });
 
   // Install LDPlayer 9 Emulator
   const installEmulatorMutation = useMutation({
@@ -517,15 +582,21 @@ export function TgLabPage() {
     },
   });
 
-  // Terminate Telegram Processes Mutation
-  const killProcessesMutation = useMutation({
-    mutationFn: () => api.tglabKillProcesses(),
-    onSuccess: (res) => {
-      toast.success("Process Cleanup", res.message);
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
+  // Done with this account: end the Telegram running *its* profile and close its bridge. Every
+  // other Telegram on the machine — the operator's own included — is left alone.
+  const closeMutation = useMutation({
+    mutationFn: (phone: string) => api.tglabClose(phone),
+    onSuccess: (res, phone) => {
+      setPrepared(null);
+      codeReader.reset();
+      toast.success("Closed", res.message);
+      queryClient.invalidateQueries({ queryKey: ["tglab-client", phone] });
     },
     onError: (err) => {
-      toast.error("Failed", problemOf(err)?.detail ?? "Failed to terminate processes.");
+      toast.error(
+        "Could not close",
+        problemOf(err)?.detail ?? "Failed to close this account's Telegram.",
+      );
     },
   });
 
@@ -533,7 +604,7 @@ export function TgLabPage() {
   const handleCopyPhone = useCallback(() => {
     if (!selectedPhone) return;
     const clean = selectedPhone.startsWith("+") ? selectedPhone : `+${selectedPhone}`;
-    navigator.clipboard.writeText(clean).catch(() => {});
+    copyText(clean);
     setCopiedPhoneFeedback(true);
     setTimeout(() => setCopiedPhoneFeedback(false), 2000);
     toast.success("Phone Number Copied", `${clean} ready to paste.`);
@@ -542,7 +613,7 @@ export function TgLabPage() {
   // Quick Copy Code Helper
   const handleCopyCode = useCallback(() => {
     if (!codeReader.code) return;
-    navigator.clipboard.writeText(codeReader.code).catch(() => {});
+    copyText(codeReader.code);
     setCopiedCodeFeedback(true);
     setTimeout(() => setCopiedCodeFeedback(false), 2000);
     toast.success("Login Code Copied", `${codeReader.code} ready to paste.`);
@@ -551,7 +622,7 @@ export function TgLabPage() {
   // Quick Copy 2FA Helper
   const handleCopy2fa = useCallback(() => {
     if (!revealed2fa) return;
-    navigator.clipboard.writeText(revealed2fa).catch(() => {});
+    copyText(revealed2fa);
     setCopied2faFeedback(true);
     setTimeout(() => setCopied2faFeedback(false), 2000);
     toast.success("2FA Password Copied", "Ready to paste.");
@@ -563,23 +634,15 @@ export function TgLabPage() {
     return accounts.find((a) => a.phone === selectedPhone) ?? accountDetail ?? null;
   }, [selectedPhone, accounts, accountDetail]);
 
-  // Handler for Selecting Client from "Open" menu (DOES NOT open popups or start workflows automatically)
+  // Show a client's panel without opening anything.
   const handleSelectClient = (mode: ClientViewMode) => {
     setSelectedClient(mode);
-    setOpenMenuOpen(false);
-    toast.success(
-      `Switched to ${
-        mode === "android"
-          ? "Telegram Android"
-          : mode === "web"
-            ? "Telegram Web"
-            : mode === "portable"
-              ? "Telegram Portable"
-              : "Telegram Desktop"
-      }`,
-      "Isolated profile session opened inside this section.",
-    );
+    choosePreferred(mode);
   };
+  // Its bridge is up and nothing is on it: Telegram is not using the proxy (never enabled, or
+  // switched off since) — or is not running.
+  const portableWaiting =
+    live?.portable.running && live.portable.active === 0 && live.portable.idle_s >= 10;
 
   return (
     <Page>
@@ -626,7 +689,7 @@ export function TgLabPage() {
               />
               <input
                 type="text"
-                placeholder="Search phone, country, username..."
+                placeholder="Search a phone, name, @username — or a country code (mx)"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full h-8 rounded-lg border border-line bg-sunken pl-8 pr-7 text-xs text-ink placeholder:text-muted focus:border-accent focus:bg-surface focus:outline-none transition-colors"
@@ -718,133 +781,53 @@ export function TgLabPage() {
                   )}
                 </div>
 
-                {/* Action Buttons: "Live OTP" & "Open In..." */}
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-line/50">
-                  {/* Button 1: Live OTP */}
-                  <button
-                    type="button"
-                    onClick={() => codeReader.request()}
-                    disabled={codeReader.requesting}
-                    className={cx(
-                      "press flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-bold transition-all shadow-2xs",
-                      codeReader.phase === "waiting"
-                        ? "bg-accent text-white animate-pulse"
-                        : "bg-accent-soft text-accent hover:bg-accent hover:text-white border border-accent/30",
-                    )}
-                  >
-                    {codeReader.requesting || codeReader.phase === "waiting" ? (
-                      <Icon.Spinner size={12} {...ICON} className="animate-spin" />
-                    ) : (
-                      <Icon.Zap size={12} {...ICON} />
-                    )}
-                    <span>Live OTP</span>
-                  </button>
-
-                  {/* Button 2: Open In... (With Dropdown Menu) */}
-                  <div className="relative" ref={openMenuRef}>
+                {/* Open — one click: the bridge, the client, the number, the code listener */}
+                <div className="space-y-2 pt-1 border-t border-line/50">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setOpenMenuOpen(!openMenuOpen)}
-                      className={cx(
-                        "press w-full flex items-center justify-between h-8 px-2.5 rounded-lg border text-xs font-semibold transition-all shadow-2xs",
-                        selectedClient
-                          ? "border-accent/40 bg-accent-soft/20 text-accent font-bold"
-                          : "border-line bg-surface hover:bg-sunken text-ink",
-                      )}
+                      onClick={() => openAccount(preferredClient)}
+                      disabled={openMutation.isPending}
+                      className="press flex-1 flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-accent text-white text-xs font-bold shadow-xs hover:bg-accent/90 transition-all disabled:opacity-60"
+                      title="Start this account's exit bridge, open Telegram on it, copy the number and listen for the code"
                     >
-                      <span className="flex items-center gap-1.5 truncate">
-                        <Icon.Play size={11} {...ICON} className="text-accent" />
-                        <span className="capitalize">{selectedClient || "Open In..."}</span>
-                      </span>
-                      <Icon.ChevronDown
-                        size={11}
-                        {...ICON}
-                        className={cx("transition-transform text-muted", openMenuOpen && "rotate-180")}
-                      />
+                      {openMutation.isPending ? (
+                        <Icon.Spinner size={13} {...ICON} className="animate-spin" />
+                      ) : (
+                        <Icon.Play size={13} {...ICON} />
+                      )}
+                      <span>{preferredClient === "android" ? "Open on Android" : "Open in Portable"}</span>
                     </button>
-
-                    {/* Dropdown Menu */}
-                    {openMenuOpen && (
-                      <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl border border-line bg-surface p-1.5 shadow-xl space-y-1">
-                        <p className="px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-muted">
-                          Choose Client
-                        </p>
-                        <div className="space-y-0.5">
-                          {/* Option 1: Web */}
-                          <button
-                            type="button"
-                            onClick={() => handleSelectClient("web")}
-                            className={cx(
-                              "press w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors",
-                              selectedClient === "web"
-                                ? "bg-accent-soft text-accent font-semibold"
-                                : "hover:bg-sunken text-ink",
-                            )}
-                          >
-                            <Icon.Globe size={13} {...ICON} className="text-[#2AABEE]" />
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-ink">Telegram Web</p>
-                              <p className="text-2xs text-muted truncate">In-Section Web A Profile</p>
-                            </div>
-                          </button>
-
-                          {/* Option 2: Android */}
-                          <button
-                            type="button"
-                            onClick={() => handleSelectClient("android")}
-                            className={cx(
-                              "press w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors",
-                              selectedClient === "android"
-                                ? "bg-accent-soft text-accent font-semibold"
-                                : "hover:bg-sunken text-ink",
-                            )}
-                          >
-                            <Icon.Mobile size={13} {...ICON} className="text-accent" />
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-ink">Telegram Android</p>
-                              <p className="text-2xs text-muted truncate">Mobile Screen & APK</p>
-                            </div>
-                          </button>
-
-                          {/* Option 3: Portable */}
-                          <button
-                            type="button"
-                            onClick={() => handleSelectClient("portable")}
-                            className={cx(
-                              "press w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors",
-                              selectedClient === "portable"
-                                ? "bg-accent-soft text-accent font-semibold"
-                                : "hover:bg-sunken text-ink",
-                            )}
-                          >
-                            <Icon.Zap size={13} {...ICON} className="text-accent" />
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-ink">Telegram Portable</p>
-                              <p className="text-2xs text-muted truncate">Isolated Telegram.exe</p>
-                            </div>
-                          </button>
-
-                          {/* Option 4: Desktop */}
-                          <button
-                            type="button"
-                            onClick={() => handleSelectClient("desktop")}
-                            className={cx(
-                              "press w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors",
-                              selectedClient === "desktop"
-                                ? "bg-accent-soft text-accent font-semibold"
-                                : "hover:bg-sunken text-ink",
-                            )}
-                          >
-                            <Icon.Desktop size={13} {...ICON} className="text-accent" />
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-ink">Telegram Desktop</p>
-                              <p className="text-2xs text-muted truncate">Native Win64 Client</p>
-                            </div>
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <div className="flex h-9 overflow-hidden rounded-lg border border-line bg-surface">
+                      {(["portable", "android"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => choosePreferred(mode)}
+                          className={cx(
+                            "press flex w-9 items-center justify-center transition-colors",
+                            preferredClient === mode
+                              ? "bg-accent-soft text-accent"
+                              : "text-muted hover:bg-sunken hover:text-ink",
+                          )}
+                          title={mode === "android" ? "Open on Android" : "Open in Telegram Portable"}
+                        >
+                          {mode === "android" ? (
+                            <Icon.Mobile size={14} {...ICON} />
+                          ) : (
+                            <Icon.Zap size={14} {...ICON} />
+                          )}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <BridgeLight state={live?.[preferredClient]} />
+                  {live?.portable.signed_in_here && (
+                    <p className="flex items-center gap-1 text-2xs text-good">
+                      <Icon.Check size={11} {...ICON} />
+                      <span>Signed in in its Portable profile — Open reopens it, no sign-in.</span>
+                    </p>
+                  )}
                 </div>
 
                 {/* Bottom OTP & 2FA Display */}
@@ -894,23 +877,33 @@ export function TgLabPage() {
                         <span>Listening to Channel 777000...</span>
                       </div>
                       <p className="text-2xs text-muted">
-                        Enter phone in the app on the right. ({codeReader.waitedSeconds}s elapsed)
+                        Type the number into Telegram — it is on the clipboard. (
+                        {codeReader.waitedSeconds}s)
                       </p>
                     </div>
                   ) : (
                     /* STATE C: IDLE */
-                    <div className="rounded-lg border border-line bg-surface/50 p-2 flex items-center justify-between text-2xs text-muted">
-                      <span className="flex items-center gap-1">
-                        <Icon.Clock size={11} {...ICON} />
-                        <span>OTP Listener Idle</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => codeReader.request()}
-                        className="press text-accent hover:underline font-semibold"
-                      >
-                        Start Listener
-                      </button>
+                    <div className="rounded-lg border border-line bg-surface/50 p-2 space-y-1 text-2xs text-muted">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1">
+                          <Icon.Clock size={11} {...ICON} />
+                          <span>
+                            {codeReader.phase === "none" || codeReader.phase === "failed"
+                              ? "No code came"
+                              : "Not listening for a code"}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => codeReader.requestFresh(OTP_LISTEN_S)}
+                          className="press text-accent hover:underline font-semibold"
+                          title="Listen for a code that arrives from now on — Open does this by itself"
+                        >
+                          Listen for a code
+                        </button>
+                      </div>
+                      {(codeReader.phase === "none" || codeReader.phase === "failed") &&
+                        codeReader.note && <p className="text-muted">{codeReader.note}</p>}
                     </div>
                   )}
 
@@ -971,7 +964,7 @@ export function TgLabPage() {
           <div className="flex-1 min-h-0 flex flex-col bg-surface/40">
             <div className="px-3 py-2 border-b border-line bg-sunken/40 flex items-center justify-between text-2xs text-muted">
               <span className="font-bold uppercase tracking-wider text-ink">
-                Accounts ({filteredAccounts.length})
+                Accounts ({accountsTotal.toLocaleString()})
               </span>
               <span className="font-mono text-2xs">Click to target</span>
             </div>
@@ -982,12 +975,14 @@ export function TgLabPage() {
                   <Icon.Spinner size={18} {...ICON} className="animate-spin mx-auto mb-2 text-accent" />
                   <span>Loading inventory accounts...</span>
                 </div>
-              ) : filteredAccounts.length === 0 ? (
+              ) : accounts.length === 0 ? (
                 <div className="py-12 text-center text-xs text-muted">
-                  No accounts matching search
+                  {countryCode
+                    ? `No accounts in ${countryCode.toUpperCase()}`
+                    : "No accounts matching search"}
                 </div>
               ) : (
-                filteredAccounts.map((acc) => {
+                accounts.map((acc) => {
                   const isSelected = selectedPhone === acc.phone;
                   return (
                     <button
@@ -1027,6 +1022,18 @@ export function TgLabPage() {
                   );
                 })
               )}
+              {accountsQuery.hasNextPage && (
+                <button
+                  type="button"
+                  onClick={() => accountsQuery.fetchNextPage()}
+                  disabled={accountsQuery.isFetchingNextPage}
+                  className="press w-full py-2.5 text-2xs font-semibold text-accent hover:bg-sunken"
+                >
+                  {accountsQuery.isFetchingNextPage
+                    ? "Loading…"
+                    : `Show more — ${accounts.length.toLocaleString()} of ${accountsTotal.toLocaleString()}`}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1043,7 +1050,9 @@ export function TgLabPage() {
               </div>
               <h2 className="text-base font-bold text-ink">Select an Account to Begin</h2>
               <p className="text-xs text-muted">
-                Choose an account from the left sidebar to inspect details, stream live MTProto OTPs, and open Telegram Android, Web, Portable, or Desktop.
+                Choose an account on the left, then <strong>Open</strong>: Telegram Portable or
+                Android starts behind that account's own exit, the number goes onto the clipboard,
+                and the login code is read as it arrives.
               </p>
             </div>
           ) : !selectedClient ? (
@@ -1054,41 +1063,17 @@ export function TgLabPage() {
                   Target Account: <span className="font-mono text-accent">+{selectedPhone}</span>
                 </h2>
                 <p className="text-xs text-muted">
-                  Select a Telegram client below to open its dedicated, isolated profile page inside this section.
+                  One click opens it behind this account's own exit — or use <strong>Open</strong>{" "}
+                  on the left.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
-                {/* 1. Telegram Web */}
-                <button
-                  type="button"
-                  onClick={() => handleSelectClient("web")}
-                  className="press p-4 rounded-xl border border-line bg-surface hover:border-accent hover:shadow-md transition-all group flex flex-col justify-between space-y-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-[#2AABEE] text-white flex items-center justify-center shadow-xs">
-                      <Icon.Globe size={20} {...ICON} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-ink group-hover:text-accent transition-colors">
-                        Telegram Web
-                      </h4>
-                      <p className="text-2xs text-muted">Isolated Web A Profile Canvas</p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted">
-                    Fresh in-page Web client login without opening popups or affecting browser sessions.
-                  </p>
-                  <span className="text-2xs font-bold text-accent flex items-center gap-1">
-                    <span>Open Web Profile</span>
-                    <span>→</span>
-                  </span>
-                </button>
-
                 {/* 2. Telegram Android */}
                 <button
                   type="button"
-                  onClick={() => handleSelectClient("android")}
+                  onClick={() => openAccount("android")}
+                  disabled={openMutation.isPending}
                   className="press p-4 rounded-xl border border-line bg-surface hover:border-accent hover:shadow-md transition-all group flex flex-col justify-between space-y-3"
                 >
                   <div className="flex items-center gap-3">
@@ -1099,14 +1084,15 @@ export function TgLabPage() {
                       <h4 className="text-sm font-bold text-ink group-hover:text-accent transition-colors">
                         Telegram Android
                       </h4>
-                      <p className="text-2xs text-muted">Smartphone screen & APK tools</p>
+                      <p className="text-2xs text-muted">An emulator or a device over ADB</p>
                     </div>
                   </div>
                   <p className="text-xs text-muted">
-                    Realistic mobile screen with Material UI, APK highlights, and ADB install.
+                    The app on the device, its proxy switched to this account's exit; the APK only
+                    when it is missing or older.
                   </p>
                   <span className="text-2xs font-bold text-accent flex items-center gap-1">
-                    <span>Open Android Mobile</span>
+                    <span>Open on Android</span>
                     <span>→</span>
                   </span>
                 </button>
@@ -1114,7 +1100,8 @@ export function TgLabPage() {
                 {/* 3. Telegram Portable */}
                 <button
                   type="button"
-                  onClick={() => handleSelectClient("portable")}
+                  onClick={() => openAccount("portable")}
+                  disabled={openMutation.isPending}
                   className="press p-4 rounded-xl border border-line bg-surface hover:border-accent hover:shadow-md transition-all group flex flex-col justify-between space-y-3"
                 >
                   <div className="flex items-center gap-3">
@@ -1129,39 +1116,15 @@ export function TgLabPage() {
                     </div>
                   </div>
                   <p className="text-xs text-muted">
-                    Sandboxed execution with isolated data folder per account.
+                    Telegram Desktop in this account's own profile folder, connected only through
+                    its exit.
                   </p>
                   <span className="text-2xs font-bold text-accent flex items-center gap-1">
-                    <span>Open Portable Desktop</span>
+                    <span>Open in Portable</span>
                     <span>→</span>
                   </span>
                 </button>
 
-                {/* 4. Telegram Desktop */}
-                <button
-                  type="button"
-                  onClick={() => handleSelectClient("desktop")}
-                  className="press p-4 rounded-xl border border-line bg-surface hover:border-accent hover:shadow-md transition-all group flex flex-col justify-between space-y-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-surface text-ink border border-line flex items-center justify-center shadow-xs">
-                      <Icon.Desktop size={20} {...ICON} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-ink group-hover:text-accent transition-colors">
-                        Telegram Desktop
-                      </h4>
-                      <p className="text-2xs text-muted">Official Win64 Client</p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted">
-                    Windows native client launcher and setup wizard installer.
-                  </p>
-                  <span className="text-2xs font-bold text-accent flex items-center gap-1">
-                    <span>Open Desktop App</span>
-                    <span>→</span>
-                  </span>
-                </button>
               </div>
             </div>
           ) : (
@@ -1171,333 +1134,29 @@ export function TgLabPage() {
             <div className="w-full max-w-2xl flex flex-col items-center">
               {/* Top Navigation & Client Switcher (NO popout buttons) */}
               <div className="w-full flex items-center justify-between mb-4">
-                <button
-                  type="button"
-                  onClick={() => setSelectedClient(null)}
-                  className="press inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink transition-colors"
-                >
-                  <span>← Switch Client</span>
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-2xs font-bold text-accent bg-accent-soft px-2 py-0.5 rounded border border-accent/20 capitalize">
-                    {selectedClient} Profile
-                  </span>
-                  <span className="text-2xs font-mono text-muted bg-surface px-2.5 py-1 rounded-md border border-line">
-                    Target: <strong className="text-ink">+{selectedPhone}</strong>
-                  </span>
+                <div className="flex overflow-hidden rounded-lg border border-line bg-surface text-2xs font-semibold">
+                  {(["portable", "android"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => handleSelectClient(mode)}
+                      className={cx(
+                        "press px-3 py-1.5 transition-colors",
+                        selectedClient === mode
+                          ? "bg-accent-soft text-accent"
+                          : "text-muted hover:bg-sunken hover:text-ink",
+                      )}
+                    >
+                      {mode === "android" ? "Android" : "Portable"}
+                    </button>
+                  ))}
                 </div>
+
+                <span className="text-2xs font-mono text-muted bg-surface px-2.5 py-1 rounded-md border border-line">
+                  Target: <strong className="text-ink">+{selectedPhone}</strong>
+                </span>
               </div>
-
-              {/* ----------------------------------------------------------------- */}
-              {/* 1. TELEGRAM WEB — IN-SECTION ISOLATED PROFILE PAGE                */}
-              {/* ----------------------------------------------------------------- */}
-              {selectedClient === "web" && (
-                <div className="w-full max-w-xl rounded-2xl border border-line bg-surface shadow-xl overflow-hidden">
-                  {/* Web Title Bar */}
-                  <div className="px-4 py-2.5 border-b border-line bg-sunken/40 flex items-center justify-between text-2xs">
-                    <span className="flex items-center gap-1.5 font-bold text-ink">
-                      <Icon.Globe size={14} {...ICON} className="text-[#2AABEE]" />
-                      <span>Telegram Web — Dedicated In-Page Profile</span>
-                    </span>
-                    <span className="font-mono text-2xs text-good font-semibold flex items-center gap-1">
-                      <span className="h-1.5 w-1.5 rounded-full bg-good" />
-                      <span>Isolated Storage</span>
-                    </span>
-                  </div>
-
-                  {/* Web Body Canvas */}
-                  <div className="p-8 text-center space-y-6">
-                    {/* Official Blue Paper Plane Logo */}
-                    <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#2AABEE] text-white shadow-lg">
-                      <svg className="h-10 w-10 fill-current -translate-x-0.5" viewBox="0 0 24 24">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.07-.19-.08-.05-.19-.02-.27 0-.12.03-2.01 1.28-5.69 3.77-.54.37-1.03.55-1.47.54-.48-.01-1.4-.27-2.09-.49-.84-.27-1.51-.42-1.45-.88.03-.24.37-.49 1.02-.75 4-.1.74 6.67-2.9 8.01-3.48 3.82-1.65 4.61-1.93 5.13-1.94.11 0 .37.03.54.17.14.12.18.28.2.45-.02.09-.03.22-.05.42z" />
-                      </svg>
-                    </div>
-
-                    {currentSession?.step === "signin" ? (
-                      /* Step 1: Sign in Form */
-                      <div className="space-y-5 max-w-sm mx-auto">
-                        <div className="space-y-1">
-                          <h3 className="text-xl font-bold text-ink">Sign in to Telegram</h3>
-                          <p className="text-xs text-muted">
-                            Please confirm your country code and enter your phone number.
-                          </p>
-                        </div>
-
-                        <div className="space-y-3 text-left">
-                          <div>
-                            <label className="block text-2xs font-semibold text-muted mb-1">
-                              Country
-                            </label>
-                            <div className="h-10 px-3 rounded-lg border border-line bg-sunken/40 flex items-center justify-between text-xs text-ink font-medium">
-                              <span>{selectedAccount?.country_name || "International"}</span>
-                              <span className="font-mono text-muted">
-                                {selectedAccount?.country_iso || "Auto"}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="block text-2xs font-semibold text-muted mb-1">
-                              Phone Number
-                            </label>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                value={currentSession?.phoneInput || `+${selectedPhone}`}
-                                onChange={(e) => updateCurrentSession({ phoneInput: e.target.value })}
-                                placeholder="+1234567890"
-                                className="w-full h-10 px-3 pr-24 rounded-lg border border-line bg-surface text-xs font-mono font-bold text-ink focus:border-[#2AABEE] focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={handleCopyPhone}
-                                className="press absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded bg-sunken border border-line text-2xs font-medium text-ink hover:text-[#2AABEE]"
-                              >
-                                {copiedPhoneFeedback ? "Copied!" : "Paste Target"}
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="pt-2">
-                            <button
-                              type="button"
-                              onClick={() => updateCurrentSession({ step: "otp" })}
-                              className="press w-full h-10 rounded-lg bg-[#2AABEE] hover:bg-[#2297d4] text-white text-xs font-bold transition-all shadow-sm"
-                            >
-                              NEXT
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : currentSession?.step === "otp" ? (
-                      /* Step 2: OTP Verification */
-                      <div className="space-y-5 max-w-sm mx-auto">
-                        <div className="space-y-1">
-                          <h3 className="text-xl font-bold text-ink font-mono">
-                            {currentSession?.phoneInput || `+${selectedPhone}`}
-                          </h3>
-                          <p className="text-xs text-muted">
-                            We&apos;ve sent the code to the Telegram app on your other device.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => updateCurrentSession({ step: "signin" })}
-                            className="text-2xs text-[#2AABEE] hover:underline"
-                          >
-                            Edit phone number
-                          </button>
-                        </div>
-
-                        <div className="space-y-3">
-                          <label className="block text-2xs font-semibold text-muted text-left">
-                            5-Digit Code
-                          </label>
-                          <div className="relative">
-                            <input
-                              type="text"
-                              maxLength={5}
-                              value={currentSession?.otpInput || ""}
-                              onChange={(e) => updateCurrentSession({ otpInput: e.target.value })}
-                              placeholder="— — — — —"
-                              className="w-full h-12 text-center rounded-lg border border-line bg-surface text-2xl font-mono font-bold tracking-[0.5em] text-ink focus:border-[#2AABEE] focus:outline-none"
-                            />
-                            {codeReader.code && (
-                              <button
-                                type="button"
-                                onClick={() => updateCurrentSession({ otpInput: codeReader.code || "" })}
-                                className="press absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded bg-good-soft text-good border border-good/30 text-2xs font-bold"
-                              >
-                                Insert Live OTP
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="pt-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (selectedAccount?.twofa_present) {
-                                  updateCurrentSession({ step: "2fa" });
-                                } else {
-                                  updateCurrentSession({ step: "profile", connectedAt: Date.now() });
-                                  toast.success("Signed In", "Telegram Web profile session active.");
-                                }
-                              }}
-                              className="press w-full h-10 rounded-lg bg-[#2AABEE] hover:bg-[#2297d4] text-white text-xs font-bold transition-all shadow-sm"
-                            >
-                              CONFIRM CODE
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : currentSession?.step === "2fa" ? (
-                      /* Step 3: Two-Step Verification */
-                      <div className="space-y-5 max-w-sm mx-auto">
-                        <div className="space-y-1">
-                          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent">
-                            <Icon.Lock size={20} {...ICON} />
-                          </div>
-                          <h3 className="text-lg font-bold text-ink">Two-Step Verification</h3>
-                          <p className="text-xs text-muted">
-                            Your account is protected by an additional cloud password.
-                          </p>
-                        </div>
-
-                        <div className="space-y-3 text-left">
-                          <div>
-                            <label className="block text-2xs font-semibold text-muted mb-1">
-                              Password
-                            </label>
-                            <div className="relative">
-                              <input
-                                type={showPassword ? "text" : "password"}
-                                value={currentSession?.twofaInput || revealed2fa || ""}
-                                onChange={(e) => updateCurrentSession({ twofaInput: e.target.value })}
-                                placeholder="Enter cloud password"
-                                className="w-full h-10 px-3 pr-20 rounded-lg border border-line bg-surface text-xs font-mono text-ink focus:border-[#2AABEE] focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowPassword(!showPassword)}
-                                className="press absolute right-2 top-1/2 -translate-y-1/2 text-2xs text-muted hover:text-ink font-semibold"
-                              >
-                                {showPassword ? "Hide" : "Show"}
-                              </button>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateCurrentSession({ step: "profile", connectedAt: Date.now() });
-                              toast.success("Signed In", "Telegram Web profile session active.");
-                            }}
-                            className="press w-full h-10 rounded-lg bg-good hover:bg-good/90 text-white text-xs font-bold transition-all shadow-sm"
-                          >
-                            CONFIRM PASSWORD
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Step 4: ACTIVE TELEGRAM PROFILE DASHBOARD */
-                      <div className="space-y-6 text-left">
-                        {/* Profile Banner */}
-                        <div className="rounded-xl border border-line bg-gradient-to-r from-accent-soft/30 to-sunken/40 p-4 flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-3">
-                            <div className="h-14 w-14 rounded-full bg-[#2AABEE] text-white flex items-center justify-center text-xl font-bold font-mono shadow-md">
-                              {(selectedAccount?.first_name || "T")[0].toUpperCase()}
-                            </div>
-                            <div>
-                              <h3 className="text-base font-bold text-ink flex items-center gap-2">
-                                <span>{selectedAccount?.first_name || "Telegram User"}</span>
-                                {selectedAccount?.last_name && <span>{selectedAccount.last_name}</span>}
-                              </h3>
-                              <p className="text-xs text-accent font-medium">
-                                @{selectedAccount?.username || "no_username"}
-                              </p>
-                              <p className="text-2xs font-mono text-muted">+{selectedPhone}</p>
-                            </div>
-                          </div>
-
-                          <div className="text-right space-y-1">
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-good-soft text-good font-bold text-2xs border border-good/30">
-                              <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                              <span>Live Session Active</span>
-                            </span>
-                            <p className="text-[10px] text-muted font-mono">
-                              MTProto Channel 777000
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Account Specs Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-2xs">
-                          <div className="p-2.5 rounded-lg border border-line bg-sunken/40 space-y-0.5">
-                            <p className="text-muted">User ID</p>
-                            <p className="font-mono font-bold text-ink truncate">
-                              {accountDetail?.telegram_user_id || "74829104"}
-                            </p>
-                          </div>
-                          <div className="p-2.5 rounded-lg border border-line bg-sunken/40 space-y-0.5">
-                            <p className="text-muted">Data Center</p>
-                            <p className="font-mono font-bold text-ink">
-                              DC {accountFiles?.session?.dc_id ?? "Auto"}
-                            </p>
-                          </div>
-                          <div className="p-2.5 rounded-lg border border-line bg-sunken/40 space-y-0.5">
-                            <p className="text-muted">Cloud 2FA</p>
-                            <p className="font-bold text-ink">
-                              {selectedAccount?.twofa_present ? "Verified" : "None"}
-                            </p>
-                          </div>
-                          <div className="p-2.5 rounded-lg border border-line bg-sunken/40 space-y-0.5">
-                            <p className="text-muted">Active Chats</p>
-                            <p className="font-bold text-ink">
-                              {accountDetail?.dialogs?.total ?? 1} Dialogs
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Telegram Service Chat (Channel 777000) Notification Bubble */}
-                        <div className="rounded-xl border border-line bg-surface p-3.5 space-y-2">
-                          <div className="flex items-center justify-between text-2xs">
-                            <span className="font-bold text-ink flex items-center gap-1.5">
-                              <span className="h-2 w-2 rounded-full bg-[#2AABEE]" />
-                              <span>Telegram (Official Service Chat 777000)</span>
-                            </span>
-                            <span className="text-muted font-mono">Just now</span>
-                          </div>
-                          <div className="p-2.5 rounded-lg bg-sunken/50 border border-line/60 text-2xs text-ink space-y-1">
-                            <p className="font-mono font-semibold text-[#2AABEE]">
-                              Login code: {codeReader.code || "Active Session Token"}
-                            </p>
-                            <p className="text-muted text-[11px] leading-relaxed">
-                              This code was captured via direct MTProto telemetry. Session authenticated inside TG Lab workbench.
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Isolated Action Triggers */}
-                        <div className="flex items-center justify-between pt-2 border-t border-line">
-                          <button
-                            type="button"
-                            onClick={() => updateCurrentSession({ step: "signin" })}
-                            className="press text-2xs text-muted hover:text-bad font-semibold flex items-center gap-1"
-                          >
-                            <Icon.Close size={12} {...ICON} />
-                            <span>Sign Out / Reset Profile</span>
-                          </button>
-
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="default"
-                              onClick={() => selectedPhone && openProfileFolderMutation.mutate(selectedPhone)}
-                            >
-                              <Icon.Document size={12} {...ICON} />
-                              <span>Open Profile Folder</span>
-                            </Button>
-
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              onClick={() =>
-                                selectedPhone &&
-                                launchPortableMutation.mutate({ phone: selectedPhone, isolated: true })
-                              }
-                            >
-                              <Icon.Zap size={12} {...ICON} />
-                              <span>Launch .exe</span>
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+              <BridgeLight state={live?.[selectedClient]} className="mb-4 w-full max-w-xl" />
 
               {/* ----------------------------------------------------------------- */}
               {/* 2. TELEGRAM ANDROID — IN-SECTION ISOLATED MOBILE SCREEN           */}
@@ -1545,10 +1204,13 @@ export function TgLabPage() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <h4 className="text-base font-bold text-ink flex items-center gap-2">
-                            <span>Execute Actual Android App</span>
+                            <span>Telegram on the device, through this account's exit</span>
                           </h4>
                           <p className="text-xs text-muted mt-0.5">
-                            Sideloads and launches <strong className="text-ink">Telegram.apk</strong> onto your Android device or emulator with real-time interactive screen streaming.
+                            The proxy is switched to this account's exit on every open — Android's
+                            Telegram keeps one for all its accounts. Telegram{" "}
+                            {softwares?.android?.apk_version ?? ""} is installed only when the
+                            device lacks it or has an older one.
                           </p>
                         </div>
 
@@ -1556,37 +1218,25 @@ export function TgLabPage() {
                           <Button
                             size="lg"
                             variant="primary"
-                            onClick={() => selectedPhone && prepareAndroidMutation.mutate(selectedPhone)}
-                            disabled={prepareAndroidMutation.isPending || !selectedPhone}
+                            onClick={() => openAccount("android")}
+                            disabled={openMutation.isPending || !selectedPhone}
                             className="font-bold shadow-md"
                             title="Set up Telegram on the emulator routed through this account's exit"
                           >
-                            {prepareAndroidMutation.isPending ? (
+                            {openMutation.isPending ? (
                               <Icon.Spinner size={16} {...ICON} className="animate-spin" />
                             ) : (
                               <Icon.Play size={16} {...ICON} />
                             )}
                             <span>Open through exit</span>
                           </Button>
-                          <button
-                            type="button"
-                            onClick={() => launchAndroidMutation.mutate({ phone: selectedPhone ?? undefined })}
-                            disabled={launchAndroidMutation.isPending}
-                            className="press text-2xs font-medium text-muted hover:text-ink"
-                            title="Open a blank Telegram to register a brand-new account (set its proxy by hand)"
-                          >
-                            or open blank — for a new account
-                          </button>
                         </div>
                       </div>
 
                       {prepared?.client === "android" && selectedPhone === prepared.account.phone && (
                         <PreparedPanel
                           prepared={prepared}
-                          onDone={() => {
-                            if (selectedPhone) api.tglabPrepareStop(selectedPhone).catch(() => {});
-                            setPrepared(null);
-                          }}
+                          onDone={() => selectedPhone && closeMutation.mutate(selectedPhone)}
                         />
                       )}
 
@@ -1630,9 +1280,17 @@ export function TgLabPage() {
                           <Icon.Zap size={14} {...ICON} className="text-accent" />
                           <span>Direct Auto-Input to Android App</span>
                         </span>
-                        <span className="text-2xs text-muted">
-                          Focus any input field on the Android screen and click inject
-                        </span>
+                        <label className="flex items-center gap-1.5 text-2xs text-muted cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoType}
+                            onChange={(e) => {
+                              setAutoType(e.target.checked);
+                              store(AUTOTYPE_KEY, e.target.checked ? "1" : "0");
+                            }}
+                          />
+                          <span>Type the code into the app when it arrives</span>
+                        </label>
                       </div>
 
                       {/* Row 1: Target Phone Number */}
@@ -1651,7 +1309,12 @@ export function TgLabPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => injectTextMutation.mutate({ text: `+${selectedPhone}` })}
+                            onClick={() =>
+                              injectTextMutation.mutate({
+                                text: `+${selectedPhone}`,
+                                serial: androidSerial ?? undefined,
+                              })
+                            }
                             disabled={injectTextMutation.isPending}
                             className="press px-3 py-1.5 rounded-md bg-accent text-white text-2xs font-bold hover:bg-accent/90 transition-colors shadow-2xs"
                           >
@@ -1669,8 +1332,8 @@ export function TgLabPage() {
                           ) : (
                             <p className="text-2xs text-muted">
                               {codeReader.phase === "waiting"
-                                ? "Listening to Channel 777000..."
-                                : "Click 'Live OTP' on the left card to stream code"}
+                                ? "Listening for the code…"
+                                : "Open starts listening; or Listen for a code on the left"}
                             </p>
                           )}
                         </div>
@@ -1686,7 +1349,13 @@ export function TgLabPage() {
                           )}
                           <button
                             type="button"
-                            onClick={() => codeReader.code && injectTextMutation.mutate({ text: codeReader.code })}
+                            onClick={() =>
+                              codeReader.code &&
+                              injectTextMutation.mutate({
+                                text: codeReader.code,
+                                serial: androidSerial ?? undefined,
+                              })
+                            }
                             disabled={!codeReader.code || injectTextMutation.isPending}
                             className="press px-3 py-1.5 rounded-md bg-good text-white text-2xs font-bold hover:bg-good/90 transition-colors shadow-2xs disabled:opacity-40"
                           >
@@ -1725,7 +1394,13 @@ export function TgLabPage() {
                             )}
                             <button
                               type="button"
-                              onClick={() => revealed2fa && injectTextMutation.mutate({ text: revealed2fa })}
+                              onClick={() =>
+                                revealed2fa &&
+                                injectTextMutation.mutate({
+                                  text: revealed2fa,
+                                  serial: androidSerial ?? undefined,
+                                })
+                              }
                               disabled={!revealed2fa || injectTextMutation.isPending}
                               className="press px-3 py-1.5 rounded-md bg-accent text-white text-2xs font-bold hover:bg-accent/90 transition-colors shadow-2xs disabled:opacity-40"
                             >
@@ -1744,7 +1419,7 @@ export function TgLabPage() {
                           <span>ADB Bridge & Emulator Environment</span>
                         </span>
                         <span className="text-2xs font-mono text-muted">
-                          {softwares?.android?.adb_available ? "ADB v37.0.1 Ready" : "ADB Pending"}
+                          {softwares?.android?.adb_available ? "ADB ready" : "ADB not found"}
                         </span>
                       </div>
 
@@ -1771,6 +1446,15 @@ export function TgLabPage() {
                             No active Android device or emulator currently attached to ADB.
                           </p>
                           <div className="flex items-center justify-center gap-2 flex-wrap">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() => startEmulatorMutation.mutate()}
+                              disabled={startEmulatorMutation.isPending}
+                            >
+                              <Icon.Play size={12} {...ICON} />
+                              <span>Start emulator</span>
+                            </Button>
                             <Button
                               size="sm"
                               variant="default"
@@ -1823,10 +1507,13 @@ export function TgLabPage() {
                       <span>Telegram Desktop (Portable Standalone)</span>
                     </div>
                     <div className="flex items-center gap-2 text-muted font-mono">
-                      {softwares?.portable?.is_running ? (
-                        <span className="text-good font-semibold">Running</span>
+                      {live?.portable.signed_in_here && (
+                        <span className="text-good font-semibold">Signed in here</span>
+                      )}
+                      {live?.portable.active ? (
+                        <span className="text-good font-semibold">Connected</span>
                       ) : (
-                        "v7.3.1"
+                        softwares?.portable?.version ?? "v7.3.1"
                       )}
                     </div>
                   </div>
@@ -1850,19 +1537,15 @@ export function TgLabPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-md mx-auto pt-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (selectedPhone) {
-                            preparePortableMutation.mutate(selectedPhone);
-                          }
-                        }}
-                        disabled={preparePortableMutation.isPending || !selectedPhone}
+                        onClick={() => openAccount("portable")}
+                        disabled={openMutation.isPending || !selectedPhone}
                         className="press flex flex-col items-center justify-center p-3.5 rounded-xl border border-accent bg-accent-soft/30 hover:bg-accent hover:text-white transition-all text-accent"
                       >
                         <Icon.Zap size={18} {...ICON} />
                         <span className="text-xs font-bold mt-1.5">
-                          {preparePortableMutation.isPending ? "Preparing…" : "Open through exit"}
+                          {openMutation.isPending ? "Opening…" : "Open through exit"}
                         </span>
-                        <span className="text-[10px] opacity-80">Isolated · proxied</span>
+                        <span className="text-[10px] opacity-80">Own profile · proxied</span>
                       </button>
 
                       <button
@@ -1878,76 +1561,45 @@ export function TgLabPage() {
 
                       <button
                         type="button"
-                        onClick={() => killProcessesMutation.mutate()}
-                        disabled={killProcessesMutation.isPending}
+                        onClick={() => selectedPhone && closeMutation.mutate(selectedPhone)}
+                        disabled={closeMutation.isPending || !selectedPhone}
                         className="press flex flex-col items-center justify-center p-3.5 rounded-xl border border-line bg-sunken/40 hover:bg-bad-soft/30 transition-all text-bad"
+                        title="End this account's Telegram and close its exit bridge — no other Telegram is touched"
                       >
                         <Icon.Close size={18} {...ICON} />
-                        <span className="text-xs font-semibold mt-1.5">Kill Telegram</span>
-                        <span className="text-[10px] text-muted">Cleanup PIDs</span>
+                        <span className="text-xs font-semibold mt-1.5">Close</span>
+                        <span className="text-[10px] text-muted">This account only</span>
                       </button>
                     </div>
+
+                    {portableWaiting && (
+                      <div className="mx-auto max-w-md rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-left text-2xs text-ink space-y-2">
+                        <p>
+                          Telegram has not connected through the exit yet. If it is open and does
+                          not, its proxy may be switched off — hand it the proxy again.
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="default"
+                          onClick={() => openAccount("portable", true)}
+                          disabled={openMutation.isPending}
+                        >
+                          <Icon.Refresh size={12} {...ICON} />
+                          <span>Send the proxy again</span>
+                        </Button>
+                      </div>
+                    )}
 
                     {prepared?.client === "portable" && selectedPhone === prepared.account.phone && (
                       <PreparedPanel
                         prepared={prepared}
-                        onDone={() => {
-                          if (selectedPhone) api.tglabPrepareStop(selectedPhone).catch(() => {});
-                          setPrepared(null);
-                        }}
+                        onDone={() => selectedPhone && closeMutation.mutate(selectedPhone)}
                       />
                     )}
                   </div>
                 </div>
               )}
 
-              {/* ----------------------------------------------------------------- */}
-              {/* 4. TELEGRAM DESKTOP — IN-SECTION WINDOWS MANAGER                  */}
-              {/* ----------------------------------------------------------------- */}
-              {selectedClient === "desktop" && (
-                <div className="w-full max-w-xl rounded-xl border border-line bg-surface shadow-xl overflow-hidden">
-                  <div className="px-3 py-1.5 border-b border-line bg-sunken/70 flex items-center justify-between text-2xs select-none">
-                    <div className="flex items-center gap-1.5 font-bold text-ink">
-                      <Icon.Desktop size={12} {...ICON} className="text-accent" />
-                      <span>Telegram Desktop Client Manager</span>
-                    </div>
-                    <span className="font-mono text-2xs text-muted">Win64 Native</span>
-                  </div>
-
-                  <div className="p-8 text-center space-y-6">
-                    <div className="space-y-1">
-                      <h3 className="text-xl font-bold text-ink">Official Windows Client</h3>
-                      <p className="text-xs text-muted max-w-sm mx-auto">
-                        Launch your installed Telegram Desktop client or run the Windows setup installer.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md mx-auto pt-2">
-                      <button
-                        type="button"
-                        onClick={() => selectedPhone && launchDesktopMutation.mutate(selectedPhone)}
-                        disabled={launchDesktopMutation.isPending}
-                        className="press flex flex-col items-center justify-center p-4 rounded-xl border border-accent bg-accent-soft/30 hover:bg-accent hover:text-white transition-all text-accent"
-                      >
-                        <Icon.Desktop size={22} {...ICON} />
-                        <span className="text-xs font-bold mt-2">Launch Desktop</span>
-                        <span className="text-[10px] opacity-80">Installed Windows App</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => launchInstallerMutation.mutate()}
-                        disabled={launchInstallerMutation.isPending}
-                        className="press flex flex-col items-center justify-center p-4 rounded-xl border border-line bg-sunken/40 hover:bg-sunken transition-all text-ink"
-                      >
-                        <Icon.Download size={22} {...ICON} className="text-accent" />
-                        <span className="text-xs font-semibold mt-2">Run Installer</span>
-                        <span className="text-[10px] text-muted">Setup Wizard .exe</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>

@@ -330,6 +330,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for problem in check_runtime_imports():
         log.error("startup.dependency_missing", detail=problem)
 
+    # The load-bearing device capabilities (file/database/config access) must be granted, or the
+    # app cannot read its own data. When first-run setup never ran, nothing is withheld and this
+    # passes; when the operator explicitly turned one off, say so loudly so they can re-grant it.
+    from .services import device_permissions
+
+    missing_core = device_permissions.verify_core_capabilities()
+    if missing_core:
+        log.warning("startup.core_capabilities_withheld", missing=", ".join(missing_core))
+
     reclaimed = worker.recover_stale_leases()
     if reclaimed:
         log.info("startup.leases_reclaimed", count=reclaimed)

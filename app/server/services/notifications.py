@@ -51,6 +51,7 @@ from ..infra.models import (
     SellRun,
     Task,
 )
+from . import ledger
 from .price_history import UNSTATED
 from .proxies import IN_USE
 from .reconciliation import RECONSTRUCTED
@@ -239,7 +240,7 @@ def collect(session: Session) -> list[dict]:
 
     # Sales still inside the buyer's verification window: the money is not ours yet.
     unverified = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(
             Sale.verified_at.is_(None),
             Sale.rejected_at.is_(None),
             Sale.verification_deadline_at.is_not(None),
@@ -265,7 +266,7 @@ def collect(session: Session) -> list[dict]:
     # §170 this was the Sales tile's *overdue* count and nothing in the feed — the one pending
     # state that is a person's to act on, not a wait.
     overdue = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(
             Sale.verified_at.is_(None),
             Sale.rejected_at.is_(None),
             Sale.blocked_at.is_(None),
@@ -867,7 +868,11 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
     for buyer_id, sales in credited.items():
         buyer = buyers.get(buyer_id)
         name = buyer.display_name if buyer else "A buyer"
-        cents = sum(sale.price_cents for sale in sales if sale.price_source != UNSTATED)
+        # What was credited is the sale's net (**B19**): a credit that differed from its receipt
+        # is a correction on the row, never written into `price_cents`.
+        cents = sum(
+            ledger.net_cents(session, sale) for sale in sales if sale.price_source != UNSTATED
+        )
         unpriced = sum(1 for sale in sales if sale.price_source == UNSTATED)
         if cents:
             title = f"{name} credited {_money(cents)}"

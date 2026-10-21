@@ -463,15 +463,19 @@ async def test_the_later_credit_verifies_the_sale_and_books_no_second_one(env):
         sale = session.scalar(select(Sale))
         assert sale.verified_at is not None
         assert sale.blocked_at is None
-        # The sale now reads what was actually credited, and the difference from what was
-        # booked is its own row — **B19**: a correction is a new row, never an edit that
-        # loses the original figure.
-        assert sale.price_cents == 50
+        # The figure booked stays, and the difference from it is its own row — **B19**: a
+        # correction is a new row, never an edit. The sale is worth what was credited: its
+        # *net*, which is what every money screen reads (`ledger.net_sql`). This used to pin
+        # `price_cents == 50` as well, and the screens that add the rows then read 0.55.
+        assert sale.price_cents == 45
         adjustments = session.scalars(
             select(SaleAdjustment).where(SaleAdjustment.sale_id == sale.id)
         ).all()
         assert len(adjustments) == 1
         assert adjustments[0].delta_cents == 5
+        from app.server.services.ledger import net_cents
+
+        assert net_cents(session, sale) == 50
         offer = _offer(session, phone)
         assert offer.verdict is Verdict.SOLD
         assert offer.price_cents == 50, "the offer and the sale must not show two numbers"
@@ -564,7 +568,8 @@ async def test_a_write_that_fails_never_falls_through_to_a_sign_out(env, monkeyp
 
     If the books cannot be written there is no record for the account to have gone against,
     so the one-way door must not open. The failure is injected at the sale write — the first
-    persistence step — and the credential has to survive it intact.
+    persistence step, which the door makes through `ledger.book` — and the credential has to
+    survive it intact.
     """
 
     def _explode(*_args, **_kwargs):
@@ -572,7 +577,7 @@ async def test_a_write_that_fails_never_falls_through_to_a_sign_out(env, monkeyp
 
     phone = "526862462272"
     token = _seed(env, scripts={phone: [tglion_receipt(phone)]})
-    monkeypatch.setattr("app.server.services.settlement.Sale", _explode)
+    monkeypatch.setattr("app.server.services.ledger.book", _explode)
 
     outcome = await _run(env, token, [phone])
 

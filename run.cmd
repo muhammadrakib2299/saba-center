@@ -5,22 +5,9 @@ setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
 
-if /i "%~1"=="stop" (
-    call "%~dp0start.bat" stop
-    exit /b
-)
-if /i "%~1"=="tunnel" (
-    call "%~dp0tunnel.bat" %2 %3
-    exit /b
-)
-if /i "%~1"=="/tunnel" (
-    call "%~dp0tunnel.bat" %2 %3
-    exit /b
-)
-if /i "%~1"=="--tunnel" (
-    call "%~dp0tunnel.bat" %2 %3
-    exit /b
-)
+REM Any word -- stop, open, status, tunnel, help -- is start.bat's, which keeps each one once.
+REM start.bat calls this file with none, so a word here only ever comes from a person.
+if not "%~1"=="" goto :forward_word
 
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
@@ -28,8 +15,11 @@ if not defined TGSELL_WINDOW_CONFIGURED (
     set "TGSELL_WINDOW_CONFIGURED=1"
 )
 
-REM If the server is already running, open the existing project window directly.
-set "PORT=8765"
+REM The port, by start.bat's rule: TGSELL_PORT from this window, else from .env, else 8765.
+call :resolve_port
+
+REM If the server is already running, open its window -- through start.bat, the one place the
+REM browser is looked for -- rather than starting a second one that would refuse.
 set "SERVER_UP="
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
@@ -39,7 +29,7 @@ if defined SERVER_UP (
     echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
     echo   Opening existing running project window...
     echo.
-    call :open_existing
+    call "%~dp0start.bat" open
     exit /b 0
 )
 
@@ -89,8 +79,16 @@ if errorlevel 1 (
   echo.
 )
 
-REM Every start opens a tab. Whoever keeps one open already can set TGSELL_OPEN_BROWSER=false
-REM in .env, and serve starts without opening another (docs/env.md).
+REM TG Lab's tools -- the portable Chromium for this window, Telegram Portable and its APK, ADB,
+REM scrcpy and the Android emulator -- are not in git. A missing one is downloaded from its maker
+REM and checked (signature or checksum) before it is used; one that is here is skipped in a
+REM moment. It never stops a start: a tool that fails says why and is tried again next time.
+REM TGSELL_TOOLS_AUTOSETUP=false skips it all (docs/OPERATIONS.md section 11, docs/env.md).
+.venv\Scripts\python.exe -m app.server.tools_setup
+
+REM Every start opens the app in its own Chromium window (TGSELL_OPEN_DESKTOP_APP) -- the portable
+REM one in browser\ first -- and no browser tab: a tab opens only when no Chromium window can, or
+REM with TGSELL_OPEN_BROWSER=true in .env (docs/env.md).
 echo   [●] Starting project services... Opening application window very soon...
 echo.
 .venv\Scripts\python.exe -m app.server.cli serve --open
@@ -166,45 +164,31 @@ if %BUILD_STATUS% neq 0 (
   echo   [!] Build encountered an error. Build log:
   type "%TEMP%\tgsell-web-build.log"
   echo.
-  echo   The API still works at http://127.0.0.1:8765/api/docs
+  echo   The API still works -- its reference is at http://127.0.0.1:%PORT%/api/docs
   echo.
 )
 goto :eof
 
-:open_existing
-set "CHROMIUM="
-if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
-if not defined CHROMIUM if exist "%~dp0browser\chromium.exe" if exist "%~dp0browser\chrome.dll" set "CHROMIUM=%~dp0browser\chromium.exe"
-if not defined CHROMIUM if exist "%~dp0tools\browser\chromium.exe" if exist "%~dp0tools\browser\chrome.dll" set "CHROMIUM=%~dp0tools\browser\chromium.exe"
-if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
-if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
-for %%C in (
-    "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
-    "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
-    "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
-) do if not defined CHROMIUM if exist "%%~fC" set "CHROMIUM=%%~fC"
-
-for %%E in (
-    "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
-    "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
-    "%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"
-) do if not defined CHROMIUM if exist "%%~fE" set "CHROMIUM=%%~fE"
-
-for %%B in (
-    "%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe"
-    "%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"
-) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
-
-if defined CHROMIUM (
-    start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --user-data-dir="%LOCALAPPDATA%\tgsell_desktop_profile" --log-level=3 --no-first-run --no-default-browser-check
-    start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
-    goto :eof
-)
-start http://127.0.0.1:%PORT%
+:probe_port
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 set "SERVER_UP=1"
 goto :eof
 
-:probe_port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
+:forward_word
+REM Outside any block on purpose: inside one, %errorlevel% is read before the call has run, and
+REM `run.cmd status` answered 0 for a server that was not running.
+call "%~dp0start.bat" %*
+exit /b %errorlevel%
+
+:resolve_port
+REM start.bat's rule, kept beside it in both files: a run.cmd started on its own has no start.bat
+REM to ask. Always resolved -- never taken from an inherited PORT, a name other programs use.
+set "PORT=8765"
+if defined TGSELL_PORT (
+    set "PORT=%TGSELL_PORT%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
 goto :eof
 

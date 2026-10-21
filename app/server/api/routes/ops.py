@@ -15,7 +15,14 @@ from sqlalchemy.orm import Session
 from ...config import MAX_PAGE_SIZE
 from ...domain.errors import ValidationError
 from ...infra.models import AuditEvent
-from ...services import notifications, onboarding, proxies, proxy_provider, reporting
+from ...services import (
+    device_permissions,
+    notifications,
+    onboarding,
+    proxies,
+    proxy_provider,
+    reporting,
+)
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission, still_signed_in
 from ..schemas import (
@@ -71,6 +78,7 @@ def list_proxies(
 def check_proxies(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[ProxyHealthOut]:
+    device_permissions.require_capability("Network Access")
     proxies.check_all(session)
     session.flush()
     return [ProxyHealthOut(**row) for row in proxies.summary(session)]
@@ -87,6 +95,7 @@ def test_proxy(payload: ProxyIn, _: str = Depends(require_operator)) -> ProxyTes
     A failed dial is still an answer — 200 with `ok: false` and the reason — because the
     operator asked a question and this is what the exit said.
     """
+    device_permissions.require_capability("Network Access")
     result = proxies.try_exit(proxies.typed_exit(**payload.model_dump()))
     return ProxyTestOut(ok=result.ok, code=result.code, detail=result.detail, ms=result.ms)
 
@@ -187,6 +196,7 @@ def test_nodemaven_provider(
     _: str = Depends(require_operator),
 ) -> ProxyTestOut:
     """Verify NodeMaven token and credentials against API."""
+    device_permissions.require_capability("API Access")
     result = proxy_provider.try_nodemaven(session, **payload.model_dump())
     return ProxyTestOut(ok=result.ok, code=result.code, detail=result.detail, ms=result.ms)
 

@@ -1,11 +1,18 @@
-"""TG Lab software endpoints: inspection and native desktop/portable/android launching."""
+"""TG Lab: open a real Telegram for one account, through that account's exit — and nothing else.
+
+Every launch here is a *prepared* one (``services/tglab_prepare``): the account's bridge first,
+then the client pointed at it. The launches that went around the exit — the shared Portable
+profile, the operator's own Telegram Desktop, Android's *open blank* — are gone, and so is *Kill
+Telegram*, which ended every Telegram on the machine; *Close* ends this account's
+(``docs/TODO.md``, the TG Lab review, T2 and T3).
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...domain.errors import AppError, ValidationError
 from ...services import softwares, tglab_prepare
@@ -14,18 +21,12 @@ from ..deps import require_operator
 router = APIRouter(prefix="/tglab", tags=["tglab"])
 
 
-class LaunchPortableIn(BaseModel):
-    phone: str | None = None
-    isolated: bool = False
-
-
-class LaunchDesktopIn(BaseModel):
-    phone: str | None = None
-
-
 class PrepareIn(BaseModel):
     phone: str
     serial: str | None = None
+    resend_proxy: bool = False
+    """Hand Portable the proxy again even though its profile has it saved — *Send the proxy
+    again*, for a Telegram whose proxy was switched off by hand."""
 
 
 @router.post("/prepare/portable")
@@ -37,7 +38,7 @@ def prepare_portable(payload: PrepareIn, _: str = Depends(require_operator)) -> 
     than dialling direct, if the account has no exit.
     """
     try:
-        return tglab_prepare.prepare_portable(payload.phone)
+        return tglab_prepare.prepare_portable(payload.phone, resend_proxy=payload.resend_proxy)
     except AppError:
         raise
     except Exception as exc:
@@ -55,47 +56,47 @@ def prepare_android(payload: PrepareIn, _: str = Depends(require_operator)) -> d
         raise ValidationError(str(exc)) from exc
 
 
-@router.post("/prepare/stop")
-def prepare_stop(payload: PrepareIn, _: str = Depends(require_operator)) -> dict[str, Any]:
-    """Close the account's exit bridge when the operator is done with the prepared client."""
-    return tglab_prepare.stop(payload.phone)
+class CloseIn(BaseModel):
+    phone: str
+
+
+@router.post("/close")
+def close(payload: CloseIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Done with this account: end the Telegram running its profile and close its exit bridge.
+
+    Only this account's — a Telegram belongs to an account by its profile folder. Every other
+    Telegram on the machine, the operator's own included, is left alone.
+    """
+    return tglab_prepare.close(payload.phone)
+
+
+@router.get("/clients/{phone}")
+def client_status(phone: str, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """What this account's Telegram is doing: each bridge's connections — the *connected through
+    the exit* light — whether the proxy is saved in its profile, whether it is signed in there.
+    Cheap enough to ask every couple of seconds: no process list, no adb."""
+    return tglab_prepare.client_status(phone)
+
+
+class ClipboardIn(BaseModel):
+    text: str = Field(min_length=1, max_length=256)
+
+
+@router.post("/clipboard")
+def clipboard(payload: ClipboardIn, _: str = Depends(require_operator)) -> dict[str, Any]:
+    """Put a phone, a login code or a 2FA password on this machine's clipboard.
+
+    The login code arrives while the operator is in the Telegram window, and a page in the
+    background cannot write the clipboard. The server runs on the operator's own machine, so it
+    does. Never logged.
+    """
+    return {"ok": softwares.set_clipboard(payload.text)}
 
 
 @router.get("/softwares")
 def softwares_status(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Inspect availability, paths, versions, and running status of Telegram software packages."""
+    """What is installed and attached: Portable, the APK and its version, ADB and its devices."""
     return softwares.get_softwares_status()
-
-
-@router.post("/launch/portable")
-def launch_portable(
-    payload: LaunchPortableIn, _: str = Depends(require_operator)
-) -> dict[str, Any]:
-    """Launch official Telegram Portable (Telegram.exe) in a detached desktop window."""
-    try:
-        return softwares.launch_portable(phone=payload.phone, isolated=payload.isolated)
-    except Exception as exc:
-        raise ValidationError(str(exc)) from exc
-
-
-@router.post("/launch/desktop-installer")
-def launch_desktop_installer(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Launch the Telegram Desktop Windows x64 setup installer."""
-    try:
-        return softwares.launch_desktop_installer()
-    except Exception as exc:
-        raise ValidationError(str(exc)) from exc
-
-
-@router.post("/launch/desktop-app")
-def launch_desktop_app(
-    payload: LaunchDesktopIn, _: str = Depends(require_operator)
-) -> dict[str, Any]:
-    """Launch installed Telegram Desktop or invoke the tg:// protocol."""
-    try:
-        return softwares.launch_desktop_app(phone=payload.phone)
-    except Exception as exc:
-        raise ValidationError(str(exc)) from exc
 
 
 @router.post("/launch/apk")
@@ -131,25 +132,11 @@ def open_profile_folder(
         raise ValidationError(str(exc)) from exc
 
 
-@router.post("/kill-telegram")
-def kill_telegram(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Terminate running Telegram.exe processes."""
+@router.post("/android/emulator")
+def start_emulator(_: str = Depends(require_operator)) -> dict[str, Any]:
+    """Start the Android emulator installed here — the emulator only, never Telegram in it."""
     try:
-        return softwares.kill_telegram_processes()
-    except Exception as exc:
-        raise ValidationError(str(exc)) from exc
-
-
-class LaunchAndroidIn(BaseModel):
-    phone: str | None = None
-    serial: str | None = None
-
-
-@router.post("/android/launch")
-def launch_android(payload: LaunchAndroidIn, _: str = Depends(require_operator)) -> dict[str, Any]:
-    """Launch the real official Telegram Android app via ADB or interactive emulator."""
-    try:
-        return softwares.launch_android_app(phone=payload.phone, serial=payload.serial)
+        return softwares.start_emulator()
     except Exception as exc:
         raise ValidationError(str(exc)) from exc
 

@@ -21,7 +21,7 @@ from ...infra.models import (
     SellerAccount,
 )
 from ...services import buyers as buyers_service
-from ...services import reconciliation
+from ...services import ledger, reconciliation
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
@@ -176,7 +176,7 @@ def _sales_by_account(session: Session, buyer) -> list[BuyerSalesByAccountOut]:
         select(
             Offer.seller_account_id,
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.price_cents), 0),
+            func.coalesce(func.sum(ledger.net_sql()), 0),
         )
         .select_from(Sale)
         .join(Offer, Offer.id == Sale.offer_id, isouter=True)
@@ -229,7 +229,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         select(
             func.count(Sale.id),
             func.coalesce(
-                func.sum(case((Sale.rejected_at.is_(None), Sale.price_cents), else_=0)), 0
+                func.sum(case((Sale.rejected_at.is_(None), ledger.net_sql()), else_=0)), 0
             ),
         ).where(Sale.buyer_id == buyer.id)
     ).one()
@@ -243,7 +243,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         select(
             func.count(Sale.id),
             func.coalesce(
-                func.sum(case((Sale.rejected_at.is_(None), Sale.price_cents), else_=0)), 0
+                func.sum(case((Sale.rejected_at.is_(None), ledger.net_sql()), else_=0)), 0
             ),
         ).where(Sale.buyer_id == buyer.id, reconciliation.earned_here())
     ).one()
@@ -264,7 +264,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
     )
     countries, best, observed = _price_summary(session, buyer)
     refused = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+        select(func.count(Sale.id), func.coalesce(func.sum(ledger.net_sql()), 0)).where(
             Sale.buyer_id == buyer.id, Sale.rejected_at.is_not(None)
         )
     ).one()

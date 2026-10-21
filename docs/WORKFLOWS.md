@@ -577,7 +577,23 @@ out* opens the batch hand-sale on stock that has not sold, and its one destructi
 finishing sales whose sign-out never completed — `POST /offers/{id}/settle` per offer, the resume
 that already existed, idempotent, through the same token, archive and safety window.
 
+**Change proxy has three sources since 2026-10-20.** *A saved proxy* and *Type a line* point
+the account — or every ticked one — at **one** exit. *From a proxy account* gives each account
+its **own**, composed from a connected provider (NodeMaven, Kookeey): the account's own country
+and a fresh sticky session, probed through to Telegram before it is used, then verified through.
+It is queued — `provider_exit`, one `provider_exit_and_verify` task per account, because each
+one dials — and an account no fresh exit answers for keeps the exit it had. With two proxy
+accounts connected the operator chooses; the dialog first shows what each would do to the
+selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
+
 ```
+  Change proxy… → From a proxy account     POST /accounts/bulk {provider_exit, provider}
+        │  per account: compose 4 sessions in its own country → probe them →
+        │  the first that answers becomes its exit (provider template stored,
+        │  resolved per dial) → verify_account through it
+        ▼  none answered: the exit stays, the row says why (stale credentials /
+           the country's pool did not answer)
+
   Change proxy…                            POST /accounts/{phone}/exit {line, kind}
         │  host:port · host:port:user:pass — the shape a provider publishes
         │  parsed in the request (a bad line is 422 and writes nothing)
@@ -673,6 +689,7 @@ is free.*
 | Not stale beyond N days | re-verify first | A week-old proof is not proof (**B5**) |
 | Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
 | Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
+| Not already sold to this buyer and paid for | `skipped_already_tried` (skip kind `already_sold`) | One number, one sale, per buyer — `sales` holds one row per pair. **Not** lifted by *Offer again*: the re-offer skips **B6**'s offer check, so a paid sale is asked about in its own right, before a byte is sent (`services/ledger.py`) |
 | Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
 | Cleared, while clearing new stock is switched on | `failed` (aborted — not spent) | The switch promises the buyer a cleared account (§261) |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
@@ -1250,9 +1267,11 @@ existing auth key from a new client, the revocation risk the whole stock guards 
 operating an account that is already imported, the app's own proxied connection is used
 (verification, selling); the GUI is for the hand work — a fresh registration, or a sign-in.*
 
-1. **Pick an account** by phone / country / status (or none, for a brand-new registration).
-2. **Open in → Telegram Portable** (`POST /tglab/prepare/portable`) or **→ Android**
-   (`POST /tglab/prepare/android`): the server
+1. **Pick an account** — the server's search: any part of a phone, a name, `@username`, or a
+   two-letter country code. From Inventory, the account drawer's *Open in TG Lab* selects it.
+2. **Open** — one click (`POST /tglab/prepare/portable`, or `/prepare/android` on the toggle). The
+   page puts the number on the clipboard and starts *Live OTP* for codes that arrive **after** the
+   click (`fresh_only`), unless the account is signed in in its profile already. The server
    - starts a **loopback SOCKS5 exit bridge** for that account (`services/exit_bridge.py`) —
      a tiny `127.0.0.1` proxy that forwards every connection through the account's real exit
      (HTTP **or** SOCKS5), with the exit's credentials kept server-side (**I7** — never shown,
@@ -1263,12 +1282,27 @@ operating an account that is already imported, the app's own proxied connection 
      `tg://socks?server=127.0.0.1&port=…` deep link; Android via `adb reverse` + the same
      deep link, so the emulator's own `127.0.0.1` reaches the host bridge (no LAN exposure);
    - returns the account's own **phone, country and recorded device** for the sign-in.
-3. **The operator signs in by hand.** The login code for a fresh number arrives by SMS to the
-   number itself, which this app does not read.
-4. **Done** (`POST /tglab/prepare/stop`) closes the bridge.
 
-A brand-new account not yet in inventory has no exit to bridge, so Android also offers *open
-blank* — a clean emulator Telegram where the operator sets a proxy by hand.
+   **The port is the account's for good** (`data/tglab/bridges.json`, one per account and client;
+   a port an account moved off is retired, never handed to another). So once a Portable profile's
+   Telegram has used it, the next open goes **without** the deep link — Telegram connects through the
+   saved proxy from its first packet and asks nothing. *Send the proxy again* hands it anyway.
+   Android gets the link every time: its Telegram keeps one proxy for all its accounts. Its APK is
+   installed only when the device lacks it or has an older version (read from the APK's manifest).
+3. **The operator signs in.** The code lands in the account's own service chat; *Live OTP* reads it
+   through the same exit and the server puts it on the clipboard (a page in the background cannot) —
+   on Android it can be typed into the app. A fresh number's code comes by SMS.
+   *The light* — `GET /tglab/clients/{phone}`, every 2 s — is the bridge's own count: connected through
+   the exit, waiting for Telegram, or the exit's refusal in its own words.
+4. **Close** (`POST /tglab/close`) ends the Telegram running *this account's* profile — matched
+   by its `-workdir`, never by name — takes the Android port back from the device, and closes the
+   bridges, cutting their connections. No other Telegram is touched. A bridge nothing has used for
+   15 minutes closes by itself.
+
+There is no launch around the exit. The *shared* Portable profile, the operator's own Telegram
+Desktop, Android's *open blank* and the Telegram Web panel's mock sign-in were removed on
+2026-10-20 (`docs/TODO.md`, the TG Lab review, T2): each was a Telegram dialling from this
+machine's own IP. *Start emulator* (`POST /tglab/android/emulator`) starts the emulator only.
 
 **Considered and removed.** Converting an existing `.session` into a logged-in Telegram Desktop
 profile (`opentele`) was trialled and dropped: it cannot route the resulting `tdata` through the

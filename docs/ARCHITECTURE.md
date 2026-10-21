@@ -400,6 +400,17 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
 
 - Proxies are extracted at import into a registry, deduplicated, secrets encrypted, and stuck
   to their account so the exit does not change between verification and sale.
+- **The row is the exit.** `proxies.current_exit()` resolves an account's exit from
+  `account.proxy_id` — the one function the dialer (`verification.build_credential`) and TG Lab's
+  bridge both ask. The sidecar is the import's record: *Change proxy*, *Fresh exit* and a move to
+  a proxy account change the row and leave the file alone. *Fresh exit* rotates the exit the
+  account is on — composed from the sidecar's template only while the account is still on the
+  provider it was imported with (2026-10-20; reading the file had moved NodeMaven accounts back
+  to kookeey).
+- **TG Lab's bridge** (`services/exit_bridge.py`) is a loopback SOCKS5 front over that exit for a
+  GUI Telegram: one per account and client, on a port kept for good in `data/tglab/bridges.json`
+  (a port an account moves off is retired, never handed to another), counting what it carries,
+  closing itself after 15 idle minutes, and refusing to exist without an exit.
 - **Deduplication is on `(kind, host, port, username, credential_fingerprint)`** — the
   fingerprint being SHA-256 of `username\0password`. Excluding the password, as this design
   originally did, collapsed 22 per-account credentials into 2 rows and pointed 20 accounts at

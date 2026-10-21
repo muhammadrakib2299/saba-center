@@ -49,7 +49,7 @@ from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, Offer, Sale, SellRun, SettingRow
 from ..infra.telegram import get_gateway
 from ..infra.vault import Vault, atomic_copy, sha256_file
-from . import audit, safety, verification
+from . import audit, ledger, safety, verification
 
 log = get_logger("settlement")
 
@@ -271,6 +271,17 @@ def _journal(offer: Offer, step: str) -> None:
     offer.error_detail = f"settlement:{step}"
 
 
+def _step_aside(phone: str, owner: str, lease_owner: str | None) -> None:
+    """Shut the window and give the hold back when the door refuses after taking them.
+
+    A run's hold is the run's to give back (``lease_owner``), after the rest of the account's
+    turn; one this call took for itself is returned here, rather than left to its expiry.
+    """
+    safety.relock(phone)
+    if lease_owner is None:
+        verification.release_lease_held_by(phone, owner)
+
+
 @dataclass(frozen=True, slots=True)
 class SignOutEligibility:
     eligible: bool
@@ -455,6 +466,19 @@ async def settle(
 
         _refuse_on_a_reply_about_someone_else(session, offer)
 
+        # One number, one sale, per buyer (`ledger`). A credit for this number under another
+        # offer is the end of the pair's story, and this door does not sign an account out on
+        # the strength of somebody else's sale. Asked before the hold is taken and the window
+        # renewed, so the refusal changes nothing; pre-flight asked it before the number went
+        # over, and this is the belt to that brace.
+        paid = ledger.paid_sale(
+            session, offer.buyer_id, offer.account_phone, besides_offer=offer.id
+        )
+        if paid is not None:
+            raise SettlementRefused(
+                ledger.already_sold_words(buyer.display_name, paid), code=ledger.ALREADY_SOLD
+            )
+
         phone = offer.account_phone
         price_cents = eligibility.price_cents
         price_source = offer.price_source or ("manual" if offer.source == "manual" else "bot_field")
@@ -496,37 +520,55 @@ async def settle(
         safety.defuse(phone, seconds=safety.OPERATION_SECONDS)
 
     # --- 2. write the sale first ----------------------------------------
-    with session_scope() as session:
-        offer = session.get(Offer, offer_id)
-        assert offer is not None
-        sale = session.scalar(select(Sale).where(Sale.offer_id == offer_id))
-        if sale is None:
-            sale = Sale(
-                offer_id=offer_id,
-                buyer_id=offer.buyer_id,
-                account_phone=phone,
-                account_country_iso=country,
-                price_cents=price_cents or 0,
-                quoted_price_cents=offer.quoted_price_cents,
-                price_source=price_source,
-                raw_price_line=_what_the_buyer_said(session, offer_id),
-                sold_at=utcnow(),
-                verification_deadline_at=offer.verification_deadline_at,
-                source="app",
-            )
-            session.add(sale)
-            session.flush()
-        sale_id = sale.id
-        _journal(offer, "sale_written")
-        audit.record(
-            session,
-            action="settlement.intent_sign_out",
-            actor=actor,
-            entity_type="offer",
-            entity_id=offer_id,
-            run_id=offer.run_id,
-            after={"phone": phone, "price_cents": price_cents, "sale_id": sale_id},
-        )
+    # Through the ledger, which knows a pair has one row: this offer's own on a resumed door,
+    # written new, or — a number this buyer refused, or one whose sign-out failed, offered
+    # again — the pair's row re-opened for this offer. Nothing here may escape as a constraint:
+    # this is *after* the hand-over, and an `IntegrityError` here once failed the whole run and
+    # stranded the account with no retry that could pass (`docs/TODO.md`, finding 1). A race for
+    # the pair is asked once more, which finds the other writer's row; a paid one is a refusal.
+    for attempt in (1, 2):
+        try:
+            with session_scope() as session:
+                offer = session.get(Offer, offer_id)
+                assert offer is not None
+                booked = ledger.book(
+                    session,
+                    offer=offer,
+                    price_cents=price_cents or 0,
+                    price_source=price_source,
+                    quoted_price_cents=offer.quoted_price_cents,
+                    raw_price_line=_what_the_buyer_said(session, offer_id),
+                    verification_deadline_at=offer.verification_deadline_at,
+                    country_iso=country,
+                    source="app",
+                    sold_at=utcnow(),
+                    actor=actor,
+                )
+                sale_id = booked.sale.id
+                _journal(offer, "sale_written")
+                audit.record(
+                    session,
+                    action="settlement.intent_sign_out",
+                    actor=actor,
+                    entity_type="offer",
+                    entity_id=offer_id,
+                    run_id=offer.run_id,
+                    after={
+                        "phone": phone,
+                        "price_cents": price_cents,
+                        "sale_id": sale_id,
+                        "reopened": booked.reopened,
+                    },
+                )
+            break
+        except ledger.AlreadySold as exc:
+            _step_aside(phone, owner, lease_owner)
+            raise SettlementRefused(exc.message, code=exc.code) from exc
+        except ledger.SaleWriteRaced as exc:
+            if attempt == 2:
+                _step_aside(phone, owner, lease_owner)
+                raise SettlementRefused(exc.message, code=exc.code) from exc
+            log.warning("settlement.sale_write_raced", offer_id=offer_id, phone=phone)
     log.info("settlement.sale_written", offer_id=offer_id, sale_id=sale_id, price_cents=price_cents)
 
     # --- 3. archive, hash-verified --------------------------------------

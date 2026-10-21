@@ -52,8 +52,10 @@ import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
+import { RunConsole } from "./RunConsole";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
 import {
+  BrandMark,
   Button,
   ConfirmDialog,
   Field,
@@ -128,11 +130,11 @@ function MobilePhoneSimulator({
   const avgCents = total > 0 ? Math.round(expectedRevenueCents / total) : 0;
 
   return (
-    <div className="relative mx-auto w-full max-w-[340px] select-none py-1">
+    <div className="relative mx-auto w-full max-w-[320px] sm:max-w-[340px] select-none py-1">
       {/* Outer Phone Shell with metallic border and glow */}
       <div
         className={cx(
-          "relative overflow-hidden rounded-[38px] border-[5px] transition-all duration-300 shadow-2xl",
+          "relative overflow-hidden rounded-[38px] border-[5px] transition-all duration-300 shadow-2xl flex flex-col h-[min(520px,calc(100vh-230px))] min-h-[380px]",
           armed
             ? "border-good/70 shadow-[0_0_40px_rgba(29,233,182,0.22)] ring-1 ring-good/30"
             : "border-[#20293d] shadow-[0_22px_55px_rgba(0,0,0,0.6)]",
@@ -191,7 +193,7 @@ function MobilePhoneSimulator({
         </div>
 
         {/* Chat Canvas with Watermark */}
-        <div className="relative flex flex-col justify-between p-3 min-h-[380px] max-h-[420px] overflow-hidden">
+        <div className="relative flex flex-col justify-between flex-1 p-3 min-h-0 overflow-hidden bg-[#090e18]">
           {/* Centered SABA LOGO WATERMARK in Background */}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
             <img
@@ -336,6 +338,9 @@ export function SellSelectionModal({
   onStarted,
   canSubmit,
   onUpdatePhones,
+  initialRunId,
+  onMinimize,
+  onStartAnother,
 }: {
   phones: string[];
   /** The buyer the Inventory table already names as best for these rows. Passed rather than
@@ -343,9 +348,12 @@ export function SellSelectionModal({
    *  the same, each was breaking the tie its own way and naming a different one. */
   preferBuyer?: string;
   onClose: () => void;
-  onStarted: () => void;
+  onStarted?: (runId?: number) => void;
   canSubmit: boolean;
   onUpdatePhones?: (phones: string[]) => void;
+  initialRunId?: number;
+  onMinimize?: () => void;
+  onStartAnother?: () => void;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -353,6 +361,40 @@ export function SellSelectionModal({
   useEffect(() => {
     setActivePhones(phones);
   }, [phones]);
+
+  const [activeRunId, setActiveRunId] = useState<number | null>(initialRunId ?? null);
+  const [waitingForRun, setWaitingForRun] = useState(false);
+  const [waitSince, setWaitSince] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (initialRunId) {
+      setActiveRunId(initialRunId);
+    }
+  }, [initialRunId]);
+
+  // When run has been queued, poll until worker produces the active run row
+  const pollRuns = useQuery({
+    queryKey: ["runs", "poll-after-start", waitSince],
+    queryFn: () => api.runs(),
+    enabled: waitingForRun && waitSince !== null,
+    refetchInterval: 650,
+  });
+
+  useEffect(() => {
+    if (!waitingForRun || waitSince === null) return;
+    const runs = pollRuns.data ?? [];
+    const match = runs.find((r) => {
+      if (!r.started_at) return false;
+      const t = Date.parse(r.started_at);
+      return t >= waitSince - 8000;
+    });
+    if (match) {
+      setWaitingForRun(false);
+      setWaitSince(null);
+      setActiveRunId(match.id);
+      onStarted?.(match.id);
+    }
+  }, [pollRuns.data, waitingForRun, waitSince, onStarted]);
 
   const [buyer, setBuyer] = useState<string>("");
   /* Which connected account does the talking. Empty means "whichever the server would pick",
@@ -453,10 +495,10 @@ export function SellSelectionModal({
         "Selling queued",
         `${preview.data?.count ?? activePhones.length} account(s) to ${
           preview.data?.display_name ?? buyer
-        }. The console opens on the run as soon as the worker picks it up.`,
+        }. Preparing live console...`,
       );
-      onStarted();
-      onClose();
+      setWaitingForRun(true);
+      setWaitSince(Date.now());
     },
     onError: (error) =>
       toast.error("Could not start", problemOf(error)?.detail ?? (error as ApiError).message),
@@ -544,6 +586,96 @@ export function SellSelectionModal({
   const buyerName = data?.display_name ?? selectedBuyerObj?.display_name ?? buyer;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  if (activeRunId !== null) {
+    return (
+      <RunConsole
+        runId={activeRunId}
+        onClose={onClose}
+        onMinimize={onMinimize}
+        onStartAnother={onStartAnother}
+      />
+    );
+  }
+
+  if (waitingForRun) {
+    return (
+      <Modal
+        width={isFullscreen ? "full" : "3xl"}
+        isFullscreen={isFullscreen}
+        onFullscreen={() => setIsFullscreen((prev) => !prev)}
+        onMinimize={() => {
+          if (onMinimize) onMinimize();
+          else setIsMinimized(true);
+        }}
+        title="Automated Selling Workflow · Launching"
+        subtitle={`Connecting to ${buyerName} and opening live console...`}
+        icon={<img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />}
+        onClose={onClose}
+      >
+        <div className="relative flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 text-center min-h-[360px] sm:min-h-[440px] overflow-hidden">
+          {/* Ambient Glow Backdrop */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+            <div className="w-96 h-96 rounded-full bg-accent/10 blur-[80px] animate-pulse" />
+          </div>
+
+          {/* Saba Center Mascot with Real-Time Interactive Cursor Tracking */}
+          <div className="relative z-10 mb-5 animate-in zoom-in-95 duration-300">
+            <div className="relative flex items-center justify-center">
+              <BrandMark
+                size={112}
+                className="filter drop-shadow-[0_0_35px_rgba(0,229,255,0.5)]"
+              />
+            </div>
+          </div>
+
+          {/* Live Status Badge */}
+          <div className="relative z-10 mb-3 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-3.5 py-1 text-xs font-semibold text-accent shadow-sm">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
+            </span>
+            <span>CONNECTING TO {buyerName.toUpperCase()}</span>
+          </div>
+
+          {/* Title & Description */}
+          <h3 className="relative z-10 text-xl font-bold text-ink mb-1.5">
+            Launching Automated Selling Workflow
+          </h3>
+          <p className="relative z-10 text-sm text-muted max-w-md mb-6 leading-relaxed">
+            Dispatching <span className="font-semibold text-ink">{count} account(s)</span>. Claiming dedicated worker session, negotiating Telegram handshake & opening live console...
+          </p>
+
+          {/* Animated Neon Cyber Progress Bar */}
+          <div className="relative z-10 w-full max-w-md h-2 rounded-full bg-sunken overflow-hidden border border-line mb-6">
+            <div className="h-full bg-gradient-to-r from-cyan-400 via-teal-300 to-purple-500 rounded-full animate-pulse w-full shadow-[0_0_12px_rgba(0,229,255,0.6)]" />
+          </div>
+
+          {/* Live Progress Checklist */}
+          <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2 w-full max-w-lg text-left text-xs mb-6 sm:mb-8">
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/80 p-2.5 shadow-xs">
+              <Icon.Check size={14} {...ICON} className="text-good shrink-0" />
+              <span className="text-ink font-medium">Pre-flight Verified</span>
+            </div>
+            <div className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 p-2.5 shadow-xs">
+              <Icon.Spinner size={14} {...ICON} className="animate-spin text-accent shrink-0" />
+              <span className="text-accent font-medium">Claiming Worker</span>
+            </div>
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/50 p-2.5 text-muted">
+              <Icon.Clock size={14} {...ICON} className="shrink-0" />
+              <span>Opening Live Console</span>
+            </div>
+          </div>
+
+          <div className="relative z-10">
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              Run in Background
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
   const [activeTab, setActiveTab] = useState<"config" | "mobile">("config");
 
   if (isMinimized) {
@@ -588,10 +720,10 @@ export function SellSelectionModal({
         onMinimize={() => setIsMinimized(true)}
         title="Automated Selling Workflow"
         subtitle="Offer selected stock to buyer bots with automatic code relay and settlement verification."
-        icon={<Icon.Sell size={16} {...ICON} />}
+        icon={<img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />}
         onClose={onClose}
         footer={
-          <div className="flex w-full items-center justify-between gap-2">
+          <div className="flex w-full items-center justify-between gap-2 flex-wrap">
             <div>
               {liveRunsList.length > 0 && (
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -614,9 +746,10 @@ export function SellSelectionModal({
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <Button onClick={onClose}>Cancel</Button>
+            <div className="flex items-center gap-2 flex-wrap ml-auto">
+              <Button size="sm" onClick={onClose}>Cancel</Button>
               <Button
+                size="sm"
                 variant="danger"
                 loading={start.isPending}
                 disabled={!armed || !canSubmit || start.isPending}
@@ -801,7 +934,7 @@ export function SellSelectionModal({
               <h4 className="text-2xs font-semibold uppercase tracking-wider text-faint">
                 Valuation & Stock Scope
               </h4>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
                 <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
                   <span className="block text-2xs uppercase tracking-wider text-faint">Accounts</span>
                   <span className="mt-1 block font-mono text-xl font-bold text-ink">

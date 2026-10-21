@@ -32,17 +32,28 @@ class Settings(BaseSettings):
     port: int = 8765
     """Listen on all interfaces (0.0.0.0) so devices on the same WiFi network can access the API."""
 
-    open_browser: bool = True
-    """Let ``serve --open`` (what ``run.cmd`` passes) open the app in the operator's browser.
+    open_browser: bool = False
+    """Let ``serve --open`` (what ``run.cmd`` passes) *also* open a tab in the operator's browser.
 
-    One tab per start, in the browser that is already the operator's — the app never starts a
-    browser of its own and never closes this one (todo.md §1: importing and verifying four
-    accounts started no process at all). Off is for whoever keeps a tab open and would rather
-    each ``start.bat`` did not add another."""
+    Off since 2026-10-20 — the operator: *"open it like Windows software, in the Chromium
+    browser; don't open the web browser."* A start opens the app in its own window
+    (:attr:`open_desktop_app`), and a tab only when no Chromium window can open, so a machine
+    with none still gets the app. On adds a tab beside the window on every start; the app never
+    closes it."""
 
     open_desktop_app: bool = True
-    """Open the app in Chromium desktop application mode (frameless standalone window).
-    Defaults to True, opening alongside the browser tab or on its own if open_browser is disabled."""
+    """Open the app in its own window: Chromium in application mode (``--app``) — frameless, no
+    address bar, no tabs — the portable Chromium this project ships (``browser\\``) first, then
+    an installed Chrome, Edge or Brave (``cli._find_chromium_candidates``)."""
+
+    tools_autosetup: bool = True
+    """Let ``run.cmd`` download and set up TG Lab's tools when they are missing — the portable
+    Chromium, Telegram Portable and its APK, ADB, scrcpy and the Android emulator
+    (``tools_setup``). What is there already is skipped in a moment. Off leaves ``tools\\`` alone."""
+
+    tools_emulator: bool = True
+    """Include the Android emulator (LDPlayer 9, 809 MB) in that setup. It is the one tool Windows
+    asks about — it installs a driver — unless TG Sell already runs as Administrator."""
 
     chromium_path: Path | None = None
     """Optional explicit path to a Chromium binary (e.g. Chrome, Edge, Brave, or custom chromium.exe).

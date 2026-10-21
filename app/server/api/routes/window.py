@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 
 from ...services import window
 from ..deps import require_local
@@ -12,6 +13,19 @@ from ..deps import require_local
 # No sign-in: the first-run screen draws these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
 router = APIRouter(prefix="/system/window", tags=["window"], dependencies=[Depends(require_local)])
+
+
+@router.post("/open", response_model=None)
+def open_window() -> dict[str, Any] | JSONResponse:
+    """Open the app window from the server — what `start.bat` asks when the app already runs.
+
+    503 when no Chromium window could open, so `curl -f` fails and `start.bat` opens the app by
+    its own browser lookup instead.
+    """
+    result = window.open_app_window()
+    if not result["ok"]:
+        return JSONResponse(status_code=503, content=result)
+    return result
 
 
 @router.post("/strip-frame")

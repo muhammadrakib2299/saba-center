@@ -107,7 +107,16 @@ LANES: tuple[Lane, ...] = (
     ),
     Lane(
         name="verify",
-        kinds=frozenset({"verify_account", "reproxy_and_verify", "conversation_scan"}),
+        kinds=frozenset(
+            {
+                "verify_account",
+                "reproxy_and_verify",
+                # *Change proxy → From a proxy account* (`services/provider_exits.py`): the
+                # same minutes of one account's own network, so the same lane.
+                "provider_exit_and_verify",
+                "conversation_scan",
+            }
+        ),
         width=4,
         # Not a new key. `verify_concurrency` has been the name of this number since the
         # beginning, it is in `.env.example` and in `docs/env.md`, and renaming it would
@@ -166,6 +175,9 @@ LANES: tuple[Lane, ...] = (
                 "consistency_sweep",
                 "reconcile_buyer",
                 "reconcile_all",
+                # An aggregate over `offers` written to `buyers.sold_rate`; reads the ledger the
+                # reconcilers rewrite, so it waits its turn behind them.
+                "buyer_stats",
                 "release_abandoned_sales",
                 "prune_login_history",
                 "cleanup_sold_accounts",

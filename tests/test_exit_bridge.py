@@ -4,6 +4,9 @@ The security-critical part — that it forwards through the exit and never direc
 exist without one — is tested here. The upstream to the real exit is a seam (`_open_upstream`),
 proven separately against NodeMaven; these tests drive the SOCKS5 front and the piping with a
 local echo target so they are deterministic and offline.
+
+The exit is the account's row, as every dial reads it — not its sidecar, which names the exit the
+account was imported with (`test_tglab_uses_the_current_exit.py`, T1).
 """
 
 from __future__ import annotations
@@ -14,10 +17,29 @@ import struct
 import threading
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
-from app.server.domain.errors import ConflictError
-from app.server.infra.vault import Vault
+from app.server.domain.errors import ConflictError, NotFoundError
+from app.server.domain.sidecar import parse_sidecar
+from app.server.domain.states import Availability, Liveness
+from app.server.infra.models import Account, Base
+from app.server.infra.secrets import secret_box
 from app.server.services import exit_bridge
+from app.server.services import proxies as proxy_service
+
+
+@pytest.fixture(autouse=True)
+def db(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr("app.server.infra.db._engine", engine)
+    monkeypatch.setattr("app.server.infra.db._SessionFactory", factory)
+    secret_box.unlock(b"12345678901234567890123456789012")
+    yield factory
+    exit_bridge.stop_all()
+    secret_box.lock()
 
 
 @pytest.fixture
@@ -51,12 +73,24 @@ def echo_target():
 
 
 def _write_sidecar(phone: str, proxy: list | None) -> None:
-    data: dict = {"phone": phone}
-    if proxy is not None:
-        data["proxy"] = proxy
-    path = Vault().sidecar_path(phone)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
+    """An account on the exit ``proxy`` (a sidecar's ``[kind, host, port, rdns, user, pass]``),
+    or on none — written where a dial reads it, the account's exit row."""
+    from app.server.infra.db import session_scope
+
+    with session_scope() as session:
+        row = None
+        if proxy is not None:
+            value = parse_sidecar(json.loads(json.dumps({"phone": phone, "proxy": proxy}))).proxy
+            row = proxy_service.get_or_create(session, value)
+        session.add(
+            Account(
+                phone=phone,
+                availability=Availability.SELLABLE,
+                liveness=Liveness.ALIVE,
+                vault_path=f"accounts/{phone}",
+                proxy_id=row.id if row is not None else None,
+            )
+        )
 
 
 def _socks5_fetch(
@@ -131,10 +165,9 @@ def test_an_account_with_no_exit_is_refused_never_dialled_direct():
     assert err.value.code == "tglab.no_exit"
 
 
-def test_a_missing_sidecar_is_refused():
-    with pytest.raises(ConflictError) as err:
+def test_a_number_that_is_not_an_account_is_refused():
+    with pytest.raises(NotFoundError):
         exit_bridge.start_bridge("444")  # nothing written
-    assert err.value.code == "tglab.no_exit"
 
 
 @pytest.mark.parametrize(

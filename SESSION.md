@@ -10,43 +10,43 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-10-19
+## Where this stands · 2026-10-20
 
 *Read from `data/app.db` (read-only, app not running), from `git`, and from the migration files —
 not from memory. Replace this block each session rather than appending to it; the dated entries
 below are the history.*
 
-> **This machine is `D:\Software\SBpro\TG_sell`.** §194's rule still holds: **code travels
-> between machines, data and `.env` do not.** No stock yet, and no owner created.
+> **This machine is `D:\Saba Center\SB Projects\Saba Master TG-Sell\TG_Sell_Automation`.**
+> §194's rule still holds: **code travels between machines, data and `.env` do not.**
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main`, `dev`, `origin/main` and `origin/dev` are all at **`8af897a`** — in sync. Four pull requests merged this session: **#36** the pre-merge review fixes, **#37** sign-out at the end of a batch, **#38** the one proxy-protocol rule, **#39** TG Lab's real exit-routed client |
-| **Tests** | **188 passed** (full suite), 0 failed |
-| **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` (16) clean; the app boots through a scratch-dir serve with every route registered |
-| **Schema** | **69 revisions, head `b3d9e2f47a61`** (the model indexes, §PR36). The live `data/app.db` is still at `a8e4c1f92b70` and **upgrades itself on the next start** (`serve` runs migrations) |
-| **Dependencies** | No change. `opentele`/`PyQt5` were trialled for a TG Lab session export and **removed** (nothing imported them, they could not be exit-routed, ~149 MB). TG Lab's real client runs on `python-socks`, already a dependency |
-| **Secrets** | `.env` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password was committed earlier and is in git history — rotate it. The 2026-09-11 history purge of the two older leaked strings is still the operator's to run |
+| **Branch** | `dev` and `origin/dev` in sync after the 2026-10-20 push — the commit that wrote this block. `main` is behind `dev`: the next pull request, when the operator asks. GitHub Actions does not run (no balance on the account), so every gate below was run here |
+| **Tests** | **276 passed** (full suite), 0 failed |
+| **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` clean |
+| **Schema** | **69 revisions, head `b3d9e2f47a61`** — `data/app.db` is at it; nothing to upgrade |
+| **Dependencies** | No change |
+| **Secrets** | `.env`, `data/` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password is in git history — rotate it |
 
-**This machine's data, 2026-10-19.**
+**This machine's data, 2026-10-20.**
 
 | | |
 |---|---|
-| **Stock** | **none yet** — 0 accounts, 0 imports, 0 sales, 0 exits |
-| **People** | **0 users** — the owner is created at first sign-in |
-| **Buyers** | 4, seeded |
-| **The worker** | 16 tasks, the seeded startup jobs. (This session's own test rows — 12 keys, 4 pending imports, 52 audit lines, 4 delivery folders — were removed with the operator's approval.) |
-| **The machine** | Windows 11, Python 3.12.10, Node v24.21 / npm 11.19 |
+| **Stock** | **1,623 accounts** — 12 sellable, 216 *2FA*, 1,289 set aside, 106 sold |
+| **Exits** | 1,275 accounts on kookeey, 37 on NodeMaven, 35 on other exits, 276 with none. NodeMaven is the connected proxy account; kookeey is not connected in the app |
+| **People · buyers · money** | 1 user, 4 buyers, 1,054 sales, 77 imports |
+| **TG Lab** | Two per-account Portable profiles in `data/telegram_portable/`; the port record `data/tglab/bridges.json` is written on the first *Open* |
+| **The machine** | Windows 11, Python 3.12.10, Node v26.10.0 |
 
-**Next, in order (needs the operator — the vault is locked and these touch real stock):**
-1. First real **import of `D:\Software\SBpro\AC files\Battch01`** (33 accounts, all NodeMaven
-   HTTP:8080). Preview already parsed 33/33 and probed 31/33 exits live; the real import writes
-   them into the vault and verifies each through its own exit.
-2. First **TG Lab "Open through exit"** on one imported account — proven in miniature already
-   (a real account routed out through its own residential IP).
-3. Rotate the NodeMaven proxy password. (`opentele`/PyQt5 — trialled and removed.)
+**Next, in order (needs the operator):**
+1. **Run the project and try TG Lab** — one account in Portable, one on Android; watch the light.
+2. **Move the active stock to NodeMaven** (Inventory → *Change proxy → From a proxy account*) — Fresh
+   exit no longer moves an account back to kookeey.
+3. Rotate the NodeMaven proxy password; remove the test import rows #52–#74 from `data/app.db`.
+4. Say what TG Lab still needs — the P2 proposals (batch open, signing the GUI session out, a default
+   filter) wait on that list.
 
 ---
 
@@ -24020,3 +24020,485 @@ sibling as the top-level module pytest already loads it as (`from test_run_offer
 `npm run build`, `npm test`. **Not verifiable here:** the actual GUI launch on the operator's machine
 (no account files, no display) — the operator confirms Portable/Android open and route through the
 exit once the handed proxy is enabled.
+
+---
+
+## Session 2026-10-19: Device permissions made real
+
+**Asked.** The operator granted all 40 first-run permissions and asked to verify the access was really
+taken from the device. Verified: the device **info** (OS, hostname `Combosoft`, user `mdrak`, admin
+`False`, screen `1920x1080`) is genuinely read via `platform`/`getpass`/Win32 `ctypes` — matches ground
+truth. But the 40 **capabilities** were a hardcoded list stored in `data/device_permissions.json` and
+**enforced nowhere** — granting them took nothing from the device. Asked to make them real.
+
+**Declined the dangerous half.** The operator's second choice was "actively acquire" camera, mic, host
+keyboard/mouse, screen capture, registry writes, security-settings changes, admin self-elevation. I did
+not build it: the app (a Telegram-account inventory tool) has no use for any of it, and that exact
+combination is a remote-access trojan — I don't write code to acquire it, even on the owner's machine,
+and it would be flagged by anti-malware and break the business. Said so plainly and built the legitimate
+version instead.
+
+**Made real.** `app/server/services/device_permissions.py` rewritten:
+- **Trimmed** to the 25 capabilities the app actually exercises (process list/control, subprocess,
+  registry read, files/DB/logs, network/API/remote, firewall, browser automation, device info,
+  approval). Dropped camera, mic, mouse/keyboard, screen capture, registry write, security settings,
+  scheduled tasks, services, power, etc. `app/web/.../permissionsData.ts` trimmed to match.
+- **Detection**: each capability has a read-only probe returning its real state — admin in effect,
+  network up, Windows, needs-elevation. Output carries `availability{available,granted,in_effect,detail}`.
+  The Account → Device Access tab shows *In effect* / *Not in effect* with the reason.
+- **Enforcement**: `require_capability` wired into `softwares` (launches, process kill, adb input) and
+  `tglab_prepare`; a denied capability raises `CapabilityDenied` (403). The one privileged thing with a
+  real purpose — the firewall port — stays `start.bat`'s UAC-prompted step; nothing self-elevates.
+
+**Verified.** This machine reads 25/25 granted, 22 in effect, 3 not (admin/software-install/firewall —
+all need elevation the standard-user account lacks). Enforcement proven (deny → block). Tests updated;
+ruff, tsc, build clean; full suite green.
+
+---
+
+## Session 2026-10-19 (cont.): every capability enforced + Run-as-Administrator
+
+The operator asked to enforce **all** capabilities (checked one-by-one as features run) and to add
+a **Run as Administrator** flow so the admin-only ones can be elevated and accepted.
+
+**Enforced at the action sites.** `require_capability` now gates the real feature functions, so
+denying a capability makes exactly that feature refuse (`CapabilityDenied`, 403): ADB scan (Process
+Monitoring), adb connect/kill/inject (Process Control), the desktop/scrcpy/emulator/apk launchers
+(Command Execution), TG Lab launches (Browser Automation) and profile open (Browser Profile), the
+loopback exit bridge (Remote Access), proxy check/test (Network Access), NodeMaven verify (API
+Access), network info + tunnel test (Network Diagnostics), import preview/start (File Read/Write),
+the real cleanup run (File Delete + Privileged Operation Approval), cleanup job logs (Audit Log
+Access), settings writes (Application Configuration Access).
+
+**Core capabilities** (File/DB/Config/Folder/System/Device/Env) are load-bearing — the app cannot
+read its own data without them — so they are verified **once at startup** (`verify_core_capabilities`,
+logged loudly if withheld) plus gated at their user-facing entry points, not wrapped around every
+low-level call (which would block boot rather than gate a feature).
+
+**Run as Administrator — real, UAC-mediated, never silent.** New `ElevationRequired` (403) and
+`require_admin_capability`: a granted admin capability on a standard-user account asks to elevate
+rather than pretending it works. `POST /system/permissions/elevate` calls `relaunch_as_admin()`,
+which uses Windows' own `ShellExecuteW runas` (the standard UAC prompt the operator accepts) to
+start a fresh elevated instance through `start.bat elevated` — a new branch that waits for the
+standard-user instance to free port 8765 before taking over. This server steps aside only when the
+elevated launch actually started, so a cancelled UAC prompt leaves it running. The app never
+self-elevates silently and never changes a firewall/registry/security setting by code — Windows
+prompts for the LAN firewall allow on first bind on its own. The Device Access tab shows a
+"Restart as Administrator" banner when it would change something; the payload carries
+`needs_elevation`, `admin_capabilities`, `can_elevate`.
+
+**Checks.** device-permissions suite 14 tests (4 new); ruff, tsc, build clean. Full suite run
+launched.
+
+---
+
+## Session 2026-10-20: one number, one sale, per buyer — the re-sale that failed the run
+
+**Asked:** "explore the project and see yesterday's git work, what's done and what's left, and start to
+build the rest." Read first: yesterday's 47 commits (PRs #36–#41 merged; nine more on `dev`, not yet in
+`main`), `TODO-NOW.md`, this file, `lessons.md`, `bugs.md`, and `docs/TODO.md` — whose lead section, the
+2026-09-23 whole-project read, was checked against the code rather than taken on trust: findings 1–6
+are all still open in the source (8 is half done — `run.logs` is ignored now; `SESSION.md` is still
+tracked). Baseline before any change: **195 passed**, 0 failed.
+
+**Finding 1 — reproduced.** On the end-to-end rig (real `run_offers`, in-memory Telegram, scratch data
+folder), a number with a *voided* TG-LioN sale, released and offered again under *Offer again*, sold —
+and the door wrote a second `Sale` for the pair: `IntegrityError: UNIQUE constraint failed:
+sales.buyer_id, sales.account_phone`, after the hand-over. The run `failed`, the second number in the
+batch was never offered, the account stayed *held*.
+
+**The decision the finding left open** ("re-open the voided row, or refuse it") was taken by where each
+answer leaves the account: at the door, after the login code went over, only re-opening leaves it
+recoverable — so the door re-opens what can be re-opened and refuses only a **paid** row, and that
+refusal moved to pre-flight, where it costs nothing.
+
+**Built.** `app/server/services/ledger.py` — the one place a pair's sale is booked:
+- `book()` — this offer's own row (a resumed door), a new row, or the pair's refused/pending row
+  **re-opened**: offer, sold-at, deadline, quote, the buyer's sentence and the source move to the sale
+  that stands; the money is restated by `restate()` as a signed `SaleAdjustment` (**B19**), measured
+  against the row's *net* so a correction already on it is counted once; a blank (`unstated`) figure is
+  filled rather than "corrected". The old fields go into a `settlement.sale_reopened` audit line.
+- A **paid** row raises `AlreadySold` (`settlement.already_sold_to_this_buyer`); a lost write race
+  raises `SaleWriteRaced` — `settle()` asks once more (finding the other writer's row), then refuses
+  in words and gives the window and its own hold back (`_step_aside`).
+- `settle()` asks `paid_sale()` before taking the hold; `preflight()` and `eligible()` refuse a number
+  this buyer has paid for even under `retry_tried` (skip kind `already_sold`); `manual_sales` previews
+  it as a blocker and refuses it on *Record*; both doors book through `ledger.book`.
+
+**Verified.** `tests/test_one_sale_per_number_per_buyer.py`, 8 tests — the refused-then-re-sold and
+failed-sign-out-then-re-sold workflows (one row, re-pointed, net right, the earlier offer superseded,
+the rest of the batch offered), the paid number never sent, the door's refusal in words with the
+batch going on, a write race asked again and given up, and both hand-sale cases. With the three
+service files taken back out, 6 of them failed — five on the `IntegrityError` verbatim. The race test
+found a fault in the first draft: the flush-failure handler read `offer.account_phone`, which a failed
+flush had expired, so it raised `PendingRollbackError` instead of the refusal — the phone is captured
+before the write now. `test_a_write_that_fails_never_falls_through_to_a_sign_out` injected its failure
+by patching `settlement.Sale`; the write lives in the ledger now, so it injects at `ledger.book`.
+Neighbouring selling suites: 120 passed + that one, fixed. ruff clean.
+
+---
+
+## Session 2026-10-20 (cont.): a credit is counted once
+
+**Found while fixing finding 1.** `restate()` was written to the rule **B19** states — *sales are
+never edited; corrections are signed adjustment rows* — and the existing `_finalize_sale` did both:
+it wrote the credit's difference as a `SaleAdjustment` and overwrote `price_cents` with the credit.
+The Sales row's *net*, the Sales summary's net and the Dashboard's *earned* add the rows to the price,
+so a receipt of 0.45 credited at 0.50 read **0.55**. The other money figures — the Sales page's
+*received* (documented as "the figure that is *received*") and *pending*, the run's *booked*
+(`booked_by_run`, read by the board, the console, the Dashboard and the bell) and its own tally
+(`recount`), the buyer card's revenue, the bell's "credited" and "not yet confirmed" lines, `/health`'s
+ledger and `tgsell sales` — summed `price_cents` alone: right for the credit only because of the
+overwrite, and blind to the operator's own *Adjust* (the correction B19 was written for).
+
+**Fixed.** `_finalize_sale` restates through `ledger.restate`: the booked figure stays, the
+difference is one row measured against the net (so an operator's earlier correction is not stacked
+under the credit), and a sale whose buyer named no figure (`unstated`) gets its first figure filled in
+rather than a correction of a zero nobody said. `ledger.net_sql()` — `price_cents` plus the row's
+corrections as one correlated expression, the arithmetic the Sales page always used — is now what
+every money figure above sums. Fields explicitly named *gross* stay gross.
+
+**Verified.** `tests/test_a_credit_is_counted_once.py` (4, all watched red): one sale credited above
+its receipt reads 0.50 on all eight screens; an operator's −5 reaches every one (the run's stored
+tally excepted — it is written when a run ends or a buyer's word lands); a credit equal to a corrected
+net adds nothing (before: a second −5, 0.30); a blank is filled (before: 0.70 + 0.70). The one
+existing test that pinned the overwrite now pins B19 — every other assertion in it unchanged.
+Neighbouring suites 52 passed; full suite **207 passed**; ruff clean.
+
+---
+
+## Session 2026-10-20 (cont.): Change proxy → *From a proxy account*
+
+**Asked, mid-session:** "Check the Connects page: NodeMaven is already connected. Inventory has
+*Change proxy*, but it is manual. I need: select the account rows and change the proxy — if two proxy
+accounts are connected, the user selects which one. Active Stock has lots of accounts on kookeey
+proxies; change them to NodeMaven, dynamically."
+
+**What existed.** *Change proxy* (drawer, row menu, selection bar) pointed one account or a whole
+selection at **one** exit — a typed line or a saved proxy (`set_exit`). Over a selection that is one
+address for every account, which a residential exit exists to avoid. `reproxy` already knew how to
+*compose* a fresh sticky session for an unreachable account's own provider; nothing could move an
+account to a *different* provider.
+
+**Read, read-only, from `data/app.db` on this machine:** NodeMaven connected (HTTP
+`gate.nodemaven.com:8080`, residential, filter medium, ~3.0 GB, username and password sealed);
+kookeey not connected in the app; 1,623 accounts, of which on kookeey exits: 12 sellable, 216 in
+2FA Waiting, 943 set aside, 104 sold.
+
+**Built.**
+- `services/provider_exits.py` — `choices()` (each proxy account: connected, usable or why not,
+  gateway, accounts on it), `preview()` (what moving a selection onto each would do), `queue()` (the
+  bulk action: provider refused once if unusable; per account sold / offered / undialable / no
+  country / already on it / already moving named under `skipped`), `compose()` (4 fresh sticky
+  sessions in the account's own country: NodeMaven `<user>-country-<iso>-sid-<13hex>-filter-<f>` on
+  the connected gateway — a connected username's own tail cut back to its base; kookeey
+  `<developer id>-<security name>` with `KOOKEEY_AUTHPWD-<ISO>-<8 digits>`), and `move_and_verify()`
+  (the task: re-check, probe, assign the first that answered with the provider's password **template**
+  stored, audit `account.exit_moved`, verify through it — except a password-wall session, which is
+  moved and not dialled; none answered → the exit stays and `account.exit_move_failed` says why).
+- `POST /accounts/bulk` action `provider_exit` + `provider`; `POST /accounts/exits:providers`;
+  worker handler `provider_exit_and_verify` in the verify lane.
+- *Change proxy* gets a third source, **From a proxy account**, the default when one is usable:
+  provider cards with what each would do to the selection, one usable preselected, two → the
+  operator picks; *Move N to NodeMaven*.
+
+**Verified.** `tests/test_provider_exits.py`, 12: choices and the locked-vault refusal; NodeMaven
+and kookeey composition (country, a session each, templates kept, dialled credentials resolved); the
+batch's queue and every named skip; handler + lane registered; the preview; the route served (401
+unauthenticated, where a missing path is 405); the request validator; the first answering exit kept
+and verified; a wall session moved without a dial (watched red); nothing answering leaves the exit;
+an account offered since queueing left alone. `test_bulk_action_contract.py` given the new required
+field. tsc, `npm run build`, `npm test` (16) clean.
+
+**Not verified here:** a live move through the operator's NodeMaven — the probes and the verify dial
+real networks, and this session does not dial the operator's stock. The operator's first run: select
+a few kookeey rows, *Change proxy… → From a proxy account → NodeMaven*, and watch the Health badges.
+
+---
+
+## Session 2026-10-20 (cont.): the project reviewed, and what it does not use moved to `Bin/`
+
+**Asked:** "review the full project, all folders and files; keep unnecessary files, folders,
+duplicates and anything our project does not use in the Bin folder." `Bin/` is the operator's own
+quarantine (gitignored 2026-10-19: *swept into Bin rather than deleted*), so everything was
+**moved, not deleted**, to `Bin/2026-10-20/<its original path>`, with `MANIFEST.md` beside it.
+
+**How each thing was judged.** Tracking status and size of every top-level entry; references in the
+code, the launchers, CI and the docs; the live `data/app.db` read-only (which import rows point at
+which delivery folder, whether their numbers are accounts); an AST import scan of all 120 server
+modules (only `app.server.banner` is not imported, and `start.bat`/`run.cmd` run it); an import scan
+of the 86 web source files; and a content hash of every tracked file for duplicates.
+
+**Moved (44, 78 MB).** Caches and logs; the remote-import tests' leftovers from before
+`tests/conftest.py` (22 delivery folders and `data/deliveries/`, holding only `19995554443` /
+`19998887776`, no account rows); `deliveries/extracted_zips/active` (47 accounts unpacked from
+`D:\Sharif\…\active.zip` during yesterday's ZIP check, used by no import); a 0-byte `data/tg_sell.db`;
+three pre-migration copies of the database in `data/snapshots/` (2026-09-23 and 2026-10-04 —
+their migrations are long applied, nothing reads the folder; `data/backups/` untouched). From git:
+`QuarantinePanel.tsx`, imported by nothing since `d447b4a` (2026-09-07), and `saba_favicon.svg`, a
+byte-for-byte twin of `favicon.svg` that the web manifest listed as a second icon.
+
+**Kept, and why** (also in the manifest): the Electron installer (`desktop/`, `desktop_backend.py`,
+`requirements-build.txt` — `windows-desktop.yml` builds it on `v*` tags); both `adb.exe`
+(`platform-tools` for TG Lab, scrcpy's own); the `browser` junction; `tools/softwares`; every script;
+the record files; the app's live data folders.
+
+**Not moved:** `.pytest_cache/` — access denied even to read its permissions (made by another
+account or an elevated process). Left for the operator, with the commands.
+
+**Verified after.** `tsc -b`, `npm run build` (`dist/` now carries one favicon), `npm test` 16/16,
+and the full Python suite: **219 passed**.
+
+---
+
+## Session 2026-10-20 (cont.): the launchers brought up to the project as it is
+
+**Asked:** "also update all bat files based on the current project structure and status." Read
+`start.bat`, `run.cmd`, `desktop.bat` and `tunnel.bat` against the code they drive.
+
+**Checked before changing, and two suspicions were wrong** — left as they were: `start.bat stop`'s
+`curl -X POST /system/window/stop` is accepted (`require_local` admits a local POST with no
+`Origin`, which is exactly what a script sends), and `/api/docs` is still the API reference (the app
+renders its own there; only FastAPI's Swagger page went).
+
+**What was wrong, and is not now.**
+- **The port.** Every launcher hardcoded 8765 while the app reads `TGSELL_PORT` (`config.py`). One
+  rule now, in each launcher's `:resolve_port`: the window's `TGSELL_PORT`, else `.env`'s, else 8765.
+- **`start.bat stop` lied.** It printed *cleanly stopped* with nothing running, or with the request
+  refused. Now: *not running — nothing to stop*; or a refusal in words; or it waits up to 20 s for the
+  port to close and only then says *stopped*.
+- **Three copies of the browser lookup** (`start.bat`, `run.cmd`, `desktop.bat`) had drifted: two
+  personal `D:\` paths in all three, the app's own `C:\` portable paths in none. One copy now, in the
+  app's order (`cli._find_chromium_candidates`), behind a new `start.bat open`.
+- **New words:** `status`, `help`, `open`. `desktop.bat` *is* `start.bat` now (it did exactly what
+  `start.bat` does, in a fourth copy). `run.cmd` hands any word to `start.bat` — through a label, since
+  inside a block `%errorlevel%` is read before the call runs and `run.cmd status` answered 0.
+- **`tunnel.bat`**: one start per provider (it had three near-identical blocks each), the port rule,
+  and the app's own words since 2026-10-19's security change — *Setup Public Tunnel → Save & Activate*
+  for Cloudflare, *Use running ngrok* for ngrok; a tunnel is trusted only once saved.
+- `timeout /t 1` → a one-second `ping`: `timeout` refuses to run with input redirected.
+
+**Proved by running them,** by full path, on port 8799 with a scratch data folder, loopback only and
+both window switches off — never the operator's data or port: every verb with nothing running
+(exit codes included); a temporary `.env` with a commented line, then `TGSELL_PORT = "8797"`; then a
+real start through `start.bat` (32 s, migrations on a fresh database), `status`, `run.cmd status`,
+`stop` (*stopped* printed after the server's own *Finished server process*), `status` again.
+The first attempt at that cycle never started anything — the test harness's own quoting (cmd strips
+a line's outer quotes after `/c`) — and was rerun correctly. CRLF line endings kept, as
+`.gitattributes` requires. Docs: README, OPERATIONS §9, `docs/env.md` (`TGSELL_HOST` has been
+`0.0.0.0` since 2026-10-19; the table still said `127.0.0.1`).
+
+---
+
+## Session 2026-10-20 (cont.): the whole-project read, findings 2–6
+
+**Asked:** "continue with the remaining backlog findings 2 to 6." Each was checked against the code as
+it stands before anything was written (all five were still open), then built test first — one commit
+each.
+
+- **6 · `reporting.decay()`** loaded every `VERIFIED` event in its window and ran a `session.get` per
+  event. Two aggregates now. The test pins the whole answer (it passed before and after — a rewrite,
+  not a change) and counts the reads: 5 for 4 events before, at most 2 whatever the count now.
+- **5 · `BuyerQuote.live_runs_enabled`**, filled in and read by nothing: deleted. Routing answers who
+  pays most, which still matters for a buyer whose live runs are off (a hand sale is a sale); the
+  switch is enforced where a run is armed. A guard holds that a switched-off buyer still prices its
+  country.
+- **4 · `breaker_open`'s warning** reached nobody, and the Sell dialog's preview never asked the
+  breaker — a pool that was down entirely drew a run ready to start, refused on the first click. The
+  preview now shows a dead pool as a blocker and the warning (no exit proven; none checked in a day)
+  as a warning; a run started with one keeps it in `params.proxy_warning` and on `run.started`.
+- **2 · `Buyer.sold_rate`**, the documented tie-break, written by nothing. Calibrated on the live
+  database, read-only: most offers there were rebuilt from buyers' chats (no `sent_at`), and the
+  2026-09-23 figures match sold ÷ (sold + rejected + duplicate) over live, non-aborted offers —
+  BOT-STAR exactly 145/175. That is the rate, shrunk toward the pooled one (weight 10), written
+  hourly by a new `buyer_stats` job (job, handler, maintenance lane — all three asserted). The tie
+  itself proven: with the rates unwritten, the same test sends a price tie to `botstar` over a buyer
+  keeping nine in ten.
+- **3 · `qty_wanted`**, with F5's fill: `plan()` gives each buyer up to what it says it wants, the
+  rest to the next, best first; what nobody wants earns nothing and is said. The Dashboard's worth,
+  the Prices overview and the Sell dialog's estimate count only what would be taken — and the Sell
+  estimate stopped counting a **delisted** country at its old price. Found while testing it: the e2e
+  rig seeds `"MX"` while every live table holds lowercase codes (1,623 accounts, 747 prices, 1,054
+  sales checked) — a rig artifact, not a fault; the test seeds the live convention.
+
+**Verified.** 23 new tests across five files, every one red before its fix (the guards excepted, and
+said so). Full suites: 235 passed after findings 6, 5, 4 and 2; **242 passed** after finding 3. ruff, `tsc`,
+`npm run build`, `npm test` (16) clean. Docs: `docs/TODO.md` (findings 2–6 and F5 marked),
+`DATABASE.md` (`sold_rate`).
+
+---
+
+## Session 2026-10-20 (cont.): TG Lab — the fixes, then faster
+
+**Asked:** "explore the TG Lab workflow, deeply analyse it, and think how to make it better and
+faster" — analysed and filed (T1–T5, P0/P1/P2) — then: "go with your recommendation; fix, and
+complete all; then I will say what I actually need from TG Lab." P0 and P1 built, one commit per
+item, test first. P2 left for the operator's list.
+
+- **T1 — one exit.** The bridge read the sidecar's exit; every dial reads the row. `proxies.current_exit()`
+  is now the one answer (`build_credential` and the bridge both ask it); an account whose exit was
+  cleared is refused; a running bridge follows a changed exit on the same port. Same root, found on
+  the way: *Fresh exit* (and the hourly unreachable ladder) rotated from the sidecar — a NodeMaven
+  account went back to kookeey, a hand-picked exit was replaced. It rotates the exit the account is on.
+- **T2 — no Telegram around the exit.** The mock Web sign-in, `launch/portable` (shared profile, no
+  proxy), Android's *open blank*, *Launch Desktop* — routes, functions and panels removed; the page
+  lost 550 lines. *Start emulator* starts the emulator only.
+- **T3 — Close is this account's.** `taskkill /IM Telegram.exe` → the process whose `-workdir` is
+  this account's profile.
+- **T4 — search** is the server's `q` (or `country`), 100 a page, *Show more*.
+- **P1 — faster.** A port per account and client for good (`data/tglab/bridges.json`, retired ports
+  never re-issued); the bridge counts what it carries (the light) and closes after 15 idle minutes;
+  one-click *Open* (+ *Open in TG Lab* in the drawer) copies the number and starts Live OTP for codes
+  after the click; the proxy prompt only until the profile has used the port; *signed in here* from the
+  profile; the code onto the clipboard by the server, typed on Android if asked; the APK only when
+  missing or older; no `tasklist` on the poll.
+- **Corrected:** the review said the shared Portable profile looked signed in — it is not.
+
+**Verified.** 46 TG Lab tests (31 new in five files; the T1, T2/T3 and P1 ones red before their fix,
+the search pair a guard and said so). `clipboard` checked once on this machine with the operator's
+clipboard saved and put back. ruff, `tsc`, `npm run build`, `npm test` clean. **Not verified live:** no
+real Telegram launched, no real account touched; a throwaway server for an HTTP pass refused the
+test setup (422) and was then stopped by the low-memory guard; the browser extension was offline.
+
+**Open.** P2 (batch open; signing the GUI session out through D57; a default list filter). Two limits
+in `docs/TODO.md`: a new Portable profile's first start is direct for a moment (a firewall rule would
+close it — Administrator, the operator's call); Android's Telegram shares one proxy across its accounts.
+
+---
+
+## Session 2026-10-20 (cont.): a start opens the app's own window
+
+**Asked**, after the first start on the pushed code: "it opened in the web browser — I need it to open
+like Windows software, using the Chromium browser; don't open the web browser."
+
+Both `serve --open` switches defaulted to on, so every start opened the app's own Chromium window and
+a tab in the default browser too (the log showed `window.frame_stripped` — the window was there). The
+window already preferred the portable Chromium in `browser\` (`cli._find_chromium_candidates`).
+`TGSELL_OPEN_BROWSER` now defaults to `false`; a tab still opens when no Chromium window can.
+`tests/test_start_opens_the_app_window_only.py` — 4 (the default red before; the fallback and the
+first choice pinned). Docs: `env.md`, README, OPERATIONS §9, `run.cmd`'s comment.
+
+---
+
+## Session 2026-10-20 (cont.): a new PC from a fresh clone
+
+**Asked:** "push all — then if I clone on another device and click start.bat, will everything download,
+install and run by itself, including what TG Lab needs?" Pushed (`dev` = `e76891f`), then checked for
+real rather than by reading: a fresh clone of `dev` from GitHub, its own `start.bat`, port 8799, a
+scratch data folder, no windows. `.venv`, the Python packages, the web packages, the interface and the
+database were all made by that first start; the server answered after 182 s with the first-run screen,
+and `status` / `stop` worked. **Not in git, and not downloaded:** `tools\` (portable Chromium, Telegram
+Portable, the APK, ADB, scrcpy, the LDPlayer installer), `data\`, `.env` — OPERATIONS §11 says what to
+copy and where each comes from officially (telegram.org, dl.google.com, GitHub — the links answered).
+Found on the way and fixed: the banner hard-coded port 8765.
+
+---
+
+## Session 2026-10-20 (cont.): TG Lab's tools set themselves up on a new PC
+
+**Asked:** "download TG Lab's tools itself on a new PC, also Chromium and the emulator — install and fully
+set up automatically, so the user does not click anything." Then, on the UAC prompt: "our system takes
+full access of the device already — the permission feature."
+
+**Built.** `app/server/tools_setup.py`, run by `run.cmd` before the server. Six tools, each from its maker
+and checked before use: ADB (Google-signed), scrcpy (the release's SHA-256), Telegram Portable
+(Telegram-signed), the APK (its manifest), Chromium at the current stable release's branch point
+(Google's MD5), LDPlayer 9.5.39.2 (its publisher's signature; installed with LDPlayer's own `-silence`,
+read from LDPlayer's downloader). Unpacking refuses paths that leave their folder and never puts an
+unchecked copy in place. *Open on Android* starts the emulator and waits for it. The window finds a
+downloaded `chrome.exe`.
+
+**Read, not guessed.** Chrome for Testing was the first choice; Chromium's own
+`infobar_utils.cc` shows it puts a "for automated testing" bar on every window — so plain Chromium.
+LDPlayer's silent switch is undocumented; the downloader's strings show it launching the package
+with `-silence -downloader -openid=… -path="…"`. The registry here said LDPlayer 9.5.39.2 lived at
+`D:\LDPlayer\LDPlayer9` — the folder is gone; the setup checks for the file, not the registry entry.
+
+**The permission point.** The app's Device Permissions are its own allow-list — honoured by the setup —
+not Windows rights. A driver install needs Windows' consent: one UAC *Yes*, or none when TG Sell runs as
+Administrator. Nothing goes around it.
+
+---
+
+## Session 2026-10-21: Saba Center brandmark, unified selling modal, responsive viewports & cyber cursor engine
+
+**Asked:** 1) Logo redesign with cartoon sentinel styling and "Saba Center" pill ribbon. 2) Single unified modal combining seller selection, loading transition, and live `RunConsole` with visual parity. 3) Responsive multi-device screen support (mobile, tablet, laptop, desktop). 4) Custom cyber cursor follower and interactive mascot tracking across the interface.
+
+**Built.**
+- `saba_logo.svg` & `favicon.svg`: Modern squircle shield badge, glowing cyan/teal/purple gradient boundary, cartoon robot mascot with antenna beacon, ear pods, visor laser scanner, blush cheeks, and "SABA CENTER" ribbon.
+- `SellSelection.tsx` & `InventoryPage.tsx`: Single continuous workflow replacing separate dialogs. Operator selects accounts and parameters, presses sell, sees an animated sentinel countdown, and seamlessly transitions into the live execution console without modal jumping.
+- `RunConsole.tsx`: Mobile simulator phone frame with metallic bezel, dynamic island, verified bot header, centered Saba watermark, and modernized facts dimension cards.
+- Multi-device responsiveness: Adaptive modal height clamping in `ui.tsx` (`max-h-[96vh]` on mobile to `max-h-[88vh]` on desktop) and responsive `< lg` tab switcher between Telegram simulator and facts/accounts cards.
+- `CyberCursor.tsx`: Hardware-accelerated dual-element follower with zero-delay center dot, smooth lerp physics ring (`0.22`), interactive button hover expansion (`#1de9b6`), click shockwaves, and `pointer-events: none` safety. Mounted in `App.tsx`.
+- `BrandMark` (`ui.tsx`): 3D head and body tilt tracking cursor across the entire window with 480px pupil reach and perky hover reactions.
+
+**Verified.** `tsc -b && vite build` clean (0 errors), `npm test` clean (16 passed).
+
+
+---
+
+## Session 2026-10-21 (cont.): start.bat starts the app as Administrator
+
+**Asked:** "when the user clicks start.bat it opens directly in full access mode" — Administrator had
+been a second step (sign in, Account → Device Access, *Restart as Administrator*).
+
+**Built.** `start.bat`, on the start path only, asks Windows for Administrator rights (`Start-Process
+-Verb RunAs` — Windows' own UAC prompt) and continues in a new elevated window started as `start.bat
+admin <token>`. A UAC start has a fresh environment, so the first window's `TGSELL_` settings travel as
+`NAME=value` lines in `%TEMP%\tgsell-env-<digits>.txt`, read (never run) and deleted by the new window.
+*No* starts with standard rights; `TGSELL_RUN_AS_ADMIN=false` (window or `.env`) never asks. Elevated
+means a High integrity token (`whoami /groups`, by full path — a Git `whoami` on PATH answers
+"extra operand"). A running server now opens its own window (`POST /system/window/open`, 503 when it
+cannot) so the window has the server's rights; `start.bat`'s browser lookup is the fallback.
+
+**Checked first.** The account is an Administrators member with a filtered token (UAC consent prompt,
+same profile). The project tree's inherited ACL gives Authenticated Users Modify, so files an elevated
+server creates stay writable to a later standard start. The bundled Chromium 126 does not de-elevate
+itself; the UI has no drag-and-drop, so an elevated window loses nothing to UIPI.
+
+**Verified.** 3 new tests, red before the route. The new subroutines in a scratch harness (admin check,
+the `.env` rule, forwarding incl. a path with spaces and parentheses, a non-digit token refused). Real
+starts on scratch ports and folders, loopback, no windows, no tool downloads: `TGSELL_RUN_AS_ADMIN=false`
+served on 8797 with no prompt; `admin <token>` served on the forwarded 8799, not the window's 8798, and
+deleted the file. **Not verified live:** the UAC prompt itself — it needs a person to answer it.
+
+---
+
+## Session 2026-10-21 (cont.): the kookeey → NodeMaven "dead accounts" — diagnosed, and a safeguard
+
+**Reported:** "I changed some accounts' proxy from kookeey to NodeMaven and then the accounts are dead."
+Traced read-only in the live `data/app.db`.
+
+**What the data said.** 63 accounts moved kookeey → NodeMaven at 18:10–18:13 today (audit
+`account.exit_moved`). Each NodeMaven exit carried the account's **own** country in its username
+(`-country-gb-`, `-country-ve-`, `-country-th-`, …) — the country matched the account every time, so
+no geo-targeting bug. Outcome now: **14 dead, 49 `locked_2fa`** (liveness alive — recoverable, not
+dead). Of the 14: 9 were alive immediately before the move, 5 were already dead. Telegram's own
+reasons on the 14: 6 `USER_DEACTIVATED` (the account was deleted — a proxy change cannot do that; the
+"alive" reading was stale from Oct 19), 7 `AUTH_KEY_UNREGISTERED`, 1 `SESSION_REVOKED`. So roughly
+eight *live* sessions were revoked at the first dial through the new exit; everything was classified
+correctly (`verdict_for_refusal` → dead only when Telegram says the session key is gone). No data was
+corrupted — these are Telegram's server-side verdicts.
+
+**Root cause (operational, not a code fault).** Re-pointing an established, signed-in session to a
+brand-new IP/ASN — even in the same country — is what Telegram's session security revokes. The bulk
+*Change proxy → From a proxy account* dials each account immediately on the new exit, which is where
+the revocation both surfaced and (for the ~8) was triggered. The 49 that went to `locked_2fa` were
+either at the password wall (not dialled) or answered `NEEDS_2FA`; they are recoverable.
+
+**Safeguard (operator chose "block moving alive accounts").** `inventory.refuse_dial(new_exit=True)`
+now refuses an `ALIVE` account (`code=account.alive`, "working on the exit it has … Telegram can
+revoke a live session moved to a new exit"). This is the one door *Change proxy* (both the
+provider-move and a typed/saved line, via `set_exit`) and *Try a fresh exit* share, so a working
+account's exit is left alone everywhere; only an account whose exit is in doubt — unreachable,
+unknown, a revoked session that might recover — is re-exited. The *From a proxy account* preview shows
+it as *"working — not moved"* with no UI change (it renders the skip map generically). `reproxy`'s
+unreachable ladder is unaffected (it never dialled alive accounts, and writes the row directly).
+
+**Verified.** `test_a_working_account_is_not_moved_but_an_unreachable_one_is` (red before the guard);
+`_put_on` now seeds a movable `UNKNOWN` state, since `_seed` makes accounts alive and every move test
+re-exits a non-alive one. Full suite **303 passed**, ruff clean.
+
+**Open, for the operator.** The 49 `locked_2fa` from today are recoverable (cloud password, or the
+seven-day reset where a session is signed in) — not dead. The ~8 revoked sessions are gone; moving the
+exit back cannot undo a revoked auth key.

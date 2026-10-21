@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ...services import device_permissions
+from ...services import device_permissions, window
 from ..deps import require_local
 
 # Asked before sign-in (the first-run screen), so it cannot ask who — only where from.
@@ -42,3 +42,18 @@ def save_permissions(payload: SavePermissionsPayload) -> dict[str, Any]:
 def reset_permissions() -> dict[str, Any]:
     """Clear device permissions to allow re-running setup."""
     return device_permissions.reset_device_permissions()
+
+
+@router.post("/elevate")
+def elevate() -> dict[str, Any]:
+    """Relaunch the app as Administrator (via the Windows UAC prompt) and hand over.
+
+    An app cannot elevate its own running process; it can only ask Windows to start a fresh,
+    elevated copy, which the operator approves in the UAC dialog. When that elevated launch
+    actually starts, this server steps aside (``_shutdown_later``) so the new one can take the
+    port — but only then: a cancelled UAC prompt leaves this server running untouched.
+    """
+    result = device_permissions.relaunch_as_admin()
+    if result.get("launched"):
+        window._shutdown_later()
+    return result

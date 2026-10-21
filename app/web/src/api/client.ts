@@ -313,16 +313,17 @@ export const api = {
    *  door. Queued, because it dials; the task's result names every step. */
   scrubAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/scrub`, { method: "POST" }),
-  /** One action over many accounts. `exit` is read by `set_exit` alone — the line every
-   *  selected account is pointed at and the transport it speaks, or a saved proxy's id. The
-   *  server refuses a `set_exit` with neither rather than reading an empty box as *clear them
-   *  all*. */
+  /** One action over many accounts. `exit` is read by `set_exit` — the line every selected
+   *  account is pointed at and the transport it speaks, or a saved proxy's id — and by
+   *  `provider_exit`, as the proxy account each account's own exit is composed from. The
+   *  server refuses either with nothing named rather than reading an empty box as *clear them
+   *  all*, or guessing a provider. */
   bulk: (
     action: BulkActionKind,
     phones: string[],
     reason?: string,
     until?: string | null,
-    exit?: ExitTarget,
+    exit?: ExitTarget | ProviderTarget,
   ) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
@@ -333,6 +334,15 @@ export const api = {
         until: until ?? null,
         ...(exit ?? {}),
       }),
+    }),
+
+  /** *Change proxy → From a proxy account*, before it is pressed: every proxy account exits can
+   *  be composed from — connected or not, usable or why not — and what moving these accounts
+   *  onto each would do. Writes nothing. */
+  exitProviders: (phones: string[]) =>
+    request<ExitProvidersPreview>("/accounts/exits:providers", {
+      method: "POST",
+      body: JSON.stringify({ phones }),
     }),
 
   // --- conversation classification -------------------------------------------
@@ -360,10 +370,12 @@ export const api = {
 
   // --- selling one account by hand -------------------------------------------
   /** Read the login code Telegram sends to the account while a buyer signs in. A task. */
-  loginCode: (phone: string, timeout_s?: number) =>
+  loginCode: (phone: string, timeout_s?: number, fresh_only?: boolean) =>
     request<Task>(`/accounts/${phone}/login-code`, {
       method: "POST",
-      body: JSON.stringify(timeout_s ? { timeout_s } : {}),
+      // `fresh_only`: only a code that arrives after this — TG Lab listens before the number
+      // is typed, so one already in the chat is another sign-in's.
+      body: JSON.stringify({ ...(timeout_s ? { timeout_s } : {}), ...(fresh_only ? { fresh_only } : {}) }),
     }),
   /** Take the held login code — **once**. It is never persisted, so a second call finds nothing
    *  and a leaked database contains no codes. A POST with an audit line, like revealSecret. */
@@ -994,35 +1006,33 @@ export const api = {
   /** Open a real Telegram for one account, routed through that account's own exit. The GUI is
    *  for registering or signing in by hand; the exit is a credential-free loopback proxy and
    *  the account's phone/country/device come back for the sign-in. Refused if it has no exit. */
-  tglabPreparePortable: (phone: string) =>
+  tglabPreparePortable: (phone: string, opts: { resendProxy?: boolean } = {}) =>
     request<TgLabPrepared>("/tglab/prepare/portable", {
       method: "POST",
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, resend_proxy: opts.resendProxy ?? false }),
+    }),
+  /** What this account's Telegram is doing — its bridges' connections (the *connected through
+   *  the exit* light), whether its profile has the proxy, whether it is signed in there. Cheap:
+   *  no process list, no adb — the page asks every couple of seconds. */
+  tglabClient: (phone: string) => request<TgLabClientStatus>(`/tglab/clients/${phone}`),
+  /** Put text on the server machine's clipboard — the operator's own. For the login code, which
+   *  arrives while the page is in the background and cannot write the clipboard itself. */
+  tglabClipboard: (text: string) =>
+    request<{ ok: boolean }>("/tglab/clipboard", {
+      method: "POST",
+      body: JSON.stringify({ text }),
     }),
   tglabPrepareAndroid: (phone: string, serial?: string) =>
     request<TgLabPrepared>("/tglab/prepare/android", {
       method: "POST",
       body: JSON.stringify({ phone, serial }),
     }),
-  tglabPrepareStop: (phone: string) =>
-    request<{ ok: boolean; stopped: boolean }>("/tglab/prepare/stop", {
-      method: "POST",
-      body: JSON.stringify({ phone }),
-    }),
-  tglabLaunchPortable: (payload?: { phone?: string; isolated?: boolean }) =>
-    request<{ ok: boolean; pid: number; mode: string; path: string; message: string }>(
-      "/tglab/launch/portable",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
-    ),
-  tglabLaunchDesktopInstaller: () =>
-    request<{ ok: boolean; pid: number; path: string; message: string }>(
-      "/tglab/launch/desktop-installer",
-      { method: "POST" },
-    ),
-  tglabLaunchDesktopApp: (payload?: { phone?: string }) =>
-    request<{ ok: boolean; pid?: number; protocol?: string; message: string }>(
-      "/tglab/launch/desktop-app",
-      { method: "POST", body: JSON.stringify(payload ?? {}) },
+  /** Done with this account: end the Telegram running *its* profile and close its bridge. No
+   *  other Telegram on the machine is touched — the operator's own included. */
+  tglabClose: (phone: string) =>
+    request<{ ok: boolean; closed: number; bridge_stopped: boolean; message: string }>(
+      "/tglab/close",
+      { method: "POST", body: JSON.stringify({ phone }) },
     ),
   tglabLaunchApk: () =>
     request<{ ok: boolean; path: string; message: string }>("/tglab/launch/apk", {
@@ -1037,22 +1047,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ phone }),
     }),
-  tglabKillProcesses: () =>
-    request<{ ok: boolean; killed_count: number; message: string }>("/tglab/kill-telegram", {
-      method: "POST",
-    }),
-  tglabLaunchAndroid: (payload?: { phone?: string; serial?: string }) =>
-    request<{
-      ok: boolean;
-      mode: string;
-      serial?: string;
-      installed?: boolean;
-      scrcpy_active?: boolean;
-      message: string;
-    }>("/tglab/android/launch", {
-      method: "POST",
-      body: JSON.stringify(payload ?? {}),
-    }),
+  /** Start the Android emulator installed here — the emulator only, never Telegram in it. */
+  tglabStartEmulator: () =>
+    request<{ ok: boolean; mode: string; path?: string; pid?: number; message: string }>(
+      "/tglab/android/emulator",
+      { method: "POST" },
+    ),
   tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
     request<{ ok: boolean; pid: number; serial?: string; message: string }>(
       "/tglab/android/scrcpy",
@@ -1106,6 +1106,11 @@ export const api = {
     request<{ ok: boolean; completed: boolean }>("/system/permissions/reset", {
       method: "POST",
     }),
+  elevateDevicePermissions: () =>
+    request<{ already_admin?: boolean; launched?: boolean; cancelled?: boolean; rc?: number }>(
+      "/system/permissions/elevate",
+      { method: "POST" },
+    ),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
   networkInfo: () => request<NetworkInfo>("/system/network-info"),
@@ -1189,6 +1194,15 @@ export type DeviceInfo = {
   status: string;
 };
 
+/** Per-capability real state on this device: granted by the operator, and whether the OS can
+ *  actually back it right now (admin in effect, network up, …). `in_effect = granted && available`. */
+export type CapabilityState = {
+  available: boolean;
+  granted: boolean;
+  in_effect: boolean;
+  detail: string;
+};
+
 export type DevicePermissionsResponse = {
   completed: boolean;
   all_access: boolean;
@@ -1198,6 +1212,16 @@ export type DevicePermissionsResponse = {
   sensitive_count: number;
   completed_at: string | null;
   device_info: DeviceInfo;
+  /** Keyed by capability name. Present from the backend; the UI shows the true state. */
+  availability?: Record<string, CapabilityState>;
+  in_effect_count?: number;
+  not_available_count?: number;
+  /** Capabilities that need real Administrator rights (granted or not). */
+  admin_capabilities?: string[];
+  /** Admin capabilities granted but not in effect — a "Restart as Administrator" would activate them. */
+  needs_elevation?: string[];
+  /** Whether relaunching as Administrator is possible and would change anything (Windows, not already admin). */
+  can_elevate?: boolean;
 };
 
 export type TgLabPrepared = {
@@ -1211,8 +1235,54 @@ export type TgLabPrepared = {
     device: { device?: string | null; app_version?: string | null; sdk?: string | null };
   };
   /** Where the client was pointed — the loopback bridge. Never carries the exit's credentials. */
-  bridge: { host: string; port: number; socks_url: string; exit_kind: string };
+  bridge: {
+    client?: string;
+    host: string;
+    port: number;
+    socks_url: string;
+    exit_kind: string;
+    proxy_confirmed?: boolean;
+  };
+  /** The proxy was handed over (the deep link) — Telegram asks to enable it. False when the
+   *  account's profile already has it saved: Telegram connects through it without asking. */
+  proxy_handed: boolean;
+  /** The account is signed in in its own Portable profile already — nothing to sign in. */
+  signed_in_here: boolean;
+  /** Android: what was done with the bundled APK — installed only when missing or older. */
+  apk?: {
+    action: "installed" | "updated" | "kept" | "none";
+    version?: string | null;
+    package?: string;
+    detail?: string;
+  };
   steps: string[];
+};
+
+/** One bridge, as `exit_bridge.status` tells it. */
+export type TgLabBridgeState = {
+  running: boolean;
+  /** The account's own port for this client — kept even while the bridge is closed. */
+  port: number | null;
+  /** This client's Telegram has used the proxy on this port, so it is saved there. */
+  proxy_confirmed: boolean;
+  exit_kind: string | null;
+  /** Connections open now. Telegram holds one for as long as it runs and is connected. */
+  active: number;
+  connections: number;
+  /** Connections the exit accepted, and refused — with the last refusal in its own words. */
+  carried: number;
+  refused: number;
+  last_error: string | null;
+  bytes_up: number;
+  bytes_down: number;
+  /** Seconds since anything used the bridge (0 while a connection is open). */
+  idle_s: number;
+};
+
+export type TgLabClientStatus = {
+  phone: string;
+  portable: TgLabBridgeState & { profile: boolean; signed_in_here: boolean };
+  android: TgLabBridgeState & { serial: string | null };
 };
 
 export type TgLabSoftwaresResponse = {
@@ -1222,21 +1292,14 @@ export type TgLabSoftwaresResponse = {
     path: string | null;
     version: string | null;
     size_mb: number | null;
-    is_running: boolean;
-    running_pids: number[];
-  };
-  desktop: {
-    installed: boolean;
-    installed_path: string | null;
-    installer_available: boolean;
-    installer_path: string | null;
-    installer_size_mb: number | null;
-    is_running: boolean;
   };
   android: {
     apk_available: boolean;
     apk_path: string | null;
     apk_size_mb: number | null;
+    /** Read from the APK's own manifest — what Open compares with the device's. */
+    apk_package?: string | null;
+    apk_version?: string | null;
     adb_available?: boolean;
     adb_path?: string | null;
     scrcpy_available?: boolean;
@@ -1251,11 +1314,6 @@ export type TgLabSoftwaresResponse = {
     devices_count?: number;
     emulator_detected: boolean;
     emulator_installer_available?: boolean;
-  };
-  web: {
-    available: boolean;
-    web_a_url: string;
-    web_k_url: string;
   };
 };
 
@@ -1614,6 +1672,10 @@ export type AccountFate =
 /** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
  *  country) and re-verify it — a proved sign-in promotes it to sellable on its own.
  *
+ *  `provider_exit`: give each account its *own* exit from a connected proxy account (NodeMaven,
+ *  Kookeey) in its own country — tested before it is used, verified through after, queued one
+ *  task per account. `set_exit` is the one-exit-for-all form.
+ *
  *  `set_exit`, `end_sessions` and `scrub` are three of the registrator console's four
  *  per-account buttons over a whole selection: point them all at one typed exit line and
  *  prove it, sign every *other* device out of each, clear each back to what a fresh signup
@@ -1626,6 +1688,7 @@ export type BulkActionKind =
   | "verify"
   | "refresh_exit"
   | "set_exit"
+  | "provider_exit"
   | "end_sessions"
   | "scrub"
   | "reset_2fa"
@@ -1855,6 +1918,37 @@ export type ExitKind = "socks5" | "socks4" | "http";
 
 /** Where *Change proxy* points an account: a line typed in, or one of the saved proxies. */
 export type ExitTarget = { line: string; kind: ExitKind } | { proxy_id: number };
+
+/** The proxy accounts an exit can be composed from, one per account (`provider_exit`). */
+export type ExitProviderKey = "nodemaven" | "kookeey";
+
+/** `provider_exit`'s target: the connected proxy account each account's own exit comes from. */
+export type ProviderTarget = { provider: ExitProviderKey };
+
+/** One proxy account as *Change proxy → From a proxy account* offers it, and what moving the
+ *  selection onto it would do. `usable: false` carries its `reason` in words — not connected,
+ *  a locked vault, credentials missing — and is shown but cannot be chosen. */
+export type ExitProvider = {
+  key: ExitProviderKey;
+  name: string;
+  connected: boolean;
+  usable: boolean;
+  reason: string | null;
+  /** `http://gate.nodemaven.com:8080` — where its exits dial. */
+  gateway: string;
+  /** Accounts in inventory dialling through it now. */
+  accounts: number;
+  /** Of the accounts asked about: how many would move onto it… */
+  movable: number;
+  /** …and why the rest would not, counted (`already on it` · `sold` · `no country` · …). */
+  skipped: Record<string, number>;
+};
+
+export type ExitProvidersPreview = {
+  providers: ExitProvider[];
+  /** The accounts asked about, by the provider they dial through now (`none` for no exit). */
+  on: Record<string, number>;
+};
 
 /** What the account dials through after the operator typed a line, and what was queued to
  *  prove it. `proxy: null` is an account with no exit at all — reached from this machine. */
@@ -2782,8 +2876,14 @@ export type SellOverview = {
     count: number;
     best_buyer: string | null;
     price_cents: number | null;
+    /** What the buyers would pay for this country: each up to what it says it wants. */
     expected_cents: number;
     reason: string;
+    /** Who would take how many, best first — each buyer up to its published `qty_wanted`, the
+     *  rest to the next. Sums to `expected_cents`. */
+    allocation?: { buyer: string; count: number; price_cents: number }[];
+    /** How many of the country no buyer wants right now; they earn nothing in the estimate. */
+    unplaced?: number;
     per_buyer: {
       buyer: string;
       price_cents: number | null;
@@ -2793,6 +2893,8 @@ export type SellOverview = {
       closed_by: string | null;
       price_age_seconds: number | null;
       active: boolean;
+      /** How many the buyer still wants, when it publishes that; null is *not said*. */
+      qty_wanted?: number | null;
     }[];
   }[];
   expected_total_cents: number;
@@ -2849,10 +2951,11 @@ export type SkippedAccount = {
   phone_masked: string;
   reason: string;
   /** The same reason as a stable word, for a screen that has to branch on it:
-   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_offered` ·
-   *  `country_full` · `country_closed` · `dead_exit`.
-   *  A `retry_tried` recovers exactly the `already_offered` ones; `country_closed` is the
-   *  operator's own close on the Prices page and only they lift it (§242). */
+   *  `unknown_phone` · `not_sellable` · `twofa_gap` · `shared` · `already_sold` ·
+   *  `already_offered` · `country_full` · `country_closed` · `dead_exit`.
+   *  A `retry_tried` recovers exactly the `already_offered` ones — never `already_sold`, a
+   *  number this buyer has paid for; `country_closed` is the operator's own close on the
+   *  Prices page and only they lift it (§242). */
   kind: string;
 };
 

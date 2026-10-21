@@ -247,7 +247,7 @@ and the run's candidate query.
 | `verification_seconds` | INTEGER | drives the pending pill |
 | `code_attempts` · `code_wait_seconds` | INTEGER | defaults 3 / 40 |
 | `active` · `live_runs_enabled` | INTEGER | BOT-STAR ships inactive; live runs earned, not defaulted (**C1**) |
-| `sold_rate` | REAL | *computed statistic, not money* — the routing tie-break |
+| `sold_rate` | REAL | *computed statistic, not money* — the routing tie-break. Written hourly by the `buyer_stats` job (`pricing.refresh_sold_rates`): sold ÷ (sold + rejected + duplicate) over live, non-aborted offers, shrunk toward the pooled rate with weight 10. NULL only when no buyer has a decided offer |
 | `notes` | TEXT | the per-buyer facts table in [`BUYERS.md §9`](BUYERS.md#9-per-buyer-facts-as-they-are-learned) |
 
 ### 3.5 `buyer_markers`

@@ -23,6 +23,9 @@ import {
   type AccountExit,
   type BulkResult,
   type ExitKind,
+  type ExitProvider,
+  type ExitProviderKey,
+  type ExitProvidersPreview,
   type ExitTarget,
   type ProxyRow,
   type Task,
@@ -425,10 +428,24 @@ export function ChangeExitDialog({
 
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const saved = (proxies.data ?? []).filter((row) => row.saved);
-  // The operator's choice once they make one; until then the saved list leads when it exists.
-  const [chosen, setChosen] = useState<"saved" | "line" | null>(null);
-  const mode = chosen ?? (saved.length ? "saved" : "line");
+  /* The connected proxy accounts, and what moving *these* accounts onto each would do — read
+     before the choice, so it is made against "30 of 37 move" rather than learned afterwards. */
+  const preview = useQuery({
+    queryKey: ["exit-providers", phones],
+    queryFn: () => previewInChunks(phones),
+  });
+  const providers = preview.data?.providers ?? [];
+  const usable = providers.filter((row) => row.usable);
+  // The operator's choice once they make one; until then a usable proxy account leads, then
+  // the saved list, then the box.
+  const [chosen, setChosen] = useState<"provider" | "saved" | "line" | null>(null);
+  const mode = chosen ?? (usable.length ? "provider" : saved.length ? "saved" : "line");
   const [picked, setPicked] = useState<number | null>(null);
+  /* With one usable proxy account there is nothing to choose; with two, the operator chooses —
+     never the app (asked for in so many words, 2026-10-20). */
+  const [pickedProvider, setPickedProvider] = useState<ExitProviderKey | null>(null);
+  const providerKey = pickedProvider ?? (usable.length === 1 ? usable[0].key : null);
+  const provider = providers.find((row) => row.key === providerKey) ?? null;
   const replaces = many
     ? `Replaces whatever each of the ${phones.length} dials through now.`
     : current
@@ -446,13 +463,22 @@ export function ChangeExitDialog({
   const save = useMutation<AccountExit | BulkResult>({
     mutationFn: () =>
       runIfInventoryActionable({ canBulkAct: canSubmit }, () =>
-        many
-          ? api.bulk("set_exit", phones, undefined, null, target ?? undefined)
-          : api.setAccountExit(phones[0], target as ExitTarget),
+        mode === "provider" && providerKey
+          ? moveInChunks(phones, providerKey)
+          : many
+            ? api.bulk("set_exit", phones, undefined, null, target ?? undefined)
+            : api.setAccountExit(phones[0], target as ExitTarget),
       ),
     onSuccess: (result) => {
       onSaved();
       if ("detail" in result) toast.success("Exit set", result.detail);
+      else if (mode === "provider")
+        toast.success(
+          `${result.changed} account${result.changed === 1 ? " is" : "s are"} moving to ${provider?.name ?? "the proxy account"}`,
+          result.skipped.length
+            ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
+            : "Each gets its own exit in its own country — tested first, then verified through it. The Health column shows the new provider as each one lands.",
+        );
       else
         toast.success(
           `${result.changed} account${result.changed === 1 ? "" : "s"} now dial through it`,
@@ -465,18 +491,27 @@ export function ChangeExitDialog({
     onError: (error) => toast.error("Couldn't set the exit", problemOf(error)?.detail),
   });
 
+  const ready = mode === "provider" ? !!provider?.usable && provider.movable > 0 : !!target;
+  const confirm = () => {
+    if (!canSubmit) return;
+    if (ready) save.mutate();
+    else setPressedEmpty(true);
+  };
+
   return (
     <ConfirmDialog
       title={many ? `Exit for ${phones.length} accounts` : `Exit for +${phones[0]}`}
-      confirmLabel="Save and verify"
+      confirmLabel={
+        mode === "provider"
+          ? provider && provider.movable > 0
+            ? `Move ${provider.movable} to ${provider.name}`
+            : "Move"
+          : "Save and verify"
+      }
       loading={save.isPending}
       disabled={!canSubmit}
       onCancel={onClose}
-      onConfirm={() => {
-        if (!canSubmit) return;
-        if (target) save.mutate();
-        else setPressedEmpty(true);
-      }}
+      onConfirm={confirm}
       body={
         <div className="space-y-3">
           {!canSubmit && (
@@ -485,7 +520,7 @@ export function ChangeExitDialog({
               rows and counts before applying this change.
             </Callout>
           )}
-          {many && (
+          {many && mode !== "provider" && (
             <Callout tone="warn">
               All {phones.length} would then dial through{" "}
               <span className="font-medium">one address</span>. Telegram sees them arrive
@@ -493,21 +528,39 @@ export function ChangeExitDialog({
               gateway a provider has just handed over, wrong as a way round a pool that is down.
             </Callout>
           )}
-          {saved.length > 0 && (
-            <Segmented
-              ariaLabel="Where the exit comes from"
-              value={mode}
-              onChange={(next) => {
-                setChosen(next);
+          <Segmented
+            ariaLabel="Where the exit comes from"
+            value={mode}
+            onChange={(next) => {
+              setChosen(next);
+              setPressedEmpty(false);
+            }}
+            options={[
+              {
+                value: "provider" as const,
+                label: "From a proxy account",
+                count: preview.isLoading ? null : usable.length,
+              },
+              ...(saved.length > 0
+                ? [{ value: "saved" as const, label: "A saved proxy", count: saved.length }]
+                : []),
+              { value: "line" as const, label: "Type a line" },
+            ]}
+          />
+          {mode === "provider" ? (
+            <ProviderExitPicker
+              phones={phones}
+              preview={preview.data}
+              loading={preview.isLoading}
+              failed={preview.isError}
+              picked={providerKey}
+              onPick={(key) => {
                 setPressedEmpty(false);
+                setPickedProvider(key);
               }}
-              options={[
-                { value: "saved", label: "A saved proxy", count: saved.length },
-                { value: "line", label: "Type a line" },
-              ]}
+              pressedEmpty={pressedEmpty}
             />
-          )}
-          {mode === "saved" ? (
+          ) : mode === "saved" ? (
             <SavedExitPicker
               saved={saved}
               picked={picked}
@@ -572,6 +625,170 @@ export function ChangeExitDialog({
         </div>
       }
     />
+  );
+}
+
+/** The most phones one request takes (`BulkAction.phones`, `ExitProvidersRequest.phones`). A
+ *  move is the one bulk act asked for over *lots* of stock at once — a whole tab of kookeey rows —
+ *  so it goes in batches of this size rather than meeting the cap as a 422. */
+const REQUEST_CAP = 500;
+
+function batches(phones: string[]): string[][] {
+  const out: string[][] = [];
+  for (let start = 0; start < phones.length; start += REQUEST_CAP)
+    out.push(phones.slice(start, start + REQUEST_CAP));
+  return out;
+}
+
+/** The preview over any number of phones: each batch asked, the answers added up. */
+async function previewInChunks(phones: string[]): Promise<ExitProvidersPreview> {
+  const parts = await Promise.all(batches(phones).map((part) => api.exitProviders(part)));
+  const providers = new Map<ExitProviderKey, ExitProvider>();
+  const on: Record<string, number> = {};
+  for (const part of parts) {
+    for (const [key, count] of Object.entries(part.on)) on[key] = (on[key] ?? 0) + count;
+    for (const row of part.providers) {
+      const had = providers.get(row.key);
+      if (!had) {
+        providers.set(row.key, { ...row, skipped: { ...row.skipped } });
+        continue;
+      }
+      had.movable += row.movable;
+      for (const [why, count] of Object.entries(row.skipped))
+        had.skipped[why] = (had.skipped[why] ?? 0) + count;
+    }
+  }
+  return { providers: [...providers.values()], on };
+}
+
+/** The move over any number of phones, one batch after another; the answers added up. */
+async function moveInChunks(phones: string[], provider: ExitProviderKey): Promise<BulkResult> {
+  const total: BulkResult = { action: "provider_exit", changed: 0, skipped: [] };
+  for (const part of batches(phones)) {
+    const result = await api.bulk("provider_exit", part, undefined, null, { provider });
+    total.changed += result.changed;
+    total.skipped.push(...result.skipped);
+  }
+  return total;
+}
+
+/** The provider's name as the operator knows it. */
+function providerName(key: string): string {
+  return key === "nodemaven" ? "NodeMaven" : key === "kookeey" ? "Kookeey" : key;
+}
+
+/** How the selection dials now, in one line: *30 on Kookeey · 5 on NodeMaven · 2 with no exit*. */
+function dialsNow(on: Record<string, number>): string {
+  return Object.entries(on)
+    .sort((a, b) => b[1] - a[1])
+    .map(([key, count]) => `${count} ${key === "none" ? "with no exit" : `on ${providerName(key)}`}`)
+    .join(" · ");
+}
+
+/**
+ * *From a proxy account* — each account its **own** exit from a connected provider, in its own
+ * country: a fresh sticky IP, tested through to Telegram before it is used, then verified
+ * through. Never one address for the whole selection, which is what a typed line or a saved
+ * proxy gives. An account already on the chosen provider keeps its exit; one no fresh exit
+ * answers for keeps the one it has (`services/provider_exits.py`).
+ */
+function ProviderExitPicker({
+  phones,
+  preview,
+  loading,
+  failed,
+  picked,
+  onPick,
+  pressedEmpty,
+}: {
+  phones: string[];
+  preview: ExitProvidersPreview | undefined;
+  loading: boolean;
+  failed: boolean;
+  picked: ExitProviderKey | null;
+  onPick: (key: ExitProviderKey) => void;
+  pressedEmpty: boolean;
+}) {
+  if (loading) return <p className="text-sm text-muted">Reading the connected proxy accounts…</p>;
+  if (failed || !preview)
+    return (
+      <Callout tone="bad">
+        The connected proxy accounts could not be read. Close this and try again.
+      </Callout>
+    );
+  const connected = preview.providers.filter((row) => row.connected);
+  if (!connected.length)
+    return (
+      <Callout tone="info" title="No proxy account is connected">
+        Connect NodeMaven or Kookeey on <em>Connects → Proxy</em>, then each account here can be
+        given its own exit from it, in its own country.
+      </Callout>
+    );
+  const chosen = preview.providers.find((row) => row.key === picked);
+  return (
+    <>
+      {Object.keys(preview.on).length > 0 && (
+        <p className="text-sm text-muted">
+          {phones.length === 1 ? "It dials" : "Now"}: {dialsNow(preview.on)}.
+        </p>
+      )}
+      <div role="radiogroup" aria-label="Proxy account" className="grid gap-1.5">
+        {connected.map((row) => {
+          const selected = row.key === picked;
+          const skips = Object.entries(row.skipped)
+            .map(([why, count]) => `${count} ${why}`)
+            .join(" · ");
+          return (
+            <button
+              key={row.key}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={!row.usable}
+              onClick={() => onPick(row.key)}
+              className={cx(
+                "press flex w-full flex-col gap-0.5 rounded-[10px] border px-3 py-2 text-left transition-colors",
+                selected
+                  ? "border-accent-line bg-accent-soft"
+                  : "border-line bg-surface hover:border-line-strong hover:bg-sunken",
+                !row.usable && "cursor-not-allowed opacity-60",
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <span className="font-medium text-ink">{row.name}</span>
+                <span className="font-mono text-2xs text-faint">{row.gateway}</span>
+                <span className="ml-auto text-2xs text-faint">
+                  {row.accounts} account{row.accounts === 1 ? "" : "s"} on it
+                </span>
+              </span>
+              {row.usable ? (
+                <span className="text-sm text-muted">
+                  {row.movable} of {phones.length} would move
+                  {skips ? ` · ${skips}` : ""}
+                </span>
+              ) : (
+                <span className="text-sm text-bad">Cannot be used: {row.reason}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {pressedEmpty && (
+        <p className="text-sm text-bad">
+          {chosen
+            ? chosen.movable === 0
+              ? `None of these would move to ${chosen.name} — ${Object.keys(chosen.skipped).join(", ") || "nothing to move"}.`
+              : `${chosen.name} cannot be used right now.`
+            : "Pick which proxy account the exits come from."}
+        </p>
+      )}
+      <p className="text-sm text-faint">
+        Each account gets its <span className="font-medium">own</span> exit in its own country — a
+        fresh sticky IP, tested through to Telegram before it is used — and is then verified
+        through it. One that no fresh exit answers for keeps the exit it has, and its row says why.
+        It runs in the background, a few accounts at a time.
+      </p>
+    </>
   );
 }
 

@@ -254,6 +254,7 @@ export function RunConsole({
   const current = offers.find((o) => o.offer_id === (picked ?? activeId)) ?? null;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isInternalMinimized, setIsInternalMinimized] = useState(false);
+  const [activeTab, setActiveTab] = useState<"chat" | "accounts">("chat");
 
   /* Is there another connected account to run through? Runs overlap one per connected account
      (§148), so *start another* is only an honest offer when one is actually free — the same
@@ -426,7 +427,7 @@ export function RunConsole({
               .join(" · ")
           : "Loading selling run…"
       }
-      icon={<Icon.Sell size={16} {...ICON} />}
+      icon={<img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />}
       onClose={onClose}
       onMinimize={() => {
         if (onMinimize) onMinimize();
@@ -447,10 +448,11 @@ export function RunConsole({
         ) : null
       }
       footer={
-        <>
-          {running && onStartAnother && (
-            <span className="mr-auto flex items-center gap-2">
+        <div className="flex w-full items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            {running && onStartAnother && (
               <Button
+                size="sm"
                 onClick={onStartAnother}
                 disabled={freeSellers.length === 0}
                 title={
@@ -462,32 +464,43 @@ export function RunConsole({
                 }
               >
                 <Icon.Plus size={12} {...ICON} />
-                Start another run
+                Start another
               </Button>
-              <span className="hidden text-xs text-faint lg:inline">
+            )}
+            {running && onStartAnother && (
+              <span className="hidden text-xs text-faint xl:inline">
                 {freeSellers.length ? `${plural(freeSellers.length, "account")} free` : "every account is busy"}
               </span>
-            </span>
-          )}
-          <Button onClick={onClose}>Close</Button>
-          {running && (
-            <>
-              <Button variant="default" loading={stop.isPending} onClick={() => stop.mutate()} title="Finish current account cleanly, then stop">
-                <Icon.Fail size={12} {...ICON} />
-                Stop gracefully
-              </Button>
-              <Button
-                variant="danger"
-                loading={emergencyStop.isPending}
-                onClick={() => setConfirmEmergencyStop(true)}
-                title="Immediately halt the run and release remaining accounts"
-              >
-                <Icon.Alert size={12} {...ICON} />
-                Emergency Stop
-              </Button>
-            </>
-          )}
-        </>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap ml-auto">
+            <Button size="sm" onClick={onClose}>Close</Button>
+            {running && (
+              <>
+                <Button
+                  size="sm"
+                  variant="default"
+                  loading={stop.isPending}
+                  onClick={() => stop.mutate()}
+                  title="Finish current account cleanly, then stop"
+                >
+                  <Icon.Fail size={12} {...ICON} />
+                  Stop gracefully
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  loading={emergencyStop.isPending}
+                  onClick={() => setConfirmEmergencyStop(true)}
+                  title="Immediately halt the run and release remaining accounts"
+                >
+                  <Icon.Alert size={12} {...ICON} />
+                  Emergency Stop
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
       }
     >
       <div className="space-y-3">
@@ -534,8 +547,38 @@ export function RunConsole({
 
         {run && <Tally tally={tally} money_cents={money_cents} confirmed={confirmed} />}
 
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="flex min-w-0 flex-col gap-3">
+        {/* Responsive Mobile / Tablet Tab Switcher */}
+        <div className="flex items-center gap-1.5 rounded-lg border border-line bg-sunken p-1 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setActiveTab("chat")}
+            className={cx(
+              "flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5",
+              activeTab === "chat"
+                ? "bg-surface text-accent shadow-xs"
+                : "text-muted hover:text-ink",
+            )}
+          >
+            <Icon.Phone size={13} {...ICON} />
+            Telegram Simulator
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("accounts")}
+            className={cx(
+              "flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5",
+              activeTab === "accounts"
+                ? "bg-surface text-ink shadow-xs"
+                : "text-muted hover:text-ink",
+            )}
+          >
+            <Icon.Layers size={13} {...ICON} />
+            Accounts & Facts ({offers.length})
+          </button>
+        </div>
+
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className={cx("flex min-w-0 flex-col gap-3", activeTab !== "accounts" && "hidden lg:flex")}>
             <AccountList
               offers={offers}
               loading={live.isLoading}
@@ -544,16 +587,16 @@ export function RunConsole({
               running={running}
               onPick={setPicked}
             />
-            {/* Keyed: *Mark as read* pressed for one account is not an answer for the next,
-                and the button stayed hidden for every account after it (§271). */}
             {current && <Facts key={current.offer_id} offer={current} />}
           </div>
-          <Phone
-            buyer={run?.display_name ?? run?.buyer ?? "Buyer"}
-            offer={current}
-            running={running}
-            cheer={cheer}
-          />
+          <div className={cx("flex flex-col items-center justify-start w-full", activeTab !== "chat" && "hidden lg:flex")}>
+            <Phone
+              buyer={run?.display_name ?? run?.buyer ?? "Buyer"}
+              offer={current}
+              running={running}
+              cheer={cheer}
+            />
+          </div>
         </div>
       </div>
 
@@ -606,14 +649,11 @@ function Journey({
 }) {
   const stops = Math.max(total, 1);
   const activeIndex = offers.findIndex((offer) => offer.offer_id === activeId);
-  // Where the plane is: over the account in flight, or at the end once the run has finished.
   const at = running && activeIndex >= 0 ? (activeIndex + 0.5) / stops : done >= stops ? 1 : done / stops;
-  const drawStops = stops <= 30;
+  const drawStops = stops <= 24;
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative h-8 min-w-0 flex-1">
-        {/* The road is a progress bar to a screen reader too, as the `Progress` bar it
-            replaced was (§271): how many of the run's accounts have come back. */}
+    <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap">
+      <div className="relative h-7 sm:h-8 min-w-[140px] flex-1">
         <div
           role="progressbar"
           aria-label="Accounts finished"
@@ -621,64 +661,78 @@ function Journey({
           aria-valuemax={stops}
           aria-valuenow={Math.min(done, stops)}
           aria-valuetext={`${done} of ${total}`}
-          className="absolute inset-x-3 top-1/2 h-[5px] -translate-y-1/2 overflow-hidden rounded-full bg-sunken"
+          className="absolute inset-x-2 sm:inset-x-3 top-1/2 h-[5px] sm:h-[6px] -translate-y-1/2 overflow-hidden rounded-full bg-sunken ring-1 ring-white/10"
         >
           <div
             className={cx(
               "h-full rounded-full transition-[width] duration-700 ease-out",
-              failed ? "bg-bad" : running ? "journey-fill" : "bg-good",
+              failed
+                ? "bg-bad"
+                : running
+                  ? "bg-gradient-to-r from-[#00e5ff] via-[#1de9b6] to-[#c860ff]"
+                  : "bg-gradient-to-r from-[#1de9b6] to-[#00e5ff]",
             )}
             style={{ width: `${(done / stops) * 100}%` }}
           />
         </div>
         {drawStops && (
-          <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-around">
+          <div className="absolute inset-x-2 sm:inset-x-3 top-1/2 flex -translate-y-1/2 justify-around">
             {Array.from({ length: stops }, (_, index) => {
               const offer = offers[index];
               const look = offer ? sticker(offer, running) : null;
               return offer ? (
-                // The tip is the stop's name, which its `aria-label` already says — described
-                // as well, every stop was read out twice (§271).
                 <Tooltip key={offer.offer_id} tip={`${offer.phone_masked} · ${look?.word}`} describes={false}>
                   <button
                     type="button"
                     aria-label={`${offer.phone_masked}: ${look?.word}`}
                     onClick={() => onPick(offer.offer_id)}
                     className={cx(
-                      "h-[11px] w-[11px] rounded-full border-2 border-raised transition-transform hover:scale-125",
+                      "h-[9px] w-[9px] sm:h-[11px] sm:w-[11px] rounded-full border-2 border-raised transition-transform hover:scale-125",
                       TONE_DOT[look?.tone ?? "neutral"],
-                      look?.busy && "journey-now",
+                      look?.busy && "journey-now shadow-[0_0_8px_rgba(0,229,255,0.8)] ring-2 ring-[#00e5ff]/50",
                     )}
                   />
                 </Tooltip>
               ) : (
-                <span key={`stop-${index}`} className="h-[11px] w-[11px] rounded-full border-2 border-raised bg-line" />
+                <span key={`stop-${index}`} className="h-[9px] w-[9px] sm:h-[11px] sm:w-[11px] rounded-full border-2 border-raised bg-line" />
               );
             })}
           </div>
         )}
         <span
           aria-hidden
-          className={cx("journey-plane absolute top-1/2 -translate-y-1/2 flex items-center justify-center leading-none", !running && "journey-landed")}
-          style={{ left: `calc(12px + (100% - 24px) * ${Math.min(1, Math.max(0, at))})` }}
+          className={cx(
+            "journey-plane absolute top-1/2 -translate-y-1/2 flex items-center justify-center leading-none transition-all duration-500",
+            !running && "journey-landed",
+          )}
+          style={{ left: `calc(10px + (100% - 20px) * ${Math.min(1, Math.max(0, at))})` }}
         >
           {running ? (
-            <Icon.Sell size={16} {...ICON} className="text-accent -rotate-45" />
+            <span className="flex h-4 w-4 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-accent/20 text-[#00e5ff] shadow-[0_0_10px_rgba(0,229,255,0.5)]">
+              <Icon.Sell size={12} {...ICON} className="-rotate-45 text-[#00e5ff]" />
+            </span>
           ) : failed ? (
-            <Icon.Fail size={16} {...ICON} className="text-bad" />
+            <Icon.Fail size={14} {...ICON} className="text-bad" />
           ) : (
-            <Icon.Ok size={16} {...ICON} className="text-good" />
+            <span className="flex h-4 w-4 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-good/20 text-good shadow-[0_0_10px_rgba(29,233,182,0.4)]">
+              <Icon.Ok size={12} {...ICON} className="text-good" />
+            </span>
           )}
         </span>
       </div>
-      <span className="shrink-0 tabular-nums text-sm text-muted">
-        <span className="font-semibold text-ink">{done}</span> of {total}
-      </span>
-      {via && (
-        <Tooltip tip="The connected account this run is speaking through" focusable>
-          <span className="hidden shrink-0 truncate text-xs text-faint sm:block">via {via}</span>
-        </Tooltip>
-      )}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="tabular-nums text-2xs sm:text-xs font-semibold text-muted bg-surface/80 px-2 py-0.5 rounded-full border border-line">
+          <span className="font-bold text-ink">{done}</span> of {total}
+        </span>
+        {via && (
+          <Tooltip tip="The connected account this run is speaking through" focusable>
+            <span className="hidden shrink-0 truncate text-2xs sm:text-xs text-muted sm:inline-flex items-center gap-1 bg-surface/80 px-2.5 py-0.5 rounded-full border border-line max-w-[120px] md:max-w-none">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent inline-block" />
+              via <span className="font-semibold text-ink truncate">{via}</span>
+            </span>
+          </Tooltip>
+        )}
+      </div>
     </div>
   );
 }
@@ -700,30 +754,67 @@ function Tally({
   money_cents: number;
   confirmed: number;
 }) {
-  const chips: { key: string; icon: ReactNode; text: string; tone: StickerTone }[] = [];
+  const chips: { key: string; icon: ReactNode; text: string; tone: StickerTone; customClass?: string }[] = [];
   if (tally.sold)
     chips.push({
       key: "sold",
-      icon: <Icon.Sparkles size={13} {...ICON} />,
+      icon: <Icon.Sparkles size={13} {...ICON} className="text-good animate-pulse" />,
       text: `${tally.sold} sold · ${money(money_cents)} ${
         confirmed >= tally.sold ? "confirmed" : confirmed === 0 ? "pending" : `· ${confirmed} confirmed`
       }`,
       tone: "good",
+      customClass: "border border-good/40 bg-good/15 text-good font-semibold shadow-[0_0_12px_rgba(29,233,182,0.15)]",
     });
-  if (tally.duplicate) chips.push({ key: "dup", icon: <Icon.Copy size={13} {...ICON} />, text: `${tally.duplicate} already had`, tone: "neutral" });
-  if (tally.refused) chips.push({ key: "ref", icon: <Icon.Blocked size={13} {...ICON} />, text: `${tally.refused} refused`, tone: "bad" });
-  if (tally.failed) chips.push({ key: "fail", icon: <Icon.Fail size={13} {...ICON} />, text: `${tally.failed} failed`, tone: "bad" });
+  if (tally.duplicate)
+    chips.push({
+      key: "dup",
+      icon: <Icon.Copy size={13} {...ICON} />,
+      text: `${tally.duplicate} duplicate`,
+      tone: "neutral",
+      customClass: "border border-line bg-surface/90 text-muted",
+    });
+  if (tally.refused)
+    chips.push({
+      key: "ref",
+      icon: <Icon.Blocked size={13} {...ICON} className="text-bad" />,
+      text: `${tally.refused} refused`,
+      tone: "bad",
+      customClass: "border border-bad/30 bg-bad/15 text-bad",
+    });
+  if (tally.failed)
+    chips.push({
+      key: "fail",
+      icon: <Icon.Fail size={13} {...ICON} className="text-bad" />,
+      text: `${tally.failed} failed`,
+      tone: "bad",
+      customClass: "border border-bad/30 bg-bad/15 text-bad",
+    });
   if (tally.rehearsed)
-    chips.push({ key: "reh", icon: <Icon.Lab size={13} {...ICON} />, text: `${tally.rehearsed} rehearsed`, tone: "neutral" });
-  if (tally.nothing) chips.push({ key: "none", icon: <Icon.Minus size={13} {...ICON} />, text: `${tally.nothing} no sale`, tone: "neutral" });
+    chips.push({
+      key: "reh",
+      icon: <Icon.Lab size={13} {...ICON} />,
+      text: `${tally.rehearsed} rehearsed`,
+      tone: "neutral",
+      customClass: "border border-line bg-surface/90 text-muted",
+    });
+  if (tally.nothing)
+    chips.push({
+      key: "none",
+      icon: <Icon.Minus size={13} {...ICON} />,
+      text: `${tally.nothing} no sale`,
+      tone: "neutral",
+      customClass: "border border-line bg-surface/90 text-muted",
+    });
   if (chips.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
       {chips.map((chip) => (
         <span
-          // Keyed on the words, so a count that moves pops.
           key={`${chip.key}:${chip.text}`}
-          className={cx("sticker-pop inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-medium", TONE_SOFT[chip.tone])}
+          className={cx(
+            "sticker-pop inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium backdrop-blur-sm transition-all",
+            chip.customClass || TONE_SOFT[chip.tone],
+          )}
         >
           <span aria-hidden className="inline-flex shrink-0 items-center">{chip.icon}</span>
           {chip.text}
@@ -752,42 +843,71 @@ function AccountList({
 }) {
   if (offers.length === 0)
     return (
-      <p className="rounded-[10px] border border-dashed border-line px-3 py-6 text-center text-sm text-muted">
-        {loading ? "Reading the run…" : "🕐 The run has not reached an account yet."}
-      </p>
+      <div className="rounded-[12px] border border-dashed border-line bg-surface/50 p-6 text-center text-sm text-muted">
+        <Icon.Clock size={20} {...ICON} className="mx-auto mb-2 text-faint" />
+        {loading ? "Reading the run…" : "The run has not reached an account yet."}
+      </div>
     );
+
   return (
-    <ol className="console-scroll grid max-h-[272px] gap-1.5 pr-1 sm:grid-cols-2">
-      {offers.map((offer, index) => {
-        const look = sticker(offer, running);
-        const selected = offer.offer_id === selectedId;
-        return (
-          <li key={offer.offer_id}>
-            <button
-              type="button"
-              onClick={() => onPick(offer.offer_id)}
-              aria-pressed={selected}
-              className={cx(
-                "press flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left transition-colors",
-                selected ? "border-accent-line bg-accent-soft" : "border-line bg-surface hover:border-line-strong hover:bg-sunken",
-                offer.offer_id === activeId && "console-live",
-              )}
-            >
-              <span className="w-4 shrink-0 text-right font-mono text-2xs text-faint">{index + 1}</span>
-              <Flag iso={offer.country_iso} />
-              <span className="min-w-0 flex-1 truncate font-mono text-sm text-ink">{offer.phone_masked}</span>
-              <span
-                key={look.word}
-                className={cx("sticker-pop inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold", TONE_SOFT[look.tone])}
+    <div className="rounded-[14px] border border-line bg-surface/90 p-3 shadow-sm backdrop-blur-sm">
+      <div className="mb-2 flex items-center justify-between px-0.5">
+        <span className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-muted">
+          <Icon.Inventory size={12} {...ICON} className="text-accent" />
+          Workflow Accounts ({offers.length})
+        </span>
+        <span className="text-[11px] text-faint">Select to view chat</span>
+      </div>
+      <ol className="console-scroll grid max-h-[220px] gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+        {offers.map((offer, index) => {
+          const look = sticker(offer, running);
+          const selected = offer.offer_id === selectedId;
+          const isLiveInFlight = offer.offer_id === activeId;
+          return (
+            <li key={offer.offer_id}>
+              <button
+                type="button"
+                onClick={() => onPick(offer.offer_id)}
+                aria-pressed={selected}
+                className={cx(
+                  "group flex w-full items-center gap-2 rounded-[10px] border px-2.5 py-2 text-left transition-all",
+                  selected
+                    ? "border-[#00e5ff] bg-gradient-to-r from-[#00e5ff]/15 to-[#1de9b6]/5 shadow-[0_0_12px_rgba(0,229,255,0.18)] ring-1 ring-[#00e5ff]/40"
+                    : "border-line/70 bg-surface/80 hover:border-[#00e5ff]/40 hover:bg-sunken",
+                  isLiveInFlight && "ring-2 ring-accent shadow-[0_0_12px_rgba(0,229,255,0.25)] animate-pulse",
+                )}
               >
-                <span aria-hidden className="inline-flex shrink-0 items-center">{look.icon}</span>
-                {look.word}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+                <span className="w-3.5 shrink-0 text-right font-mono text-[10px] text-faint group-hover:text-ink">
+                  {index + 1}
+                </span>
+                <Flag iso={offer.country_iso} />
+                <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-ink">
+                  {offer.phone_masked}
+                </span>
+                <span
+                  key={look.word}
+                  className={cx(
+                    "sticker-pop inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold border",
+                    look.tone === "good"
+                      ? "border-good/40 bg-good/15 text-good"
+                      : look.tone === "bad"
+                        ? "border-bad/40 bg-bad/15 text-bad"
+                        : look.tone === "warn"
+                          ? "border-warn/40 bg-warn/15 text-warn"
+                          : look.tone === "info"
+                            ? "border-accent/40 bg-accent/15 text-accent"
+                            : "border-line bg-sunken text-muted",
+                  )}
+                >
+                  <span aria-hidden className="inline-flex shrink-0 items-center">{look.icon}</span>
+                  {look.word}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -796,9 +916,6 @@ function Facts({ offer }: { offer: LiveOffer }) {
   const dim = dimensions(offer);
   const toast = useToast();
   const queryClient = useQueryClient();
-  /* A reply nobody could place is "waiting on a person" until somebody says they read it. Not a
-     receipt: the server's own count has excluded an acknowledged hand-over since D29, and a
-     button on every successful one moved no number anywhere. */
   const [read, setRead] = useState(false);
   const needsReading =
     !read &&
@@ -817,49 +934,81 @@ function Facts({ offer }: { offer: LiveOffer }) {
     onError: (error) => toast.error("Could not mark it", problemOf(error)?.detail),
   });
 
-  const facts: [ReactNode, string, string][] = [
-    [<Icon.Inventory size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Account", dim.account],
-    [<Icon.Buyers size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Buyer", dim.buyer],
-    [<Icon.Verify size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Verification", dim.verification],
-    [<Icon.Money size={12} {...ICON} className="inline mr-1 text-faint shrink-0" />, "Money", dim.revenue],
+  const facts: [ReactNode, string, string, string][] = [
+    [
+      <Icon.Inventory size={13} {...ICON} className="text-[#00e5ff]" />,
+      "Account",
+      dim.account,
+      "border-accent/20 bg-accent/5",
+    ],
+    [
+      <Icon.Bot size={13} {...ICON} className="text-[#1de9b6]" />,
+      "Buyer",
+      dim.buyer,
+      "border-good/20 bg-good/5",
+    ],
+    [
+      <Icon.ShieldCheck size={13} {...ICON} className="text-[#c860ff]" />,
+      "Verification",
+      dim.verification,
+      dim.verification.toLowerCase().includes("blocked") || dim.verification.toLowerCase().includes("refused")
+        ? "border-bad/30 bg-bad/10 text-bad"
+        : dim.verification.toLowerCase().includes("verified")
+          ? "border-good/30 bg-good/10 text-good"
+          : "border-line bg-sunken",
+    ],
+    [
+      <Icon.Money size={13} {...ICON} className="text-good" />,
+      "Money",
+      dim.revenue,
+      dim.revenue.toLowerCase().includes("confirmed") || dim.revenue.toLowerCase().includes("pending")
+        ? "border-good/30 bg-good/10"
+        : "border-line bg-sunken",
+    ],
   ];
+
   const settlement = offer.detail?.startsWith("settlement:")
     ? (SETTLEMENT_STEP[offer.detail.slice("settlement:".length)] ?? "Going through the one-way door.")
     : null;
 
   return (
-    <section className="rounded-[12px] border border-line bg-surface p-3">
-      <header className="mb-2 flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2">
+    <section className="rounded-[14px] border border-line bg-surface/90 p-3.5 shadow-sm backdrop-blur-sm">
+      <header className="mb-2.5 flex items-center justify-between gap-2 border-b border-line/60 pb-2">
+        <div className="flex min-w-0 items-center gap-2">
           <Flag iso={offer.country_iso} />
-          <span className="truncate font-mono text-md font-semibold text-ink">{offer.phone_masked}</span>
-        </span>
+          <span className="truncate font-mono text-sm font-bold text-ink">{offer.phone_masked}</span>
+          <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent border border-accent/30">
+            Selected
+          </span>
+        </div>
         {needsReading && (
-          <Button size="sm" loading={review.isPending} onClick={() => review.mutate()}>
+          <Button size="sm" variant="primary" loading={review.isPending} onClick={() => review.mutate()}>
             <Icon.Check size={11} {...ICON} />
             Mark as read
           </Button>
         )}
       </header>
-      <dl className="grid grid-cols-2 gap-1.5">
-        {facts.map(([icon, name, value]) => (
-          <div key={name} className="rounded-[8px] bg-sunken px-2.5 py-1.5">
-            <dt className="flex items-center text-2xs uppercase tracking-wide text-faint">
-              <span aria-hidden>{icon}</span>
+      <dl className="grid grid-cols-2 gap-2">
+        {facts.map(([icon, name, value, extraClass]) => (
+          <div key={name} className={cx("rounded-[10px] border p-2.5 transition-all", extraClass)}>
+            <dt className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">
+              <span aria-hidden className="inline-flex shrink-0">{icon}</span>
               {name}
             </dt>
-            <dd className="mt-0.5 truncate text-sm font-medium text-ink" title={value}>
+            <dd className="mt-1 truncate text-xs font-semibold text-ink" title={value}>
               {value}
             </dd>
           </div>
         ))}
       </dl>
       {(settlement || (offer.detail && !settlement)) && (
-        // The hover repeats a detail the two lines may have cut — never the settlement's own
-        // token, which is a resume marker for the worker and not a sentence (§271).
-        <p className="mt-2 line-clamp-2 text-xs text-muted" title={settlement ? undefined : (offer.detail ?? undefined)}>
-          {settlement ?? offer.detail}
-        </p>
+        <div
+          className="mt-2.5 flex items-start gap-2 rounded-[8px] border border-accent/25 bg-accent/10 px-2.5 py-1.5 text-xs text-ink/90"
+          title={settlement ? undefined : (offer.detail ?? undefined)}
+        >
+          <Icon.Info size={13} {...ICON} className="shrink-0 text-accent mt-0.5" />
+          <p className="line-clamp-2 min-w-0">{settlement ?? offer.detail}</p>
+        </div>
       )}
     </section>
   );
@@ -867,7 +1016,7 @@ function Facts({ offer }: { offer: LiveOffer }) {
 
 /* ---------------------------------------------------------------- the phone */
 
-/** The account's conversation with the buyer, on a phone. */
+/** The account's conversation with the buyer, on a realistic modern smartphone simulator. */
 function Phone({
   buyer,
   offer,
@@ -883,30 +1032,23 @@ function Phone({
   const lines = useMemo(
     () =>
       (offer?.timeline ?? []).map((entry, index) => ({
-        // This account's own number, so a verdict about the one before it says whose it is.
         ...readMessage(entry, offer?.phone_masked),
         at: entry.at,
         key: `${index}:${entry.at}`,
       })),
     [offer],
   );
-  // The buyer is "typing" while it is the buyer's turn in a run that is still going.
+
   const typing = !!(running && offer?.stage && WAITING.has(offer.stage));
 
-  /* Which lines were already there when this conversation came on screen: those arrive as a
-     quick cascade, and anything after them pops in on its own, when it lands. */
   const view = useRef<{ id: number | null; first: number }>({ id: null, first: 0 });
   if (view.current.id !== (offer?.offer_id ?? null)) view.current = { id: offer?.offer_id ?? null, first: lines.length };
 
-  /* Keep the newest line in view — unless the operator has scrolled *up* to read. Only an upward
-     move lets go: the first cut asked "am I near the bottom?" on every scroll event, and its own
-     smooth scroll to the bottom starts from the top, so the first event said *no* and the chat
-     stopped short of the receipt it was scrolling to. A new conversation lands at the bottom at
-     once; a line arriving in one already open glides there. */
   const scroller = useRef<HTMLDivElement | null>(null);
   const stick = useRef(true);
   const lastTop = useRef(0);
   const shown = useRef<number | null>(null);
+
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
@@ -916,7 +1058,6 @@ function Phone({
     if (!stick.current) return;
     const bottom = () => box.scrollTo({ top: box.scrollHeight, behavior: fresh ? "auto" : "smooth" });
     bottom();
-    // Again once the cascade has laid itself out and any emoji has taken its width.
     const frame = requestAnimationFrame(bottom);
     const later = window.setTimeout(bottom, 700);
     return () => {
@@ -926,118 +1067,156 @@ function Phone({
   }, [lines.length, typing, offer?.offer_id]);
 
   return (
-    <div className="phone mx-auto" role="group" aria-label={`The conversation with ${buyer}`}>
-      <div className="phone-screen">
-        <span className="phone-island" aria-hidden />
+    <div className="relative mx-auto w-full max-w-[320px] sm:max-w-[340px] select-none py-1" role="group" aria-label={`The conversation with ${buyer}`}>
+      {/* Outer Phone Shell with metallic border and glow */}
+      <div
+        className={cx(
+          "relative overflow-hidden rounded-[38px] border-[5px] transition-all duration-300 shadow-2xl flex flex-col h-[min(525px,calc(100vh-230px))] min-h-[380px]",
+          running
+            ? "border-accent/70 shadow-[0_0_40px_rgba(0,229,255,0.22)] ring-1 ring-accent/30"
+            : "border-[#20293d] shadow-[0_22px_55px_rgba(0,0,0,0.6)]",
+        )}
+        style={{
+          background: "linear-gradient(180deg, #0e172a 0%, #070c17 100%)",
+        }}
+      >
+        {/* Dynamic Island Pill */}
+        <div className="absolute top-2.5 left-1/2 z-30 -translate-x-1/2">
+          <div className="flex h-3.5 w-20 items-center justify-between rounded-full bg-black/90 px-2 shadow-inner ring-1 ring-white/10">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#111e33] ring-1 ring-white/10" />
+            <span className="h-1 w-1 rounded-full bg-accent/40" />
+          </div>
+        </div>
+
+        {/* Mobile OS Status Bar */}
         <StatusBar />
-        <div className="phone-head">
-          <Icon.ChevronLeft size={16} {...ICON} className="shrink-0 text-accent" />
-          <span className="phone-avatar flex items-center justify-center" aria-hidden>
-            <Icon.Buyers size={16} {...ICON} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-ink">{buyer}</span>
-            <span className={cx("block truncate text-2xs", typing ? "text-accent" : "text-faint")}>
-              {offer ? (
-                typing ? (
-                  "typing…"
-                ) : offer.stage && offer.stage !== "done" ? (
-                  <>
-                    {label(offer.stage)}
-                    {offer.stage_at && <Elapsed since={offer.stage_at} />}
-                  </>
+
+        {/* Telegram App Header Bar */}
+        <div className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#121c30]/90 px-3.5 py-2.5 backdrop-blur-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs text-white/50">‹</span>
+            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#00e5ff] to-[#1de9b6] text-black font-bold text-xs shadow-md">
+              <Icon.Bot size={16} {...ICON} className="text-[#040a14]" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-good ring-2 ring-[#0c1424]" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <p className="truncate text-xs font-bold text-white leading-tight">
+                  {buyer}
+                </p>
+                <Icon.Verify size={12} {...ICON} className="text-[#00e5ff] shrink-0" />
+              </div>
+              <p className="truncate text-[10px] text-white/50 leading-tight">
+                {typing ? (
+                  <span className="text-accent font-medium">typing…</span>
+                ) : offer ? (
+                  offer.stage && offer.stage !== "done" ? (
+                    <>
+                      <span className="text-good font-medium">{label(offer.stage)}</span>
+                      {offer.stage_at && <Elapsed since={offer.stage_at} />}
+                    </>
+                  ) : (
+                    "bot · ready"
+                  )
                 ) : (
                   "bot"
-                )
-              ) : (
-                "bot"
-              )}
-            </span>
-          </span>
-          {offer && <Flag iso={offer.country_iso} />}
-        </div>
-
-        <div
-          ref={scroller}
-          role="log"
-          aria-label={`Messages with ${buyer}`}
-          className="phone-chat"
-          onScroll={(event) => {
-            const box = event.currentTarget;
-            // At the bottom is at the bottom, however it got there. A conversation that gets
-            // shorter clamps the scroll *up* with nobody touching it — the next account coming
-            // on, the typing dots going — and read as the operator scrolling away, it left the
-            // chat behind for good (§271). Only a move up from above the last lines lets go.
-            if (box.scrollHeight - box.scrollTop - box.clientHeight < 48) stick.current = true;
-            else if (box.scrollTop < lastTop.current - 1) stick.current = false;
-            lastTop.current = box.scrollTop;
-          }}
-        >
-          {!offer ? (
-            <p className="chat-note flex items-center justify-center gap-1.5">
-              <Icon.Clock size={13} {...ICON} className="shrink-0 text-faint" />
-              Waiting for the run to reach an account
-            </p>
-          ) : lines.length === 0 ? (
-            <p className="chat-note flex items-center justify-center gap-1.5">
-              <Icon.Email size={13} {...ICON} className="shrink-0 text-faint" />
-              Nothing sent yet
-            </p>
-          ) : (
-            lines.map((line, index) => (
-              <Bubble
-                key={`${offer.offer_id}:${line.key}`}
-                line={line}
-                at={line.at}
-                delay={index < view.current.first ? Math.min(index, 12) * 55 : 0}
-              />
-            ))
-          )}
-          {typing && (
-            <div className="flex justify-start">
-              <span className="chat-bubble chat-in chat-pop flex items-center gap-1 py-2.5" aria-label={`${buyer} is typing`}>
-                <span className="typing-dot" />
-                <span className="typing-dot" />
-                <span className="typing-dot" />
-              </span>
+                )}
+              </p>
             </div>
-          )}
+          </div>
+          <div className="flex items-center gap-2 text-white/40">
+            {offer && <Flag iso={offer.country_iso} />}
+            <Icon.ShieldCheck size={14} {...ICON} className="text-[#1de9b6]/70" />
+          </div>
         </div>
 
-        <div className="phone-input" aria-hidden>
-          <span className="min-w-0 flex-1 truncate rounded-full bg-sunken px-3 py-1.5 text-xs text-faint">
-            {running ? "Selling on its own…" : "Message"}
-          </span>
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-ink">
-            <Icon.Sell size={13} {...ICON} />
-          </span>
-        </div>
+        {/* Chat Canvas with Watermark */}
+        <div className="relative flex flex-col justify-between flex-1 overflow-hidden min-h-0 bg-[#090e18]">
+          {/* Centered SABA LOGO WATERMARK in Background */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
+            <img
+              src="/saba_logo.svg"
+              alt="Saba Watermark"
+              className="w-44 h-44 select-none object-contain filter drop-shadow-[0_0_35px_rgba(0,229,255,0.4)] transition-opacity duration-300 opacity-15"
+            />
+          </div>
 
-        {cheer !== null && <Confetti key={cheer} />}
+          <div
+            ref={scroller}
+            role="log"
+            aria-label={`Messages with ${buyer}`}
+            className="relative z-10 flex-1 overflow-y-auto p-3 space-y-2.5 scrollbar-thin"
+            onScroll={(event) => {
+              const box = event.currentTarget;
+              if (box.scrollHeight - box.scrollTop - box.clientHeight < 48) stick.current = true;
+              else if (box.scrollTop < lastTop.current - 1) stick.current = false;
+              lastTop.current = box.scrollTop;
+            }}
+          >
+            {!offer ? (
+              <p className="flex items-center justify-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1.5 text-center text-xs text-white/50 my-auto">
+                <Icon.Clock size={13} {...ICON} className="shrink-0 text-white/40" />
+                Waiting for the run to reach an account
+              </p>
+            ) : lines.length === 0 ? (
+              <p className="flex items-center justify-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1.5 text-center text-xs text-white/50 my-auto">
+                <Icon.Email size={13} {...ICON} className="shrink-0 text-white/40" />
+                Nothing sent yet
+              </p>
+            ) : (
+              lines.map((line, index) => (
+                <Bubble
+                  key={`${offer.offer_id}:${line.key}`}
+                  line={line}
+                  at={line.at}
+                  delay={index < view.current.first ? Math.min(index, 12) * 55 : 0}
+                />
+              ))
+            )}
+            {typing && (
+              <div className="flex justify-start">
+                <span className="chat-bubble chat-in chat-pop flex items-center gap-1 py-2 px-3 bg-[#131e33] border border-white/10 rounded-[14px] rounded-tl-xs" aria-label={`${buyer} is typing`}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce" style={{ animationDelay: "0ms" }} />
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce" style={{ animationDelay: "150ms" }} />
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-bounce" style={{ animationDelay: "300ms" }} />
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom input bar */}
+          <div className="relative z-20 flex items-center gap-2 border-t border-white/10 bg-[#121c30]/95 px-3 py-2">
+            <span className="min-w-0 flex-1 truncate rounded-full bg-white/5 border border-white/10 px-3 py-1.5 text-xs text-white/40">
+              {running ? "Autonomous selling in progress…" : "Workflow completed"}
+            </span>
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gradient-to-tr from-[#00e5ff] to-[#1de9b6] text-black shadow-md">
+              <Icon.Sell size={13} {...ICON} />
+            </span>
+          </div>
+
+          {cheer !== null && <Confetti key={cheer} />}
+        </div>
       </div>
     </div>
   );
 }
 
-/** The phone's clock. It and the stage's `Elapsed` are the only parts of the console that move
- *  every second, and each asks the shared clock itself — no host re-renders the console for
- *  them (the Runs page's page-wide ticker did, until §271). */
+/** The phone's clock & system status bar. */
 function StatusBar() {
   const now = useSecondClock();
   return (
-    <div className="phone-status" aria-hidden>
-      <span className="tabular-nums">{timeLabel(new Date(now).toISOString())}</span>
-      <span className="flex items-center gap-1">
-        <span className="phone-signal">
-          <i />
-          <i />
-          <i />
-          <i />
+    <div className="relative z-20 flex items-center justify-between px-6 pt-3 pb-1 text-[11px] font-semibold text-white/70" aria-hidden>
+      <span>{timeLabel(new Date(now).toISOString())}</span>
+      <div className="flex items-center gap-1.5 text-[10px]">
+        <span className="font-mono text-[9px] font-bold text-white/50 tracking-wider">5G</span>
+        <Icon.Zap size={10} {...ICON} className="text-good" />
+        <span className="flex items-center gap-0.5 font-mono text-[9px] text-white/60">
+          <span>98%</span>
+          <span className="inline-block h-2 w-3.5 rounded-[2px] border border-white/50 p-0.5">
+            <span className="block h-full w-full rounded-[1px] bg-good" />
+          </span>
         </span>
-        <span className="phone-battery">
-          <i />
-        </span>
-      </span>
+      </div>
     </div>
   );
 }
@@ -1045,7 +1224,7 @@ function StatusBar() {
 /** How long the account has been at its stage, ticking. */
 function Elapsed({ since }: { since: string }) {
   const now = useSecondClock();
-  return <span className="ml-1 font-mono tabular-nums">{mmss(now - Date.parse(since))}</span>;
+  return <span className="ml-1 font-mono tabular-nums text-good/90">{mmss(now - Date.parse(since))}</span>;
 }
 
 /** One line of the conversation. */
@@ -1055,10 +1234,12 @@ function Bubble({ line, at, delay }: { line: ChatLine; at: string; delay: number
   if (line.side === "note")
     return (
       <Tooltip tip={line.original}>
-        <p className={cx("chat-note chat-pop", NOTE_TONE[line.tone])} style={style}>
-          {line.emoji && <span aria-hidden className="mr-1">{line.emoji}</span>}
-          {line.text}
-        </p>
+        <div className="flex justify-center my-0.5" style={style}>
+          <p className={cx("chat-note chat-pop inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-2xs font-medium border", NOTE_TONE[line.tone])}>
+            {line.emoji && <span aria-hidden>{line.emoji}</span>}
+            <span>{line.text}</span>
+          </p>
+        </div>
       </Tooltip>
     );
   const mine = line.side === "out";
@@ -1066,13 +1247,18 @@ function Bubble({ line, at, delay }: { line: ChatLine; at: string; delay: number
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
       <Tooltip tip={line.original}>
         <div
-          className={cx("chat-bubble chat-pop", mine ? "chat-out" : cx("chat-in", IN_TONE[line.tone]))}
+          className={cx(
+            "chat-bubble chat-pop max-w-[85%] rounded-[14px] p-2.5 shadow-sm text-xs",
+            mine
+              ? "rounded-tr-xs bg-[#193256] border border-[#00e5ff]/25 text-white"
+              : cx("rounded-tl-xs bg-[#131e33] border border-white/10 text-white/95", IN_TONE[line.tone]),
+          )}
           style={style}
         >
           <BubbleBody line={line} />
-          <span className="chat-time">
-            {when}
-            {mine && <Icon.CheckCheck size={12} {...ICON} className="ml-0.5 inline" />}
+          <span className="mt-1 flex items-center justify-end gap-1 text-[9px] text-white/40">
+            <span>{when}</span>
+            {mine && <Icon.CheckCheck size={11} {...ICON} className="text-good inline" />}
           </span>
         </div>
       </Tooltip>
@@ -1081,36 +1267,36 @@ function Bubble({ line, at, delay }: { line: ChatLine; at: string; delay: number
 }
 
 const IN_TONE: Record<ChatTone, string> = {
-  good: "chat-in-good",
-  warn: "chat-in-warn",
-  bad: "chat-in-bad",
-  info: "",
+  good: "border-good/40 bg-good/10",
+  warn: "border-warn/40 bg-warn/10",
+  bad: "border-bad/40 bg-bad/10",
+  info: "border-accent/40 bg-accent/10",
   neutral: "",
 };
 const NOTE_TONE: Record<ChatTone, string> = {
-  good: "text-good",
-  warn: "text-warn",
-  bad: "text-bad",
-  info: "text-info",
-  neutral: "",
+  good: "border-good/30 bg-good/15 text-good",
+  warn: "border-warn/30 bg-warn/15 text-warn",
+  bad: "border-bad/30 bg-bad/15 text-bad",
+  info: "border-accent/30 bg-accent/15 text-accent",
+  neutral: "border-white/10 bg-white/10 text-white/70",
 };
 
 function BubbleBody({ line }: { line: ChatLine }) {
   switch (line.kind) {
     case "command":
-      return <span className="font-mono text-xs font-semibold opacity-90">{line.text}</span>;
+      return <span className="font-mono text-xs font-bold text-[#00e5ff]">{line.text}</span>;
     case "number":
       return (
         <span className="flex items-center gap-1.5">
-          <span aria-hidden className="inline-flex shrink-0 text-faint"><Icon.Mobile size={13} {...ICON} /></span>
-          <span className="font-mono text-md font-semibold tracking-wide">{line.text}</span>
+          <span aria-hidden className="inline-flex shrink-0 text-[#1de9b6]"><Icon.Mobile size={13} {...ICON} /></span>
+          <span className="font-mono text-xs font-bold text-white tracking-wide">{line.text}</span>
         </span>
       );
     case "code":
       return (
         <span className="flex items-center gap-1.5">
-          <span aria-hidden className="inline-flex shrink-0 text-faint"><Icon.Otp size={13} {...ICON} /></span>
-          <span className="code-dots" aria-label="the login code, never shown">
+          <span aria-hidden className="inline-flex shrink-0 text-[#00e5ff]"><Icon.Otp size={13} {...ICON} /></span>
+          <span className="font-bold text-[#00e5ff] tracking-widest text-xs" aria-label="the login code, never shown">
             ● ● ● ● ●
           </span>
         </span>
@@ -1118,19 +1304,19 @@ function BubbleBody({ line }: { line: ChatLine }) {
     case "receipt":
       return (
         <span className="block">
-          <span className="flex items-center gap-1.5 font-semibold text-good">
+          <span className="flex items-center gap-1.5 font-bold text-good">
             <span aria-hidden className="inline-flex shrink-0"><Icon.Ok size={14} {...ICON} /></span>
             {line.text}
           </span>
           {(line.price || line.confirmsIn) && (
-            <span className="mt-1 flex flex-wrap gap-1">
+            <span className="mt-1.5 flex flex-wrap gap-1.5">
               {line.price && (
-                <span className="chat-chip inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 rounded-full bg-good/20 border border-good/40 px-2 py-0.5 text-[10px] font-bold text-good">
                   <Icon.Money size={11} {...ICON} /> {line.price}
                 </span>
               )}
               {line.confirmsIn && (
-                <span className="chat-chip inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-2 py-0.5 text-[10px] font-medium text-white/70">
                   <Icon.Clock size={11} {...ICON} /> confirms in {line.confirmsIn}
                 </span>
               )}
@@ -1140,14 +1326,14 @@ function BubbleBody({ line }: { line: ChatLine }) {
       );
     case "wait":
       return (
-        <span className="flex items-center gap-1.5 italic opacity-80">
+        <span className="flex items-center gap-1.5 italic text-white/70 text-xs">
           <span aria-hidden>⏳</span>
           {line.text}
         </span>
       );
     default:
       return (
-        <span className={cx("flex items-start gap-1.5", line.kind === "paid" && "font-semibold")}>
+        <span className={cx("flex items-start gap-1.5 text-xs", line.kind === "paid" && "font-semibold text-good")}>
           {line.emoji && <span aria-hidden>{line.emoji}</span>}
           <span className="min-w-0">{line.text}</span>
         </span>
@@ -1155,12 +1341,11 @@ function BubbleBody({ line }: { line: ChatLine }) {
   }
 }
 
-/** A sale that landed while the console was open. Colours from the theme, pieces spread by a
- *  fixed pattern rather than at random, so two renders never disagree. */
+/** A sale that landed while the console was open. */
 function Confetti() {
   const colours = ["var(--c-good)", "var(--c-accent)", "var(--c-warn)", "var(--c-bad)", "var(--c-info)"];
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden>
+    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-hidden>
       {Array.from({ length: 22 }, (_, index) => {
         const angle = (index / 22) * Math.PI * 2;
         const reach = 70 + ((index * 37) % 60);
@@ -1180,9 +1365,10 @@ function Confetti() {
           />
         );
       })}
-      <span className="cheer inline-flex items-center gap-1.5">
+      <span className="cheer inline-flex items-center gap-1.5 shadow-lg">
         <Icon.Sparkles size={16} {...ICON} /> Sold!
       </span>
     </div>
   );
 }
+

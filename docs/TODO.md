@@ -7,6 +7,65 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-10-20 — TG Lab reviewed end to end, then P0 and P1 built the same day.** Read the routes, `tglab_prepare`,
+`exit_bridge`, `softwares`, the OTP reader and `TgLabPage.tsx` against this machine's own state
+(two per-account profiles exist; the bundle is Portable 7.3.1, the Desktop installer, a 79 MB APK and
+LDPlayer). Findings, worst first:
+
+- [x] **T1. The bridge dials the sidecar's exit, not the account's current one.** *Fixed 2026-10-20 —
+  `proxies.current_exit()`, asked by the dialer and the bridge alike; Fresh exit had the same root
+  and moved NodeMaven accounts back to kookeey — fixed with it (bugs.md).* Every dial — verify,
+  sell, and TG Lab's own Live OTP read — uses `account.proxy_id`; `exit_bridge._exit_for` reads the
+  sidecar. After *Fresh exit*, *Change proxy* or a move to NodeMaven the GUI leaves through the old
+  (possibly dead) exit while the OTP read uses the new one: one sign-in from two IPs.
+- [x] **T2. Paths that bypass the exit are still on the page.** The *Telegram Web* panel is still the
+  mock sign-in (NEXT → CONFIRM → "Live Session Active", a made-up user id fallback) and its *Launch
+  .exe* opens Portable with no bridge; `POST /tglab/launch/portable` defaults to the **shared** profile
+  with no proxy; Android *open blank*; *Launch Desktop* opens the operator's own Telegram. *Fixed
+  2026-10-20 — all four gone; a Portable launch is always the account's own profile. Corrected: the
+  shared profile (`tools/softwares/Telegram-portable/tdata`) is **not** signed in, as first read —
+  it has no `D877F783D5D3EF8C/maps` (what a signed-in profile writes) and its log shows no traffic.*
+- [x] **T3. *Kill Telegram* is `taskkill /F /IM Telegram.exe`** — every Telegram on the machine,
+  the operator's own and every other account's window included. *Fixed 2026-10-20 — *Close* ends
+  the Telegram whose `-workdir` is this account's profile, and its bridge.*
+- [x] **T4. Search reaches the first 200 of 1,623 accounts** (`page_size: 200`, filtered in the
+  browser); the API's own `q` is unused. *Fixed 2026-10-20 — the server's `q` (or `country` for two
+  letters), 100 a page, *Show more*.*
+- [x] **T5. Slow by construction:** a random bridge port per open (the proxy saved in the account's
+  profile breaks, *Enable proxy* every time); Live OTP started by hand after the sign-in began; phone,
+  code and 2FA copied by hand on Portable; the APK reinstalled on every Android open (20–60 s); a
+  4 s poll running `tasklist` (120–270 ms) and `adb devices` for as long as the page is open; a
+  profile already signed in is not recognised, so every open looks like the first; no sign that the
+  client is actually using the exit. *Built 2026-10-20 — P1 below.*
+
+Proposals: P0 — fix T1–T4. P1 — a stable per-account bridge port and a bridge that
+lives while that account's Telegram runs; one-click *Open* (also from Inventory) that prepares,
+launches, starts the OTP listener and copies the phone; the code delivered (copied, and typed on
+Android, opt-in); *already signed in here* → reopen without a sign-in; the APK only when missing or
+older; cheap status; a live *connected through the exit* indicator. P2 — batch open; signing the TG
+Lab session out when done, through the D57 path, so the GUI session never trips a sale.
+
+*2026-10-20: **P0 and P1 built** (the operator: "go with your recommendation — fix, and complete
+all; then I will say what I actually need from TG Lab"). **P2 is open**, for that list. Two limits
+found on the way, recorded rather than fixed:*
+
+- [ ] **A Portable profile's first launch talks to Telegram directly, for a moment.** Telegram
+  Desktop has no start-with-a-proxy flag: a new profile starts with no proxy, connects to fetch its
+  config, and only then shows the proxy prompt. No account is signed in by then, but the profile's
+  first key is made from this machine's own IP. Every later open is through the exit from its first
+  packet (the port no longer moves). The fix is outside the app: a Windows Firewall rule that blocks
+  `tools\softwares\Telegram-portable\Telegram.exe` from everything but loopback — needs
+  Administrator once. The operator's call.
+- [ ] **Android's Telegram keeps one proxy for every account in it.** Two accounts signed in on one
+  emulator both leave through whichever account's proxy was enabled last. *Open on Android* switches
+  it each time; one account per emulator instance keeps them apart.
+
+**2026-10-20 — the whole-project read is worked through.** Findings 1–7 are fixed, each line below
+says how (1: `services/ledger.py`; 2: `Buyer.sold_rate` computed hourly; 3: `qty_wanted` honoured,
+with F5's fill; 4: the breaker's word reaches the Sell dialog; 5: an unread field deleted; 6: decay in
+two aggregates; 7: the README count). 8 is half done (`run.logs` ignored; `SESSION.md` is the record
+and stays tracked). The feature proposals F1–F4 and F6–F9 are still undecided.
+
 **2026-09-23 — the whole-project read leads, and nothing in it is fixed.** A read of the tree end
 to end, with every candidate fault checked against the live database rather than against the code.
 **Eight findings, one of them red:** a re-offer to a buyer that already holds a sale row meets the
@@ -620,8 +679,15 @@ column, it is a silent zero on two screens** (`Offer.seller_account_id`, all 856
 are `Buyer.sold_rate`, read by the router and written by nobody, and `qty_wanted`, parsed, stored,
 drawn on screen and asked by nothing.
 
-- [ ] **1. A re-offer to a buyer that already holds a sale row crashes the run and strands the
-  account after the hand-over.** **Reproduced**, against the real fixtures:
+- [x] **1. A re-offer to a buyer that already holds a sale row crashes the run and strands the
+  account after the hand-over.** **Fixed 2026-10-20** — `services/ledger.py` books every pair's
+  sale for both doors (the run's `settle` and the hand sale): a refused or pending row is
+  **re-opened** for the offer that sold the number (a price difference is a `SaleAdjustment`,
+  **B19**; the row's old fields go into the `settlement.sale_reopened` audit line); a **paid** row
+  is refused in words, and pre-flight and the preview refuse it before a byte is sent — even under
+  *Offer again* (skip kind `already_sold`). A write race is asked again once, then refused in words.
+  `tests/test_one_sale_per_number_per_buyer.py` (8; 6 watched red). The original finding, as read:
+  **Reproduced**, against the real fixtures:
   `(sqlite3.IntegrityError) UNIQUE constraint failed: sales.buyer_id, sales.account_phone`.
   `settlement.settle()` looks an existing sale up **by `offer_id` alone**
   (`services/settlement.py:453`) and then inserts (`:455`), but migration `b8d4f6a20c37` put a
@@ -650,7 +716,10 @@ drawn on screen and asked by nothing.
   door and convert it — a constraint must never strand a handed-over account — and say it in
   `preflight`, **before** the number goes out.
 
-- [ ] **2. `Buyer.sold_rate` is documented in three places and computed nowhere.**
+- [x] **2. `Buyer.sold_rate` is documented in three places and computed nowhere.** **Fixed
+  2026-10-20** — `pricing.refresh_sold_rates`, written hourly by the `buyer_stats` job: kept ÷
+  (kept + refused + already-had) over live, non-aborted offers, shrunk toward the pooled rate
+  (weight 10) (`tests/test_sold_rate_breaks_the_tie.py`). The finding:
   `routing.best_buyer` ranks on `(price_cents, sold_rate)` (`domain/routing.py:116,119`) and its
   own docstring says *"Ties break toward the better historical sold-rate: the highest advertised
   price is worthless if that buyer refuses half of what it is sent"* (`:85`). `DATABASE.md:241`
@@ -665,7 +734,10 @@ drawn on screen and asked by nothing.
   reached a buyer: tglion **0.909** (500/550), tg_get2 **0.789** (374/474), botstar **0.829**
   (145/175) — a twelve-point spread between the two main buyers, invisible to routing.
 
-- [ ] **3. `qty_wanted` is parsed, stored, shown — and never routed on.** Buyers publish how many
+- [x] **3. `qty_wanted` is parsed, stored, shown — and never routed on.** **Fixed 2026-10-20**,
+  with F5's fill — `routing.plan()` fills each buyer up to its `qty_wanted`, the rest to the
+  next; the Dashboard, the Prices overview and the Sell estimate count only what would be taken
+  (`tests/test_qty_wanted_is_honoured.py`). The finding: Buyers publish how many
   they want per country. It is parsed (`domain/price_parsers.py:157`), stored on
   `BuyerCountryPrice` and `BuyerPriceHistory`, and drawn on the Prices page as `×5`
   (`features/prices/BuyerPriceList.tsx:235`). `BuyerQuote` has **no quantity field at all**, so
@@ -675,7 +747,10 @@ drawn on screen and asked by nothing.
   even where the runner-up could take the overflow at a good price. Forty Indonesian numbers
   against a buyer wanting five is thirty-five *country full* replies, learned one at a time.
 
-- [ ] **4. `proxies.breaker_open` returns a warning nobody reads.** It computes two
+- [x] **4. `proxies.breaker_open` returns a warning nobody reads.** **Fixed 2026-10-20** — the
+  Sell dialog's preview asks the breaker: a dead pool is a blocker before the click, the warning
+  is a warning, and a run started with one keeps it on its record
+  (`tests/test_the_breaker_says_what_it_knows.py`). The finding: It computes two
   `(False, "<warning>")` cases — *"no exit has been tested with its credentials"* and *"proxy
   health has not been checked in over a day"* — under a comment that says *"never let silence read
   as consent"*. Its only caller reads the boolean and drops the string
@@ -683,13 +758,17 @@ drawn on screen and asked by nothing.
   (`services/notifications.py:533`), so this is dead code rather than a silent gap — but the
   stale-check half reaches nobody, and least of all at the moment *Sell* is pressed.
 
-- [ ] **5. `BuyerQuote.live_runs_enabled` is populated and never read.** Set from the buyer row at
+- [x] **5. `BuyerQuote.live_runs_enabled` is populated and never read.** **Deleted 2026-10-20**
+  — routing is about price; the switch is enforced where a run is armed
+  (`tests/test_routing_is_about_price_not_the_switch.py`). The finding: Set from the buyer row at
   `services/pricing.py:668`; `_blocked_reason` never asks. Defensible — routing is about price and
   the switch is an arming control, and `readiness.py` does not ask either, so the two agree — but
   it is an unused field on a frozen dataclass, and the next reader has to prove that on purpose.
   Read it or delete it.
 
-- [ ] **6. `reporting.decay()` loads a month of events and then queries per row.** Every `VERIFIED`
+- [x] **6. `reporting.decay()` loads a month of events and then queries per row.** **Fixed
+  2026-10-20** — two aggregates (totals; per country through one join), the answer unchanged
+  (`tests/test_decay_reads_in_one_pass.py`: 5 reads for 4 events before, 2 now). The finding: Every `VERIFIED`
   `account_event` in the window comes back as an object, and `session.get(Account, …)` runs inside
   the loop (`services/reporting.py:37`). With the verify sweep twice a day over four figures of
   stock that is tens of thousands of rows in memory and a query per distinct account. Latent, not
@@ -697,7 +776,8 @@ drawn on screen and asked by nothing.
   `group_by` closes it — worth doing **before** the shelf-life work below reads the same table in
   anger.
 
-- [ ] **7. The README's test count is stale.** `README.md:18` says **"2,105 tests across 198
+- [x] **7. The README's test count is stale.** **Fixed 2026-10-20** — 219, the suite as it
+  runs today (yesterday's refresh had set 188). The original line: `README.md:18` says **"2,105 tests across 198
   files"**; there are **207**. The same line is what `TODO-NOW.md` item 1 already owes an update to
   once the full suite has run.
 
@@ -801,7 +881,8 @@ gets imported at all.
 
 ### Tier 2 — closing loops the app has already half-built
 
-- [ ] **F5. Capacity-aware allocation.** Finding 3 of the review, as a feature: fill each buyer up
+- [x] **F5. Capacity-aware allocation.** **Built 2026-10-20 with finding 3** — as the estimate
+  and the recommendation's detail; a run still goes to the one buyer the operator picks. Finding 3 of the review, as a feature: fill each buyer up
   to its published `qty_wanted`, then spill the rest to the next-best. Turns `plan()` from an
   argmax into a small greedy fill over sorted expected values, and makes `expected_total_cents`
   honest for the first time.

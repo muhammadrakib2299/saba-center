@@ -5,8 +5,12 @@ names `from .nodemaven import Nodemaven` as "the one place a vendor is added". T
 has to be true about NodeMaven before that line is written.
 
 Written **2026-09-18** from the operator's live account. Sources were the dashboard and its own
-JavaScript, the help centre, the OpenAPI schema, and calls and dials made that day. Every claim is
-tagged:
+JavaScript, the help centre, the OpenAPI schema, and calls and dials made that day. **A second
+reading on 2026-10-19** — [`DASHBOARD_REVIEW_2026-10-19.md`](DASHBOARD_REVIEW_2026-10-19.md) — adds
+the current plan and traffic, re-verifies the gateway settings, and records the dashboard's
+`/api/v1/locations/dropdown/*` endpoints (locations **with names and availability**). The account
+is now on an active **Start** subscription and **dialable**, reversing the 2026-09-18 deficit.
+Every claim is tagged:
 
 | Tag | Meaning |
 |---|---|

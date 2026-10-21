@@ -15,10 +15,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.server.domain.errors import ConflictError
+from app.server.domain.sidecar import parse_sidecar
 from app.server.domain.states import Availability, Liveness
 from app.server.infra.models import Account, Base
+from app.server.infra.secrets import secret_box
 from app.server.infra.vault import Vault
 from app.server.services import exit_bridge, softwares, tglab_prepare
+from app.server.services import proxies as proxy_service
 
 
 @pytest.fixture
@@ -28,11 +31,20 @@ def db(monkeypatch):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr("app.server.infra.db._engine", engine)
     monkeypatch.setattr("app.server.infra.db._SessionFactory", factory)
-    return factory
+    secret_box.unlock(b"12345678901234567890123456789012")
+    yield factory
+    exit_bridge.stop_all()
+    secret_box.lock()
 
 
 def _seed(db, phone: str, *, iso: str | None, proxy: list | None, device: str | None = None):
+    """An account on the exit ``proxy`` — its row, which is what a dial and the bridge read —
+    with the same exit in its sidecar, as an import leaves it."""
     with db() as session:
+        row = None
+        if proxy is not None:
+            value = parse_sidecar({"phone": phone, "proxy": proxy}).proxy
+            row = proxy_service.get_or_create(session, value)
         session.add(
             Account(
                 phone=phone,
@@ -40,6 +52,7 @@ def _seed(db, phone: str, *, iso: str | None, proxy: list | None, device: str | 
                 availability=Availability.SELLABLE,
                 liveness=Liveness.ALIVE,
                 vault_path=f"accounts/{phone}",
+                proxy_id=row.id if row is not None else None,
             )
         )
         session.commit()
@@ -63,8 +76,8 @@ def test_portable_is_prepared_through_the_exit_with_the_accounts_details(db, mon
     )
     launched: dict = {}
 
-    def fake_launch(phone=None, isolated=False, deep_link=None):
-        launched.update(phone=phone, isolated=isolated, deep_link=deep_link)
+    def fake_launch(phone, *, deep_link=None):
+        launched.update(phone=phone, deep_link=deep_link)
         return {"ok": True, "pid": 4242, "mode": "isolated"}
 
     monkeypatch.setattr(softwares, "launch_portable", fake_launch)
@@ -74,8 +87,9 @@ def test_portable_is_prepared_through_the_exit_with_the_accounts_details(db, mon
         exit_bridge.stop_bridge("15551230001")
 
     assert result["client"] == "portable"
-    # Launched in an isolated profile, handed the bridge's credential-free socks deep link.
-    assert launched["isolated"] is True
+    # Launched for this account (always its own profile — `test_tglab_no_way_around_the_exit`),
+    # handed the bridge's credential-free socks deep link.
+    assert launched["phone"] == "15551230001"
     assert launched["deep_link"] == result["bridge"]["socks_url"]
     assert launched["deep_link"].startswith("tg://socks?server=127.0.0.1&port=")
     # The account's own details are surfaced for the hand sign-in — and no exit creds anywhere.
@@ -107,6 +121,8 @@ def test_android_refuses_when_no_device(db, monkeypatch, tmp_path):
     _seed(db, "15551230004", iso="GB", proxy=[2, "exit.example.net", 1080, True, "u", "p"])
     monkeypatch.setattr(softwares, "_find_adb_path", lambda: tmp_path / "adb.exe")
     monkeypatch.setattr(tglab_prepare, "_pick_device", lambda adb: None)
+    # No emulator installed either — with one, Open starts it and waits (test_tglab_opens_in_one_click).
+    monkeypatch.setattr(softwares, "find_emulator", lambda: None)
     with pytest.raises(ConflictError) as err:
         tglab_prepare.prepare_android("15551230004")
     assert err.value.code == "tglab.no_device"

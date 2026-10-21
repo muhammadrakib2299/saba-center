@@ -46,7 +46,7 @@ from ..infra.models import (
     Task,
     Transcript,
 )
-from . import audit, inventory, login_codes, possession, safety, settlement
+from . import audit, inventory, ledger, login_codes, possession, safety, settlement
 from .buyers import get_buyer
 
 #: What to tell the operator to do, per buyer, in the buyer's own words.
@@ -522,6 +522,10 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
     elif account.availability not in SELLABLE_BY_HAND and reservation is None:
         # `offered` *with* a reservation of ours is this very sale, not somebody else's.
         blockers.append(f"An account that is {account.availability} cannot be sold.")
+    elif (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:
+        # One number, one sale, per buyer — said here, where *Record* would otherwise be the
+        # first to find out (`ledger`).
+        blockers.append(ledger.already_sold_words(buyer.display_name, paid))
     if account.last_verified_at is None:
         warnings.append("Never verified — the buyer may find it dead. Verify first if you can.")
     if account.twofa_present and not account.twofa_password_enc:
@@ -677,6 +681,12 @@ def record(
         raise ConflictError(
             f"An account that is {account.availability} cannot be recorded as sold."
         )
+    # One number, one sale, per buyer (`ledger`): refused before anything is written, in the
+    # words the preview already showed.
+    if (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:
+        raise ConflictError(
+            ledger.already_sold_words(buyer.display_name, paid), code=ledger.ALREADY_SOLD
+        )
     if sign_out:
         if not confirm_token:
             raise ConflictError(
@@ -784,21 +794,22 @@ def record(
         if listed is not None and listed.delisted_at is None:
             quoted_price_cents = listed.price_cents
 
-    sale = Sale(
-        offer_id=offer.id,
-        buyer_id=buyer.id,
-        account_phone=account.phone,
-        account_country_iso=account.country_iso,
+    # Through the ledger, like the run's door. A number this buyer refused once — or one whose
+    # sign-out failed — sold to it again by hand re-opens the pair's one row: written here as a
+    # second `Sale`, it met `uq_sales_buyer_account_phone` and the panel answered with a 500.
+    sale = ledger.book(
+        session,
+        offer=offer,
         price_cents=price_cents,
-        quoted_price_cents=quoted_price_cents,
         price_source="manual",
+        quoted_price_cents=quoted_price_cents,
         raw_price_line=note,
-        sold_at=now,
         verification_deadline_at=offer.verification_deadline_at,
+        country_iso=account.country_iso,
         source="manual",
-    )
-    session.add(sale)
-    session.flush()
+        sold_at=now,
+        actor=actor,
+    ).sale
 
     inventory.record_manual_sale_state(session, account, offer_id=offer.id, actor=actor)
     audit.record(

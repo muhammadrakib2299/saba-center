@@ -2906,3 +2906,55 @@ blocker that does not say what to change, and where, is a riddle.
 **Reconsider if:** a gate is ever genuinely not the operator's to open — something that must
 be earned by the system rather than chosen by a person. Then it needs a *different* name and a
 refusal that says what would earn it, not a switch with the handle filed off.
+
+### D94 — TG Lab leaves only through the account's exit, as every dial does, on a port that does not move
+
+*2026-10-20, the TG Lab review (`docs/TODO.md`, T1–T5).*
+
+**The rule.** Three parts. (1) An account's exit is its row, resolved by `proxies.current_exit()` —
+the dialer and TG Lab's bridge ask the same function, and *Fresh exit* rotates the exit the account
+is on. (2) Every TG Lab launch is a prepared one: the bridge first, the client pointed at it; there
+is no launch without one. (3) Each account and client has its own bridge port for good, written in
+`data/tglab/bridges.json`; a port an account moves off is retired, never handed to another.
+
+**Why.** The bridge read the sidecar while the dialer read the row, so after any change of exit the
+GUI and *Live OTP* signed one account in from two IPs; *Fresh exit* had the same root and moved
+NodeMaven accounts back to kookeey every hour. Four launches on the page went around the exit
+altogether. And a port that moved on every open broke the proxy Telegram had saved — the operator
+enabled a new one each time — while a port reassigned to another account would carry one account's
+Telegram out through another's exit.
+
+**What it costs.** A small file to keep (it is not in the backup; lost, each proxy is enabled once
+more). The first start of a brand-new Portable profile still reaches Telegram directly for a moment —
+Telegram Desktop cannot start with a proxy — which only a firewall rule outside the app can close.
+
+**Reconsider if:** Telegram Desktop gains a way to start with a proxy (then the first start can be
+proxied too), or TG Lab moves off this machine (the clipboard route and the loopback bridge both
+assume the operator sits at the server).
+
+### D95 — A new PC fetches TG Lab's tools from their makers at the first start, and runs nothing it cannot vouch for
+
+*2026-10-20. Asked: "download TG Lab's tools itself on a new PC, also Chromium and the emulator —
+install and fully set up automatically, so the user does not click anything."*
+
+**The rule.** `run.cmd` runs `tools_setup` before the server. A missing tool is downloaded from its
+maker over HTTPS and checked — a valid signature by the expected publisher, or the source's own
+checksum — before it is unpacked into place or run. The emulator is installed with LDPlayer's own
+silent switch, through Windows' consent prompt (or directly, when TG Sell already runs elevated).
+Nothing in the setup can stop a start.
+
+**Why these sources.** Each is the maker's: telegram.org, dl.google.com, Genymobile's GitHub, LDPlayer's
+CDN, Google's Chromium build store. **Not Chrome for Testing**, though it is Google's and versioned:
+its own source puts a bar across every window saying it is only for automated testing
+(`chrome/browser/ui/startup/infobar_utils.cc`). The plain Chromium build at the stable release's branch
+point carries no such bar; its *API keys missing* bar is quieted the way Chromium reads its keys
+(`GOOGLE_API_KEY=no`, the project's own Chromium only).
+
+**What it costs.** About 1.3 GB on the first start. LDPlayer is pinned (9.5.39.2, the version this stock's
+PC ran) — a newer one is a one-line change — and its silent switch is LDPlayer's own but undocumented:
+if it is ever ignored, the installer's window appears and asks for one click. The UAC prompt cannot be
+removed by anything short of running TG Sell as Administrator, and should not be.
+
+**Reconsider if:** a maker stops signing or publishing a checksum (then that tool goes back to manual),
+or LDPlayer's publisher signs under a new name (the setup refuses it and says the name — add it to
+`tools_setup.LDPLAYER` once checked).

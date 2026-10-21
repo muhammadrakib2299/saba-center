@@ -7,6 +7,7 @@ deleted by a request.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -56,6 +57,8 @@ from ..schemas import (
     ConversationScanOut,
     ConversationScanRequest,
     ExitOut,
+    ExitProvidersOut,
+    ExitProvidersRequest,
     ExitRequest,
     LoginCodeRequest,
     ManualSaleCancelOut,
@@ -521,6 +524,24 @@ def unreachable_mark_dead(
     return unreachable.mark_dead(session, payload.phones, actor=actor)
 
 
+@router.post(
+    "/exits:providers",
+    response_model=ExitProvidersOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def exit_providers(
+    payload: ExitProvidersRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ExitProvidersOut:
+    """*Change proxy → From a proxy account*, before it is pressed: each proxy account exits can
+    be composed from — connected or not, usable or why not — and what moving this selection
+    onto it would do. Writes nothing; the move itself is the bulk ``provider_exit``."""
+    from ...services import provider_exits
+
+    return ExitProvidersOut.model_validate(provider_exits.preview(session, payload.phones))
+
+
 @router.get("/{phone}", response_model=AccountDetail)
 def get_account(
     phone: str,
@@ -964,7 +985,12 @@ def login_code(
     task = enqueue(
         session,
         "read_login_code",
-        {"phone": account.phone, "timeout_s": payload.timeout_s if payload else None},
+        {
+            "phone": account.phone,
+            "timeout_s": payload.timeout_s if payload else None,
+            # When it was asked, so the reader can refuse a code that was already there.
+            **({"since": time.time()} if payload and payload.fresh_only else {}),
+        },
         account_id=account.id,
     )
     # Asking for the code *is* the operator saying the buyer has asked for it — the drawer's
@@ -1324,6 +1350,15 @@ def bulk(
 
     if payload.action in {"set_exit", "end_sessions", "scrub"}:
         return _console_actions(session, payload, actor=actor, principal=principal)
+
+    if payload.action == "provider_exit":
+        # Each account its *own* exit from the chosen proxy account, in its own country — one
+        # task per account, because each one probes and proves through the network
+        # (`services/provider_exits.py`). A provider that cannot be used refuses the request.
+        from ...services import provider_exits
+
+        assert payload.provider is not None  # the schema requires it for this action
+        return provider_exits.queue(session, payload.phones, payload.provider, actor=actor)
 
     if payload.action == "reset_2fa":
         from ...services import cloud_password

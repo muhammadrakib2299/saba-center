@@ -43,6 +43,37 @@ def _sidecar_proxy(phone: str):
         return None
 
 
+#: The providers a fresh exit is composed for — a sticky session in the credential.
+_ROTATING = frozenset({"kookeey", "nodemaven"})
+
+
+def _rotation_template(phone: str):
+    """What a fresh exit is composed from: **the exit the account is on now**.
+
+    The row is the exit (``proxies.stored_exit``). The sidecar's template is the same exit's
+    recipe for as long as the account is on the provider it was imported with, and the better
+    copy of it: a kookeey template resolves with today's security password, where a row an
+    earlier rotation stored keeps the password of its day. Once the account is on another
+    provider — moved by *Change proxy → From a proxy account*, or put on a saved exit by hand —
+    the sidecar names the exit it left. Composing from it moved a NodeMaven account straight back
+    onto kookeey, and took a hand-picked exit away, every hour the unreachable ladder ran
+    (``docs/TODO.md``, T1). An account with no exit row keeps the sidecar's, as before.
+    """
+    sidecar = _sidecar_proxy(phone)
+    with session_scope() as session:
+        current = proxy_service.stored_exit(session, inventory.get_account(session, phone))
+    if current is None:
+        return sidecar
+    provider = proxy_service.provider_of(current.host)
+    if (
+        sidecar is not None
+        and provider in _ROTATING
+        and proxy_service.provider_of(sidecar.host) == provider
+    ):
+        return sidecar
+    return current
+
+
 async def reproxy_and_verify(
     phone: str, *, owner: str = "worker", tries: int = DEFAULT_TRIES
 ) -> VerificationReport:
@@ -59,7 +90,7 @@ async def reproxy_and_verify(
         # it twice more into a dead task.
         return await verify_account(phone, owner=owner)
 
-    template = _sidecar_proxy(phone)
+    template = _rotation_template(phone)
     if template is None or not (
         proxy_service.is_kookeey(template.host) or proxy_service.is_nodemaven(template.host)
     ):

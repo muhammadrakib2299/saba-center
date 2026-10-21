@@ -9,6 +9,420 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-21 — The kookeey → NodeMaven "dead accounts", diagnosed + a safeguard (item 1 of a list)
+
+`[x]` **Reported.** "I changed some accounts' proxy from kookeey to NodeMaven and then the accounts
+are dead." Traced read-only in `data/app.db`.
+`[x]` **What actually happened.** 63 accounts moved kookeey → NodeMaven at 18:10–18:13 today. The
+NodeMaven exit was pinned to each account's **own** country (gb→gb, ve→ve, th→th, …) — no geo bug.
+Of the 63: **14 dead, 49 `locked_2fa` (liveness alive — recoverable, not dead).** Of the 14: 9 were
+alive just before, 5 already dead. Telegram's reasons: 6 `USER_DEACTIVATED` (account deleted — not a
+proxy effect; the "alive" was stale from Oct 19), 7 `AUTH_KEY_UNREGISTERED`, 1 `SESSION_REVOKED`.
+So ~8 live sessions were revoked at the cold dial on the new exit; the app classified them correctly
+(`verification.py` calls dead only when Telegram itself says the session is gone). Nothing was
+corrupted.
+`[x]` **Root cause (operational).** Re-pointing an established, logged-in session to a brand-new
+IP/ASN — even in the same country — is what Telegram's security revokes. The bulk *Change proxy →
+From a proxy account* dialled each account immediately on the new exit, so the revocation surfaced
+(and was triggered) there.
+`[x]` **Safeguard chosen (operator: "block moving alive accounts").** `inventory.refuse_dial(new_exit=True)`
+now refuses an `ALIVE` account (`code=account.alive`) — so *Change proxy* (both provider-move and the
+typed/saved line) and *Try a fresh exit* leave a working account's exit alone. Only an account whose
+exit is in doubt (unreachable/unknown/revoked-that-might-recover) is re-exited. The preview counts it
+as *"working — not moved"* with no UI change (it renders skip reasons generically).
+`[x]` **Verified.** New test (`test_a_working_account_is_not_moved_but_an_unreachable_one_is`), red
+before the guard; `_put_on` now seeds a movable (UNKNOWN) state since `_seed` makes accounts alive.
+Full suite green (303), ruff clean.
+`[!]` **Operator:** the 49 `locked_2fa` from today are **recoverable**, not dead — they need the cloud
+password (or the seven-day reset where there is a signed-in session). The ~8 `AUTH_KEY_UNREGISTERED`/
+`SESSION_REVOKED` are gone (a revoked key cannot be undone by moving the exit back).
+
+**Next in the list (build one by one):** `[ ]` 2 · TG Lab — open the selected client *inside* the
+right panel (Portable: dock-over now, WebView2 later; Android: scrcpy stream in-page) + auto-login
+with the code. `[ ]` 3 · Frozen/banned + 2FA-wall recovery on the inventory page.
+
+---
+
+## 2026-10-21 — start.bat starts the app as Administrator
+
+`[x]` **Asked.** "When the user clicks start.bat it opens directly in full access mode" — not sign in,
+Account → Device Access, *Restart as Administrator*.
+`[x]` **Built.** `start.bat` asks Windows for Administrator rights before it starts anything (Windows'
+own UAC prompt) and continues in a new elevated window; the first window's `TGSELL_` settings travel
+with it in a file that is read, not run, then deleted. *No* starts it with standard rights as before.
+`TGSELL_RUN_AS_ADMIN=false` never asks. `stop` / `status` / `open` / `help` never ask.
+`[x]` **Re-open.** A running server now opens its own window (`POST /system/window/open`, 503 when it
+cannot), so the window has the server's rights; `start.bat`'s browser lookup is the fallback.
+`[x]` **Verified.** 3 new tests (`test_start_runs_as_administrator.py`) red before the route. The new
+`start.bat` subroutines run in a scratch harness; real starts on scratch ports: `TGSELL_RUN_AS_ADMIN=false`
+(no prompt, served on 8797), and the elevated side's entry (`admin <token>`) took the forwarded port and
+data folder (8799, a path with spaces and parentheses) and deleted the file. ruff, `tsc` clean.
+`[!]` **Operator — not verified live:** the UAC prompt itself needs a person. Double-click `start.bat`,
+answer *Yes*; Account → Device Access should read *Elevated Administrator*.
+`[x]` **Fixed 2026-10-21:** `start.bat` now passes the port it resolved to the banner (`--port`). Was: `start.bat`'s banner runs on the system Python, which cannot load the app's
+settings, so it shows `127.0.0.1:8765` whatever `TGSELL_PORT` says.
+
+---
+
+## 2026-10-21 — Saba Center Logo, Unified Selling Modal, Responsive Breakpoints & Cyber Cursor Engine
+
+`[x]` **Asked.** 1) Modify the logo: update shape, add "Saba Center", make it more attractive and cartoon type. 2) Unify seller selection and RunConsole into a single modal; after selecting, show loading transition then open RunConsole UI with live selling styling. 3) Make the modal responsive across devices (mobile, tablet, laptop, desktop). 4) Add cyber cursor trail and interactive cartoon mascot tracking (glowing trailing cursor ring on buttons + mascot eyes and 3D head following cursor).
+`[x]` **Brandmark & Logo Redesign.** Created modern squircle shield badge (`saba_logo.svg`, `favicon.svg`) with cyan/teal/purple gradient border, cute cartoon robot mascot with antenna beacon, headphone ear pods, visor laser scanner, digital smile, and "SABA CENTER" pill ribbon badge.
+`[x]` **Unified Sell & RunConsole Modal.** Merged selection form, animated mascot countdown transition, and live execution console into a single modal flow (`SellSelection.tsx`, `InventoryPage.tsx`). Sized modal headers, facts cards, and phone simulator with brand logo watermark.
+`[x]` **Responsive Multi-Device Layout.** Sized modal max-height (`max-h-[96vh] sm:max-h-[90vh] md:max-h-[88vh]`) and clamping in `ui.tsx`. Added viewport tab switcher (`< lg`) in `RunConsole.tsx` (`[ 📱 Telegram Simulator ]` / `[ 📋 Accounts & Facts ]`) while retaining side-by-side view on desktop (`lg+`).
+`[x]` **Cyber Cursor Engine.** Built `CyberCursor.tsx` featuring precision dot + lerp trailing ring with interactive button hover aura (`#1de9b6`), mousedown contraction, radiating click shockwaves, and `pointer-events: none` safety. Mounted globally in `App.tsx`.
+`[x]` **Interactive Cartoon Mascot Tracking.** Upgraded `BrandMark` in `ui.tsx` with full-window 3D head and body tilt (`headRef` nested inside `anim-body`) and 480px pupil reach; embedded into the selling loading screen (`SellSelection.tsx`).
+`[x]` **Interactive Demo.** Built `app/web/public/modal_preview.html` with stage tabs, device preset switchers, and cyber cursor demonstration.
+
+---
+
+## 2026-10-20 — A new PC sets TG Lab's tools up by itself
+
+`[x]` **Asked.** "Download TG Lab's tools itself on a new PC, also Chromium and the emulator — install
+and fully set up for our project automatically, so the user does not click anything." And: "the
+system takes full access of the device already — our permission feature."
+`[x]` **Built** `app/server/tools_setup.py`, run by `run.cmd` before the server: ADB, scrcpy, Telegram
+Portable, the APK, Chromium (the window), LDPlayer 9.5.39.2 — each from its maker, checked before use
+(signatures: Telegram FZ-LLC, Google LLC, JUST OKAY LIMITED; checksums: GitHub's SHA-256, Google's
+MD5). Present ones skipped in under a second. *Open on Android* now starts the emulator and waits for
+it. The window finds a downloaded `chrome.exe`; its *API keys* bar is quieted (project Chromium only).
+`[x]` **The permission point, answered:** Device Permissions are the app's own allow-list — honoured by
+the setup — not Windows rights; installing the emulator's driver needs Windows' own consent, once. Run
+TG Sell as Administrator and there is no prompt.
+`[x]` **Found on the way:** Chrome for Testing puts a "for automated testing" bar on every window (read in
+Chromium's source) — so plain Chromium at the stable branch point instead. LDPlayer 9.5.39.2 had been
+installed on this PC at `D:\LDPlayer\LDPlayer9` and its folder deleted; the registry still names it.
+`[!]` **Operator:** the next `start.bat` on **this** PC installs LDPlayer (it is missing here) — 809 MB,
+and one Windows *Yes*. `TGSELL_TOOLS_EMULATOR=false` in `.env` skips it.
+
+---
+
+## 2026-10-20 — A new PC from a fresh clone: checked
+
+`[x]` **Asked.** "After push all — if I clone the project on another device and click start.bat, will
+everything download, install and run by itself? Will it download what TG Lab needs?"
+`[x]` **Pushed** first (`dev` = `e76891f`).
+`[x]` **Checked for real:** a fresh `git clone --branch dev` from GitHub into a scratch folder, its own
+`start.bat` on port 8799 with a scratch data folder and no windows. It made `.venv`, installed the
+Python and web packages, built the interface, created the database, and answered after **182 s** with
+the first-run screen; `status` and `stop` worked. (Python and Node were already on this PC, so their
+download offers were not exercised; they are `start.bat`'s, with python.org / nodejs.org links.)
+`[x]` **Not in git, so not downloaded:** `tools\` (the portable Chromium, Telegram Portable, the APK,
+ADB, scrcpy, the LDPlayer installer), `data\`, `.env`. Without the Chromium the window opens in Edge;
+without the rest TG Lab cannot open Telegram. Written up: OPERATIONS §11.
+`[x]` **Found on the way:** the banner said `127.0.0.1:8765` on a start on 8799 — hard-coded. It reads
+the port by the app's rule now (test added; the box keeps its width).
+`[!]` **Operator**: say whether `start.bat` should download TG Lab's tools itself (official sources;
+about 160 MB).
+
+---
+
+## 2026-10-20 — A start opens the app's own window, not a browser tab
+
+`[x]` **Asked** (after the first start): "it opened in the web browser — I need it to open like
+Windows software, in the Chromium browser; don't open the web browser."
+`[x]` **Found.** Both switches defaulted to on: every start opened the app's own Chromium window
+**and** a tab in the default browser. The window already used the portable Chromium in `browser\`
+first.
+`[x]` **Fixed.** `TGSELL_OPEN_BROWSER` defaults to `false`: the window is the app; a tab opens only
+when no Chromium window can (a machine with none still gets the app), or when `.env` asks for one.
+`test_start_opens_the_app_window_only.py` (4; the default red before). Docs: `env.md`, README,
+OPERATIONS §9; `run.cmd`'s comment (CRLF kept).
+`[!]` **Operator**: the running app read the old default when it started — close the browser tab,
+then `start.bat stop` and `start.bat` (or just next time).
+
+---
+
+## 2026-10-20 — Docs and launchers brought up to date; pushed to `dev`
+
+`[x]` **Asked.** "Now update all md files and bat files, then push to dev — then I will run the
+project."
+`[x]` **Docs.** TG Lab had no place in the API reference, the architecture, the UI spec, the security
+notes, the operations guide, the decisions or the roadmap — it has now (`API.md` *TG Lab*;
+`ARCHITECTURE` §8; `UI-UX` §4.12c; `SECURITY` §13; `OPERATIONS` §10; **D94**; `ROADMAP`). The login
+code's `fresh_only` is in `API.md`. `SESSION.md`'s *Where this stands* is this machine's, read today.
+`[x]` **Launchers** — current since this morning (`615f5a0`); `start.bat stop` now also says what
+happens to TG Lab's Telegram windows: they stay open and cannot connect until the app runs again.
+`[x]` **Interface rebuilt**, so the first start does not have to.
+`[x]` **Pushed** `dev` → `origin/dev`, a fast-forward. GitHub Actions has no balance, so the gates
+were run here: 276 tests, ruff, `tsc`, build.
+`[!]` **Operator**: run the project; try TG Lab on one account per client.
+
+---
+
+## 2026-10-20 — TG Lab: the fixes, then faster (P0 + P1 of the review)
+
+Asked: "Go with your recommendation — fix, and complete all; then I will say what I actually need
+from TG Lab." One commit per item, test first. P2 (batch open, signing the GUI session out,
+a default filter) is left for the operator's list.
+
+`[x]` **T1 · the bridge used the sidecar's exit.** `proxies.current_exit()` is now the one answer
+— the dialer and the bridge both ask it; a running bridge follows a changed exit on the same
+port. Found on the way: *Fresh exit* (and the hourly unreachable ladder) rotated from the sidecar
+too — a NodeMaven account went back onto kookeey, a hand-picked exit was replaced — now it
+rotates the exit the account is on. `test_tglab_uses_the_current_exit.py` (7).
+`[x]` **T2 · paths around the exit** — the mock Web sign-in, `launch/portable` (shared profile, no
+proxy), Android *open blank* (now *Start emulator*: the emulator only), *Launch Desktop* (the
+operator's own Telegram): routes, functions and panels gone. The page lost 550 lines.
+`[x]` **T3 · *Kill Telegram* killed every Telegram** — *Close* ends the Telegram whose `-workdir` is
+this account's profile (read on demand from the process list), and its bridge.
+`test_tglab_no_way_around_the_exit.py` (4, all red before).
+`[x]` **T4 · search saw 200 of 1,623** — the server's `q`; two letters are a country code; 100 a
+page and *Show more*; the header counts all of them. `test_tglab_search_reaches_every_account.py`
+(2 — the server's half, which already held; the page's half has no test harness, typecheck + build).
+`[x]` **P1 · faster** — a stable port per account and client (`data/tglab/bridges.json`; a port
+an account moved off is retired, never re-issued); the bridge counts what it carries (the
+*connected through the exit* light, `GET /tglab/clients/{phone}`), and stops after 15 minutes
+with nothing on it; *Stop* cuts its live connections. One-click *Open* (+ *Open in TG Lab* in the
+account drawer): the number on the clipboard, Live OTP started — codes after the click only
+(`fresh_only` → `since`); the proxy prompt only until the profile's Telegram has used the port;
+*Send the proxy again*; *signed in here* read from the profile. The code goes onto the clipboard
+through the server (`POST /tglab/clipboard`; a page in the background cannot write it), and on
+Android is typed into the app if asked. The APK only when missing or older (its own manifest:
+`org.telegram.messenger.web` 12.9.0). No `tasklist` on the poll; `adb devices` only while the
+Android panel is open. `test_tglab_bridge_keeps_its_port.py` (8), `test_tglab_opens_in_one_click.py`
+(13). Found while testing: every bridge stop waited out its full 5 s timeout (the loop was stopped
+from inside the shutdown coroutine, so its result never came back) — fixed before commit.
+`[!]` **Not checked live:** no real Telegram was launched and no real account touched. A throwaway
+server on :8799 was started for an HTTP pass — the setup call refused the test payload (422), then
+the server was stopped by the low-memory guard; the browser extension was not connected. Gates:
+46 TG Lab tests, ruff, `tsc`, `npm run build`, `npm test`. **Operator:** open one account on each
+client and watch the light.
+`[x]` **Correct the review:** the shared Portable profile is **not** signed in (no `maps` file, no
+traffic in its log) — the review said it looked signed in. Corrected in `docs/TODO.md`; nothing to
+move to `Bin/`.
+
+---
+
+## 2026-10-20 — TG Lab reviewed: how to make it better and faster (analysis only)
+
+`[x]` **Asked.** "Explore the TG Lab workflow, deeply analyse, and think how to improve it — better
+and faster." Read end to end, with this machine's state; nothing changed. Findings T1–T5 and the
+P0/P1/P2 proposals are in `docs/TODO.md` (top). Worst: the bridge uses the sidecar's exit, not the
+account's current one (T1); exit-bypassing launches and the mock Web sign-in are still on the page
+(T2); *Kill Telegram* kills every Telegram (T3); search sees 200 of 1,623 accounts (T4).
+`[x]` **Operator** chose: "go with your recommendation" — P0 + P1, built (next section). The
+shared Portable profile turned out **not** to be signed in; nothing to move to `Bin/`.
+
+---
+
+## 2026-10-20 — The launchers brought up to the project as it is
+
+`[x]` **Asked.** "Also update all bat files based on the current project structure and status."
+`[x]` **Read all four against the code, not assumed.** Two suspicions were wrong and left alone:
+`curl` POSTing `/system/window/stop` is accepted (`require_local` lets a POST with no `Origin`
+in), and `/api/docs` is still right (the app's own rendered reference).
+`[x]` **Fixed:** every launcher hardcoded 8765 — now `TGSELL_PORT` from the window, else `.env`,
+else 8765, the app's own order (a port moved in `.env` read as *not running* and started a
+second instance); `start.bat stop` printed *cleanly stopped* whatever happened — now it says
+*not running*, or refuses in words, or waits for the port to close before saying *stopped*;
+the browser lookup was in three copies that had drifted (personal `D:\` paths in all three, the
+app's `C:\` ones in none) — now one, in the app's order, behind `start.bat open`; new
+`status` and `help`; `desktop.bat` is `start.bat` (it was a fourth copy); `run.cmd` hands every
+word to `start.bat` and now keeps the exit code (it answered 0 for *not running*);
+`tunnel.bat` — one start per provider, the port rule, and the app's own words: *Setup Public
+Tunnel → Save & Activate*, *Use running ngrok* (a tunnel is trusted only once saved, since
+2026-10-19). `timeout` swapped for a sleep that works without a console.
+`[x]` **Proved by running them** — by full path, port 8799, a scratch data folder, loopback,
+windows off: every verb with nothing running; `.env` port with a comment, spaces and quotes;
+then a real start (32 s), `status`, `run.cmd status`, `stop` (said *stopped* after the server's
+own shutdown line), `status` again. CRLF kept (`.gitattributes`).
+
+---
+
+## 2026-10-20 — The whole-project read, findings 2–6 (`docs/TODO.md`)
+
+Asked: "continue with the remaining backlog findings 2 to 6." One commit each, test first.
+
+`[x]` **6 · `reporting.decay()` read a month of events and queried per row.** Two aggregates now
+(totals; per country through one join). `test_decay_reads_in_one_pass.py` pins the whole answer
+(passed before and after) and counts the reads: 5 for 4 events before, 2 whatever the count now.
+`[x]` **5 · `BuyerQuote.live_runs_enabled` populated and never read.** Deleted: routing answers
+who pays most, which still matters for a buyer with live runs off (a hand sale is a sale); the
+switch is enforced where a run is armed. `test_routing_is_about_price_not_the_switch.py` — the
+field is gone (red before), and a switched-off buyer still prices its country (a guard).
+`[x]` **4 · `breaker_open`'s warning reached nobody — and the preview never asked the breaker.**
+The Sell dialog now shows a dead pool as a **blocker** (before, it drew a run ready to start that
+the first click failed) and the breaker's warning — no exit proven, or none checked in a day — as a
+warning; a run that starts with one keeps it in `params.proxy_warning` and on `run.started`. The
+stale sentence now says what to do. `test_the_breaker_says_what_it_knows.py` (6, all red before).
+`[x]` **2 · `Buyer.sold_rate` — the routing tie-break — computed nowhere.** `pricing.refresh_sold_rates`:
+kept ÷ (kept + refused + already-had) over live, non-aborted offers, shrunk toward the pooled rate
+(weight 10); the hourly `buyer_stats` job writes it (job, handler and maintenance lane, all three).
+`test_sold_rate_breaks_the_tie.py` (6, all red before; the tie itself proven — with no rates the
+tie went to `botstar` over a buyer keeping 9 in 10).
+`[x]` **3 · `qty_wanted` parsed, stored, shown, never routed on.** `BuyerQuote.qty_wanted`;
+`routing.plan()` fills — the best buyer up to what it wants, the rest to the next (F5's fill),
+what nobody wants now earns nothing and is said; the recommendation is unchanged. The Dashboard's
+worth, the Prices overview (`allocation`, `unplaced`, per-buyer `qty_wanted`) and the Sell
+dialog's estimate (what this buyer wants, the overflow named) are honest — and the estimate no
+longer counts a **delisted** country at its old price. `test_qty_wanted_is_honoured.py` (7, all
+red before).
+
+---
+
+## 2026-10-20 — The project reviewed; what it does not use moved to `Bin/2026-10-20/`
+
+`[x]` **Asked.** "Review the full project, all folders and files; keep unnecessary files, folders,
+duplicates and anything our project does not use in the Bin folder."
+`[x]` **Moved, not deleted** — 44 items, 78 MB, each at its original relative path under
+`Bin/2026-10-20/` with a `MANIFEST.md` saying where it came from and why: caches (`.ruff_cache`,
+`scratch/`, 11 `__pycache__`, `tsconfig.tsbuildinfo`), logs (`run.logs`, Chromium's `debug.log`),
+test leftovers (22 `deliveries/push|upload|upload_del_*` and `data/deliveries/` — only the fake
+numbers `19995554443`/`19998887776`; `deliveries/extracted_zips/active`; a 0-byte
+`data/tg_sell.db`), three obsolete pre-migration DB copies (`data/snapshots/`), and from git: the
+dead `QuarantinePanel.tsx` (imported by nothing since 2026-09-07) and `saba_favicon.svg` (a
+byte-identical twin of `favicon.svg`; the manifest now lists the icon once).
+`[x]` **Checked before moving**: references in code, launchers, CI, docs and the live database
+(read-only); an AST import scan of every Python module and an import scan of every web file.
+**Kept** what only looks unused: the Electron installer (`desktop/`, built by
+`windows-desktop.yml` on tags), both `adb.exe`s, the `browser` junction, `scripts/*`, the record
+files, `data/backups/`.
+`[x]` **Verified after**: tsc, `npm run build`, `npm test` 16/16; full suite **219 passed**.
+`[!]` **Operator**: `.pytest_cache/` could not be moved — this account may not read its permissions
+(another account or an elevated process made it). Harmless; `Bin/2026-10-20/MANIFEST.md` has the
+two admin commands if you want it gone. Import rows #52–#74 in `data/app.db` are test rows (their
+folders are in the Bin) — still yours to remove.
+
+---
+
+## 2026-10-20 — Change proxy → *From a proxy account*: each account its own exit from NodeMaven / Kookeey
+
+`[x]` **Asked.** "NodeMaven is connected; Inventory's *Change proxy* is manual. Select rows and
+change the proxy — if two proxy accounts are connected, choose which; Active Stock has lots of
+accounts on kookeey proxies, change them to NodeMaven, dynamically."
+`[x]` **Read first** (read-only, `data/app.db` here): NodeMaven connected (HTTP
+`gate.nodemaven.com:8080`, residential, filter medium, ~3.0 GB left); kookeey not connected in the
+app; on kookeey exits: 12 sellable, 216 in 2FA Waiting, 943 set aside.
+`[x]` **Built** `services/provider_exits.py`: per account, compose 4 fresh sticky sessions in the
+account's **own country** from the chosen provider (NodeMaven `<user>-country-<iso>-sid-<13hex>-
+filter-medium`; kookeey `<dev id>-<name>` / `KOOKEEY_AUTHPWD-<ISO>-<8 digits>`), probe them, point
+the account at the first that answers (the provider's password **template** is stored, resolved at
+every dial — a password rotation is one re-connect), then verify through it. None answers → the
+account keeps its exit, the row says why. A password-wall session is moved, not dialled.
+`[x]` **API**: bulk action `provider_exit` (+ `provider`), one `provider_exit_and_verify` task per
+account in the verify lane; `POST /accounts/exits:providers` previews what each provider would do
+to the selection. A provider that cannot be used refuses the request; sold / offered / no country /
+already on it / already moving are named skips.
+`[x]` **UI**: *Change proxy* (selection bar, row menu, drawer) has a third source, **From a proxy
+account** — the default when one is usable: the connected accounts as cards (gateway, accounts on
+it, "30 of 37 would move · 5 already on it"); one usable is preselected, two means the operator
+picks; confirm reads *Move 30 to NodeMaven*. More than 500 rows go in batches of 500 (the
+API's per-request cap), preview and move alike.
+`[x]` **Tests** `test_provider_exits.py` (12) + the bulk contract test told of the new action's
+required field. tsc, build, `npm test` 16/16 clean.
+`[!]` **Operator**: on the running app — Inventory → select the kookeey rows → *Change proxy…* →
+*From a proxy account* → NodeMaven → *Move*. Watch the Health column's badge turn NODEMAVEN.
+
+---
+
+## 2026-10-20 — A credit is counted once (found while fixing finding 1)
+
+`[x]` **Found.** `reconciliation._finalize_sale` wrote a credit's difference from its receipt as a
+`SaleAdjustment` **and** overwrote `sale.price_cents` with the credit. Every figure that honours
+**B19** adds the rows to the price, so receipt 0.45 → credit 0.50 read **0.55** on the Sales row,
+the Sales net and the Dashboard's *earned*. The figures that ignored adjustments (*received* /
+*pending* on Sales, the run's *booked*, the buyer card, the bell, `/health`, `tgsell sales`) were
+right only by the accident of the overwrite — and never saw an operator's own correction at all.
+`[x]` **Fixed.** `ledger.restate` (the B19 rule, also used by the re-open): the booked figure stays,
+the difference is one row measured against the *net* (so an operator's correction is not stacked
+under the credit), and a sale whose buyer named no figure gets the first one filled in. One SQL
+expression for the money, `ledger.net_sql()`, now read by every money screen listed above.
+`[x]` **Tests** `test_a_credit_is_counted_once.py` (4, all red before): every money figure reads
+0.50 for one sale; an operator correction reaches every screen; a credit matching a corrected net
+adds nothing; a blank is filled, not "corrected". `test_the_later_credit_…` pinned the overwrite
+(`price_cents == 50`) and now pins B19 (45 booked, +5 row, net 50). Full suite **207 passed**.
+
+---
+
+## 2026-10-20 — One number, one sale, per buyer: the re-sale that failed the run (`docs/TODO.md`, finding 1)
+
+`[x]` **Asked.** "See yesterday's work, what is left, and build the rest." The backlog's lead item
+since 2026-09-23 — the whole-project read's one red finding — was still open in the code:
+`settle()` looked a sale up by `offer_id` alone, while `sales` is unique on `(buyer_id, account_phone)`.
+`[x]` **Reproduced** on the end-to-end rig: a number refused after the hand-over (sale voided),
+re-offered with *Offer again* and sold → `IntegrityError: UNIQUE constraint failed:
+sales.buyer_id, sales.account_phone` **after** the hand-over; the run `failed` with the SQL string;
+the account stranded *held*; the rest of the batch never offered. The same for a failed sign-out
+re-offered — and the hand-sale panel answered the same case with a 500.
+`[x]` **Fixed** — `services/ledger.py`, the one place a pair's sale is booked (the run's door and
+the hand sale both go through it): no row → written; a refused or pending row → **re-opened** for
+the offer that sold it (offer, sold-at, deadline, quote, sentence and source move; a price
+difference is a `SaleAdjustment`, **B19**; the old fields in the `settlement.sale_reopened` audit
+line); a **paid** row → refused in words (`settlement.already_sold_to_this_buyer`). A write race for
+the pair is asked once more, then refused in words — nothing escapes as a constraint.
+`[x]` **Before a byte is sent**: pre-flight and the preview refuse a number this buyer has already
+paid for — even under *Offer again* (skip kind `already_sold`); the hand-sale preview blocks it too.
+`[x]` **Tests** `test_one_sale_per_number_per_buyer.py` (8): both workflows, the batch going on,
+the paid number never sent, the door's refusal in words, a race asked again / given up, both hand
+sales — 6 watched red on the old code. The race test caught a fault in my first draft: reading the
+offer inside the flush-failure handler re-raised as `PendingRollbackError`. The failed-write test
+now injects at `ledger.book`, where the sale is written.
+
+---
+
+## 2026-10-19 — Every capability enforced + Run-as-Administrator (follow-up)
+
+`[x]` **Asked.** After the detect+enforce+trim rework, the operator said: enforce **all** of them
+(checked one-by-one as each feature is used), and add a **Run as Administrator** flow so the
+admin-only capabilities can be elevated and accepted.
+`[x]` **Enforced at the real action sites** (deny the capability -> that feature refuses, `CapabilityDenied` 403):
+Process Monitoring (`get_adb_devices`), Process Control (`connect_adb`, kill, adb inject),
+Command Execution (desktop/scrcpy/emulator installers, apk install), Browser Automation (launches,
+TG Lab) + Browser Profile (`open_isolated_folder`), Remote Access (`start_bridge`), Network Access
+(proxy check/test), API Access (NodeMaven verify), Network Diagnostics (network info + tunnel test),
+File Read / File Write (import preview/start), File Delete + Privileged Operation Approval (real
+cleanup run), Audit Log Access (cleanup job logs), Application Configuration Access (settings write).
+`[x]` **Core (load-bearing) capabilities** — File/DB/Config/Folder/System/Device/Env — checked once
+at startup (`verify_core_capabilities`, logs loudly if the operator withheld one) plus at their
+user-facing entry points. Not wrapped around every low-level call: that would block boot, not gate a
+feature. When no first-run record exists nothing is withheld, so a fresh machine always passes.
+`[x]` **Run as Administrator.** New `ElevationRequired` (403) + `require_admin_capability`: a granted
+admin capability on a standard-user account asks to elevate instead of lying. `POST
+/system/permissions/elevate` -> `relaunch_as_admin()` uses Windows' own UAC (`ShellExecuteW runas`)
+to start a fresh elevated instance via `start.bat elevated` (new branch waits for the old one to free
+the port), then this server steps aside **only if** the elevated launch actually started — a
+cancelled UAC prompt leaves it running untouched. Nothing self-elevates silently; no firewall/registry
+/security setting is changed by code (Windows prompts for the LAN firewall allow on its own).
+`[x]` **UI.** Account -> Device Access shows a "Restart as Administrator" banner when (Windows, not
+already admin, >=1 granted admin capability waiting); the payload carries `needs_elevation`,
+`admin_capabilities`, `can_elevate`.
+`[x]` **Tests** +4 (admin elevation demanded; core caps verified; elevation fields in payload; an
+action-site guard blocks a real feature). device-permissions file: 14 tests. ruff/tsc/build clean.
+
+---
+
+## 2026-10-19 — Device permissions made real (detect + enforce + trim)
+
+`[x]` **Asked.** The operator ran the app, granted all 40 first-run "permissions", and asked to verify
+they were really taken from the device. They were not: the device *info* (OS, hostname, user, admin,
+screen) was genuine, but the 40 "capabilities" were a hardcoded wish list stored in a JSON and
+**enforced nowhere** (`require_capability` had zero callers). Asked to "make them real" — chosen scope
+**detect + enforce + trim**; the "actively acquire privileged powers" option was **declined** (see below).
+`[x]` **Declined, and why.** I did not add code to acquire camera, microphone, host keyboard/mouse,
+screen capture, registry writes, security-settings changes, or silent admin self-elevation. The app
+has no use for any of them, and that bundle *is* a RAT — not something to build, even on the operator's
+own machine, and it would get the app flagged by Defender. The one privileged action with a real
+purpose (the port-8765 firewall rule for WiFi import) stays as `start.bat`'s normal UAC-prompted step.
+`[x]` **Trimmed** 40 → **25** real capabilities (what the app genuinely does): process list/control,
+command execution, registry *read* (to find Chromium), files/DB/logs/config, network/API/remote,
+firewall, browser automation + profiles, device info, privileged approval. Removed camera, mic,
+mouse/keyboard, screen capture, UI automation, clipboard, notifications, registry write, scheduled
+tasks, startup, services, power, security settings. Backend + `permissionsData.ts` kept in step.
+`[x]` **Detected.** Each capability now carries its real state on this machine (`available`, `in_effect`,
+`detail`) from the OS — admin in effect or not, network up, Windows, tools present. `get_device_permissions`
+returns an `availability` map; the Account → **Device Access** tab shows *In effect* / *Not in effect*
+(with the reason) per capability instead of a meaningless green "Active".
+`[x]` **Enforced.** `require_capability` is now called at the real action sites (`softwares` launches /
+process kill / adb input, `tglab_prepare`): deny a capability and the feature refuses (`CapabilityDenied`,
+403). Verified: granting nothing blocks `kill_telegram_processes`.
+`[x]` **This machine now reads honestly:** 25/25 granted, **22 in effect, 3 not** (Administrator,
+Software Installation, Firewall — all need admin; the account is a standard user).
+`[x]` **Tests** `test_device_permissions.py` (availability is real, enforcement blocks, dangerous caps
+gone) + the TG Lab/softwares suites unaffected. Build, tsc, ruff clean.
+
+---
+
 ## 2026-10-19 — TG Lab: open a real Telegram for an account, through its own exit
 
 `[x]` **Asked.** "Real Telegram interface and workflow — the accounts already have session + json;

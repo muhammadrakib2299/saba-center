@@ -388,6 +388,89 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 
 ## 9. Starting, Re-Opening & Exiting the Project
 
-- **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens both the Chromium desktop app window and browser tab.
-- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat` or `run.cmd` detects the active server immediately via fast HTTP health check, focuses and opens the existing application window, and exits cleanly with zero errors or duplicate processes.
+- **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
+- **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. `TGSELL_RUN_AS_ADMIN=false` (window or `.env`) never asks; `run.cmd` started on its own never asks either. The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, TG Lab's Telegram, the emulator's installer — runs with the same rights.
+- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat`, `run.cmd` or `desktop.bat` detects the active server immediately via fast HTTP health check and asks the server to open its window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one. It exits cleanly with zero errors or duplicate processes and asks Windows for nothing. `start.bat open` does only that — it never starts a server.
+- **From a command line** (`start.bat help`): `start.bat status` says whether it is running and on which port; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat tunnel cf|ngrok` opens a public tunnel. `run.cmd` and `desktop.bat` take the same words.
+- **The port** is `TGSELL_PORT` — from the window's environment, else `.env`, else `8765` — in every launcher, the order the app reads it in.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
+
+## 10. TG Lab — opening an account in a real Telegram
+
+1. **Find the account** — TG Lab's search takes any part of the number, a name, `@username`, or a
+   country code (`mx`). From Inventory: open the account, then the flask button, *Open in TG Lab*.
+2. **Choose the client** with the two icons beside *Open* — Telegram Portable (this PC) or Android
+   (an emulator or a device on ADB). The choice is remembered.
+3. **Open.** The number goes onto the clipboard and the code listener starts.
+   - Portable, first time for this account: Telegram offers a proxy — **Enable** it. From then on
+     it opens already on its proxy and asks nothing.
+   - Android: *Enable* the proxy every time — its Telegram keeps one proxy for all its accounts.
+   - *Signed in here*: nothing to sign in; Open just reopens it.
+4. **Sign in.** Paste the number. The code arrives with a chime and is already on the clipboard
+   (on Android it can be typed for you — tick *Type the code into the app*). Then the 2FA password,
+   if it has one: *Reveal* and paste.
+5. **Close** when done. It ends this account's Telegram only — every other Telegram stays — and its
+   bridge. A bridge nobody uses closes itself after 15 minutes.
+
+**Reading the light.** Green — connected through the exit. Amber *waiting* — Telegram has not
+connected: enable the proxy it offered, or press *Send the proxy again*. Red — the exit refused, in
+its own words: try *Fresh exit* on the account in Inventory, then Open again.
+
+**When the app stops,** TG Lab's Telegram windows stay open and cannot connect at all — they go out
+only through the app's bridges — until it is started again.
+
+**`data/tglab/bridges.json`** is the record of each account's port. It is not in the backup. Lost,
+every account's proxy has to be enabled once more in its Telegram, and ports an account moved off
+are no longer known — keep it.
+
+## 11. A new PC — `start.bat` sets everything up by itself
+
+*Checked 2026-10-20 with a fresh clone of `dev` from GitHub, started by its own `start.bat` on a spare
+port: the server answered after **182 s** with the first-run screen. TG Lab's tools were added to the
+first start the same day — five of them downloaded for real into a scratch folder and checked.*
+
+**Double-click `start.bat`. On the first start, by itself:**
+
+1. **Python 3.12** and **Node.js** — used if they are there; if not, offered (python.org, nodejs.org).
+2. **The Python packages**, **the web packages**, **the interface**, **the database**.
+3. **TG Lab's tools** (`app/server/tools_setup.py`, run by `run.cmd` before the server) — each from its
+   maker, and **checked before it is used**:
+
+   | Tool | From | Checked by | Size |
+   |---|---|---|---|
+   | ADB | dl.google.com | `adb.exe` signed by Google LLC | 8 MB |
+   | scrcpy | Genymobile's GitHub releases | the release's SHA-256 | 11 MB |
+   | Telegram Portable | telegram.org | `Telegram.exe` signed by Telegram FZ-LLC | 77 MB |
+   | Telegram for Android | telegram.org | its manifest names Telegram | 71 MB |
+   | Chromium — the app's window | Google's Chromium build store, the build at the current stable release | Google's own MD5 | 356 MB |
+   | LDPlayer 9.5.39.2 — the Android emulator | LDPlayer's CDN | the installer signed by LDPlayer's publisher | 809 MB |
+
+   About 1.3 GB the first time; a tool that is already there is skipped (the check takes under a
+   second on every later start). One that fails — no internet, a checksum that does not match — says
+   why in one line and is tried again on the next start; the app opens regardless.
+4. **The app opens** in its own Chromium window.
+
+**The one thing Windows asks.** LDPlayer installs a hypervisor driver, and Windows lets nothing do that
+without your consent: one *Yes* on the User Account Control prompt — the same prompt TG Sell's own
+*Restart as Administrator* shows. Nothing in the app can skip it, and nothing tries to: the app's
+*Device Permissions* are the app's own allow-list (honoured here — *Command Execution* and
+*Administrator Privilege*), not Windows rights. **Started as Administrator** — what `start.bat` asks
+Windows for on every start since 2026-10-21 (or *Restart as Administrator* in the app) — it installs
+with no second prompt. LDPlayer is installed with its own silent switch (`-silence`, read from LDPlayer's
+downloader); if a future version ignores it, LDPlayer's installer window appears instead — click
+*Install* once.
+
+**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* starts the emulator when none is
+attached and waits for it to boot (up to 150 s), installs Telegram into it when missing or older, and
+switches its proxy to the account's exit.
+
+**Switches** (`.env`): `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone; `TGSELL_TOOLS_EMULATOR=false`
+skips only the emulator. Chromium is not updated by itself — delete `tools\browser\` and the next start
+fetches the current stable build.
+
+**What is still yours to copy** — your data never travels in git:
+
+| Copy from the old PC | What it is | Without it |
+|---|---|---|
+| `data\` (with the app **stopped** on both PCs) | the database, the vault, every account's session, `tglab\bridges.json` | the app starts **empty**, at the first-run screen |
+| `.env` | this machine's settings and provider secrets | the defaults; connect the proxy accounts again |

@@ -26,7 +26,7 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 6 | Low | The live stream outlives the session that opened it | `[x]` |
 | 7 | Low | `npm audit`: one high-severity advisory in a build tool (`source-map-js`) | `[x]` |
 | 8 | Low | npm 11.19+ silently skips esbuild's install script, and warns on every install | `[x]` |
-| 9 | Low | `serve --host` is accepted and ignored | `[ ]` needs a decision |
+| 9 | Low | `serve --host` is accepted and ignored | `[x]` |
 | 10 | Medium | A first run refused on one owner field can never be finished from its own form | `[x]` |
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
 | 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
@@ -292,7 +292,7 @@ be reviewed again. Older npm ignores the field.
 *Found on the way:* `npm install-scripts approve --dry-run` **ignored `--dry-run` and wrote
 `package.json`**. Worth knowing before trusting it to preview.
 
-## 9. `serve --host` is accepted and ignored — Low, open
+## 9. `serve --host` is accepted and ignored — Low
 
 **What you see.** `python -m app.server.cli serve --host 0.0.0.0` starts on `127.0.0.1` without a
 word.
@@ -306,6 +306,14 @@ different product, not a boolean"*) — and both fixes are a decision rather tha
 honour the flag (a bind the guard then refuses anyway), or drop it (and break any script that
 passes it). Dropping it, or refusing it with a message that names `TGSELL_HOST`, is the smaller
 surprise.
+
+**Fix (2026-10-21).** Refused with a message. `--host` no longer has a default; when it is given
+and differs from `TGSELL_HOST`, `serve` prints that the address comes from `TGSELL_HOST`, names the
+current value, and exits 2 without starting. Passing the address the app binds anyway is accepted,
+so nothing that worked before breaks. No launcher in the repository passes the flag.
+
+**Tests.** [tests/test_serve_host_and_banner_port.py](tests/test_serve_host_and_banner_port.py),
+red before the fix.
 
 ## 10. A first run refused on one owner field can never be finished from its own form — Medium
 
@@ -854,3 +862,71 @@ behind the account's own exit via a loopback SOCKS5 bridge that refuses to run w
 run the first live import of `AC files/Battch01` and a TG Lab open (both need the vault unlocked);
 `opentele`/PyQt5 were trialled for a session export and removed (unused, not exit-routable, ~149 MB).
 
+
+---
+
+## 2026-10-20 — one number, one sale, per buyer (the whole-project read, finding 1)
+
+Read from `docs/TODO.md`, where it had led the backlog since 2026-09-23 as *reproduced, not fixed*,
+and reproduced again here before anything was changed.
+
+- **Critical — a re-sale to the same buyer failed the run after the hand-over.** `sales` is unique on
+  `(buyer_id, account_phone)` (migration `b8d4f6a20c37`); `settlement.settle()` and
+  `manual_sales.record()` looked a sale up by `offer_id` alone and inserted. A number the buyer refused
+  after the hand-over (sale voided) or whose sign-out failed (sale pending), released and offered again
+  with *Offer again*, met the index as `IntegrityError` **after** the number and its login code had
+  gone over: the run `failed` with the SQL string as its reason, the rest of the batch was never
+  offered, and the account sat *held · awaiting sign-out* with no retry that could pass. The hand-sale
+  panel answered the same case with a 500. **Fixed:** `services/ledger.py` books every pair's sale —
+  a refused or pending row is re-opened for the offer that sold the number (a price difference is a
+  `SaleAdjustment`, **B19**); a paid row is refused in words, and pre-flight and the preview refuse it
+  before a byte is sent, even under *Offer again*. A write race is asked again once, then refused in
+  words. (`tests/test_one_sale_per_number_per_buyer.py` — 8, 6 watched red; the log line was the
+  finding's own: `UNIQUE constraint failed: sales.buyer_id, sales.account_phone`.)
+- **High — a credit that differed from its receipt was counted twice.** `_finalize_sale` booked the
+  difference as a `SaleAdjustment` *and* overwrote `sale.price_cents` with the credit, so every
+  B19 reader (`price + adjustments`: the Sales row and net, the Dashboard's *earned*) read 0.55 for
+  a 0.45 receipt credited at 0.50. Those that ignored adjustments (Sales *received*/*pending*, the
+  run's *booked*, the buyer card, the bell, `/health`, `tgsell sales`) never saw an operator's own
+  correction. **Fixed:** `ledger.restate` keeps the booked figure and books the difference once,
+  against the net; every money reader sums `ledger.net_sql()`. (`tests/test_a_credit_is_counted_once.py`
+  — 4, all red before.)
+
+---
+
+## 2026-10-20 — TG Lab: one exit, the account's own (the TG Lab review, T1)
+
+- **High — TG Lab's Telegram and its *Live OTP* signed one account in from two IPs.** The exit
+  bridge read the exit from the sidecar — the exit the account was *imported* with. Every dial
+  reads the account's row (`account.proxy_id`), and *Change proxy*, *Fresh exit* and a move to a
+  proxy account change the row and leave the file alone. After any of them the GUI left through
+  the old exit (dead, often) while the code was read through the new one. **Fixed:**
+  `proxies.current_exit()` is the one answer — `build_credential` and the bridge both ask it; an
+  account whose exit was cleared is refused, never given its old one back; a running bridge
+  follows a changed exit on the same port.
+- **High — *Fresh exit* moved NodeMaven accounts back onto kookeey, on its own.** The same root:
+  `reproxy` composed its fresh sessions from the sidecar. An account moved to NodeMaven was
+  rotated from its old kookeey template, so the hourly unreachable ladder — automatic — undid the
+  operator's move; an account on a saved exit chosen by hand was taken off it the same way.
+  **Fixed:** it rotates the exit the account is on now; the sidecar's template is used only while
+  the account is still on the provider it was imported with (it resolves with today's kookeey
+  password, where a row a past rotation stored keeps the password of its day).
+  (`tests/test_tglab_uses_the_current_exit.py` — 7; 4 watched red, the other 3 pin what must not
+  change.)
+- **High — four ways to a Telegram that skipped the exit were still on TG Lab's page** (T2): the
+  Telegram Web panel was the mock sign-in lessons.md §20 says was replaced — it drew *Live Session
+  Active* and a made-up user id, and its *Launch .exe* opened Portable with no bridge;
+  `POST /tglab/launch/portable` opened the **shared** profile with no proxy by default; Android's
+  *open blank* installed and launched the app with no exit; *Launch Desktop* opened the operator's
+  own Telegram. **Fixed:** all four removed (route, function and panel); a Portable launch now
+  always takes the account's phone and its own profile; Android's emulator is started on its own
+  (*Start emulator*), never the app.
+- **Medium — *Kill Telegram* ended every Telegram on the machine** (T3) — `taskkill /F /IM
+  Telegram.exe`, the operator's own included. **Fixed:** *Close* ends only the process whose
+  `-workdir` is this account's profile (`softwares.close_portable`), and closes its bridge.
+  (`tests/test_tglab_no_way_around_the_exit.py` — 4, all red before.)
+- **Not a bug, corrected:** the review said the shared Portable profile looked signed in. It is
+  not — no `D877F783D5D3EF8C/maps`, and its log has no traffic past the start-up lines.
+- **Found with T2, gone with it:** the bundled APK is `org.telegram.messenger.web` (12.9.0, read from
+  its manifest); Android's *open blank* launched `org.telegram.messenger` — the Play Store build — so
+  on an emulator with only the bundle it installed Telegram and then failed to open it.

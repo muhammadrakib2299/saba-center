@@ -1,165 +1,157 @@
 @echo off
-REM Launch Public Reverse Tunnel (Cloudflare Tunnel or ngrok) for TG Sell Automations.
-REM Allows friends and remote partners worldwide to access the Account Upload Portal
-REM and API via secure HTTPS without port forwarding.
+REM A public HTTPS tunnel to TG Sell Automations -- Cloudflare Tunnel, or ngrok.
+REM
+REM Lets a friend or partner anywhere deliver accounts through the upload portal or the API with
+REM their key, with no port forwarding. The tunnel only carries traffic: since 2026-10-19 the app
+REM lets in a tunnel it has been told about and nothing else -- another device reaches only the
+REM delivery routes, with a key -- so starting one here is half the job. The other half is in the
+REM app: Settings -> API keys.
+REM
+REM   tunnel.bat            Cloudflare if it is installed, else ngrok, else offer to install one
+REM   tunnel.bat cf         Cloudflare Tunnel (cloudflared)
+REM   tunnel.bat ngrok      ngrok
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
 title TG Sell Remote Tunnel (Cloudflare / ngrok)
+
+REM The port, by start.bat's rule: TGSELL_PORT from this window, else from .env, else 8765.
+call :resolve_port
 
 echo.
 echo ===============================================================================
 echo   TG Sell Automations - Public HTTPS Reverse Tunnel Launcher
 echo ===============================================================================
 echo.
-echo   This script opens a secure public HTTPS reverse tunnel to your local TG-Sell
-echo   server (port 8765), allowing remote partners anywhere in the world to deliver
-echo   Telegram accounts directly via their web browser or API key.
+echo   This opens a secure public HTTPS tunnel to this machine's TG Sell server
+echo   (port %PORT%), so partners anywhere can deliver Telegram accounts through the
+echo   upload portal or with an API key.
 echo.
 
-set "PORT=8765"
-set "SERVER_UP="
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
-if not defined SERVER_UP (
-    echo   [!] Warning: TG-Sell server does not appear to be running on port %PORT% yet.
-    echo       Make sure to start TG-Sell ^(run start.bat^) in another window.
+if errorlevel 1 (
+    echo   [!] TG Sell does not answer on port %PORT% yet. Start it ^(start.bat^) in
+    echo       another window -- the tunnel can open first, and carries nothing until then.
     echo.
 )
 
-REM Check for explicit provider switch (%1)
-if /i "%~1"=="ngrok" goto :start_ngrok
-if /i "%~1"=="/ngrok" goto :start_ngrok
-if /i "%~1"=="--ngrok" goto :start_ngrok
-if /i "%~1"=="cf" goto :start_cloudflared
-if /i "%~1"=="cloudflare" goto :start_cloudflared
-if /i "%~1"=="cloudflared" goto :start_cloudflared
+set "CLOUDFLARED="
+set "NGROK="
+call :find_tools
 
-:check_cloudflared
-REM 1. Check for Cloudflare Tunnel (cloudflared)
-where cloudflared >nul 2>&1
-if not errorlevel 1 goto :start_cloudflared_path
-if exist "%~dp0tools\cloudflared.exe" goto :start_cloudflared_tools
-if exist "%~dp0cloudflared.exe" goto :start_cloudflared_root
+if /i "%~1"=="ngrok" goto :want_ngrok
+if /i "%~1"=="/ngrok" goto :want_ngrok
+if /i "%~1"=="--ngrok" goto :want_ngrok
+if /i "%~1"=="cf" goto :want_cloudflared
+if /i "%~1"=="cloudflare" goto :want_cloudflared
+if /i "%~1"=="cloudflared" goto :want_cloudflared
 
-:check_ngrok
-REM 2. Check for ngrok
-where ngrok >nul 2>&1
-if not errorlevel 1 goto :start_ngrok_path
-if exist "%~dp0tools\ngrok.exe" goto :start_ngrok_tools
-if exist "%~dp0ngrok.exe" goto :start_ngrok_root
-
-goto :no_tunnel_found
-
-:start_cloudflared
-where cloudflared >nul 2>&1
-if not errorlevel 1 goto :start_cloudflared_path
-if exist "%~dp0tools\cloudflared.exe" goto :start_cloudflared_tools
-if exist "%~dp0cloudflared.exe" goto :start_cloudflared_root
-echo   [!] cloudflared executable not found.
+REM No word: Cloudflare first -- free, no account, no bandwidth cap, no warning page in front of
+REM the portal -- then ngrok, then an offer to install Cloudflare.
+if defined CLOUDFLARED goto :run_cloudflared
+if defined NGROK goto :run_ngrok
 goto :install_prompt
 
-:start_cloudflared_path
-echo   [+] Cloudflare Tunnel (cloudflared) detected in PATH!
-echo   [+] Starting 100%% Free Cloudflare Quick Tunnel on port %PORT%...
-echo.
-echo   -------------------------------------------------------------------------
-echo   Copy the generated https://*.trycloudflare.com link from below and paste
-echo   it into Settings -^> API keys in your TG-Sell application!
-echo   -------------------------------------------------------------------------
-echo.
-cloudflared tunnel --url http://127.0.0.1:%PORT%
-goto :done
+:want_cloudflared
+if defined CLOUDFLARED goto :run_cloudflared
+echo   [!] cloudflared was not found -- not on PATH, not in tools\, not in this folder.
+goto :install_prompt
 
-:start_cloudflared_tools
-echo   [+] Starting Cloudflare Quick Tunnel from tools\cloudflared.exe...
-"%~dp0tools\cloudflared.exe" tunnel --url http://127.0.0.1:%PORT%
-goto :done
-
-:start_cloudflared_root
-echo   [+] Starting Cloudflare Quick Tunnel from cloudflared.exe...
-"%~dp0cloudflared.exe" tunnel --url http://127.0.0.1:%PORT%
-goto :done
-
-:start_ngrok
-where ngrok >nul 2>&1
-if not errorlevel 1 goto :start_ngrok_path
-if exist "%~dp0tools\ngrok.exe" goto :start_ngrok_tools
-if exist "%~dp0ngrok.exe" goto :start_ngrok_root
-echo   [!] ngrok executable not found in PATH or project folder.
+:want_ngrok
+if defined NGROK goto :run_ngrok
+echo   [!] ngrok was not found -- not on PATH, not in tools\, not in this folder.
 goto :manual_instructions
 
-:start_ngrok_path
-echo   [+] ngrok detected in PATH!
-echo   [+] Starting ngrok HTTP tunnel on port %PORT%...
+:run_cloudflared
+echo   [+] Starting a Cloudflare Quick Tunnel to port %PORT%  ^(%CLOUDFLARED%^)
 echo.
-echo   Note: TG-Sell will automatically detect your running ngrok tunnel!
+echo   -------------------------------------------------------------------------
+echo   When it prints a https://....trycloudflare.com link, copy it. In the app:
+echo     Settings -^> API keys -^> Setup Public Tunnel -^> paste it -^> Save ^& Activate
+echo   The app lets in only a tunnel it has saved. A quick tunnel gets a new link
+echo   every time it starts, so save the new one each time.
+echo   -------------------------------------------------------------------------
 echo.
-ngrok http %PORT%
+"%CLOUDFLARED%" tunnel --url http://127.0.0.1:%PORT%
 goto :done
 
-:start_ngrok_tools
-echo   [+] Starting ngrok HTTP tunnel from tools\ngrok.exe...
-"%~dp0tools\ngrok.exe" http %PORT%
+:run_ngrok
+echo   [+] Starting an ngrok HTTP tunnel to port %PORT%  ^(%NGROK%^)
+echo.
+echo   -------------------------------------------------------------------------
+echo   The app sees a running ngrok by itself, and offers it rather than trusting it:
+echo     Settings -^> API keys -^> Use running ngrok
+echo   -------------------------------------------------------------------------
+echo.
+"%NGROK%" http %PORT%
 goto :done
 
-:start_ngrok_root
-echo   [+] Starting ngrok HTTP tunnel from ngrok.exe...
-"%~dp0ngrok.exe" http %PORT%
-goto :done
-
-:no_tunnel_found
 :install_prompt
-
-REM 3. Neither found - Offer to install Cloudflare Tunnel via winget
-echo   [!] Neither cloudflared nor ngrok was found in PATH.
 echo.
-echo   We strongly recommend Cloudflare Tunnel (100%% Free, unlimited bandwidth,
-echo   no warning pages, zero sign-up required for quick tunnels).
+echo   Neither cloudflared nor ngrok is on this machine.
 echo.
-echo   Would you like to install Cloudflare Tunnel now via winget?
+echo   Cloudflare Tunnel is the one to have: free, unlimited bandwidth, no warning
+echo   page in front of the portal, and no sign-up for a quick tunnel.
 echo.
-choice /C YN /M "Install Cloudflare Tunnel (Y/N)"
+choice /C YN /M "  Install Cloudflare Tunnel now with winget"
 if errorlevel 2 goto :manual_instructions
-if errorlevel 1 goto :install_cloudflared
 
-:install_cloudflared
 echo.
 echo   Running: winget install --id Cloudflare.cloudflared -e --accept-source-agreements --accept-package-agreements
 winget install --id Cloudflare.cloudflared -e --accept-source-agreements --accept-package-agreements
 if errorlevel 1 (
     echo.
-    echo   [X] winget installation failed or was cancelled.
+    echo   [X] winget did not install it ^(cancelled, or winget is missing^).
     goto :manual_instructions
 )
 echo.
-echo   [OK] Cloudflare Tunnel installed successfully!
-echo   Restarting tunnel...
+echo   [OK] Cloudflare Tunnel is installed.
 echo.
-where cloudflared >nul 2>&1
-if not errorlevel 1 (
-    cloudflared tunnel --url http://127.0.0.1:%PORT%
-    goto :done
-)
-echo   Please close this terminal, open a new terminal window, and run tunnel.bat again.
+REM winget changes PATH for new windows, not for this one -- look again where it can be seen.
+call :find_tools
+if defined CLOUDFLARED goto :run_cloudflared
+echo   Close this window, open a new one, and run tunnel.bat again.
 pause
 goto :done
 
 :manual_instructions
 echo.
 echo   -------------------------------------------------------------------------
-echo   Manual Setup Options:
+echo   By hand:
 echo   -------------------------------------------------------------------------
-echo   1. Cloudflare Tunnel (Recommended):
-echo      Download cloudflared from: https://github.com/cloudflare/cloudflared/releases
-echo      Place cloudflared.exe in this project folder or your PATH, then re-run tunnel.bat.
+echo   1. Cloudflare Tunnel ^(recommended^):
+echo      https://github.com/cloudflare/cloudflared/releases
+echo      Put cloudflared.exe in tools\ ^(or on PATH^), then run tunnel.bat again.
 echo.
 echo   2. ngrok:
-echo      Download ngrok from: https://ngrok.com/download
-echo      Run: ngrok http %PORT%
+echo      https://ngrok.com/download
+echo      Put ngrok.exe in tools\ ^(or on PATH^), then run: tunnel.bat ngrok
 echo   -------------------------------------------------------------------------
 echo.
 pause
 
 :done
 exit /b 0
+
+
+:find_tools
+REM PATH, then tools\, then this folder -- the same three places for both, and the exes in the
+REM project are gitignored, so a downloaded one never reaches the repository.
+for %%X in (cloudflared.exe) do if not defined CLOUDFLARED if not "%%~$PATH:X"=="" set "CLOUDFLARED=%%~$PATH:X"
+if not defined CLOUDFLARED if exist "%~dp0tools\cloudflared.exe" set "CLOUDFLARED=%~dp0tools\cloudflared.exe"
+if not defined CLOUDFLARED if exist "%~dp0cloudflared.exe" set "CLOUDFLARED=%~dp0cloudflared.exe"
+for %%X in (ngrok.exe) do if not defined NGROK if not "%%~$PATH:X"=="" set "NGROK=%%~$PATH:X"
+if not defined NGROK if exist "%~dp0tools\ngrok.exe" set "NGROK=%~dp0tools\ngrok.exe"
+if not defined NGROK if exist "%~dp0ngrok.exe" set "NGROK=%~dp0ngrok.exe"
+goto :eof
+
+:resolve_port
+REM start.bat's rule, kept beside it: a tunnel.bat started on its own has no start.bat to ask.
+set "PORT=8765"
+if defined TGSELL_PORT (
+    set "PORT=%TGSELL_PORT%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
+goto :eof

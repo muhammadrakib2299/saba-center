@@ -327,3 +327,139 @@ assumed, and what to do differently next time.
 - **A dependency can poison the test namespace.** `tgcrypto` ships a top-level `tests` package into
   site-packages; it shadowed the project's `tests/`. Cross-test imports should use the top-level module
   name pytest loads, never `from tests.…`.
+
+## 21. A permission screen that enforces nothing is worse than none
+
+- **A granted toggle that changes nothing is a lie the UI tells.** 40 capabilities were stored and
+  enforced nowhere (`require_capability` had no callers), while the screen drew green "Active" ticks.
+  Real means two things: the status reflects the device (detect), and the toggle changes behaviour
+  (enforce). Either alone is theatre.
+- **An app cannot grant itself OS access.** Writing a JSON (or ticking a box) never gives a process
+  admin, camera, or registry rights — only Windows does. "Make it real" is *detect what the OS allows
+  and gate what the app does*, not *acquire*.
+- **Decline to build the RAT, even on the owner's machine.** Camera + mic + host input + screen capture
+  + process control + remote access + elevation + security changes is spyware by construction, and this
+  app has no use for any of it. Trimming the list to what the app actually does is the honest fix; adding
+  the powers to satisfy a checkbox is the dishonest one.
+- **Trust the ground truth, not the label.** The device *info* was real (verified field-by-field against
+  the live OS); the *permissions* were not. Check which half of a claim is backed before defending it.
+
+## 22. Enforce at the feature boundary, not the syscall; elevate through the OS, never around it
+
+- **Gate where a choice exists, verify the rest once.** Discretionary features (launch, dial, delete,
+  import) get a `require_capability` at their entry point, so denying the toggle refuses that feature.
+  Load-bearing capabilities (file, database, config) are verified once at startup — wrapping them
+  around every low-level call would block boot, which is not "enforcement", just breakage.
+- **A standard-user app asks to elevate; it does not elevate itself.** The honest Run-as-Administrator
+  is `ShellExecuteW runas` — Windows shows its own UAC prompt, the operator accepts, a fresh elevated
+  instance starts. `ElevationRequired` (granted-but-not-elevated) is a different answer from
+  `CapabilityDenied` (not granted): one points at a prompt, the other at the grant screen.
+- **Hand over only after the handshake.** The server steps aside for the elevated instance only once
+  the elevated launch actually started (`rc > 32`); a cancelled UAC prompt must leave the running app
+  untouched, not kill it and leave nothing.
+- **Elevation is not a licence to change security settings.** Even elevated, the app changes no
+  firewall/registry/security setting by code — Windows prompts for the LAN firewall allow itself. The
+  elevation exists so the operator can grant rights, not so the app can take them.
+
+## 23. One number, one sale, per buyer: a constraint is a question the writers must ask first
+
+- **An index is a promise the writers keep, not a net that catches them.** `b8d4f6a20c37` made
+  `(buyer_id, account_phone)` unique; both writers still looked a sale up by its *offer*. The index
+  did its job — refused the second row — at the worst moment there is, after the hand-over. Whoever
+  adds a constraint owns every `INSERT` it can refuse.
+- **Where a refusal lands decides what it costs.** The same "already sold" in pre-flight costs
+  nothing; at the door, after the login code has gone over, it costs the account. Ask the expensive
+  question as early as the facts allow, and make the late one a refusal in words.
+- **A failed flush expires the whole session.** Reading an already-loaded attribute inside the
+  `except IntegrityError` handler tried to reload it through the dead transaction and raised
+  `PendingRollbackError` instead. Capture what the handler needs *before* the write. The guard test
+  found it; reading the code had not.
+- **Move a test's injection point with the code it injects into.** The failed-write test patched
+  `settlement.Sale`; once the write moved to the ledger the patch injected nothing and the test
+  "found" a sign-out. Patching `ledger.Sale` then broke a read-only lookup. Inject at the write
+  (`ledger.book`), never at a name the reads share.
+- **A finding that says "the fix is a decision" still has a default.** The backlog offered
+  *re-open* or *refuse*. At the door only one of them leaves the account recoverable, so the door
+  re-opens what can be re-opened and refuses only what is already paid — the refusal moved to where
+  it is free.
+
+## 24. One money figure, said once
+
+- **Two designs half-applied is worse than either.** `_finalize_sale` both overwrote the price and
+  wrote the difference as a correction; each half alone was a coherent design. Together they
+  counted the difference twice wherever the corrections were added, and nowhere else — so the
+  screens disagreed and none of them looked wrong on its own.
+- **A test can pin a bug as a feature.** The late-credit test asserted the overwritten price *and*
+  the adjustment row, with a comment calling that B19. Read a test's assertions against the rule
+  it cites, not against the code it was written beside.
+- **When ten queries compute "the money", give it a name.** `ledger.net_sql()` is the arithmetic
+  the Sales page always had; the other nine screens summed the booked figure alone. A correction
+  that reaches one screen and not the next is a figure nobody can trust.
+
+## 25. A proxy account is the right to compose exits, not an exit
+
+- **"Change the proxy for these rows" had a manual answer already, and it was the wrong shape.**
+  One exit for a whole selection is one address for every account — the thing residential exits
+  exist to avoid. The request was really "give each account its own exit from that provider".
+- **Read the data before designing the switch.** The live database said NodeMaven connected,
+  kookeey not, and which states the kookeey stock sat in — that decided the default (preselect the
+  one usable provider) and surfaced the password-wall stock, which must not be dialled to "prove" a
+  move.
+- **Store the template, resolve per dial.** The importer's sidecars already do this for kookeey;
+  doing it for composed exits makes a provider password rotation one re-connect instead of a
+  repair over every row.
+- **A new task kind is three edits, not one.** Handler, lane, and the request schema's allow-list —
+  each was the missing piece in an earlier outage (`cleanup_sold_accounts`, `reset_2fa`). The test
+  asserts all three.
+
+## 26. The whole-project read, findings 2–6: a column nothing writes is a silent zero
+
+- **Calibrate a statistic on the data before defining it.** "Offers that reached a buyer" sounded like
+  `sent_at IS NOT NULL` — which would have excluded most of the history (rebuilt from buyers' chats,
+  no `sent_at`). The old report's own numbers (145/175) pinned the real definition in one query.
+- **A tie-break needs a prior.** Six offers kept out of six is not better than five hundred of five
+  hundred and fifty; shrinking toward the pooled rate says so in one line of arithmetic.
+- **Pin the whole answer before a performance rewrite.** The decay test passed on the old code on
+  purpose: a rewrite that changes no answer is proved by a test that never had to change.
+- **A screen that does not ask the gate shows a door that will not open.** The preview offered runs
+  the breaker would refuse; the warning the breaker computed for exactly this moment was dropped.
+- **An estimate is a promise about money.** `price × every account` ignored what the buyer said it
+  wants and a country the buyer had stopped listing — both were on the row the estimate read.
+- **A test rig's convention is not the data's.** `"MX"` in the rig, `"mx"` in all 1,623 live rows —
+  check the live shape before calling a mismatch a bug.
+
+## 27. TG Lab: a port a client has saved is a promise
+
+- **The exit is the row; a file written at import is history.** The bridge read the sidecar, every
+  dial read the row — and after any change of exit, one sign-in left through two IPs. *Fresh exit*
+  had the same root and quietly undid a move to NodeMaven every hour. Two readers of "the account's
+  exit" must be one function, or they drift the first time anything moves.
+- **A port saved in a client is a promise.** Telegram keeps the proxy it was handed. A random port
+  broke it on every open; a reassigned one would carry one account's Telegram out through another
+  account's exit. So the port is written down, and a port an account moves off is retired for good.
+- **A loop stopped from inside a coroutine never hands back its result.** `loop.stop()` at the end of
+  the shutdown coroutine exited before the callback that reports *done* could run, so every stop
+  waited out its whole timeout — 25 bridges made a test look hung. Stop the loop after the result.
+- **Read the file before trusting your own sentence.** The review said the shared profile "looked
+  signed in". `D877F783D5D3EF8C/maps` — what a signed-in Telegram Desktop writes — was not there.
+- **A page in the background cannot write the clipboard.** The code arrives while the operator is in
+  Telegram; the browser refuses an unfocused document. The server is on the same machine — it can.
+- **A bundled binary names itself.** The APK is `org.telegram.messenger.web`; the removed *open
+  blank* launched `org.telegram.messenger`, so it never opened the app it had just installed. Its own
+  manifest says the package and version — read them rather than assume them.
+
+## 28. A live session's exit is not yours to change — Telegram revokes it
+
+- **Moving a working account to a new proxy can kill it, and that is Telegram, not a bug.** A bulk
+  kookeey → NodeMaven move (2026-10-20) revoked ~8 of 63 sessions: `AUTH_KEY_UNREGISTERED` /
+  `SESSION_REVOKED`, same country throughout. An established, signed-in session re-pointed at a cold
+  new IP/ASN is exactly what Telegram's security ends. The app read it right — dead is only ever
+  Telegram's own verdict — so the fix is not in the classifier; it is in **not making the move**.
+- **Diagnose from the data before blaming the code.** The audit trail (`account.exit_moved`), the
+  composed usernames (`-country-xx-`), and the `account_events` timeline together said: country
+  targeting was correct, most of the batch was `locked_2fa` (recoverable, not dead), and 6 of the 14
+  "dead" were `USER_DEACTIVATED` — already deleted, nothing to do with the proxy. "The accounts are
+  dead" was ~8 of 63, not 63.
+- **Guard at the one shared door.** *Change proxy* (provider-move and typed line), *Try a fresh exit*
+  all pass through `inventory.refuse_dial(new_exit=True)`; the `ALIVE` block lives there once, not in
+  each caller. A working account proved its current exit works — a new one fixes nothing it needs.

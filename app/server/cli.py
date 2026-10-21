@@ -395,15 +395,16 @@ def cmd_sales(args: argparse.Namespace) -> int:
 
     from .domain.money import format_cents
     from .infra.models import Buyer, Sale
+    from .services.ledger import net_sql
 
     with session_scope() as session:
         rows = session.execute(
-            select(Buyer.key, func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0))
+            select(Buyer.key, func.count(Sale.id), func.coalesce(func.sum(net_sql()), 0))
             .join(Sale, Sale.buyer_id == Buyer.id)
             .group_by(Buyer.key)
-            .order_by(func.sum(Sale.price_cents).desc())
+            .order_by(func.sum(net_sql()).desc())
         ).all()
-        total = session.scalar(select(func.coalesce(func.sum(Sale.price_cents), 0))) or 0
+        total = session.scalar(select(func.coalesce(func.sum(net_sql()), 0))) or 0
         count = session.scalar(select(func.count(Sale.id))) or 0
 
     if not rows:
@@ -651,9 +652,15 @@ def _find_chromium_candidates() -> list[str]:
     if custom_path and Path(custom_path).is_file():
         candidates.append(str(custom_path))
 
-    # (1) Repo-local portable Chromium distributions (requires chrome.dll)
+    # (1) Repo-local portable Chromium distributions (requires chrome.dll). `chrome.exe` is the
+    # name in Google's own Chromium builds — what `tools_setup` puts in tools\browser\ on a new PC.
     repo_root = Path(__file__).resolve().parents[2]
-    for rel in ("browser/chromium.exe", "tools/browser/chromium.exe"):
+    for rel in (
+        "browser/chromium.exe",
+        "browser/chrome.exe",
+        "tools/browser/chromium.exe",
+        "tools/browser/chrome.exe",
+    ):
         local_p = repo_root / rel
         if local_p.is_file() and (local_p.parent / "chrome.dll").is_file():
             candidates.append(str(local_p))
@@ -778,6 +785,28 @@ def _find_chromium_candidates() -> list[str]:
     return unique_candidates
 
 
+def chromium_env(binary: str) -> dict[str, str] | None:
+    """The environment for the app window's browser.
+
+    Google's own Chromium builds — what ``tools_setup`` puts in ``tools\\browser\\`` on a new PC —
+    carry no Google API keys, and say so in a bar across the top of every window. Chromium reads
+    its keys from the environment first, and a key set to ``no`` is a key it will not ask about:
+    the bar goes, and nothing this app uses needs one. Only for the project's own Chromium — an
+    installed Chrome or Edge keeps its own keys (``None``: the environment as it is).
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    folder = Path(binary).resolve().parent
+    own = {(repo_root / "browser").resolve(), (repo_root / "tools" / "browser").resolve()}
+    if folder not in own:
+        return None
+    return {
+        **os.environ,
+        "GOOGLE_API_KEY": "no",
+        "GOOGLE_DEFAULT_CLIENT_ID": "no",
+        "GOOGLE_DEFAULT_CLIENT_SECRET": "no",
+    }
+
+
 def _find_chromium() -> str | None:
     """Find an installed Chromium-based browser to run the app in desktop application mode."""
     candidates = _find_chromium_candidates()
@@ -814,6 +843,7 @@ def _open_desktop_app(url: str) -> bool:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
+                env=chromium_env(binary),
             )
 
             # Strip native OS title bar and browser window controls so they don't show
@@ -837,14 +867,13 @@ def _open_when_listening(
     host: str,
     port: int,
     timeout: float = 60.0,
-    open_browser: bool = True,
+    open_browser: bool = False,
     open_desktop_app: bool = True,
 ) -> None:
     """Open the UI once the port actually answers.
 
-    When both open_browser and open_desktop_app are enabled, opens both a standard web
-    browser tab and a dedicated Chromium desktop app window. If Chromium is not found,
-    it falls back cleanly to opening the standard web browser.
+    The app's own window — Chromium in application mode — and, only when asked
+    (``open_browser``) or when no Chromium window could open, a tab in the operator's browser.
     """
     target = browser_target(host)
     url = f"http://{target}:{port}"
@@ -885,6 +914,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     host = settings.host
+    if args.host is not None and args.host != host:
+        print(
+            f"serve --host {args.host}: the address comes from TGSELL_HOST (now {host}), "
+            "not from this flag. Set TGSELL_HOST and start again.",
+            file=sys.stderr,
+        )
+        return 2
     with _single_instance(settings, allow_open_existing=args.open) as active:
         if not active:
             return 0
@@ -1001,7 +1037,9 @@ def main(argv: list[str] | None = None) -> int:
     p_users.set_defaults(func=cmd_users)
 
     p_serve = sub.add_parser("serve", help="run the app")
-    p_serve.add_argument("--host", default="127.0.0.1")
+    # The bind comes from TGSELL_HOST alone (bugs.md §9). The flag stays so a script that passes
+    # it gets a sentence saying so, rather than a bind it did not ask for and no word about it.
+    p_serve.add_argument("--host", default=None, help="not used: set TGSELL_HOST instead")
     p_serve.add_argument("--reload", action="store_true")
     # Off by default: `serve` on its own stays a server and does nothing to the desktop, which
     # is what the suite, a remote shell and `--reload` all want. The launchers pass it, because

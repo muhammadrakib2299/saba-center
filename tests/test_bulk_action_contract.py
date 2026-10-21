@@ -47,7 +47,10 @@ def test_every_bulk_action_the_ui_can_send_is_accepted() -> None:
     # A few actions legitimately carry a required companion field — `set_exit` refuses an
     # empty box rather than reading it as "clear every selected account's exit". Supplying it
     # keeps this test about the allowlist and not about those rules, which have their own.
-    extras: dict[str, dict] = {"set_exit": {"line": "198.51.100.10:1080"}}
+    extras: dict[str, dict] = {
+        "set_exit": {"line": "198.51.100.10:1080"},
+        "provider_exit": {"provider": "nodemaven"},
+    }
 
     rejected = []
     for action in sorted(actions):

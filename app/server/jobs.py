@@ -83,6 +83,13 @@ JOBS: tuple[Job, ...] = (
         "every minute (incremental). Bots stay hourly — a channel post is live, a bot ask is not.",
     ),
     Job(
+        kind="buyer_stats",
+        every=timedelta(hours=1),
+        payload={},
+        description="Recompute each buyer's sold-rate — what share of the numbers it was sent it "
+        "kept — from the offers on record. Routing breaks a price tie with it; nothing dials.",
+    ),
+    Job(
         kind="sync_buyer_books",
         every=timedelta(hours=1),
         payload={},

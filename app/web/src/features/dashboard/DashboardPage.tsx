@@ -18,7 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
-import { api } from "../../api/client";
+import { api, type SellOverview } from "../../api/client";
 import { AreaLine, Donut, HBars, Sparkline } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
@@ -52,6 +52,17 @@ import {
 import { Tooltip } from "../../components/tooltip";
 
 const DAY_MS = 86_400_000;
+
+/** Who would take a country's accounts. The best buyer alone when it takes them all; otherwise
+ *  each buyer's share — what it says it still wants — and what nobody wants right now, so the
+ *  worth beside it reads as the sum it is rather than best price × every account. */
+function whoTakes(row: SellOverview["countries"][number]): string {
+  const shares = row.allocation ?? [];
+  if (shares.length <= 1 && !row.unplaced) return `best: ${row.best_buyer ?? "no price"}`;
+  const parts = shares.map((share) => `${share.buyer} ${share.count}`);
+  if (row.unplaced) parts.push(`${row.unplaced} not wanted now`);
+  return parts.join(", ");
+}
 
 const AVAILABILITY_COLOR: Record<string, string> = {
   sellable: "var(--c-good)",
@@ -173,7 +184,7 @@ export function DashboardPage() {
           label: countryName(row.country),
           iso: row.country,
           value: row.expected_cents,
-          hint: `${row.count} account(s) · best: ${row.best_buyer ?? "no price"} · ${money(row.expected_cents)}`,
+          hint: `${row.count} account(s) · ${whoTakes(row)} · ${money(row.expected_cents)}`,
         })),
     [overview.data],
   );

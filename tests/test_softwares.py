@@ -8,19 +8,15 @@ from app.server.services import softwares
 
 def test_softwares_status_structure():
     status = softwares.get_softwares_status()
-    assert "portable" in status
-    assert "desktop" in status
-    assert "android" in status
-    assert "web" in status
+    # The two clients TG Lab opens through an exit. Desktop and Web are gone (T2): one was the
+    # operator's own Telegram, the other a mock sign-in.
+    assert {"portable", "android"} <= set(status)
+    assert "desktop" not in status and "web" not in status
 
-    # Portable check
+    # Portable check. No process list any more: whether an account's Telegram runs is its
+    # bridge's to say (`GET /tglab/clients/{phone}`), not a `tasklist` every four seconds.
     assert isinstance(status["portable"]["available"], bool)
-    assert isinstance(status["portable"]["is_running"], bool)
-
-    # Web check
-    assert status["web"]["available"] is True
-    assert "https://web.telegram.org/a/" in status["web"]["web_a_url"]
-    assert "https://web.telegram.org/k/" in status["web"]["web_k_url"]
+    assert "is_running" not in status["portable"]
 
 
 def test_tglab_softwares_endpoint():

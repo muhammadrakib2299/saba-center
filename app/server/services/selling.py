@@ -55,11 +55,12 @@ from ..infra.models import (
     Offer,
     Proxy,
     Sale,
+    SaleAdjustment,
     SellRun,
     Transcript,
 )
 from ..infra.telegram import PinnedPeer, SessionTooYoung, account_frozen, get_gateway
-from . import app_settings, audit, verification
+from . import app_settings, audit, ledger, verification
 from .inventory import get_account
 
 log = get_logger("selling")
@@ -290,6 +291,20 @@ def preflight(
             "Sell to this buyer by hand from Inventory.",
         )
 
+    # One number, one sale, per buyer. A credit is the end of a pair's story: the buyer has the
+    # number and has paid for it, so nothing about it goes to that buyer again — not even on the
+    # deliberate re-offer, which skips **B6**'s offer check below on purpose and so has to be
+    # asked this in its own right. Otherwise the number goes over, the buyer acknowledges it, and
+    # the door holds a second sale for one pair that it can neither write nor sign out on
+    # (`ledger`). Every other buyer may still have it.
+    if (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:
+        return PreflightResult(
+            False,
+            Verdict.SKIPPED_ALREADY_TRIED,
+            f"already sold to {buyer.display_name} and paid for "
+            f"({paid.verified_at:%d %b %Y}) — one number, one sale, per buyer",
+        )
+
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
     # made the ritual every document prescribes impossible — dry-run three accounts, read the
@@ -485,9 +500,10 @@ class SkipReason:
     """
 
     kind: str
-    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_offered``
-    · ``country_full`` · ``country_closed`` · ``dead_exit``. **B6**'s deliberate re-offer
-    covers exactly ``already_offered``; ``shared`` is a date, and the account goes on its own
+    """``unknown_phone`` · ``not_sellable`` · ``twofa_gap`` · ``shared`` · ``already_sold`` ·
+    ``already_offered`` · ``country_full`` · ``country_closed`` · ``dead_exit``. **B6**'s
+    deliberate re-offer covers exactly ``already_offered`` — never ``already_sold``, a number the
+    buyer has paid for; ``shared`` is a date, and the account goes on its own
     once it comes; ``twofa_gap`` is the hourly sweep's to move (**D84**); ``country_closed``
     is the operator's own hand and only the operator lifts it (§242)."""
     text: str
@@ -509,8 +525,9 @@ def eligible(
     ticked will be skipped"* described the very case that broke it.
 
     Skipped, in order: not in inventory · not sellable · a cloud password nobody holds (**D84**)
-    · already offered to this buyer (**B6**) · a country this buyer has full (**B27**) · an
-    exit the last probe found dead.
+    · already sold to this buyer and paid for (one number, one sale, per buyer — *not* lifted by
+    ``retry_tried``) · already offered to this buyer (**B6**) · a country this buyer has full
+    (**B27**) · an exit the last probe found dead.
     """
     known = {
         a.phone: a
@@ -518,6 +535,16 @@ def eligible(
             select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
         )
     }
+    # Pre-flight's own question, asked of the whole selection at once (`ledger.paid_sale`).
+    paid = set(
+        session.scalars(
+            select(Sale.account_phone).where(
+                Sale.buyer_id == buyer.id,
+                Sale.account_phone.in_(list(known)),
+                Sale.verified_at.is_not(None),
+            )
+        )
+    )
     already_offered: set[str] = set()
     if not retry_tried:
         already_offered = set(
@@ -569,6 +596,15 @@ def eligible(
                         "shared",
                         "another device is signed in; this session can sign it out from "
                         f"{until:%d %b %H:%M} UTC",
+                    ),
+                )
+            )
+        elif phone in paid:
+            skipped.append(
+                (
+                    phone,
+                    SkipReason(
+                        "already_sold", f"already sold to {buyer.display_name} and paid for"
                     ),
                 )
             )
@@ -1393,6 +1429,12 @@ async def run_offers(
                 f"Proxy health check failed: {why}. Fix the exits before selling.",
                 code="proxy.breaker_open",
             )
+        # Not a refusal, and not nothing either: no exit proven, or none checked in a day. The
+        # preview showed it; the run keeps it on its record, so a run that goes badly can be
+        # read against what was known when it started (`docs/TODO.md`, finding 4).
+        proxy_warning = why or None
+        if proxy_warning:
+            log.warning("run.proxy_warning", buyer=buyer_key, warning=proxy_warning)
 
         # What the run will actually touch, and why the rest of the ticked set will not go —
         # the same filter the preview showed, so the confirm token describes this set (B15).
@@ -1474,6 +1516,7 @@ async def run_offers(
                 "limit": limit,
                 "retry_tried": retry_tried,
                 "sign_out_at_end": sign_out_at_end,
+                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
             },
             candidate_count=len(eligible_phones),
             rules_version=version,
@@ -1499,6 +1542,7 @@ async def run_offers(
                 "dry_run": dry_run,
                 "candidates": len(eligible_phones),
                 "skipped": len(skipped),
+                **({"proxy_warning": proxy_warning} if proxy_warning else {}),
             },
         )
 
@@ -2067,11 +2111,28 @@ def recount(session: Session, run: SellRun) -> dict[str, int]:
         else {}
     )
 
+    # The sale's *net* — its booked figure plus every correction (**B19**), the arithmetic the
+    # Sales page has always shown. A credit that differs from its receipt is one of those
+    # corrections, and so is the operator's own; neither is ever written into `price_cents`.
+    adjusted: dict[int, int] = (
+        dict(
+            session.execute(
+                select(SaleAdjustment.sale_id, func.sum(SaleAdjustment.delta_cents))
+                .where(SaleAdjustment.sale_id.in_([sale.id for sale in sales.values()]))
+                .group_by(SaleAdjustment.sale_id)
+            ).all()  # type: ignore[arg-type]
+        )
+        if sales
+        else {}
+    )
+
     def money(offer: Offer) -> int:
         sale = sales.get(offer.id)
         if sale is None:
             return offer.price_cents or 0
-        return 0 if sale.rejected_at is not None else sale.price_cents or 0
+        if sale.rejected_at is not None:
+            return 0
+        return (sale.price_cents or 0) + int(adjusted.get(sale.id, 0))
 
     run.offered = len(offers)
     run.sold = len(sold)
@@ -2105,7 +2166,8 @@ def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, 
         select(
             Offer.run_id,
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.price_cents), 0),
+            # Net of corrections (**B19**) — see `ledger.net_sql`.
+            func.coalesce(func.sum(ledger.net_sql()), 0),
         )
         .join(Sale, Sale.offer_id == Offer.id)
         .where(Offer.run_id.in_(run_ids), Sale.rejected_at.is_(None))

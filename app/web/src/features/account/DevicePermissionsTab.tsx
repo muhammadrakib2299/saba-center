@@ -24,6 +24,33 @@ export function DevicePermissionsTab() {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [filterType, setFilterType] = useState<"all" | "granted" | "sensitive">("all");
+  const [elevating, setElevating] = useState(false);
+  const [elevateMsg, setElevateMsg] = useState<string | null>(null);
+
+  async function onElevate() {
+    setElevating(true);
+    setElevateMsg(null);
+    try {
+      const res = await api.elevateDevicePermissions();
+      if (res.already_admin) {
+        setElevateMsg("Already running as Administrator.");
+        setElevating(false);
+      } else if (res.launched) {
+        // The elevated instance is starting; this one is shutting down to hand over the port.
+        setElevateMsg("Accepted. Restarting as Administrator — this window will reload shortly…");
+      } else {
+        setElevateMsg(
+          res.cancelled
+            ? "The Administrator prompt was dismissed. Nothing changed."
+            : "Could not start the elevated process.",
+        );
+        setElevating(false);
+      }
+    } catch (e) {
+      setElevateMsg(e instanceof Error ? e.message : "Could not restart as Administrator.");
+      setElevating(false);
+    }
+  }
 
   const data = permsQuery.data;
   const grantedSet = useMemo(() => new Set(data?.granted_permissions ?? []), [data]);
@@ -70,6 +97,11 @@ export function DevicePermissionsTab() {
   const totalGranted = data?.granted_count ?? grantedSet.size;
   const sensitiveGranted = data?.sensitive_count ?? 0;
   const allCount = ALL_CAPABILITIES.length;
+  const sensitiveTotal = ALL_CAPABILITIES.filter((c) => c.sensitive).length;
+  // The real per-capability state from the backend: is a granted capability actually backed by
+  // this device right now (admin in effect, network up, …)?
+  const availability = data?.availability ?? {};
+  const inEffect = data?.in_effect_count ?? 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,7 +116,7 @@ export function DevicePermissionsTab() {
             <Pill value="Real System Capabilities · Read-Only" kind="plain" tone="good" dot />
             {data?.all_access && (
               <span className="text-[10px] font-semibold bg-accent-blue/15 text-accent-blue border border-accent-blue/30 px-2 py-0.5 rounded-full">
-                All 40 Approved
+                All {allCount} Approved
               </span>
             )}
           </div>
@@ -139,7 +171,9 @@ export function DevicePermissionsTab() {
           <div className="font-mono text-good font-bold text-lg">
             {totalGranted} <span className="text-xs font-normal text-muted">/ {allCount} capabilities</span>
           </div>
-          <div className="text-[11px] text-muted mt-1">Full device workflows active</div>
+          <div className="text-[11px] text-muted mt-1">
+            <span className="text-good font-semibold">{inEffect}</span> actually in effect on this device
+          </div>
         </div>
 
         <div className="bg-surface border border-line rounded-xl p-3.5 flex flex-col justify-between">
@@ -148,13 +182,48 @@ export function DevicePermissionsTab() {
             <Icon.Alert size={13} {...ICON} className="text-amber-500" />
           </div>
           <div className="font-mono text-amber-600 dark:text-amber-400 font-bold text-lg">
-            {sensitiveGranted} <span className="text-xs font-normal text-muted">/ 17 sensitive</span>
+            {sensitiveGranted} <span className="text-xs font-normal text-muted">/ {sensitiveTotal} sensitive</span>
           </div>
           <div className="text-[11px] text-muted mt-1">
             {deviceInfo?.is_admin ? "Elevated Administrator" : "Protected Standard Process"}
           </div>
         </div>
       </div>
+
+      {/* Restart as Administrator — only shown when it would actually change something: Windows,
+          not already elevated, and at least one granted capability is waiting on admin rights. */}
+      {data?.can_elevate && (data?.needs_elevation?.length ?? 0) > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-[240px] flex-1">
+            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-semibold text-sm">
+              <Icon.Alert size={15} {...ICON} />
+              {data.needs_elevation!.length} capabilit{data.needs_elevation!.length === 1 ? "y needs" : "ies need"} Administrator rights
+            </div>
+            <div className="text-[12px] text-muted mt-1">
+              Granted, but not in effect while the app runs as a standard user:{" "}
+              <span className="font-medium">{data.needs_elevation!.join(", ")}</span>. start.bat asks
+              Windows for Administrator when it starts; this start went without it. Restarting as
+              Administrator asks again — you confirm the Windows prompt.
+            </div>
+            {elevateMsg && (
+              <div className="text-[12px] mt-1.5 text-amber-700 dark:text-amber-300">{elevateMsg}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onElevate}
+            disabled={elevating}
+            className={cx(
+              "shrink-0 rounded-lg px-3.5 py-2 text-sm font-semibold border transition-colors",
+              elevating
+                ? "bg-amber-200/50 text-muted border-amber-300 cursor-not-allowed"
+                : "bg-amber-500 text-white border-amber-600 hover:bg-amber-600",
+            )}
+          >
+            {elevating ? "Restarting…" : "Restart as Administrator"}
+          </button>
+        </div>
+      )}
 
       {/* Toolbar: Search & Category Filter */}
       <div className="bg-surface border border-line rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
@@ -314,18 +383,40 @@ export function DevicePermissionsTab() {
                         </div>
                       </div>
 
-                      {/* Read-Only Status Indicator */}
+                      {/* Real status: granted AND actually backed by this device, or not */}
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        {isGranted ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-good bg-good/10 border border-good/20 px-2 py-0.5 rounded-md">
-                            <Icon.Check size={11} strokeWidth={2.5} />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted bg-sunken border border-line px-2 py-0.5 rounded-md">
-                            Disabled
-                          </span>
-                        )}
+                        {(() => {
+                          const state = availability[item.name];
+                          const detail = state?.detail ?? "";
+                          if (!isGranted) {
+                            return (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted bg-sunken border border-line px-2 py-0.5 rounded-md">
+                                Disabled
+                              </span>
+                            );
+                          }
+                          if (state && !state.available) {
+                            // Granted, but the OS will not back it right now — the honest state.
+                            return (
+                              <span
+                                title={detail}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-md"
+                              >
+                                <Icon.Alert size={11} strokeWidth={2.5} />
+                                Not in effect
+                              </span>
+                            );
+                          }
+                          return (
+                            <span
+                              title={detail}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-good bg-good/10 border border-good/20 px-2 py-0.5 rounded-md"
+                            >
+                              <Icon.Check size={11} strokeWidth={2.5} />
+                              In effect
+                            </span>
+                          );
+                        })()}
                         <span title="Read-only permission" className="flex items-center">
                           <Icon.Lock size={11} {...ICON} className="text-faint" />
                         </span>

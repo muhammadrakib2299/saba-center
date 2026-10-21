@@ -261,6 +261,7 @@ async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
         str(payload["phone"]),
         timeout_s=int(payload["timeout_s"]) if payload.get("timeout_s") else None,
         owner=worker_id(),
+        since=float(payload["since"]) if payload.get("since") else None,
     )
     if report.code:
         login_codes.stash(report.phone, report.code)
@@ -379,6 +380,34 @@ async def _reproxy_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.reproxy import reproxy_and_verify
 
     report = await reproxy_and_verify(str(payload["phone"]), owner=worker_id())
+    return {
+        "phone": report.phone,
+        "outcome": report.outcome,
+        "liveness": report.liveness,
+        "availability": report.availability,
+        "detail": report.detail,
+    }
+
+
+@handler("buyer_stats")
+async def _buyer_stats(payload: dict[str, Any]) -> dict[str, Any]:
+    """Each buyer's sold-rate, from the offers on record — the routing tie-break."""
+    from .services.pricing import refresh_sold_rates
+
+    with session_scope() as session:
+        return {"sold_rates": refresh_sold_rates(session)}
+
+
+@handler("provider_exit_and_verify")
+async def _provider_exit_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    """*Change proxy → From a proxy account*, for one account: its own exit from the chosen
+    provider, in its own country, tested before it is used and verified through after. An
+    account no fresh exit answers for keeps the one it had (`services/provider_exits.py`)."""
+    from .services.provider_exits import move_and_verify
+
+    report = await move_and_verify(
+        str(payload["phone"]), str(payload["provider"]), owner=worker_id()
+    )
     return {
         "phone": report.phone,
         "outcome": report.outcome,

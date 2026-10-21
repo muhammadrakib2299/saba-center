@@ -24,12 +24,36 @@ setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
 
+REM Started again by :run_as_admin, now as Administrator? A start through Windows' prompt begins
+REM with a fresh environment, so first take back the TGSELL_ settings the first window had -- the
+REM port among them -- before anything below reads one.
+if /i "%~1"=="admin" call :take_forwarded_env "%~2"
+
+REM The port every launcher and the app agree on (:resolve_port): TGSELL_PORT from this window,
+REM else from .env, else 8765 -- the order the app reads its own settings in. Hardcoding 8765 here
+REM while .env moved the app elsewhere made this file call a running app "not running" and start
+REM a second one, which then refused with "another instance is already running".
+call :resolve_port
+
+REM The verbs (`start.bat help` lists them). run.cmd and desktop.bat forward theirs here, so each
+REM is written once. With none, this starts the app -- or opens its window if it already runs.
 if /i "%~1"=="stop" goto :stop_server
 if /i "%~1"=="/stop" goto :stop_server
 if /i "%~1"=="--stop" goto :stop_server
 if /i "%~1"=="tunnel" goto :launch_tunnel
 if /i "%~1"=="/tunnel" goto :launch_tunnel
 if /i "%~1"=="--tunnel" goto :launch_tunnel
+if /i "%~1"=="open" goto :open_verb
+if /i "%~1"=="/open" goto :open_verb
+if /i "%~1"=="--open" goto :open_verb
+if /i "%~1"=="status" goto :status_verb
+if /i "%~1"=="/status" goto :status_verb
+if /i "%~1"=="--status" goto :status_verb
+if /i "%~1"=="help" goto :usage
+if /i "%~1"=="/help" goto :usage
+if /i "%~1"=="--help" goto :usage
+if /i "%~1"=="-h" goto :usage
+if "%~1"=="/?" goto :usage
 
 if not defined TGSELL_WINDOW_CONFIGURED (
     mode con: cols=86 lines=28
@@ -37,22 +61,44 @@ if not defined TGSELL_WINDOW_CONFIGURED (
     set "TGSELL_WINDOW_CONFIGURED=1"
 )
 
+REM Relaunched elevated by the app's "Restart as Administrator" button? Step past the normal
+REM "already running" shortcut and wait for the standard-user instance to free the port first.
+if /i "%~1"=="elevated" goto :elevated_restart
 
+goto :normal_running_check
+
+:elevated_restart
+REM The standard-user instance is stepping aside; wait for it to free the port, then fall
+REM through and start a fresh server -- this one with Administrator rights. If it never frees
+REM (operator cancelled something), give up after ~40s and continue anyway.
+echo.
+echo   Restarting TG Sell Automations as Administrator...
+for /l %%i in (1,1,40) do (
+    curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
+    if errorlevel 1 goto :after_running_check
+    call :sleep_1s
+)
+goto :after_running_check
+
+:normal_running_check
 REM If the server is already running, open the existing project window directly.
-set "PORT=8765"
-set "SERVER_UP="
-curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
-if not defined SERVER_UP call :probe_port
+call :is_running
 if defined SERVER_UP (
     echo.
     echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
     echo   Opening existing running project window...
     echo.
-    call :open_existing
+    call :open_window
     exit /b 0
 )
 
+REM Full access from the first click: ask Windows for Administrator rights before anything starts.
+REM Not in the window :run_as_admin started -- it has them, and asking again could only loop.
+set "HANDED_TO_ADMIN="
+if /i not "%~1"=="admin" call :run_as_admin
+if defined HANDED_TO_ADMIN exit /b 0
+
+:after_running_check
 REM What gets fetched for a machine that has neither. Bump these two lines and nothing else.
 set "PY_VERSION=3.12.10"
 set "NODE_VERSION=v22.20.0"
@@ -106,7 +152,7 @@ echo       https://nodejs.org and run this again.
 echo.
 :node_ok
 
-%PYTHON% -m app.server.banner --py "%PYNAME%" --node "%NODEVER%"
+%PYTHON% -m app.server.banner --py "%PYNAME%" --node "%NODEVER%" --port "%PORT%"
 set "TGSELL_BANNER_SHOWN=1"
 
 REM CI verifies 3.12 and 3.14, and the pins were chosen against 3.12. A newer Python is not
@@ -163,13 +209,29 @@ call "%~dp0run.cmd"
 exit /b %errorlevel%
 
 
-:open_existing
+:open_window
+REM A running server opens its own window first (POST /system/window/open), so the window has the
+REM server's rights. Since 2026-10-21 those are Administrator's, and a Chromium started from this
+REM standard-rights window could not hand its URL to the elevated one already open -- Windows drops
+REM a message from lower rights to higher. The lookup below is the fallback: a server with no
+REM Chromium to open (503), one still starting, or one too old to know the route.
+curl.exe -s -f -o nul -X POST http://127.0.0.1:%PORT%/api/v1/system/window/open >nul 2>&1
+if not errorlevel 1 goto :eof
+
+REM The one place a launcher looks for a browser to open the app in -- run.cmd and desktop.bat
+REM come here through `start.bat open` rather than keeping copies of this list, which had drifted
+REM apart. The order is the app's own (cli.py `_find_chromium_candidates`): TGSELL_CHROMIUM_PATH;
+REM the portable Chromium this project ships (browser\ is a link to tools\browser\); a portable
+REM one at a drive's root, whole -- chrome.dll beside it; then Chrome, Edge and Brave.
 set "CHROMIUM="
+set "OWN_CHROMIUM="
 if defined TGSELL_CHROMIUM_PATH if exist "%TGSELL_CHROMIUM_PATH%" set "CHROMIUM=%TGSELL_CHROMIUM_PATH%"
-if not defined CHROMIUM if exist "%~dp0browser\chromium.exe" if exist "%~dp0browser\chrome.dll" set "CHROMIUM=%~dp0browser\chromium.exe"
-if not defined CHROMIUM if exist "%~dp0tools\browser\chromium.exe" if exist "%~dp0tools\browser\chrome.dll" set "CHROMIUM=%~dp0tools\browser\chromium.exe"
-if not defined CHROMIUM if exist "D:\chromium.exe" if exist "D:\chrome.dll" set "CHROMIUM=D:\chromium.exe"
-if not defined CHROMIUM if exist "D:\chromium\chrome.exe" set "CHROMIUM=D:\chromium\chrome.exe"
+REM The project's own: chromium.exe as shipped, or chrome.exe -- the name in Google's Chromium
+REM builds, which the first start downloads into tools\browser\ on a new PC (tools_setup).
+for %%P in ("%~dp0browser" "%~dp0tools\browser") do if not defined CHROMIUM if exist "%%~P\chromium.exe" if exist "%%~P\chrome.dll" set "CHROMIUM=%%~P\chromium.exe"
+for %%P in ("%~dp0browser" "%~dp0tools\browser") do if not defined CHROMIUM if exist "%%~P\chrome.exe" if exist "%%~P\chrome.dll" set "CHROMIUM=%%~P\chrome.exe"
+if defined CHROMIUM if not defined TGSELL_CHROMIUM_PATH set "OWN_CHROMIUM=1"
+for %%P in ("D:\chromium.exe" "D:\chromium\chrome.exe" "C:\chromium.exe" "C:\chromium\chrome.exe") do if not defined CHROMIUM if exist "%%~P" if exist "%%~dpPchrome.dll" set "CHROMIUM=%%~P"
 for %%C in (
     "%ProgramFiles%\Google\Chrome\Application\chrome.exe"
     "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
@@ -187,20 +249,101 @@ for %%B in (
     "%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"
 ) do if not defined CHROMIUM if exist "%%~fB" set "CHROMIUM=%%~fB"
 
+REM Google's own Chromium builds carry no API keys and put a bar across the window saying so;
+REM a key set to "no" is one Chromium does not ask about. The project's Chromium only
+REM (cli.py chromium_env): an installed Chrome or Edge keeps its own.
+if defined OWN_CHROMIUM (
+    set "GOOGLE_API_KEY=no"
+    set "GOOGLE_DEFAULT_CLIENT_ID=no"
+    set "GOOGLE_DEFAULT_CLIENT_SECRET=no"
+)
 if defined CHROMIUM (
     start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --user-data-dir="%LOCALAPPDATA%\tgsell_desktop_profile" --log-level=3 --no-first-run --no-default-browser-check
     start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
     goto :eof
 )
-start http://127.0.0.1:%PORT%
+start "" "http://127.0.0.1:%PORT%"
 goto :eof
 
-:stop_server
+:open_verb
+REM `start.bat open`: the window of a server that is already running -- what desktop.bat and
+REM run.cmd ask for. It never starts one: a window onto nothing is not what was asked.
+call :is_running
+if defined SERVER_UP (
+    call :open_window
+    exit /b 0
+)
 echo.
-echo   [●] Stopping TG Sell Automations server and background workers...
-curl.exe -s -X POST http://127.0.0.1:8765/api/v1/system/window/stop >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 600" >nul 2>&1
-echo   [✓] TG Sell Automations has been cleanly stopped.
+echo   TG Sell Automations is not running on port %PORT%. Run start.bat to start it.
+echo.
+exit /b 1
+
+:status_verb
+call :is_running
+echo.
+if defined SERVER_UP (
+    echo   TG Sell Automations is running: http://127.0.0.1:%PORT%
+    echo.
+    exit /b 0
+)
+echo   TG Sell Automations is not running on port %PORT%.
+echo.
+exit /b 1
+
+:stop_server
+REM Said only once it is true. This used to print "cleanly stopped" whatever happened -- with
+REM nothing running, or with the request refused -- the same promise the app's own Stop button
+REM stopped making on 2026-10-19.
+echo.
+call :is_running
+if not defined SERVER_UP (
+    echo   [i] TG Sell Automations is not running on port %PORT% -- nothing to stop.
+    echo.
+    exit /b 0
+)
+echo   [●] Stopping TG Sell Automations -- the server and its background workers...
+curl.exe -s -f -o nul -X POST http://127.0.0.1:%PORT%/api/v1/system/window/stop >nul 2>&1
+if errorlevel 1 (
+    echo   [X] The server did not take the stop request. Press Ctrl+C in its own window,
+    echo       or use the close button inside the app.
+    echo.
+    exit /b 1
+)
+REM The answer arrives before the process has gone. Wait for the port to close, so "stopped"
+REM is said about a server that has stopped, not one that has only been asked to.
+for /l %%i in (1,1,20) do (
+    call :is_running
+    if not defined SERVER_UP goto :stopped
+    call :sleep_1s
+)
+echo   [!] Asked to stop, and still answering after 20 seconds. Close its window.
+echo.
+exit /b 1
+
+:stopped
+echo   [✓] TG Sell Automations has stopped.
+REM TG Lab's Telegram windows are not the server's to close. With their bridges gone they cannot
+REM connect at all -- they never dial direct -- so say so, rather than leave a window that sits
+REM at "Connecting..." looking like a fault.
+echo   [i] Telegram windows opened from TG Lab stay open. They cannot connect until
+echo       TG Sell runs again -- they go out only through its exit bridges.
+echo.
+exit /b 0
+
+:usage
+echo.
+echo   start.bat            start TG Sell Automations -- or open its window if it is running.
+echo                        It starts as Administrator: Windows asks once, and No starts it
+echo                        with standard rights. TGSELL_RUN_AS_ADMIN=false never asks.
+echo   start.bat open       open the app window of the server that is running
+echo   start.bat status     say whether it is running, and where
+echo   start.bat stop       stop the server and its workers, and wait until it has
+echo   start.bat tunnel     a public HTTPS tunnel for remote deliveries (tunnel.bat);
+echo                        add cf or ngrok to choose the provider
+echo   start.bat help       this list
+echo.
+echo   desktop.bat and run.cmd take the same words. The port is TGSELL_PORT -- from this
+echo   window, else from .env -- else 8765. Now: %PORT%.
 echo.
 exit /b 0
 
@@ -214,9 +357,103 @@ echo   [!] tunnel.bat was not found in the project root.
 echo.
 exit /b 1
 
-:probe_port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 8765); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+:is_running
+REM The app's own health route, else anything listening on the port -- a server still starting,
+REM or one too busy to answer within curl's patience, is not a free port to start a second on.
+set "SERVER_UP="
+curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
+if not defined SERVER_UP call :probe_port
+goto :eof
+
+:probe_port
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 set "SERVER_UP=1"
+goto :eof
+
+:resolve_port
+set "PORT=8765"
+if defined TGSELL_PORT (
+    set "PORT=%TGSELL_PORT%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
+goto :eof
+
+:run_as_admin
+REM Asked on 2026-10-21: "when the user clicks start.bat it opens directly in full access mode".
+REM Until then Administrator was a second step -- sign in, Account, Device Access, Restart as
+REM Administrator -- and every admin capability read "not in effect" until someone found it. The
+REM rights are Windows' to give, so this asks Windows: its own UAC prompt, the operator answers
+REM Yes, and start.bat starts again elevated in a window of its own. Nothing goes around the
+REM prompt. No -- or TGSELL_RUN_AS_ADMIN=false -- starts with standard rights exactly as before,
+REM and Restart as Administrator is still in Device Access.
+call :is_admin
+if defined IS_ADMIN goto :eof
+call :resolve_run_as_admin
+for %%V in (false 0 no off) do if /i "%RUN_AS_ADMIN%"=="%%V" goto :eof
+
+echo.
+echo   [●] Asking Windows for Administrator rights -- TG Sell's full access mode.
+echo       Answer Yes on the Windows prompt; it names Windows Command Processor.
+echo.
+REM The new window's environment is fresh: this one's TGSELL_ settings travel as NAME=value lines
+REM in a file it reads, never runs, and deletes. The token is digits, so its name needs no quoting.
+set "ENV_TOKEN=%RANDOM%%RANDOM%"
+set TGSELL_ > "%TEMP%\tgsell-env-%ENV_TOKEN%.txt" 2>nul
+REM cmd /c strips one outer pair of quotes, which keeps the pair around a path with spaces.
+set "ELEVATE_ARGS=/c ""%~f0" admin %ENV_TOKEN%""
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $env:ELEVATE_ARGS -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
+if errorlevel 1 goto :run_as_admin_refused
+set "HANDED_TO_ADMIN=1"
+echo   [✓] Continuing in the Administrator window.
+echo.
+goto :eof
+
+:run_as_admin_refused
+del /q "%TEMP%\tgsell-env-%ENV_TOKEN%.txt" >nul 2>&1
+echo   [!] Administrator rights were not given -- starting with standard rights.
+echo       Account, Device Access, Restart as Administrator asks again from the app.
+echo.
+goto :eof
+
+:take_forwarded_env
+REM %1 is :run_as_admin's token. Digits only, so the file read is always one of its own. Lines are
+REM NAME=value as `set` wrote them; the launcher's two markers stay behind, so this window sizes
+REM itself and shows the banner.
+if "%~1"=="" goto :eof
+for /f "delims=0123456789" %%X in ("%~1") do goto :eof
+set "ENV_FILE=%TEMP%\tgsell-env-%~1.txt"
+if not exist "%ENV_FILE%" goto :eof
+for /f "usebackq tokens=1,* delims==" %%A in ("%ENV_FILE%") do if /i not "%%A"=="TGSELL_WINDOW_CONFIGURED" if /i not "%%A"=="TGSELL_BANNER_SHOWN" set "%%A=%%B"
+del /q "%ENV_FILE%" >nul 2>&1
+goto :eof
+
+:is_admin
+REM Elevated means the token's integrity is High (S-1-16-12288), or System above it. Membership of
+REM Administrators is not it: an administrator's everyday token lists that group "for deny only".
+REM Full paths: a Git or MSYS whoami earlier on PATH answers /groups with "extra operand".
+set "IS_ADMIN="
+"%SystemRoot%\System32\whoami.exe" /groups 2>nul | "%SystemRoot%\System32\findstr.exe" /c:"S-1-16-12288" /c:"S-1-16-16384" >nul 2>&1
+if not errorlevel 1 set "IS_ADMIN=1"
+goto :eof
+
+:resolve_run_as_admin
+REM :resolve_port's rule: this window, else .env, else on.
+set "RUN_AS_ADMIN=true"
+if defined TGSELL_RUN_AS_ADMIN (
+    set "RUN_AS_ADMIN=%TGSELL_RUN_AS_ADMIN%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_RUN_AS_ADMIN" set "RUN_AS_ADMIN=%%~B"
+goto :eof
+
+:sleep_1s
+REM One second that needs no console: `timeout` refuses to run when input is redirected, which
+REM is how a launcher is run from another program, and then waits for nothing at all.
+ping -n 2 127.0.0.1 >nul 2>&1
 goto :eof
 
 
@@ -429,7 +666,7 @@ echo   [!] Node.js was not found, and the interface has never been built here.
 echo.
 echo       The interface is built from source the first time this runs, and that
 echo       needs Node. Without it the app starts with no screens at all -- only the
-echo       raw API at http://127.0.0.1:8765/api/docs
+echo       API reference at http://127.0.0.1:%PORT%/api/docs
 echo.
 echo       I can download Node %NODE_VERSION% now. About 34 MB. This one is not an
 echo       installer: it unpacks into .tools\node inside this folder, so nothing is

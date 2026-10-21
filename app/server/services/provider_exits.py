@@ -280,6 +280,8 @@ def _provider_now(session: Session, account: Account) -> str:
 
 def refuse_move(session: Session, account: Account, provider: str) -> None:
     """Why this one account cannot be moved onto ``provider`` — raised before anything changes."""
+    # Sold / offered / undialable, and — for a new exit — a working account is left alone
+    # (``refuse_dial``; the alive block is the 2026-10-21 safeguard).
     inventory.refuse_dial(account, new_exit=True)
     if not (account.country_iso or "").strip():
         raise ConflictError(
@@ -300,6 +302,7 @@ _SKIP_WORDS = {
     "account.undialable": "cannot be dialled",
     "account.no_country": "no country",
     "account.exit_already_there": "already on it",
+    "account.alive": "working — not moved",
 }
 
 

@@ -9,6 +9,61 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-10-21 — The kookeey → NodeMaven "dead accounts", diagnosed + a safeguard (item 1 of a list)
+
+`[x]` **Reported.** "I changed some accounts' proxy from kookeey to NodeMaven and then the accounts
+are dead." Traced read-only in `data/app.db`.
+`[x]` **What actually happened.** 63 accounts moved kookeey → NodeMaven at 18:10–18:13 today. The
+NodeMaven exit was pinned to each account's **own** country (gb→gb, ve→ve, th→th, …) — no geo bug.
+Of the 63: **14 dead, 49 `locked_2fa` (liveness alive — recoverable, not dead).** Of the 14: 9 were
+alive just before, 5 already dead. Telegram's reasons: 6 `USER_DEACTIVATED` (account deleted — not a
+proxy effect; the "alive" was stale from Oct 19), 7 `AUTH_KEY_UNREGISTERED`, 1 `SESSION_REVOKED`.
+So ~8 live sessions were revoked at the cold dial on the new exit; the app classified them correctly
+(`verification.py` calls dead only when Telegram itself says the session is gone). Nothing was
+corrupted.
+`[x]` **Root cause (operational).** Re-pointing an established, logged-in session to a brand-new
+IP/ASN — even in the same country — is what Telegram's security revokes. The bulk *Change proxy →
+From a proxy account* dialled each account immediately on the new exit, so the revocation surfaced
+(and was triggered) there.
+`[x]` **Safeguard chosen (operator: "block moving alive accounts").** `inventory.refuse_dial(new_exit=True)`
+now refuses an `ALIVE` account (`code=account.alive`) — so *Change proxy* (both provider-move and the
+typed/saved line) and *Try a fresh exit* leave a working account's exit alone. Only an account whose
+exit is in doubt (unreachable/unknown/revoked-that-might-recover) is re-exited. The preview counts it
+as *"working — not moved"* with no UI change (it renders skip reasons generically).
+`[x]` **Verified.** New test (`test_a_working_account_is_not_moved_but_an_unreachable_one_is`), red
+before the guard; `_put_on` now seeds a movable (UNKNOWN) state since `_seed` makes accounts alive.
+Full suite green (303), ruff clean.
+`[!]` **Operator:** the 49 `locked_2fa` from today are **recoverable**, not dead — they need the cloud
+password (or the seven-day reset where there is a signed-in session). The ~8 `AUTH_KEY_UNREGISTERED`/
+`SESSION_REVOKED` are gone (a revoked key cannot be undone by moving the exit back).
+
+**Next in the list (build one by one):** `[ ]` 2 · TG Lab — open the selected client *inside* the
+right panel (Portable: dock-over now, WebView2 later; Android: scrcpy stream in-page) + auto-login
+with the code. `[ ]` 3 · Frozen/banned + 2FA-wall recovery on the inventory page.
+
+---
+
+## 2026-10-21 — start.bat starts the app as Administrator
+
+`[x]` **Asked.** "When the user clicks start.bat it opens directly in full access mode" — not sign in,
+Account → Device Access, *Restart as Administrator*.
+`[x]` **Built.** `start.bat` asks Windows for Administrator rights before it starts anything (Windows'
+own UAC prompt) and continues in a new elevated window; the first window's `TGSELL_` settings travel
+with it in a file that is read, not run, then deleted. *No* starts it with standard rights as before.
+`TGSELL_RUN_AS_ADMIN=false` never asks. `stop` / `status` / `open` / `help` never ask.
+`[x]` **Re-open.** A running server now opens its own window (`POST /system/window/open`, 503 when it
+cannot), so the window has the server's rights; `start.bat`'s browser lookup is the fallback.
+`[x]` **Verified.** 3 new tests (`test_start_runs_as_administrator.py`) red before the route. The new
+`start.bat` subroutines run in a scratch harness; real starts on scratch ports: `TGSELL_RUN_AS_ADMIN=false`
+(no prompt, served on 8797), and the elevated side's entry (`admin <token>`) took the forwarded port and
+data folder (8799, a path with spaces and parentheses) and deleted the file. ruff, `tsc` clean.
+`[!]` **Operator — not verified live:** the UAC prompt itself needs a person. Double-click `start.bat`,
+answer *Yes*; Account → Device Access should read *Elevated Administrator*.
+`[ ]` **Seen, not fixed:** `start.bat`'s banner runs on the system Python, which cannot load the app's
+settings, so it shows `127.0.0.1:8765` whatever `TGSELL_PORT` says.
+
+---
+
 ## 2026-10-21 — Saba Center Logo, Unified Selling Modal, Responsive Breakpoints & Cyber Cursor Engine
 
 `[x]` **Asked.** 1) Modify the logo: update shape, add "Saba Center", make it more attractive and cartoon type. 2) Unify seller selection and RunConsole into a single modal; after selecting, show loading transition then open RunConsole UI with live selling styling. 3) Make the modal responsive across devices (mobile, tablet, laptop, desktop). 4) Add cyber cursor trail and interactive cartoon mascot tracking (glowing trailing cursor ring on buttons + mascot eyes and 3D head following cursor).

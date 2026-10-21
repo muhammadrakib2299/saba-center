@@ -447,3 +447,19 @@ assumed, and what to do differently next time.
 - **A bundled binary names itself.** The APK is `org.telegram.messenger.web`; the removed *open
   blank* launched `org.telegram.messenger`, so it never opened the app it had just installed. Its own
   manifest says the package and version — read them rather than assume them.
+
+## 28. A live session's exit is not yours to change — Telegram revokes it
+
+- **Moving a working account to a new proxy can kill it, and that is Telegram, not a bug.** A bulk
+  kookeey → NodeMaven move (2026-10-20) revoked ~8 of 63 sessions: `AUTH_KEY_UNREGISTERED` /
+  `SESSION_REVOKED`, same country throughout. An established, signed-in session re-pointed at a cold
+  new IP/ASN is exactly what Telegram's security ends. The app read it right — dead is only ever
+  Telegram's own verdict — so the fix is not in the classifier; it is in **not making the move**.
+- **Diagnose from the data before blaming the code.** The audit trail (`account.exit_moved`), the
+  composed usernames (`-country-xx-`), and the `account_events` timeline together said: country
+  targeting was correct, most of the batch was `locked_2fa` (recoverable, not dead), and 6 of the 14
+  "dead" were `USER_DEACTIVATED` — already deleted, nothing to do with the proxy. "The accounts are
+  dead" was ~8 of 63, not 63.
+- **Guard at the one shared door.** *Change proxy* (provider-move and typed line), *Try a fresh exit*
+  all pass through `inventory.refuse_dial(new_exit=True)`; the `ALIVE` block lives there once, not in
+  each caller. A working account proved its current exit works — a new one fixes nothing it needs.

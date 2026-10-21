@@ -201,8 +201,9 @@ export function DevicePermissionsTab() {
             </div>
             <div className="text-[12px] text-muted mt-1">
               Granted, but not in effect while the app runs as a standard user:{" "}
-              <span className="font-medium">{data.needs_elevation!.join(", ")}</span>. Restarting as
-              Administrator asks Windows to relaunch the app elevated — you confirm the Windows prompt.
+              <span className="font-medium">{data.needs_elevation!.join(", ")}</span>. start.bat asks
+              Windows for Administrator when it starts; this start went without it. Restarting as
+              Administrator asks again — you confirm the Windows prompt.
             </div>
             {elevateMsg && (
               <div className="text-[12px] mt-1.5 text-amber-700 dark:text-amber-300">{elevateMsg}</div>

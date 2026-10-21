@@ -32,7 +32,7 @@ from test_run_offers_end_to_end import (
 )
 
 from app.server.domain.errors import ConflictError
-from app.server.domain.states import Availability
+from app.server.domain.states import Availability, Liveness
 from app.server.infra.models import Account, AuditEvent, Proxy, SettingRow, Task
 from app.server.infra.secrets import secret_box
 from app.server.services import provider_exits, proxy_provider
@@ -84,8 +84,21 @@ def _connect_kookeey(env):
         proxy_provider.load(session)
 
 
-def _put_on(env, phone: str, host: str, *, country: str | None = "MX") -> None:
-    """Point a seeded account at its own exit on ``host``."""
+def _put_on(
+    env,
+    phone: str,
+    host: str,
+    *,
+    country: str | None = "MX",
+    liveness: Liveness = Liveness.UNKNOWN,
+) -> None:
+    """Point a seeded account at its own exit on ``host``.
+
+    ``_seed`` makes an account ALIVE/SELLABLE, and an ALIVE account is never moved (its exit
+    works — changing it can get the live session revoked, 2026-10-21). An account is re-exited
+    only when its exit is in doubt, so the default here is ``UNKNOWN``; a test that wants the
+    block passes ``liveness=Liveness.ALIVE``.
+    """
     with env["sf"]() as session:
         account = session.scalar(select(Account).where(Account.phone == phone))
         row = Proxy(kind="socks5", host=host, port=1000, username=f"u-{phone}", health="ok")
@@ -93,6 +106,7 @@ def _put_on(env, phone: str, host: str, *, country: str | None = "MX") -> None:
         session.flush()
         account.proxy_id = row.id
         account.country_iso = country
+        account.liveness = liveness
         session.commit()
 
 
@@ -205,6 +219,38 @@ def test_the_batch_queues_one_move_per_account_and_names_every_refusal(env):
         (task,) = session.scalars(select(Task).where(Task.kind == provider_exits.TASK)).all()
         assert task.payload == {"phone": A, "provider": "nodemaven"}
         assert task.account_id is not None, "one task per account, so two never dial one file"
+
+
+def test_a_working_account_is_not_moved_but_an_unreachable_one_is(env):
+    """Block moving alive accounts (2026-10-21). An ALIVE account proved a sign-in through the exit
+    it has, so moving it only risks the live session Telegram can revoke; it is refused. An account
+    whose exit is in doubt (unknown/unreachable) still moves — that is who re-exiting is for."""
+    _seed(env, scripts={A: [], B: []})
+    _connect_nodemaven(env)
+    _put_on(env, A, "gate.kookeey.info", liveness=Liveness.ALIVE)
+    _put_on(env, B, "gate.kookeey.info", liveness=Liveness.UNKNOWN)
+
+    with env["sf"]() as session:
+        account_a = session.scalar(select(Account).where(Account.phone == A))
+        with pytest.raises(ConflictError) as refused:
+            provider_exits.refuse_move(session, account_a, "nodemaven")
+        assert refused.value.code == "account.alive"
+        assert "working" in refused.value.message
+
+        # The unknown one is not refused for being alive.
+        provider_exits.refuse_move(
+            session, session.scalar(select(Account).where(Account.phone == B)), "nodemaven"
+        )
+
+        # The batch moves only the one in doubt, and names the working one with its word.
+        answer = provider_exits.queue(session, [A, B], "nodemaven", actor="test")
+        preview = provider_exits.preview(session, [A, B])
+    assert answer["changed"] == 1
+    assert {row["phone"] for row in answer["skipped"]} == {A}
+    assert "working" in answer["skipped"][0]["reason"]
+    nodemaven = next(p for p in preview["providers"] if p["key"] == "nodemaven")
+    assert nodemaven["movable"] == 1
+    assert nodemaven["skipped"] == {"working — not moved": 1}
 
 
 def test_the_move_has_a_lane_and_a_handler():

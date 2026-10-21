@@ -24434,3 +24434,71 @@ Administrator. Nothing goes around it.
 
 **Verified.** `tsc -b && vite build` clean (0 errors), `npm test` clean (16 passed).
 
+
+---
+
+## Session 2026-10-21 (cont.): start.bat starts the app as Administrator
+
+**Asked:** "when the user clicks start.bat it opens directly in full access mode" — Administrator had
+been a second step (sign in, Account → Device Access, *Restart as Administrator*).
+
+**Built.** `start.bat`, on the start path only, asks Windows for Administrator rights (`Start-Process
+-Verb RunAs` — Windows' own UAC prompt) and continues in a new elevated window started as `start.bat
+admin <token>`. A UAC start has a fresh environment, so the first window's `TGSELL_` settings travel as
+`NAME=value` lines in `%TEMP%\tgsell-env-<digits>.txt`, read (never run) and deleted by the new window.
+*No* starts with standard rights; `TGSELL_RUN_AS_ADMIN=false` (window or `.env`) never asks. Elevated
+means a High integrity token (`whoami /groups`, by full path — a Git `whoami` on PATH answers
+"extra operand"). A running server now opens its own window (`POST /system/window/open`, 503 when it
+cannot) so the window has the server's rights; `start.bat`'s browser lookup is the fallback.
+
+**Checked first.** The account is an Administrators member with a filtered token (UAC consent prompt,
+same profile). The project tree's inherited ACL gives Authenticated Users Modify, so files an elevated
+server creates stay writable to a later standard start. The bundled Chromium 126 does not de-elevate
+itself; the UI has no drag-and-drop, so an elevated window loses nothing to UIPI.
+
+**Verified.** 3 new tests, red before the route. The new subroutines in a scratch harness (admin check,
+the `.env` rule, forwarding incl. a path with spaces and parentheses, a non-digit token refused). Real
+starts on scratch ports and folders, loopback, no windows, no tool downloads: `TGSELL_RUN_AS_ADMIN=false`
+served on 8797 with no prompt; `admin <token>` served on the forwarded 8799, not the window's 8798, and
+deleted the file. **Not verified live:** the UAC prompt itself — it needs a person to answer it.
+
+---
+
+## Session 2026-10-21 (cont.): the kookeey → NodeMaven "dead accounts" — diagnosed, and a safeguard
+
+**Reported:** "I changed some accounts' proxy from kookeey to NodeMaven and then the accounts are dead."
+Traced read-only in the live `data/app.db`.
+
+**What the data said.** 63 accounts moved kookeey → NodeMaven at 18:10–18:13 today (audit
+`account.exit_moved`). Each NodeMaven exit carried the account's **own** country in its username
+(`-country-gb-`, `-country-ve-`, `-country-th-`, …) — the country matched the account every time, so
+no geo-targeting bug. Outcome now: **14 dead, 49 `locked_2fa`** (liveness alive — recoverable, not
+dead). Of the 14: 9 were alive immediately before the move, 5 were already dead. Telegram's own
+reasons on the 14: 6 `USER_DEACTIVATED` (the account was deleted — a proxy change cannot do that; the
+"alive" reading was stale from Oct 19), 7 `AUTH_KEY_UNREGISTERED`, 1 `SESSION_REVOKED`. So roughly
+eight *live* sessions were revoked at the first dial through the new exit; everything was classified
+correctly (`verdict_for_refusal` → dead only when Telegram says the session key is gone). No data was
+corrupted — these are Telegram's server-side verdicts.
+
+**Root cause (operational, not a code fault).** Re-pointing an established, signed-in session to a
+brand-new IP/ASN — even in the same country — is what Telegram's session security revokes. The bulk
+*Change proxy → From a proxy account* dials each account immediately on the new exit, which is where
+the revocation both surfaced and (for the ~8) was triggered. The 49 that went to `locked_2fa` were
+either at the password wall (not dialled) or answered `NEEDS_2FA`; they are recoverable.
+
+**Safeguard (operator chose "block moving alive accounts").** `inventory.refuse_dial(new_exit=True)`
+now refuses an `ALIVE` account (`code=account.alive`, "working on the exit it has … Telegram can
+revoke a live session moved to a new exit"). This is the one door *Change proxy* (both the
+provider-move and a typed/saved line, via `set_exit`) and *Try a fresh exit* share, so a working
+account's exit is left alone everywhere; only an account whose exit is in doubt — unreachable,
+unknown, a revoked session that might recover — is re-exited. The *From a proxy account* preview shows
+it as *"working — not moved"* with no UI change (it renders the skip map generically). `reproxy`'s
+unreachable ladder is unaffected (it never dialled alive accounts, and writes the row directly).
+
+**Verified.** `test_a_working_account_is_not_moved_but_an_unreachable_one_is` (red before the guard);
+`_put_on` now seeds a movable `UNKNOWN` state, since `_seed` makes accounts alive and every move test
+re-exits a non-alive one. Full suite **303 passed**, ruff clean.
+
+**Open, for the operator.** The 49 `locked_2fa` from today are recoverable (cloud password, or the
+seven-day reset where a session is signed in) — not dead. The ~8 revoked sessions are gone; moving the
+exit back cannot undo a revoked auth key.

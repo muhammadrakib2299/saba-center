@@ -1,6 +1,7 @@
 """Window management service for desktop application mode (Chromium / native window).
 
 Provides Win32 window manipulation via ctypes on Windows:
+- Opening the application window from the server, with the server's rights
 - Locating the application window
 - Stripping native OS window title bar & browser controls (WS_CAPTION)
 - Minimizing to Windows taskbar (SW_MINIMIZE)
@@ -32,6 +33,26 @@ else:
 #: App" and "TG Sell Remote Tunnel": *Stop* posting WM_CLOSE to the server's console kills it
 #: without a graceful shutdown, and *strip-frame* would take the caption off a terminal.
 CHROMIUM_WINDOW_CLASS = "Chrome_WidgetWin_1"
+
+
+def open_app_window() -> dict[str, Any]:
+    """Open the app's window from this server, so it runs with the server's rights.
+
+    ``start.bat`` asks for this when the app is already running. Since 2026-10-21 ``start.bat``
+    starts the server as Administrator, and its window's Chromium runs elevated too. A second click
+    on ``start.bat`` has standard rights; a Chromium started from there would hand its URL to the
+    running one by window message, and Windows drops messages from a lower-rights process to a
+    higher one. Opened from here, every window has the server's rights.
+    """
+    # Imported here: cli imports this module, and lazily too.
+    from .. import cli
+    from ..config import get_settings
+
+    settings = get_settings()
+    url = f"http://{cli.browser_target(settings.host)}:{settings.port}"
+    opened = cli._open_desktop_app(url)
+    log.info("window.opened", opened=opened)
+    return {"ok": opened, "action": "opened" if opened else "no_chromium"}
 
 
 def find_app_window() -> int | None:

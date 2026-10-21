@@ -24,6 +24,11 @@ setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
 
+REM Started again by :run_as_admin, now as Administrator? A start through Windows' prompt begins
+REM with a fresh environment, so first take back the TGSELL_ settings the first window had -- the
+REM port among them -- before anything below reads one.
+if /i "%~1"=="admin" call :take_forwarded_env "%~2"
+
 REM The port every launcher and the app agree on (:resolve_port): TGSELL_PORT from this window,
 REM else from .env, else 8765 -- the order the app reads its own settings in. Hardcoding 8765 here
 REM while .env moved the app elsewhere made this file call a running app "not running" and start
@@ -86,6 +91,12 @@ if defined SERVER_UP (
     call :open_window
     exit /b 0
 )
+
+REM Full access from the first click: ask Windows for Administrator rights before anything starts.
+REM Not in the window :run_as_admin started -- it has them, and asking again could only loop.
+set "HANDED_TO_ADMIN="
+if /i not "%~1"=="admin" call :run_as_admin
+if defined HANDED_TO_ADMIN exit /b 0
 
 :after_running_check
 REM What gets fetched for a machine that has neither. Bump these two lines and nothing else.
@@ -199,6 +210,14 @@ exit /b %errorlevel%
 
 
 :open_window
+REM A running server opens its own window first (POST /system/window/open), so the window has the
+REM server's rights. Since 2026-10-21 those are Administrator's, and a Chromium started from this
+REM standard-rights window could not hand its URL to the elevated one already open -- Windows drops
+REM a message from lower rights to higher. The lookup below is the fallback: a server with no
+REM Chromium to open (503), one still starting, or one too old to know the route.
+curl.exe -s -f -o nul -X POST http://127.0.0.1:%PORT%/api/v1/system/window/open >nul 2>&1
+if not errorlevel 1 goto :eof
+
 REM The one place a launcher looks for a browser to open the app in -- run.cmd and desktop.bat
 REM come here through `start.bat open` rather than keeping copies of this list, which had drifted
 REM apart. The order is the app's own (cli.py `_find_chromium_candidates`): TGSELL_CHROMIUM_PATH;
@@ -313,7 +332,9 @@ exit /b 0
 
 :usage
 echo.
-echo   start.bat            start TG Sell Automations -- or open its window if it is running
+echo   start.bat            start TG Sell Automations -- or open its window if it is running.
+echo                        It starts as Administrator: Windows asks once, and No starts it
+echo                        with standard rights. TGSELL_RUN_AS_ADMIN=false never asks.
 echo   start.bat open       open the app window of the server that is running
 echo   start.bat status     say whether it is running, and where
 echo   start.bat stop       stop the server and its workers, and wait until it has
@@ -358,6 +379,75 @@ if defined TGSELL_PORT (
 )
 if not exist ".env" goto :eof
 for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_PORT" set "PORT=%%~B"
+goto :eof
+
+:run_as_admin
+REM Asked on 2026-10-21: "when the user clicks start.bat it opens directly in full access mode".
+REM Until then Administrator was a second step -- sign in, Account, Device Access, Restart as
+REM Administrator -- and every admin capability read "not in effect" until someone found it. The
+REM rights are Windows' to give, so this asks Windows: its own UAC prompt, the operator answers
+REM Yes, and start.bat starts again elevated in a window of its own. Nothing goes around the
+REM prompt. No -- or TGSELL_RUN_AS_ADMIN=false -- starts with standard rights exactly as before,
+REM and Restart as Administrator is still in Device Access.
+call :is_admin
+if defined IS_ADMIN goto :eof
+call :resolve_run_as_admin
+for %%V in (false 0 no off) do if /i "%RUN_AS_ADMIN%"=="%%V" goto :eof
+
+echo.
+echo   [●] Asking Windows for Administrator rights -- TG Sell's full access mode.
+echo       Answer Yes on the Windows prompt; it names Windows Command Processor.
+echo.
+REM The new window's environment is fresh: this one's TGSELL_ settings travel as NAME=value lines
+REM in a file it reads, never runs, and deletes. The token is digits, so its name needs no quoting.
+set "ENV_TOKEN=%RANDOM%%RANDOM%"
+set TGSELL_ > "%TEMP%\tgsell-env-%ENV_TOKEN%.txt" 2>nul
+REM cmd /c strips one outer pair of quotes, which keeps the pair around a path with spaces.
+set "ELEVATE_ARGS=/c ""%~f0" admin %ENV_TOKEN%""
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $env:ELEVATE_ARGS -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
+if errorlevel 1 goto :run_as_admin_refused
+set "HANDED_TO_ADMIN=1"
+echo   [✓] Continuing in the Administrator window.
+echo.
+goto :eof
+
+:run_as_admin_refused
+del /q "%TEMP%\tgsell-env-%ENV_TOKEN%.txt" >nul 2>&1
+echo   [!] Administrator rights were not given -- starting with standard rights.
+echo       Account, Device Access, Restart as Administrator asks again from the app.
+echo.
+goto :eof
+
+:take_forwarded_env
+REM %1 is :run_as_admin's token. Digits only, so the file read is always one of its own. Lines are
+REM NAME=value as `set` wrote them; the launcher's two markers stay behind, so this window sizes
+REM itself and shows the banner.
+if "%~1"=="" goto :eof
+for /f "delims=0123456789" %%X in ("%~1") do goto :eof
+set "ENV_FILE=%TEMP%\tgsell-env-%~1.txt"
+if not exist "%ENV_FILE%" goto :eof
+for /f "usebackq tokens=1,* delims==" %%A in ("%ENV_FILE%") do if /i not "%%A"=="TGSELL_WINDOW_CONFIGURED" if /i not "%%A"=="TGSELL_BANNER_SHOWN" set "%%A=%%B"
+del /q "%ENV_FILE%" >nul 2>&1
+goto :eof
+
+:is_admin
+REM Elevated means the token's integrity is High (S-1-16-12288), or System above it. Membership of
+REM Administrators is not it: an administrator's everyday token lists that group "for deny only".
+REM Full paths: a Git or MSYS whoami earlier on PATH answers /groups with "extra operand".
+set "IS_ADMIN="
+"%SystemRoot%\System32\whoami.exe" /groups 2>nul | "%SystemRoot%\System32\findstr.exe" /c:"S-1-16-12288" /c:"S-1-16-16384" >nul 2>&1
+if not errorlevel 1 set "IS_ADMIN=1"
+goto :eof
+
+:resolve_run_as_admin
+REM :resolve_port's rule: this window, else .env, else on.
+set "RUN_AS_ADMIN=true"
+if defined TGSELL_RUN_AS_ADMIN (
+    set "RUN_AS_ADMIN=%TGSELL_RUN_AS_ADMIN%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_RUN_AS_ADMIN" set "RUN_AS_ADMIN=%%~B"
 goto :eof
 
 :sleep_1s

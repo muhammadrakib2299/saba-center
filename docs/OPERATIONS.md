@@ -389,7 +389,8 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 ## 9. Starting, Re-Opening & Exiting the Project
 
 - **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
-- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat`, `run.cmd` or `desktop.bat` detects the active server immediately via fast HTTP health check, focuses and opens the existing application window, and exits cleanly with zero errors or duplicate processes. `start.bat open` does only that — it never starts a server.
+- **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. `TGSELL_RUN_AS_ADMIN=false` (window or `.env`) never asks; `run.cmd` started on its own never asks either. The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, TG Lab's Telegram, the emulator's installer — runs with the same rights.
+- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat`, `run.cmd` or `desktop.bat` detects the active server immediately via fast HTTP health check and asks the server to open its window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one. It exits cleanly with zero errors or duplicate processes and asks Windows for nothing. `start.bat open` does only that — it never starts a server.
 - **From a command line** (`start.bat help`): `start.bat status` says whether it is running and on which port; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat tunnel cf|ngrok` opens a public tunnel. `run.cmd` and `desktop.bat` take the same words.
 - **The port** is `TGSELL_PORT` — from the window's environment, else `.env`, else `8765` — in every launcher, the order the app reads it in.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
@@ -453,9 +454,9 @@ first start the same day — five of them downloaded for real into a scratch fol
 without your consent: one *Yes* on the User Account Control prompt — the same prompt TG Sell's own
 *Restart as Administrator* shows. Nothing in the app can skip it, and nothing tries to: the app's
 *Device Permissions* are the app's own allow-list (honoured here — *Command Execution* and
-*Administrator Privilege*), not Windows rights. **Started as Administrator** (right-click
-`start.bat` → *Run as administrator*, or *Restart as Administrator* in the app), it installs with no
-prompt at all. LDPlayer is installed with its own silent switch (`-silence`, read from LDPlayer's
+*Administrator Privilege*), not Windows rights. **Started as Administrator** — what `start.bat` asks
+Windows for on every start since 2026-10-21 (or *Restart as Administrator* in the app) — it installs
+with no second prompt. LDPlayer is installed with its own silent switch (`-silence`, read from LDPlayer's
 downloader); if a future version ignores it, LDPlayer's installer window appears instead — click
 *Install* once.
 

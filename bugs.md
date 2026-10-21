@@ -26,7 +26,7 @@ Status marks: `[x]` fixed · `[~]` fixing now · `[ ]` open · `[-]` not a bug (
 | 6 | Low | The live stream outlives the session that opened it | `[x]` |
 | 7 | Low | `npm audit`: one high-severity advisory in a build tool (`source-map-js`) | `[x]` |
 | 8 | Low | npm 11.19+ silently skips esbuild's install script, and warns on every install | `[x]` |
-| 9 | Low | `serve --host` is accepted and ignored | `[ ]` needs a decision |
+| 9 | Low | `serve --host` is accepted and ignored | `[x]` |
 | 10 | Medium | A first run refused on one owner field can never be finished from its own form | `[x]` |
 | 11 | Medium | The suite — and CI on `main` — has been red since 2026-10-04: one test kept the old wording | `[x]` |
 | 12 | Medium | A fifteen-second flood wait on a price channel stops it being read for an hour | `[x]` |
@@ -292,7 +292,7 @@ be reviewed again. Older npm ignores the field.
 *Found on the way:* `npm install-scripts approve --dry-run` **ignored `--dry-run` and wrote
 `package.json`**. Worth knowing before trusting it to preview.
 
-## 9. `serve --host` is accepted and ignored — Low, open
+## 9. `serve --host` is accepted and ignored — Low
 
 **What you see.** `python -m app.server.cli serve --host 0.0.0.0` starts on `127.0.0.1` without a
 word.
@@ -306,6 +306,14 @@ different product, not a boolean"*) — and both fixes are a decision rather tha
 honour the flag (a bind the guard then refuses anyway), or drop it (and break any script that
 passes it). Dropping it, or refusing it with a message that names `TGSELL_HOST`, is the smaller
 surprise.
+
+**Fix (2026-10-21).** Refused with a message. `--host` no longer has a default; when it is given
+and differs from `TGSELL_HOST`, `serve` prints that the address comes from `TGSELL_HOST`, names the
+current value, and exits 2 without starting. Passing the address the app binds anyway is accepted,
+so nothing that worked before breaks. No launcher in the repository passes the flag.
+
+**Tests.** [tests/test_serve_host_and_banner_port.py](tests/test_serve_host_and_banner_port.py),
+red before the fix.
 
 ## 10. A first run refused on one owner field can never be finished from its own form — Medium
 

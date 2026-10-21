@@ -152,7 +152,7 @@ echo       https://nodejs.org and run this again.
 echo.
 :node_ok
 
-%PYTHON% -m app.server.banner --py "%PYNAME%" --node "%NODEVER%"
+%PYTHON% -m app.server.banner --py "%PYNAME%" --node "%NODEVER%" --port "%PORT%"
 set "TGSELL_BANNER_SHOWN=1"
 
 REM CI verifies 3.12 and 3.14, and the pins were chosen against 3.12. A newer Python is not

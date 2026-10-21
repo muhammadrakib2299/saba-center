@@ -59,7 +59,7 @@ cannot), so the window has the server's rights; `start.bat`'s browser lookup is 
 data folder (8799, a path with spaces and parentheses) and deleted the file. ruff, `tsc` clean.
 `[!]` **Operator — not verified live:** the UAC prompt itself needs a person. Double-click `start.bat`,
 answer *Yes*; Account → Device Access should read *Elevated Administrator*.
-`[ ]` **Seen, not fixed:** `start.bat`'s banner runs on the system Python, which cannot load the app's
+`[x]` **Fixed 2026-10-21:** `start.bat` now passes the port it resolved to the banner (`--port`). Was: `start.bat`'s banner runs on the system Python, which cannot load the app's
 settings, so it shows `127.0.0.1:8765` whatever `TGSELL_PORT` says.
 
 ---

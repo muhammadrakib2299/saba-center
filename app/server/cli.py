@@ -914,6 +914,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     host = settings.host
+    if args.host is not None and args.host != host:
+        print(
+            f"serve --host {args.host}: the address comes from TGSELL_HOST (now {host}), "
+            "not from this flag. Set TGSELL_HOST and start again.",
+            file=sys.stderr,
+        )
+        return 2
     with _single_instance(settings, allow_open_existing=args.open) as active:
         if not active:
             return 0
@@ -1030,7 +1037,9 @@ def main(argv: list[str] | None = None) -> int:
     p_users.set_defaults(func=cmd_users)
 
     p_serve = sub.add_parser("serve", help="run the app")
-    p_serve.add_argument("--host", default="127.0.0.1")
+    # The bind comes from TGSELL_HOST alone (bugs.md §9). The flag stays so a script that passes
+    # it gets a sentence saying so, rather than a bind it did not ask for and no word about it.
+    p_serve.add_argument("--host", default=None, help="not used: set TGSELL_HOST instead")
     p_serve.add_argument("--reload", action="store_true")
     # Off by default: `serve` on its own stays a server and does nothing to the desktop, which
     # is what the suite, a remote shell and `--reload` all want. The launchers pass it, because

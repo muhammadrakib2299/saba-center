@@ -930,6 +930,34 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                 </div>
               </div>
 
+              <div className="rounded-[8px] border border-good-soft bg-good-soft/30 p-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <Icon.Check size={13} {...ICON} className="text-good" />
+                  Import delivery contract
+                </div>
+                <div className="mt-2 grid gap-1.5 text-xs text-muted sm:grid-cols-2">
+                  <p>
+                    <span className="font-medium text-ink">Endpoint:</span>{" "}
+                    <code className="font-mono text-accent">POST {effectiveUrl}/api/v1/imports/upload</code>
+                  </p>
+                  <p>
+                    <span className="font-medium text-ink">Note:</span> optional, up to 500 characters
+                  </p>
+                  <p>
+                    <span className="font-medium text-ink">Files:</span> one ZIP or repeated .session/.json parts
+                  </p>
+                  <p>
+                    <span className="font-medium text-ink">Response:</span> staged as <code className="font-mono">pending_acceptance</code>
+                  </p>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-muted">
+                  Uploading never starts an import immediately. The operator reviews the note and
+                  delivery summary under <strong className="text-ink">Imports → Incoming deliveries</strong>,
+                  then clicks <strong className="text-ink">Accept &amp; Import</strong> before extraction,
+                  verification, proxy checks, and reporting begin.
+                </p>
+              </div>
+
               <div className="space-y-1.5">
                 <p className="font-medium text-ink">2. Upload a ZIP of .session and .json files (cURL):</p>
                 <pre className="overflow-x-auto rounded bg-sunken p-2 font-mono text-xs leading-relaxed text-ink">

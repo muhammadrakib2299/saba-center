@@ -193,7 +193,7 @@ export function useImportRun() {
     // No operator note: the folder path is what identifies a delivery in the history, and a
     // free-text box beside it was one more thing to fill in for a line nobody wrote. The
     // endpoint still accepts `note`, and a row that carries one still renders it.
-    mutationFn: () => api.startImport(path),
+    mutationFn: () => api.startImport(path, note),
     // Frozen at the moment of the click. Reading `preview !== null` later would let an edit
     // to the folder box halfway through a run rewrite what the rail says already happened.
     onMutate: () => setPrescanned(preview !== null && path.trim() === previewedInput),

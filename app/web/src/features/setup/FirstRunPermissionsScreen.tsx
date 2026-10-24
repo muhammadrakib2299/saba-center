@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { Button, SkeletonText, cx } from "../../components/ui";
+import { BrandMark, Button, SkeletonText, cx } from "../../components/ui";
 import { ALL_CAPABILITIES, DEFAULT_SELECTED_PERMISSIONS } from "./permissionsData";
 
 export interface FirstRunPermissionsScreenProps {
@@ -72,7 +72,15 @@ export function FirstRunPermissionsScreen({ onComplete }: FirstRunPermissionsScr
   }
 
   return (
-    <main className="flex h-screen w-screen items-center justify-center overflow-hidden bg-app px-4 text-ink font-sans">
+    <main className="flex h-screen w-screen flex-col items-center justify-center gap-4 overflow-hidden bg-app px-4 text-ink font-sans">
+      <div className="flex flex-col items-center gap-2 text-center" aria-label="TG Sell Automations">
+        <BrandMark size={44} />
+        <div>
+          <p className="text-sm font-bold tracking-tight text-ink">TG Sell Automations</p>
+          <p className="mt-0.5 text-2xs uppercase tracking-[0.18em] text-muted">Saba Center</p>
+        </div>
+      </div>
+
       <section
         className="w-full max-w-2xl rounded-xl border border-accent-blue/30 bg-surface px-4 py-3 shadow-2xs sm:px-5"
         aria-labelledby="device-access-title"

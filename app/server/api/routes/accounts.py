@@ -75,6 +75,8 @@ from ..schemas import (
     ReadinessSummaryOut,
     SecretOut,
     TaskOut,
+    TwofaRecoveryBatchOut,
+    TwofaRecoveryBatchPreviewRequest,
     UnreachableAccountOut,
     UnreachableProposalOut,
 )
@@ -939,7 +941,62 @@ def reset_cloud_password(
     from ...services import cloud_password
 
     return TaskOut.model_validate(
-        cloud_password.request_reset(session, phone, actor=actor, allow_wall_attempt=True)
+        cloud_password.request_reset(session, phone, actor=actor)
+    )
+
+
+@router.post(
+    "/recovery/2fa/batches/preview",
+    response_model=TwofaRecoveryBatchOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def preview_twofa_recovery_batch(
+    payload: TwofaRecoveryBatchPreviewRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TwofaRecoveryBatchOut:
+    """Preview at most 500 explicitly selected accounts; queues no Telegram work."""
+    from ...services import twofa_recovery
+
+    return TwofaRecoveryBatchOut.model_validate(
+        twofa_recovery.preview(session, payload.phones, actor=actor)
+    )
+
+
+@router.post(
+    "/recovery/2fa/batches/{batch_id}/confirm",
+    response_model=TwofaRecoveryBatchOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def confirm_twofa_recovery_batch(
+    batch_id: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TwofaRecoveryBatchOut:
+    """Recheck every preview row and enqueue eligible resets exactly once."""
+    from ...services import twofa_recovery
+
+    return TwofaRecoveryBatchOut.model_validate(
+        twofa_recovery.confirm(session, batch_id, actor=actor)
+    )
+
+
+@router.get(
+    "/recovery/2fa/batches/{batch_id}",
+    response_model=TwofaRecoveryBatchOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def get_twofa_recovery_batch(
+    batch_id: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TwofaRecoveryBatchOut:
+    """Read a preview or refresh-safe progress for the operator who created it."""
+    from ...services import twofa_recovery
+
+    return TwofaRecoveryBatchOut.model_validate(
+        twofa_recovery.get_batch(session, batch_id, actor=actor)
     )
 
 
@@ -1366,26 +1423,19 @@ def bulk(
         queued, skipped = [], []
         for phone in payload.phones:
             try:
-                cloud_password.request_reset(session, phone, actor=actor, allow_wall_attempt=True)
+                cloud_password.request_reset(session, phone, actor=actor)
                 queued.append(phone)
             except Exception as exc:
                 skipped.append({"phone": phone, "reason": str(exc)})
         return {"action": "reset_2fa", "changed": len(queued), "skipped": skipped}
 
     if payload.action == "recover_frozen":
+        from ...services import account_recovery
+
         queued, skipped = [], []
         for phone in payload.phones:
             try:
-                account = inventory.get_account(session, phone)
-                inventory.set_availability(
-                    session,
-                    account,
-                    Availability.UNVERIFIED,
-                    reason="frozen recovery: testing if Telegram freeze has lifted",
-                    disposition=None,
-                    actor=actor,
-                )
-                enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
+                account_recovery.queue_frozen_recheck(session, phone, actor=actor)
                 queued.append(phone)
             except Exception as exc:
                 skipped.append({"phone": phone, "reason": str(exc)})

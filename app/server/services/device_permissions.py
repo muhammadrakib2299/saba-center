@@ -560,7 +560,7 @@ def require_capability(capability_name: str) -> None:
     if not is_capability_granted(capability_name):
         raise CapabilityDenied(
             f"'{capability_name}' is turned off in Device Permissions. Enable it in "
-            "Settings → first-run setup to use this."
+            "My Account → Device permissions to use this."
         )
 
 

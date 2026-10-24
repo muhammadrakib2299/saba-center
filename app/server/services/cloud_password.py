@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError
-from ..domain.states import AccountDisposition, Availability, TaskState
+from ..domain.states import AccountDisposition, Availability, Liveness, TaskState
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
@@ -191,29 +191,80 @@ def park_gap_rows(session: Session, *, limit: int = 25, actor: str = "scheduler"
     return parked
 
 
-def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
-    """One open reset task per account. Says whether this call created it.
+def reset_eligibility(session: Session, account: Account) -> dict:
+    """Return the shared, conservative decision used by previews and both queue paths."""
+    now = utcnow()
 
-    Refuses outright for a session saved at the cloud-password wall: a reset is a request a
-    *signed-in* session makes, and the registrator never signed this one in. Enqueuing it
-    raises `AuthKeyUnregistered` at the far end and leaves a dead task behind (§240).
-    """
-    from ..worker import enqueue
+    def blocked(reason: str) -> dict:
+        return {"status": "blocked", "reason": reason, "task_id": None, "task_state": None}
 
-    if account.twofa_wall:
-        return False
-    # Telegram refuses the reset on a frozen account, and nothing can dial a row with no
-    # credentials — the same answers the drawer's door gives, without the sentence (§258).
-    if account.disposition is AccountDisposition.FROZEN or not account.dialable:
-        return False
-    open_task = session.scalar(
+    if account.liveness in (Liveness.BANNED, Liveness.DEAD) or account.disposition in (
+        AccountDisposition.BANNED,
+        AccountDisposition.DEAD,
+        AccountDisposition.DELETED,
+    ):
+        return blocked("Telegram marked this account banned or dead; a password reset cannot restore it.")
+    if account.disposition is AccountDisposition.FROZEN:
+        return blocked("Frozen accounts must remain quarantined; a password reset cannot clear a freeze.")
+    if account.availability is Availability.SOLD:
+        return blocked("Sold accounts are not eligible for a reset.")
+    if account.availability is Availability.OFFERED:
+        return blocked("An account currently offered to a buyer cannot be reset.")
+    if account.waiting_kind == WAITING_KIND:
+        return {
+            "status": "already_active",
+            "reason": "Telegram's cloud-password reset is already waiting; do not start another timer.",
+            "task_id": None,
+            "task_state": None,
+        }
+
+    open_reset = session.scalar(
         select(Task).where(
             Task.kind == "reset_cloud_password",
             Task.account_id == account.id,
             Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
         )
     )
-    if open_task is not None:
+    if open_reset is not None:
+        return {
+            "status": "already_active",
+            "reason": "A cloud-password reset task is already queued or running.",
+            "task_id": open_reset.id,
+            "task_state": open_reset.state.value,
+        }
+
+    if account.twofa_wall:
+        return blocked("This session was saved at the cloud-password wall and never signed in; it cannot request a reset.")
+    if account.waiting_kind:
+        return blocked(f"This account is already waiting for {account.waiting_kind}, not a cloud-password reset.")
+    if account.availability is not Availability.LOCKED_2FA:
+        return blocked("The account is not in the 2FA Waiting state; refresh and verify it before retrying.")
+    if account.liveness is not Liveness.ALIVE:
+        return blocked("A verified, signed-in Telegram session is required before a reset can be requested.")
+    if not account.twofa_present or account.twofa_password_enc is not None or not account.cloud_password_gap:
+        return blocked("Telegram's cloud-password gap is no longer eligible for reset.")
+    if not account.dialable:
+        return blocked("The account has no usable Telegram session credentials.")
+    if account.lease_until is not None and account.lease_until > now:
+        return blocked("Another operation currently holds this account; retry after it finishes.")
+
+    conflicting_task = session.scalar(
+        select(Task).where(
+            Task.account_id == account.id,
+            Task.kind != "reset_cloud_password",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if conflicting_task is not None:
+        return blocked("Another account task is queued or running; retry after it finishes.")
+    return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}
+
+
+def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
+    """Queue only a currently eligible account; idempotent across the timer and task state."""
+    from ..worker import enqueue
+
+    if reset_eligibility(session, account)["status"] != "eligible":
         return False
     enqueue(
         session,
@@ -224,9 +275,7 @@ def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
     return True
 
 
-def request_reset(
-    session: Session, phone: str, *, actor: str, allow_wall_attempt: bool = False
-) -> Task:
+def request_reset(session: Session, phone: str, *, actor: str) -> Task:
     """The drawer's button or workflow: ask Telegram to remove the password, as a task.
 
     **One open reset per account, however many times the button is pressed.** `queue_reset`
@@ -243,30 +292,15 @@ def request_reset(
     from ..worker import enqueue
 
     account = inventory.get_account(session, phone)
-    if account.availability is Availability.SOLD:
-        raise ConflictError("A sold account is not ours to touch.")
-    if account.twofa_wall and not allow_wall_attempt:
-        # A reset is a request made *by a signed-in session*, and the registrator saved this
-        # one at the wall without ever signing in. Enqueuing it raises `AuthKeyUnregistered`
-        # at the far end and lands as a dead task — 23 of them per import, by §240's own
-        # figure — so it is refused here, in words, where a person can read it (§240).
-        raise ConflictError(
-            "This session was saved at the cloud-password wall and was never signed in, so "
-            "Telegram cannot be asked to remove the password. Nothing here can recover it."
-        )
-    if not account.twofa_present and not account.twofa_wall:
-        raise ConflictError("Telegram lists no cloud password on this account.")
-    inventory.refuse_frozen(account, "a password reset")
-    inventory.refuse_undialable(account)
-    open_task = session.scalar(
-        select(Task).where(
-            Task.kind == "reset_cloud_password",
-            Task.account_id == account.id,
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        )
-    )
-    if open_task is not None:
-        return open_task
+    decision = reset_eligibility(session, account)
+    if decision["status"] == "already_active":
+        if decision["task_id"] is not None:
+            task = session.get(Task, decision["task_id"])
+            if task is not None:
+                return task
+        raise ConflictError(decision["reason"])
+    if decision["status"] != "eligible":
+        raise ConflictError(decision["reason"])
     audit.record(
         session,
         action="account.cloud_password_reset_requested",
@@ -278,7 +312,7 @@ def request_reset(
     return enqueue(
         session,
         "reset_cloud_password",
-        {"phone": account.phone, "reason": "asked for from the drawer"},
+        {"phone": account.phone, "reason": "asked for by an operator"},
         account_id=account.id,
     )
 

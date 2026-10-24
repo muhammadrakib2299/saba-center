@@ -1202,6 +1202,33 @@ Three properties worth keeping:
   the account where the sweep would ask again inside the hour, against the date Telegram had
   just named.
 
+### Operator batch for an existing 2FA Waiting backlog
+
+The automatic verification/sweep path above remains the default. In **TG Lab → 2FA Waiting**, an
+operator can also select an explicit set (up to 500) when they need to review or resume a backlog:
+
+1. Select rows across the loaded pages; *Select loaded* is bounded to 500. Search and status
+   filtering do not silently turn into an "all accounts" request.
+2. **Preview selected** stores a ten-minute, operator-owned preview and queues nothing. Each row
+   is classified as eligible, already waiting/queued, or blocked, with a masked phone and a
+   reason. Eligibility requires a verified, signed-in session, `locked_2fa`, a missing cloud
+   password that Telegram reports present, no active timer, no ban/freeze/sale, no competing
+   account task, and no live account lease.
+3. The operator attests to authority and confirms. The server reloads every row and evaluates
+   those same guards again; changed or missing accounts are skipped, not force-reset. Confirmation
+   of one preview is idempotent and creates at most one reset task for each eligible account.
+4. Per-account tasks run through the existing bounded worker queue. TG Lab polls durable batch
+   progress, which survives a reload; each row reports queued/running/completed/failed or a safe
+   skip. The reset itself remains Telegram's official seven-day `account.resetPassword` process.
+   Telegram's answer and the hourly sweep, not an operator status toggle, decide when an account
+   returns to inventory. An active reset timer is never started again; the existing individual
+   cancel action remains the way to withdraw a pending reset.
+
+The preview and task records contain account IDs, masked numbers, reasons and task IDs only. They
+never contain a cloud password, API hash, auth key, or session. Banned and frozen accounts are
+not repaired by this workflow; the former requires Telegram's official appeal, and the latter
+stays quarantined for inspection/recheck.
+
 ## 12d. Workflow K — work that died (§224)
 
 A dead task is one of three things, and they get three answers: a **Telegram verdict** is filed
@@ -1321,4 +1348,3 @@ ever wanted, reintroduce it then.
    - Defaults to GeoDNS SOCKS5 gateway `gate.nodemaven.com:1080` (or HTTP `8080`).
    - If traffic quota is exhausted (`traffic_allowed: false`), authentication is verified and marked `quota_exhausted`, displaying top-up instructions without blocking provider setup.
    - Credentials are sealed in the encrypted vault at rest.
-

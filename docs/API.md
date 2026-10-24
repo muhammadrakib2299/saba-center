@@ -346,7 +346,28 @@ POST   /accounts/{phone}/cloud-password/reset
                                  sweep asks again on the day, and Telegram's *ok* puts it
                                  back sellable and re-verified. 409 for a sold account, one
                                  with no password, one filed **frozen** or one with no API
-                                 credentials (§258). Needs `inventory.write`
+                                 credentials (§258), an unverified/non-2FA row, an active
+                                 account operation, or an already active reset timer. Requires
+                                 a verified signed-in session, not a password-wall session.
+                                 Needs `inventory.write`
+POST   /accounts/recovery/2fa/batches/preview {phones[]}
+                                 → durable preview for 1–500 explicitly selected accounts;
+                                 queues no Telegram work. Each row is classified eligible ·
+                                 already active · blocked, with masked phone and reason. The
+                                 preview expires after 10 minutes. Needs `inventory.write`.
+POST   /accounts/recovery/2fa/batches/{batch_id}/confirm
+                                 → 202 with durable per-account progress. Rechecks the account
+                                 state at confirmation, then queues the existing official
+                                 Telegram reset task only for rows still eligible. Repeating
+                                 this same batch confirmation is idempotent. The preview's
+                                 creating operator must confirm it. Needs `inventory.write`.
+GET    /accounts/recovery/2fa/batches/{batch_id}
+                                 → refresh-safe progress and masked per-account outcomes for
+                                 the creating operator: queued · running · completed · failed ·
+                                   waiting · restricted · failed · skipped. `waiting` means
+                                   Telegram's seven-day timer is still open; `restricted` means
+                                   Telegram returned a ban/freeze verdict and the row needs
+                                   operator review. Includes no password or session material.
 POST   /accounts/{phone}/cloud-password/cancel
                                  → 202 task. Withdraws a pending reset; the account goes back
                                  to `locked_2fa`. 409 when nothing is pending

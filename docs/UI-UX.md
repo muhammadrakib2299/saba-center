@@ -2066,6 +2066,14 @@ on Site Settings. *Where you are signed in*: every live session with a device gl
 address in the mono, when it began and when it expires, this browser marked, and *Sign out
 everywhere else*.
 
+**Device permissions.** A single compact desktop panel replaces the hardware dashboard and
+capability catalog. One sentence describes the app's local allow-list and makes clear that it does
+not grant Windows Administrator rights or bypass UAC; one **Allow all device access** checkbox
+enables or disables the app's built-in capabilities. Disabling all access asks for confirmation
+because device-dependent features will stop working. The panel shows the current state and a small
+allowed-capability count; OS and hardware inventory, search, category filters, and the detailed
+capability grid do not belong on this operator setting.
+
 **Login activity** leads with the rhythm: *Sign-ins, last 30 days* as one bar per day in the
 accent ink (the app's own `Bars`, hover names the date and both counts; a day with a tick and no
 bar is a day with nothing), beside four tiles whose breakdowns say what the headline is made of
@@ -2169,8 +2177,11 @@ dead at 04:05* are one question asked twice, and they used to live two pages apa
 *Rebuilt 2026-10-20 (`docs/TODO.md`, the TG Lab review).* Two columns.
 
 **Left.** The search — the server's: any part of a phone, a name, `@username`, or a two-letter
-country code — with the count of every account, 100 a page and *Show more*. Above the list, the
-selected account's card: number (copy), name, country, the 2FA / status / availability badges, then
+country code — with the count of every account, 100 a page and *Show more*. A compact status filter
+row narrows the same server-paged query to **All · Frozen · Banned · 2FA Waiting**; its count names
+the result set, not just the rows loaded so far. Changing status never leaves the previous status's
+rows visible while the new query loads. Above the list, the selected account's card: number (copy),
+name, country, the 2FA / status / availability badges, then
 **Open** — one primary button, with a two-icon toggle beside it for the client it opens
 (Portable · Android, remembered). Under it **the light**, the bridge's own word:
 
@@ -2182,9 +2193,23 @@ selected account's card: number (copy), name, country, the 2FA / status / availa
 | red *The exit refused: …* | the exit's own words — nothing it can carry |
 | grey *Not open* | no bridge |
 
-Then *Signed in in its Portable profile* when the profile says so, the code panel (listening · the
-code, digit by digit, already on the clipboard · *No code came* with why · *Listen for a code*), and
-the 2FA password (reveal · copy).
+Then a **status-specific next-step panel** for restricted accounts: Frozen says inspect Telegram and
+keep quarantine until the restriction is confirmed lifted; Banned points to Telegram's official
+appeal path and says TG Lab cannot clear it; 2FA distinguishes a stored password, a recoverable
+signed-in password gap, and a session that never passed the password wall. The panel explains rather
+than silently changing inventory state. Then *Signed in in its Portable profile* when the profile
+says so, the code panel (listening · the code, digit by digit, already on the clipboard · *No code
+came* with why · *Listen for a code*), and the 2FA password (reveal · copy).
+
+When **2FA Waiting** is active, the list adds per-row checkboxes and a bounded batch workbench:
+select loaded rows or individual accounts across pages (maximum 500), preview, inspect eligible ·
+already active · blocked counts and per-row reasons, then explicitly attest authority before
+confirming. Preview creates no Telegram tasks and expires after ten minutes. Confirmation rechecks
+each account server-side; stale or newly restricted rows are skipped, and only eligible signed-in
+sessions queue Telegram's official reset. Durable progress survives a reload and distinguishes
+queued · running · completed · failed · safely skipped; an existing reset timer is never restarted.
+The panel never changes a frozen or banned disposition and never offers a bypass around Telegram's
+password-wall or appeal process.
 
 **Right.** With no client chosen, two cards — *Telegram Portable*, *Telegram Android* — each one
 click to open. With one chosen: a Portable · Android switch, the target number, the light again,

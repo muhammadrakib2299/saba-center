@@ -145,6 +145,27 @@ class Task(Base):
     __table_args__ = (Index("ix_tasks_state_next_run", "state", "next_run_at"),)
 
 
+class TwofaRecoveryBatch(Base):
+    """A short-lived operator preview and its durable per-account task outcomes.
+
+    The record carries account IDs, masked phones, reasons and task IDs only. Account passwords,
+    session files and authentication material never enter this table.
+    """
+
+    __tablename__ = "twofa_recovery_batches"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(80), index=True)
+    state: Mapped[str] = mapped_column(String(16), default="preview", index=True)
+    account_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    items: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    confirmed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (Index("ix_twofa_batches_state_created", "state", "created_at"),)
+
+
 class ImportRun(Base):
     """Provenance for every account: where it came from and what arrived with it."""
 

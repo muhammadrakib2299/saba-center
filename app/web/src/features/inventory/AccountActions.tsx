@@ -83,7 +83,7 @@ export function ActionRow({
      A session the registrator saved at the cloud-password wall was never signed in, so there
      is no session to make the request with: the button enqueued a reset that came back
      `AuthKeyUnregistered` and left a dead task, 23 per import (§240). It says so instead. */
-  const walled = account.twofa_wall && !account.twofa_password_stored;
+  const walled = account.twofa_wall;
   const gap = account.twofa_present && !account.twofa_password_stored && !walled;
   const resetQueued = account.waiting_kind === "twofa_reset";
   /* What Telegram will not do for this account, said on the button instead of learned from a
@@ -160,10 +160,12 @@ export function ActionRow({
           size="sm"
           onClick={onResetPassword}
           loading={resettingPassword}
-          disabled={!!refused}
+          disabled={!!refused || walled}
           title={
             refused ??
-            "Telegram initiates a 7-day cooldown before clearing the cloud password. The hourly sweep verifies and clears it upon completion."
+            (walled
+              ? "Saved at the password wall before sign-in; Telegram requires an authorized session to request a reset."
+              : "Telegram initiates a 7-day cooldown before clearing the cloud password. The hourly sweep verifies and clears it upon completion.")
           }
         >
           <Icon.Refresh size={12} {...ICON} />

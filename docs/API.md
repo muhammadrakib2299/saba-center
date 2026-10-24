@@ -1671,3 +1671,10 @@ describes the design as though it were the build is the failure this list exists
 - **Bulk destructive endpoints.** There is no "sign out these 50". Sign-out exists only as a
   settlement step inside a confirmed run.
 - **Upload of `.session` files over HTTP:** Built for authenticated remote partner and LAN imports (`POST /api/v1/imports/upload` and `POST /api/v1/imports/push`) requiring explicit `imports.run` scope with web upload portal (`/upload?key=...`). Supported worldwide over HTTPS reverse tunnels (Cloudflare Tunnel or ngrok) with strict host-header validation; uploaded archives are safely staged outside the vault into `deliveries/` before atomic quarantine and verification. Unauthenticated uploads remain strictly forbidden.
+
+
+### Import throughput and ZIP staging
+
+`POST /imports/preview` and the accepted import task validate the same source. For ZIP sources, the server reuses a validated extraction tree when the archive fingerprint is unchanged, avoiding a second full extraction between review and acceptance. The cache is keyed by the resolved source path and its size/modification timestamp; changed archives are extracted into a fresh tree. ZIP members are still confined to the extraction root, and invalid members are never allowed to escape it.
+
+The import lane remains single-width by design. Per-pair transactions preserve partial progress and duplicate safety. Telegram verification runs in its separate bounded lane; tune `verify_concurrency` only while monitoring flood waits, proxy failures, and unreachable requeues. A completed copy task may continue into the health scan, so clients should follow the task result's `import_id` and then poll the import scan until `done=true`.

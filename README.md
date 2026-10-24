@@ -579,3 +579,10 @@ disappear, ban, or refuse payment with no recourse — one of the buyers is publ
 to shut down a rival. This is not a legal opinion; it is an engineering constraint, and the
 architecture treats it as one: inventory is perishable, counterparties are untrusted, and the
 record-keeping is built to outlive both.
+
+
+## Import performance and recovery
+
+The file-copy phase is intentionally atomic per account pair and normally completes quickly; the longer phase is Telegram verification and proxy health checking. Imports therefore keep `lane_import_width=1` to prevent overlapping deliveries from racing on phone uniqueness. Verification is independently bounded by `verify_concurrency` (4 by default) so it can be tuned gradually without weakening duplicate or Telegram-rate safeguards.
+
+ZIP previews and accepted imports reuse the same validated extraction tree when the archive path, size, and modification time are unchanged. A changed archive is extracted again, and archives with the same filename from different folders receive separate staging directories. If a copied virtual environment points to a Python installation that no longer exists, `start.bat` and `run.cmd` remove and rebuild it instead of reporting a misleading missing-path error.

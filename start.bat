@@ -182,6 +182,8 @@ if exist ".venv\Scripts\python.exe" (
     .venv\Scripts\python.exe -c "import sys; print(sys.executable)" >nul 2>&1
     if not errorlevel 1 goto :ready
     echo   [!] The existing Python environment is stale; rebuilding it...
+    echo       The recorded Python installation is no longer available. The project will recreate
+    echo       .venv with the working interpreter found above; no system Python is modified.
     rmdir /s /q ".venv"
 )
 

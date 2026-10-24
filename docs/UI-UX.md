@@ -2629,3 +2629,10 @@ it as the delivery's name: the report modal, `report.csv`, the quarantine rows t
 of referring to one, and the single screen that lists deliveries was the only place that would
 not say it. Two runs of the same folder on the same day were otherwise told apart by a clock
 alone, which is a worse handle than a number that never repeats.
+
+
+### Import speed and service-state messaging
+
+The Imports page treats file intake and Telegram health scanning as separate stages. The copy counter settles when the `import_path` task finishes; the health card remains live until verification and proxy checks settle, so an operator never mistakes "copied" for "sellable". ZIP review and acceptance reuse a validated unchanged archive extraction, while a changed archive is rescanned.
+
+If the worker is stopped or the project virtual environment is stale, the launcher repairs the environment or reports the service state instead of leaving an unexplained indefinite import indicator. Refresh recovery continues to use the persisted task and import identifiers rather than transient browser state.

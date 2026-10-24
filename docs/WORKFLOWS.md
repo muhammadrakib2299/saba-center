@@ -1363,3 +1363,12 @@ ever wanted, reintroduce it then.
    - Defaults to GeoDNS SOCKS5 gateway `gate.nodemaven.com:1080` (or HTTP `8080`).
    - If traffic quota is exhausted (`traffic_allowed: false`), authentication is verified and marked `quota_exhausted`, displaying top-up instructions without blocking provider setup.
    - Credentials are sealed in the encrypted vault at rest.
+
+
+### Import speed and recovery rules
+
+The import worker scans once, commits each account pair atomically, and publishes throttled progress. The file-copy phase is kept separate from Telegram verification: the copy task can finish while the health scan continues to verify sessions and proxy exits. This makes the final report accurate without holding the import transaction open during network work.
+
+ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
+
+Both launchers validate the project virtual environment before using it. If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.

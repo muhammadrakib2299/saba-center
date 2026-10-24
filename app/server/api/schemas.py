@@ -643,14 +643,16 @@ class ImportRequest(BaseModel):
     """A short operator note shown beside the path in history. Bounded so a paste gone
     wrong cannot wedge a book-length string into the report."""
     verify_after: bool = True
-    """Ignored — the import route always verifies. Kept for request compatibility."""
+    """Accepted for compatibility; imports from the API always verify after copying."""
     check_proxies: bool = True
-    """Ignored — the import route always dials the exits. Kept for request compatibility."""
+    """Accepted for compatibility; imports always check their configured exits."""
     scan_conversations: bool = True
-    """Ignored — the import route always classifies conversations once an account signs in.
-    Kept for request compatibility. Historic note: after a new account proves it still signs in,
-    a conversation-classification
-    scan for it. Off by default; a scan failure is a scan failure, never an import failure."""
+    """Accepted for compatibility; admitted accounts always receive conversation classification.
+
+    The server deliberately does not provide a partial-import mode through this endpoint. The
+    flags remain in the schema so older clients can upgrade without breaking their payloads, but
+    the persisted task always records all three workflow stages as enabled.
+    """
 
 
 class ImportPreviewRequest(BaseModel):

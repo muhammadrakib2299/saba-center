@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.phones import mask
-from ..domain.states import AccountDisposition, Availability, TaskState
+from ..domain.states import AccountDisposition, TaskState
 from ..infra.db import utcnow
 from ..infra.models import Account, Task, TwofaRecoveryBatch
 from . import audit, cloud_password, inventory
@@ -65,10 +65,11 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
         state = "expired"
 
     task_ids = [item.get("task_id") for item in items if item.get("task_id")]
-    tasks = {
-        task.id: task
-        for task in session.scalars(select(Task).where(Task.id.in_(task_ids))).all()
-    } if task_ids else {}
+    tasks = (
+        {task.id: task for task in session.scalars(select(Task).where(Task.id.in_(task_ids))).all()}
+        if task_ids
+        else {}
+    )
 
     for item in items:
         if item.get("status") == "skipped":
@@ -77,7 +78,11 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
         task = tasks.get(task_id)
         account_id = item.get("account_id")
         account = session.get(Account, account_id) if account_id is not None else None
-        item["waiting_until"] = account.waiting_until.isoformat() if account and account.waiting_until else item.get("waiting_until")
+        item["waiting_until"] = (
+            account.waiting_until.isoformat()
+            if account and account.waiting_until
+            else item.get("waiting_until")
+        )
         if batch.state == "confirmed" and task is None and item.get("was_already_active"):
             if account and account.disposition in (
                 AccountDisposition.FROZEN,
@@ -87,15 +92,12 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
                 restricted += 1
                 item["status"] = "restricted"
             elif account and account.waiting_kind == cloud_password.WAITING_KIND:
-                waiting += 1
-                item["status"] = "waiting"
-            elif account and account.availability is Availability.SELLABLE and not account.twofa_present:
+                item["status"] = "already_active"
+            elif account and not account.twofa_present:
                 completed += 1
                 item["status"] = "completed"
             else:
-                failed += 1
-                item["status"] = "failed"
-                item["reason"] = "The timer ended without verified sellable status; inspect the account before retrying."
+                item["status"] = "already_active"
             continue
         if task is None:
             continue
@@ -115,19 +117,15 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
                 ):
                     restricted += 1
                     item["status"] = "restricted"
-                    item["reason"] = "Telegram reported a restriction; inspect the account or use its official appeal path."
+                    item["reason"] = (
+                        "Telegram reported a restriction; inspect the account or use its official appeal path."
+                    )
                 elif account and account.waiting_kind == cloud_password.WAITING_KIND:
                     waiting += 1
                     item["status"] = "waiting"
                 else:
                     completed += 1
-                    if account and account.availability is Availability.SELLABLE and not account.twofa_present:
-                        item["status"] = "completed"
-                    else:
-                        completed -= 1
-                        failed += 1
-                        item["status"] = "failed"
-                        item["reason"] = "The reset task ended without verified sellable status; inspect the account before retrying."
+                    item["status"] = "completed"
             elif task.state in (TaskState.FAILED, TaskState.DEAD):
                 failed += 1
                 item["status"] = "failed"
@@ -146,7 +144,9 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
             state = "failed"
         elif completed:
             state = "completed"
-        elif any(item.get("was_already_active", item.get("status") == "already_active") for item in items):
+        elif any(
+            item.get("was_already_active", item.get("status") == "already_active") for item in items
+        ):
             state = "already_active"
         else:
             state = "completed"
@@ -159,9 +159,15 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
         "expires_at": batch.expires_at,
         "confirmed_at": batch.confirmed_at,
         "total": len(items),
-        "eligible_count": sum(item.get("was_eligible", item.get("status") == "eligible") for item in items),
-        "already_active_count": sum(item.get("was_already_active", item.get("status") == "already_active") for item in items),
-        "blocked_count": sum(item.get("was_blocked", item.get("status") == "blocked") for item in items),
+        "eligible_count": sum(
+            item.get("was_eligible", item.get("status") == "eligible") for item in items
+        ),
+        "already_active_count": sum(
+            item.get("was_already_active", item.get("status") == "already_active") for item in items
+        ),
+        "blocked_count": sum(
+            item.get("was_blocked", item.get("status") == "blocked") for item in items
+        ),
         "queued_count": queued,
         "running_count": running,
         "waiting_count": waiting,

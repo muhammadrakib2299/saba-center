@@ -71,9 +71,7 @@ def test_frozen_recheck_refuses_banned_or_undialable_accounts(session: Session) 
     with pytest.raises(ConflictError, match="already marked this account banned"):
         account_recovery.queue_frozen_recheck(session, banned.phone, actor="operator")
 
-    no_credentials = _account(
-        session, "15550001004", api_id=None, api_hash_enc=None
-    )
+    no_credentials = _account(session, "15550001004", api_id=None, api_hash_enc=None)
     with pytest.raises(ConflictError, match="no API credentials"):
         account_recovery.queue_frozen_recheck(session, no_credentials.phone, actor="operator")
 

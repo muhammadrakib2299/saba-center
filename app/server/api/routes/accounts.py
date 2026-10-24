@@ -940,9 +940,7 @@ def reset_cloud_password(
     """
     from ...services import cloud_password
 
-    return TaskOut.model_validate(
-        cloud_password.request_reset(session, phone, actor=actor)
-    )
+    return TaskOut.model_validate(cloud_password.request_reset(session, phone, actor=actor))
 
 
 @router.post(

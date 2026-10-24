@@ -203,9 +203,13 @@ def reset_eligibility(session: Session, account: Account) -> dict:
         AccountDisposition.DEAD,
         AccountDisposition.DELETED,
     ):
-        return blocked("Telegram marked this account banned or dead; a password reset cannot restore it.")
+        return blocked(
+            "Telegram marked this account banned or dead; a password reset cannot restore it."
+        )
     if account.disposition is AccountDisposition.FROZEN:
-        return blocked("Frozen accounts must remain quarantined; a password reset cannot clear a freeze.")
+        return blocked(
+            "Frozen accounts must remain quarantined; a password reset cannot clear a freeze."
+        )
     if account.availability is Availability.SOLD:
         return blocked("Sold accounts are not eligible for a reset.")
     if account.availability is Availability.OFFERED:
@@ -234,14 +238,26 @@ def reset_eligibility(session: Session, account: Account) -> dict:
         }
 
     if account.twofa_wall:
-        return blocked("This session was saved at the cloud-password wall and never signed in; it cannot request a reset.")
+        return blocked(
+            "This session was saved at the cloud-password wall and never signed in; it cannot request a reset."
+        )
     if account.waiting_kind:
-        return blocked(f"This account is already waiting for {account.waiting_kind}, not a cloud-password reset.")
+        return blocked(
+            f"This account is already waiting for {account.waiting_kind}, not a cloud-password reset."
+        )
     if account.availability is not Availability.LOCKED_2FA:
-        return blocked("The account is not in the 2FA Waiting state; refresh and verify it before retrying.")
+        return blocked(
+            "The account is not in the 2FA Waiting state; refresh and verify it before retrying."
+        )
     if account.liveness is not Liveness.ALIVE:
-        return blocked("A verified, signed-in Telegram session is required before a reset can be requested.")
-    if not account.twofa_present or account.twofa_password_enc is not None or not account.cloud_password_gap:
+        return blocked(
+            "A verified, signed-in Telegram session is required before a reset can be requested."
+        )
+    if (
+        not account.twofa_present
+        or account.twofa_password_enc is not None
+        or not account.cloud_password_gap
+    ):
         return blocked("Telegram's cloud-password gap is no longer eligible for reset.")
     if not account.dialable:
         return blocked("The account has no usable Telegram session credentials.")

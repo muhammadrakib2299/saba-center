@@ -316,7 +316,12 @@ async def upload_import(
                 zf.writestr(Path(filename).name, content)
             content = buf.getvalue()
             filename = f"{Path(filename).stem}.zip"
-    elif files and len(files) == 1 and files[0].filename and files[0].filename.lower().endswith(".zip"):
+    elif (
+        files
+        and len(files) == 1
+        and files[0].filename
+        and files[0].filename.lower().endswith(".zip")
+    ):
         # Browser directory/file pickers commonly submit every selection through
         # the repeated `files` field. Treat a single ZIP there exactly like the
         # dedicated `file` field instead of trying to wrap the archive in another

@@ -73,7 +73,9 @@ def test_preview_blocks_password_wall_ban_and_frozen_rows(session: Session) -> N
         disposition=AccountDisposition.FROZEN,
     )
 
-    result = twofa_recovery.preview(session, [wall.phone, banned.phone, frozen.phone], actor="operator")
+    result = twofa_recovery.preview(
+        session, [wall.phone, banned.phone, frozen.phone], actor="operator"
+    )
 
     assert result["eligible_count"] == 0
     assert result["blocked_count"] == 3

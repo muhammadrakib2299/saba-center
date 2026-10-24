@@ -567,7 +567,10 @@ class TwofaRecoveryBatchPreviewRequest(BaseModel):
     @classmethod
     def _normalize_phones(cls, phones: list[str]) -> list[str]:
         normalized = [phone.strip().removeprefix("+") for phone in phones]
-        if any(not phone.isascii() or not phone.isdigit() or not 5 <= len(phone) <= 20 for phone in normalized):
+        if any(
+            not phone.isascii() or not phone.isdigit() or not 5 <= len(phone) <= 20
+            for phone in normalized
+        ):
             raise ValueError("Each phone must contain 5–20 digits, with an optional leading +.")
         if len(set(normalized)) != len(normalized):
             raise ValueError("Duplicate phone numbers are not allowed in a recovery batch.")

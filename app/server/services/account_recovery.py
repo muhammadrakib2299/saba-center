@@ -75,7 +75,10 @@ def queue_frozen_recheck(session: Session, phone: str, *, actor: str) -> Task:
         actor=actor,
         entity_type="account",
         entity_id=account.phone,
-        before={"availability": account.availability.value, "disposition": account.disposition.value},
+        before={
+            "availability": account.availability.value,
+            "disposition": account.disposition.value,
+        },
         after={"task_id": task.id, "state_preserved": True},
         note="session recheck only; Telegram restriction status must be inspected before release",
     )

@@ -18,8 +18,8 @@ imported rather than nothing.
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import shutil
 import time
 from collections import Counter
@@ -1263,7 +1263,12 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
             # one reuses the already validated tree from preview. The marker lives beside the
             # extracted tree so it can never become an import candidate.
             source_key = hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
-            dest_dir = settings.data_dir.parent / "deliveries" / "extracted_zips" / f"{path.stem}-{source_key}"
+            dest_dir = (
+                settings.data_dir.parent
+                / "deliveries"
+                / "extracted_zips"
+                / f"{path.stem}-{source_key}"
+            )
             marker = dest_dir.with_name(dest_dir.name + ".source.json")
             fingerprint = {
                 "source": str(path),

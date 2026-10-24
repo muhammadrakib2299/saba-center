@@ -1178,7 +1178,7 @@ export function TgLabPage() {
                           <button
                             type="button"
                             onClick={() => batchConfirmMutation.mutate(batch.batch_id)}
-                            disabled={!batchConfirmArmed || batch.eligible_count === 0 || batchConfirmMutation.isPending || batch.state === "expired"}
+                            disabled={!batchConfirmArmed || batch.eligible_count === 0 || batchConfirmMutation.isPending}
                             className="press mt-2 w-full rounded-md bg-amber-600 px-2.5 py-2 text-2xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
                           >
                             {batchConfirmMutation.isPending ? "Queueing…" : `Confirm and queue ${batch.eligible_count} reset${batch.eligible_count === 1 ? "" : "s"}`}

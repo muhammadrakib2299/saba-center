@@ -176,7 +176,12 @@ REM launching this for the first time reads. preflight would greet them with twe
 REM "Dependencies do not match requirements.txt", which is accurate and looks exactly like a
 REM fault. On every later start the virtualenv is already there, this block is skipped, and
 REM preflight goes back to being the thing that catches real drift.
-if exist ".venv\Scripts\python.exe" goto :ready
+if exist ".venv\Scripts\python.exe" (
+    .venv\Scripts\python.exe -c "import sys; print(sys.executable)" >nul 2>&1
+    if not errorlevel 1 goto :ready
+    echo   [!] The existing Python environment is stale; rebuilding it...
+    rmdir /s /q ".venv"
+)
 
 echo   [●] Preparing project environment for the first time...
 echo       Downloading dependencies, please wait, starting project very soon...

@@ -111,6 +111,21 @@ running with no progress, rather than invisible.
 sanitized one-line `error` and a `finished_at`; per-pair commits already made are kept. The
 report modal titles it *"Import failed"* and shows the error.
 
+### Workflow A2 — partner delivery (browser, ZIP, or API)
+
+An operator or partner can deliver the same `.session` + `.json` material without granting access
+to the local filesystem. From **Settings → API keys**, the operator creates a key with the
+`imports.run` scope and shares either the one-click `/upload#key=…` portal or
+`POST /api/v1/imports/upload`. The Imports page also accepts a dropped ZIP or a folder selection
+and sends it through the same staged-delivery route.
+
+The sender may add an optional note (maximum 500 characters). The server writes the archive and
+manifest under `deliveries/incoming/<delivery_id>/`, outside the vault, and returns
+`202 pending_acceptance`. It does not extract, verify, or import yet. The operator reviews the
+file count and note under **Imports → Incoming deliveries**, then chooses **Accept & Import**;
+only that action extracts the delivery and starts the ordinary `import_path` pipeline. Rejecting
+or dismissing an unaccepted delivery permanently removes its staged files.
+
 **Duplicates are a normal outcome, never an error.** Re-running an import over the same folder
 after adding files is the intended way to work.
 

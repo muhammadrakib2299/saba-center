@@ -131,6 +131,8 @@ if not defined PYTHON goto :no_python
 
 REM --- Node --------------------------------------------------------------------------------
 REM Node builds the interface, and the interface is the app as far as the operator is concerned.
+REM This includes the Imports drag-and-drop delivery workflow, note field, Incoming Deliveries
+REM review card, and Settings -> API keys delivery guide.
 REM dist/ is gitignored, so a fresh clone has never had one -- which makes Node a hard
 REM requirement on exactly the machine this file exists for. Where a build is already present it
 REM is only a warning: run.cmd may still decide to rebuild it, but preflight owns that question
@@ -670,8 +672,9 @@ goto :eof
 echo   [!] Node.js was not found, and the interface has never been built here.
 echo.
 echo       The interface is built from source the first time this runs, and that
-echo       needs Node. Without it the app starts with no screens at all -- only the
-echo       API reference at http://127.0.0.1:%PORT%/api/docs
+echo       needs Node. Without it the app starts with no screens at all -- only
+echo       the API reference at http://127.0.0.1:%PORT%/api/docs. The Imports
+echo       upload and note workflow is available after this UI build completes.
 echo.
 echo       I can download Node %NODE_VERSION% now. About 34 MB. This one is not an
 echo       installer: it unpacks into .tools\node inside this folder, so nothing is

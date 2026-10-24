@@ -349,6 +349,11 @@ Two things you can do by hand, without a run:
 * **Preview an import** — the folder is scanned for numbers already held, half-pairs and
   unreadable files *before* anything is copied. After an import every new account is dialled to
   prove it still signs in, and its proxy exit is checked; the report fills in live.
+* **Receive an account delivery** — on Imports, drag and drop a ZIP or choose a folder of
+  `.session` + `.json` files, then add an optional note. The delivery is staged for review; it is
+  not extracted or imported until the operator clicks **Accept & Import**. The same workflow is
+  available to partners through the browser portal or `POST /api/v1/imports/upload` using an
+  API key with the `imports.run` scope.
 * **Sell one account yourself** — from a row's actions: copy the number, paste it to the
   buyer's bot or app, then *Get the login code* — the app reads the code Telegram sends to the
   account being sold and shows it once — and record the sale. If the buyer needs the account
@@ -445,7 +450,8 @@ Node is unpacked into `.tools\node` inside the project rather than installed, so
 project removes every trace; `run.cmd` puts that folder on PATH as well. Declining either leaves
 the machine exactly as it was, with the download link and nothing else.
 
-Everything after that is automatic: the virtualenv, the pinned packages, the UI build, the `data/`
+Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
+the Imports drag-and-drop workflow and Settings → API keys delivery guide), the `data/`
 directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
 the code has a default for each one.
 

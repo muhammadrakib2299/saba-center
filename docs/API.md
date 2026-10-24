@@ -73,6 +73,14 @@ X-API-Key: tgs_<prefix>_<secret>          or      Authorization: Bearer tgs_<pre
 
 Mint one under *Settings → API keys*, or `POST /api-keys`. It is shown once.
 
+For account delivery, create a key with the `imports.run` scope. Settings → API keys exposes
+the browser upload portal and the API endpoint so the key can be shared with a partner without
+sharing a person’s sign-in cookie. The upload accepts one ZIP or repeated `.session`/`.json`
+parts plus an optional `note` of at most 500 characters. Every upload is staged with
+`status=pending_acceptance`; it never imports automatically. The operator reviews the delivery
+and note under **Imports → Incoming deliveries**, then uses **Accept & Import** to start the
+normal extraction, verification, proxy, and reporting pipeline.
+
 **A keyed request is exempt from `X-Requested-With` and from nothing else.** That is not a
 relaxation — it is the same reasoning that put the header there. The header exists because a
 cookie is *ambient*: the browser attaches it to any request to this origin, including one made

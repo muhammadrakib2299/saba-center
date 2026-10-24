@@ -1530,7 +1530,9 @@ skipping the gate is allowed and the same checks run either way. **And a list to
 from, newest first, each with its day, its pair count and *imported #N* where it was already
 taken in. Choosing one pre-scans it, because choosing a folder *is* asking what it holds. Every
 import on the operator's laptop came from one parent folder, typed by hand each time, and a
-typed path was the one mistake this step still had.
+typed path was the one mistake this step still had. The same panel also offers a drag-and-drop
+zone and file/folder pickers for a ZIP or `.session` + `.json` delivery; those are staged for
+operator review rather than imported immediately.
 
 **The panel hands itself back when the run is over** (§237). The finished run used to occupy
 the wizard — verdict, tiles, health scan, footer — with the old path still in a box no longer
@@ -1539,11 +1541,15 @@ cleared. The moment the scan settles the wizard returns to Step 1 with the box e
 answer moves to a **strip over the box** — *Import #13 · 12 of 14 admitted*, the verdict's own
 sentence, the four counts, and the three places to go (*Full report · Open these accounts · 2FA
 Waiting*) — until the next pre-scan or import, or its ✕. The History row it names stays
-highlighted, and is the same report one click away for ever. There is no operator note — the
-path is what identifies a delivery, and a free-text box beside it was one more thing to fill in
-for a line nobody wrote; `POST /imports` still accepts `note`, and a row that carries one still
-renders it. Nothing in the source tree is modified (**B20**), which the Review says in the step
-where it matters rather than as standing text over an empty form.
+highlighted, and is the same report one click away for ever. The source step includes an optional
+operator note, limited to 500 characters, and the same note is carried on local-path imports and
+staged uploads. Nothing in the source tree is modified (**B20**), which the Review says in the
+step where it matters rather than as standing text over an empty form.
+
+**Staged delivery state.** A dropped ZIP, selected folder, or partner API upload shows the file
+count and note in **Incoming deliveries**. The card has **Accept & Import** and **Dismiss** actions;
+neither extraction nor verification starts before acceptance. A pending delivery survives a page
+refresh because it is persisted by the server, not held only in React state.
 
 **Step 2/3 — Pre-scan, and the Review it produces.** Read-only, a second, no disk: four tiles
 (*Pairs found · New · Already held · Needs attention*), one sentence saying how many are
@@ -2031,7 +2037,11 @@ off a screen is one that leaks through a screenshot, and *"can this be recovered
 this leaked?"* are the same question — and the scope checkboxes default to **none**, which
 means read-only, because every route that changes something names a permission. The **Calls**
 column is what makes revoking possible at all: nobody turns off a credential they cannot tell
-is unused. Below the table, the three curl lines another project actually needs.
+is unused. Import-capable keys are explicitly marked with the `imports.run` scope. The tab shows
+the local/tunnel browser upload portal, the `POST /api/v1/imports/upload` endpoint, the optional
+500-character note field, and the fact that every upload remains `pending_acceptance` until the
+operator accepts it in Imports. Below the table, the three curl lines another project actually
+needs.
 
 **Scheduled work** shows each job, its age and whether it is due; the daily backup is the only
 one an operator can switch off. (**Exits** stood here until §219 and is on Activity now: it

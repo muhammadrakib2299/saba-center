@@ -462,6 +462,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ source_path, note }),
     }),
+  /** Stage a ZIP or a browser-selected folder for review on the Imports page.
+   * Nothing is extracted or imported until the operator accepts the delivery. */
+  uploadImportDelivery: (files: File[], note?: string) => {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file, file.name));
+    if (note?.trim()) form.append("note", note.trim());
+    return request<IncomingDeliveryUpload>("/imports/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
   imports: () => request<ImportSummary[]>("/imports"),
   /** Incoming deliveries received via WiFi or API awaiting operator review */
   incomingDeliveries: (status?: string) =>
@@ -1190,6 +1201,18 @@ export type IncomingDelivery = {
   accepted_at: string | null;
   accepted_by: string | null;
   zip_path: string;
+};
+
+export type IncomingDeliveryUpload = {
+  ok: boolean;
+  status: "pending_acceptance";
+  delivery_id: string;
+  filename: string;
+  note: string;
+  file_count: number;
+  pairs_count: number;
+  preview_items: string[];
+  message: string;
 };
 
 export type DeviceInfo = {

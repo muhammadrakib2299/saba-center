@@ -57,6 +57,7 @@ export function useImportRun() {
   const toast = useToast();
 
   const [path, setPath] = useState("");
+  const [note, setNote] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   /** The exact text in the folder box when the preview was taken.
    *
@@ -258,6 +259,19 @@ export function useImportRun() {
     onError: (error) => toast.error("Could not queue that scan", problemDetail(error)),
   });
 
+  const uploadDelivery = useMutation({
+    mutationFn: (files: File[]) => api.uploadImportDelivery(files, note),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["incoming-deliveries"] });
+      setNote("");
+      toast.success(
+        "Upload staged for review",
+        `${result.pairs_count} account pair(s) are waiting in Incoming deliveries.`,
+      );
+    },
+    onError: (error) => setProblem(error),
+  });
+
   /* ------------------------------------------------------------- the effects */
 
   /** Reconnect to a run this browser did not start (or started before a refresh). */
@@ -395,6 +409,9 @@ export function useImportRun() {
     // form
     path,
     setPath,
+    note,
+    setNote,
+    uploadDelivery,
     pathChanged,
     // stage
     stage,

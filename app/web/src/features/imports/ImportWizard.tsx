@@ -16,6 +16,7 @@
  * already say.
  */
 
+import { useRef, useState } from "react";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
@@ -204,6 +205,13 @@ function SourceStep({
 }) {
   const ready = run.path.trim().length > 0;
   const folders = run.folders.data ?? [];
+  const [dragging, setDragging] = useState(false);
+  const zipInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const uploadFiles = (files: File[]) => {
+    const accepted = files.filter((file) => /\.(zip|session|json)$/i.test(file.name));
+    if (accepted.length > 0) run.uploadDelivery.mutate(accepted);
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -228,6 +236,17 @@ function SourceStep({
             />
           </Field>
         </div>
+        <div className="w-full min-w-0 flex-1 sm:min-w-[220px]">
+          <Field label="Import note" hint="Optional label saved with this delivery">
+            <input
+              className={inputClass}
+              value={run.note}
+              maxLength={500}
+              placeholder="e.g. Batch 12 from supplier"
+              onChange={(event) => run.setNote(event.target.value)}
+            />
+          </Field>
+        </div>
         <Button
           variant="primary"
           loading={run.prescan.isPending}
@@ -248,6 +267,68 @@ function SourceStep({
           <Icon.Imports size={12} {...ICON} />
           Import without pre-scan
         </Button>
+      </div>
+
+      <div
+        className={cx(
+          "rounded-[8px] border-2 border-dashed px-3 py-3 transition-colors",
+          dragging ? "border-accent bg-accent-soft" : "border-line bg-sunken",
+        )}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          uploadFiles(Array.from(event.dataTransfer.files));
+        }}
+      >
+        <input
+          ref={zipInput}
+          type="file"
+          multiple
+          accept=".zip,.session,.json"
+          className="hidden"
+          onChange={(event) => {
+            uploadFiles(Array.from(event.target.files ?? []));
+            event.currentTarget.value = "";
+          }}
+        />
+        <input
+          ref={folderInput}
+          type="file"
+          multiple
+          accept=".session,.json"
+          className="hidden"
+          {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+          onChange={(event) => {
+            uploadFiles(Array.from(event.target.files ?? []));
+            event.currentTarget.value = "";
+          }}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Icon.File size={15} {...ICON} className="shrink-0 text-accent" />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink">Drop a ZIP or account folder here</p>
+              <p className="text-xs text-muted">It will be staged for review — nothing imports until you accept it.</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => zipInput.current?.click()} disabled={run.uploadDelivery.isPending}>
+              Choose ZIP/files
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => folderInput.current?.click()} disabled={run.uploadDelivery.isPending}>
+              Choose folder
+            </Button>
+          </div>
+        </div>
+        {run.uploadDelivery.isPending && (
+          <p className="mt-2 text-xs text-accent">Uploading and checking the delivery…</p>
+        )}
       </div>
 
       {/* The deliveries' own neighbours, newest first — picked, not typed (§237). Every import

@@ -28,7 +28,6 @@ import { api } from "./api/client";
 import { useLiveEvents } from "./api/live";
 import type { User } from "./api/client";
 import { ErrorBoundary } from "./components/boundary";
-import { CyberCursor } from "./components/CyberCursor";
 import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
 import * as Icon from "./components/icons";
 import { ICON } from "./components/icons";
@@ -144,7 +143,6 @@ const COLLAPSE_KEY = "tgsell.sidebar";
 export function App() {
   return (
     <ThemeProvider>
-      <CyberCursor />
       <ToastProvider>
         <ErrorBoundary where="The app">
           <TourProvider>

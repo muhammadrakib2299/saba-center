@@ -111,6 +111,21 @@ running with no progress, rather than invisible.
 sanitized one-line `error` and a `finished_at`; per-pair commits already made are kept. The
 report modal titles it *"Import failed"* and shows the error.
 
+### Workflow A2 — partner delivery (browser, ZIP, or API)
+
+An operator or partner can deliver the same `.session` + `.json` material without granting access
+to the local filesystem. From **Settings → API keys**, the operator creates a key with the
+`imports.run` scope and shares either the one-click `/upload#key=…` portal or
+`POST /api/v1/imports/upload`. The Imports page also accepts a dropped ZIP or a folder selection
+and sends it through the same staged-delivery route.
+
+The sender may add an optional note (maximum 500 characters). The server writes the archive and
+manifest under `deliveries/incoming/<delivery_id>/`, outside the vault, and returns
+`202 pending_acceptance`. It does not extract, verify, or import yet. The operator reviews the
+file count and note under **Imports → Incoming deliveries**, then chooses **Accept & Import**;
+only that action extracts the delivery and starts the ordinary `import_path` pipeline. Rejecting
+or dismissing an unaccepted delivery permanently removes its staged files.
+
 **Duplicates are a normal outcome, never an error.** Re-running an import over the same folder
 after adding files is the intended way to work.
 
@@ -1202,6 +1217,33 @@ Three properties worth keeping:
   the account where the sweep would ask again inside the hour, against the date Telegram had
   just named.
 
+### Operator batch for an existing 2FA Waiting backlog
+
+The automatic verification/sweep path above remains the default. In **TG Lab → 2FA Waiting**, an
+operator can also select an explicit set (up to 500) when they need to review or resume a backlog:
+
+1. Select rows across the loaded pages; *Select loaded* is bounded to 500. Search and status
+   filtering do not silently turn into an "all accounts" request.
+2. **Preview selected** stores a ten-minute, operator-owned preview and queues nothing. Each row
+   is classified as eligible, already waiting/queued, or blocked, with a masked phone and a
+   reason. Eligibility requires a verified, signed-in session, `locked_2fa`, a missing cloud
+   password that Telegram reports present, no active timer, no ban/freeze/sale, no competing
+   account task, and no live account lease.
+3. The operator attests to authority and confirms. The server reloads every row and evaluates
+   those same guards again; changed or missing accounts are skipped, not force-reset. Confirmation
+   of one preview is idempotent and creates at most one reset task for each eligible account.
+4. Per-account tasks run through the existing bounded worker queue. TG Lab polls durable batch
+   progress, which survives a reload; each row reports queued/running/completed/failed or a safe
+   skip. The reset itself remains Telegram's official seven-day `account.resetPassword` process.
+   Telegram's answer and the hourly sweep, not an operator status toggle, decide when an account
+   returns to inventory. An active reset timer is never started again; the existing individual
+   cancel action remains the way to withdraw a pending reset.
+
+The preview and task records contain account IDs, masked numbers, reasons and task IDs only. They
+never contain a cloud password, API hash, auth key, or session. Banned and frozen accounts are
+not repaired by this workflow; the former requires Telegram's official appeal, and the latter
+stays quarantined for inspection/recheck.
+
 ## 12d. Workflow K — work that died (§224)
 
 A dead task is one of three things, and they get three answers: a **Telegram verdict** is filed
@@ -1322,3 +1364,11 @@ ever wanted, reintroduce it then.
    - If traffic quota is exhausted (`traffic_allowed: false`), authentication is verified and marked `quota_exhausted`, displaying top-up instructions without blocking provider setup.
    - Credentials are sealed in the encrypted vault at rest.
 
+
+### Import speed and recovery rules
+
+The import worker scans once, commits each account pair atomically, and publishes throttled progress. The file-copy phase is kept separate from Telegram verification: the copy task can finish while the health scan continues to verify sessions and proxy exits. This makes the final report accurate without holding the import transaction open during network work.
+
+ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
+
+Both launchers validate the project virtual environment before using it. If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.

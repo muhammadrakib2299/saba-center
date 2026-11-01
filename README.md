@@ -349,6 +349,11 @@ Two things you can do by hand, without a run:
 * **Preview an import** — the folder is scanned for numbers already held, half-pairs and
   unreadable files *before* anything is copied. After an import every new account is dialled to
   prove it still signs in, and its proxy exit is checked; the report fills in live.
+* **Receive an account delivery** — on Imports, drag and drop a ZIP or choose a folder of
+  `.session` + `.json` files, then add an optional note. The delivery is staged for review; it is
+  not extracted or imported until the operator clicks **Accept & Import**. The same workflow is
+  available to partners through the browser portal or `POST /api/v1/imports/upload` using an
+  API key with the `imports.run` scope.
 * **Sell one account yourself** — from a row's actions: copy the number, paste it to the
   buyer's bot or app, then *Get the login code* — the app reads the code Telegram sends to the
   account being sold and shows it once — and record the sale. If the buyer needs the account
@@ -445,7 +450,8 @@ Node is unpacked into `.tools\node` inside the project rather than installed, so
 project removes every trace; `run.cmd` puts that folder on PATH as well. Declining either leaves
 the machine exactly as it was, with the download link and nothing else.
 
-Everything after that is automatic: the virtualenv, the pinned packages, the UI build, the `data/`
+Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
+the Imports drag-and-drop workflow and Settings → API keys delivery guide), the `data/`
 directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
 the code has a default for each one.
 
@@ -573,3 +579,10 @@ disappear, ban, or refuse payment with no recourse — one of the buyers is publ
 to shut down a rival. This is not a legal opinion; it is an engineering constraint, and the
 architecture treats it as one: inventory is perishable, counterparties are untrusted, and the
 record-keeping is built to outlive both.
+
+
+## Import performance and recovery
+
+The file-copy phase is intentionally atomic per account pair and normally completes quickly; the longer phase is Telegram verification and proxy health checking. Imports therefore keep `lane_import_width=1` to prevent overlapping deliveries from racing on phone uniqueness. Verification is independently bounded by `verify_concurrency` (4 by default) so it can be tuned gradually without weakening duplicate or Telegram-rate safeguards.
+
+ZIP previews and accepted imports reuse the same validated extraction tree when the archive path, size, and modification time are unchanged. A changed archive is extracted again, and archives with the same filename from different folders receive separate staging directories. If a copied virtual environment points to a Python installation that no longer exists, `start.bat` and `run.cmd` remove and rebuild it instead of reporting a misleading missing-path error.

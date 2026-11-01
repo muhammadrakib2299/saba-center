@@ -290,6 +290,17 @@ export const api = {
     request<Task>(`/accounts/${phone}/cloud-password/reset`, { method: "POST" }),
   cancelCloudPasswordReset: (phone: string) =>
     request<Task>(`/accounts/${phone}/cloud-password/cancel`, { method: "POST" }),
+  previewTwofaRecoveryBatch: (phones: string[]) =>
+    request<TwofaRecoveryBatch>("/accounts/recovery/2fa/batches/preview", {
+      method: "POST",
+      body: JSON.stringify({ phones }),
+    }),
+  confirmTwofaRecoveryBatch: (batchId: string) =>
+    request<TwofaRecoveryBatch>(`/accounts/recovery/2fa/batches/${encodeURIComponent(batchId)}/confirm`, {
+      method: "POST",
+    }),
+  twofaRecoveryBatch: (batchId: string) =>
+    request<TwofaRecoveryBatch>(`/accounts/recovery/2fa/batches/${encodeURIComponent(batchId)}`),
   /** Point one account at an exit — a line the operator typed (`host:port` or
    *  `host:port:user:pass`), or one of the saved proxies by id — and queue the verification
    *  that proves it. Every other path picks the exit *for* them: the sidecar's on import, a
@@ -451,6 +462,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ source_path, note }),
     }),
+  /** Stage a ZIP or a browser-selected folder for review on the Imports page.
+   * Nothing is extracted or imported until the operator accepts the delivery. */
+  uploadImportDelivery: (files: File[], note?: string) => {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file, file.name));
+    if (note?.trim()) form.append("note", note.trim());
+    return request<IncomingDeliveryUpload>("/imports/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
   imports: () => request<ImportSummary[]>("/imports"),
   /** Incoming deliveries received via WiFi or API awaiting operator review */
   incomingDeliveries: (status?: string) =>
@@ -1179,6 +1201,18 @@ export type IncomingDelivery = {
   accepted_at: string | null;
   accepted_by: string | null;
   zip_path: string;
+};
+
+export type IncomingDeliveryUpload = {
+  ok: boolean;
+  status: "pending_acceptance";
+  delivery_id: string;
+  filename: string;
+  note: string;
+  file_count: number;
+  pairs_count: number;
+  preview_items: string[];
+  message: string;
 };
 
 export type DeviceInfo = {
@@ -2019,6 +2053,37 @@ export type Task = {
   result: ({ import_id?: number; progress?: ImportProgress; code_available?: boolean; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
+};
+
+export type TwofaRecoveryBatchItem = {
+  account_id: number | null;
+  phone_masked: string;
+  status: string;
+  reason: string | null;
+  task_id: number | null;
+  task_state: string | null;
+  waiting_until: string | null;
+};
+
+export type TwofaRecoveryBatch = {
+  batch_id: string;
+  state: string;
+  created_by: string;
+  created_at: string;
+  expires_at: string;
+  confirmed_at: string | null;
+  total: number;
+  eligible_count: number;
+  already_active_count: number;
+  blocked_count: number;
+  queued_count: number;
+  running_count: number;
+  waiting_count: number;
+  completed_count: number;
+  failed_count: number;
+  restricted_count: number;
+  skipped_count: number;
+  items: TwofaRecoveryBatchItem[];
 };
 
 /** A hand-sale held on the server rather than in a browser tab: the account is `offered` for

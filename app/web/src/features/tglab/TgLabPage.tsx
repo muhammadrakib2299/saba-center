@@ -23,7 +23,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -34,6 +33,7 @@ import {
   api,
   type AccountDetail,
   type AccountSummary,
+  type TwofaRecoveryBatch,
   type TgLabBridgeState,
   type TgLabPrepared,
 } from "../../api/client";
@@ -54,6 +54,7 @@ import {
 } from "../../components/ui";
 
 export type ClientViewMode = "android" | "portable";
+type TglabStatusFilter = "all" | "frozen" | "banned" | "twofa";
 
 /** Accounts per page of the list; *Show more* asks for the next. */
 const LIST_PAGE = 100;
@@ -64,6 +65,7 @@ const OTP_LISTEN_S = 300;
 /** Remembered between visits: the client *Open* uses, and whether Android types the code. */
 const CLIENT_KEY = "tglab.client";
 const AUTOTYPE_KEY = "tglab.autotype";
+const TWOFA_BATCH_KEY = "tglab.twofa.batch";
 
 function stored(key: string): string | null {
   try {
@@ -297,6 +299,10 @@ export function TgLabPage() {
   // Search input state
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<TglabStatusFilter>("all");
+  const [batchSelectedPhones, setBatchSelectedPhones] = useState<string[]>([]);
+  const [batchId, setBatchId] = useState<string | null>(() => stored(TWOFA_BATCH_KEY));
+  const [batchConfirmArmed, setBatchConfirmArmed] = useState(false);
 
   // Selected account state — INITIALLY NULL (empty) per requirement. `?phone=` — *Open in TG
   // Lab* from the account drawer — selects it, and opens nothing.
@@ -306,6 +312,13 @@ export function TgLabPage() {
   );
   const selectedRef = useRef(selectedPhone);
   selectedRef.current = selectedPhone;
+  const pageActiveRef = useRef(true);
+  useEffect(() => {
+    pageActiveRef.current = true;
+    return () => {
+      pageActiveRef.current = false;
+    };
+  }, []);
 
   // Active client view mode — INITIALLY NULL (does NOT auto-select app) per requirement
   const [selectedClient, setSelectedClient] = useState<ClientViewMode | null>(null);
@@ -322,10 +335,18 @@ export function TgLabPage() {
 
   // Inspector & 2FA State
   const [drawerPhone, setDrawerPhone] = useState<string | null>(null);
-  const [revealed2fa, setRevealed2fa] = useState<string | null>(null);
+  const [revealed2fa, setRevealed2fa] = useState<{ phone: string; value: string } | null>(null);
   const [copiedPhoneFeedback, setCopiedPhoneFeedback] = useState(false);
   const [copiedCodeFeedback, setCopiedCodeFeedback] = useState(false);
   const [copied2faFeedback, setCopied2faFeedback] = useState(false);
+  const selected2faPassword =
+    revealed2fa?.phone === selectedPhone ? revealed2fa.value : null;
+  const selectAccount = useCallback((phone: string | null) => {
+    selectedRef.current = phone;
+    setSelectedPhone(phone);
+    setRevealed2fa(null);
+    setCopied2faFeedback(false);
+  }, []);
 
   const [adbAddress, setAdbAddress] = useState("127.0.0.1:5555");
 
@@ -334,6 +355,8 @@ export function TgLabPage() {
   // A prepared client belongs to the account it was prepared for; drop it when the account changes.
   useEffect(() => {
     setPrepared(null);
+    setRevealed2fa(null);
+    setCopied2faFeedback(false);
   }, [selectedPhone]);
 
   // Debounce search query
@@ -347,24 +370,69 @@ export function TgLabPage() {
   // letters are read as a country code (`mx`), anything else as a phone, name or username.
   const countryCode = /^[a-z]{2}$/i.test(debouncedSearch) ? debouncedSearch.toLowerCase() : null;
   const accountsQuery = useInfiniteQuery({
-    queryKey: ["tglab-accounts", debouncedSearch],
+    queryKey: ["tglab-accounts", debouncedSearch, statusFilter],
     queryFn: ({ pageParam }) =>
       api.accounts({
         q: countryCode ? undefined : debouncedSearch.replace(/^\+/, "") || undefined,
         country: countryCode ? [countryCode] : undefined,
+        disposition: statusFilter === "frozen" ? ["frozen"] : statusFilter === "banned" ? ["banned"] : undefined,
+        twofa_waiting: statusFilter === "twofa" ? true : undefined,
         page: pageParam,
         page_size: LIST_PAGE,
       }),
     initialPageParam: 1,
     getNextPageParam: (last) =>
       last.page * last.page_size < last.total ? last.page + 1 : undefined,
-    placeholderData: keepPreviousData,
+    // Keep the list steady while a search is changing, but never leave Frozen rows on screen
+    // after the operator has switched to Banned or 2FA Waiting.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[2] === statusFilter ? previousData : undefined,
   });
   const accounts = useMemo(
     () => accountsQuery.data?.pages.flatMap((page) => page.items) ?? [],
     [accountsQuery.data],
   );
   const accountsTotal = accountsQuery.data?.pages[0]?.total ?? 0;
+
+  const batchQuery = useQuery({
+    queryKey: ["twofa-recovery-batch", batchId],
+    queryFn: () => api.twofaRecoveryBatch(batchId as string),
+    enabled: Boolean(batchId),
+    // A reset has three server-side phases: queue/worker execution, Telegram's waiting timer,
+    // and the final account verdict. Keep the durable card live through the first two so a
+    // refresh is never required to see a worker lease, a seven-day timer, or a restriction.
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      if (state === "queued" || state === "running") return 2000;
+      if (state === "waiting") return 10000;
+      return false;
+    },
+  });
+  const batch = batchQuery.data;
+
+  const batchPreviewMutation = useMutation({
+    mutationFn: (phones: string[]) => api.previewTwofaRecoveryBatch(phones),
+    onSuccess: (res: TwofaRecoveryBatch) => {
+      setBatchId(res.batch_id);
+      store(TWOFA_BATCH_KEY, res.batch_id);
+      setBatchConfirmArmed(false);
+      setBatchSelectedPhones([]);
+      queryClient.setQueryData(["twofa-recovery-batch", res.batch_id], res);
+      toast.success("Preview ready", `${res.eligible_count} eligible · ${res.already_active_count} already waiting · ${res.blocked_count} blocked.`);
+    },
+    onError: (err) => toast.error("Could not preview recovery", problemOf(err)?.detail ?? "The 2FA recovery preview failed."),
+  });
+
+  const batchConfirmMutation = useMutation({
+    mutationFn: (id: string) => api.confirmTwofaRecoveryBatch(id),
+    onSuccess: (res: TwofaRecoveryBatch) => {
+      queryClient.setQueryData(["twofa-recovery-batch", res.batch_id], res);
+      setBatchConfirmArmed(false);
+      queryClient.invalidateQueries({ queryKey: ["tglab-accounts"] });
+      toast.success("Recovery batch queued", `${res.queued_count} tasks queued; blocked or stale rows were skipped safely.`);
+    },
+    onError: (err) => toast.error("Could not queue recovery", problemOf(err)?.detail ?? "The 2FA recovery batch was not queued."),
+  });
 
   // Selected account details
   const accountQuery = useQuery({
@@ -431,12 +499,14 @@ export function TgLabPage() {
   // Reveal 2FA Cloud Password Mutation
   const reveal2faMutation = useMutation({
     mutationFn: (phone: string) => api.revealSecret(phone, "twofa_password"),
-    onSuccess: (res) => {
-      setRevealed2fa(res.value);
+    onSuccess: (res, phone) => {
+      if (!pageActiveRef.current || selectedRef.current !== phone) return;
+      setRevealed2fa({ phone, value: res.value });
       copyText(res.value);
       toast.success("2FA Cloud Password Revealed", "Password copied to clipboard.");
     },
-    onError: (err) => {
+    onError: (err, phone) => {
+      if (!pageActiveRef.current || selectedRef.current !== phone) return;
       toast.error("Could not reveal 2FA", problemOf(err)?.detail ?? "Failed to read 2FA password.");
     },
   });
@@ -621,12 +691,12 @@ export function TgLabPage() {
 
   // Quick Copy 2FA Helper
   const handleCopy2fa = useCallback(() => {
-    if (!revealed2fa) return;
-    copyText(revealed2fa);
+    if (!selected2faPassword) return;
+    copyText(selected2faPassword);
     setCopied2faFeedback(true);
     setTimeout(() => setCopied2faFeedback(false), 2000);
     toast.success("2FA Password Copied", "Ready to paste.");
-  }, [revealed2fa, toast]);
+  }, [selected2faPassword, toast]);
 
   // Current selected account summary
   const selectedAccount = useMemo(() => {
@@ -705,6 +775,32 @@ export function TgLabPage() {
                 </button>
               )}
             </div>
+            <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Filter accounts by status">
+              {([
+                ["all", "All"],
+                ["frozen", "Frozen"],
+                ["banned", "Banned"],
+                ["twofa", "2FA Waiting"],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={statusFilter === value}
+                  onClick={() => setStatusFilter(value)}
+                  className={cx(
+                    "press rounded-md border px-2 py-1 text-2xs font-semibold transition-colors",
+                    statusFilter === value
+                      ? "border-accent/50 bg-accent-soft text-accent"
+                      : "border-line bg-surface text-muted hover:bg-sunken hover:text-ink",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+              <span className="ml-auto self-center text-2xs tabular-nums text-muted" aria-live="polite">
+                {accountsTotal.toLocaleString()} {statusFilter === "all" ? "accounts" : "matches"}
+              </span>
+            </div>
           </div>
 
           {/* 2. SELECTED ACCOUNT CARD (Empty initially, shows card when selected) */}
@@ -725,7 +821,7 @@ export function TgLabPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedPhone(null);
+                    selectAccount(null);
                     setSelectedClient(null);
                   }}
                   className="press flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-bad-soft hover:text-bad transition-colors"
@@ -780,6 +876,39 @@ export function TgLabPage() {
                     <Pill value={selectedAccount.availability} kind="availability" size="sm" />
                   )}
                 </div>
+
+                {(selectedAccount.disposition === "frozen" ||
+                  selectedAccount.disposition === "banned" ||
+                  selectedAccount.liveness === "banned" ||
+                  selectedAccount.availability === "locked_2fa") && (
+                  <div
+                    className={cx(
+                      "rounded-lg border p-2.5 text-2xs leading-relaxed",
+                      selectedAccount.disposition === "banned" || selectedAccount.liveness === "banned"
+                        ? "border-bad/30 bg-bad-soft/40 text-ink"
+                        : "border-amber-500/30 bg-amber-500/5 text-ink",
+                    )}
+                  >
+                    <div className="font-bold">
+                      {selectedAccount.disposition === "frozen"
+                        ? "Frozen · inspect before release"
+                        : selectedAccount.disposition === "banned" || selectedAccount.liveness === "banned"
+                          ? "Banned · official appeal only"
+                          : "2FA Waiting · choose the matching recovery path"}
+                    </div>
+                    <p className="mt-1 text-muted">
+                      {selectedAccount.disposition === "frozen"
+                        ? "Open Telegram to inspect the restriction. A session recheck does not clear it; keep quarantined until Telegram confirms it is lifted."
+                        : selectedAccount.disposition === "banned" || selectedAccount.liveness === "banned"
+                          ? "Inspect the client response and use Telegram's official appeal process. TG Lab cannot bypass or clear a ban."
+                          : selectedAccount.twofa_wall
+                            ? "This session never signed in at the password wall. A cloud-password reset cannot be requested from it."
+                            : selectedAccount.twofa_password_stored
+                              ? "A saved cloud password is available to reveal after operator confirmation."
+                              : "If this is a verified, signed-in session with a missing password, select it under 2FA Waiting and use the guarded preview-and-confirm recovery workflow."}
+                    </p>
+                  </div>
+                )}
 
                 {/* Open — one click: the bridge, the client, the number, the code listener */}
                 <div className="space-y-2 pt-1 border-t border-line/50">
@@ -914,10 +1043,10 @@ export function TgLabPage() {
                         <Icon.Lock size={10} {...ICON} className="text-accent" />
                         <span>2FA Password:</span>
                       </span>
-                      {revealed2fa ? (
+                      {selected2faPassword ? (
                         <div className="flex items-center gap-1">
                           <span className="font-mono font-bold text-good bg-sunken px-1.5 py-0.5 rounded border border-line">
-                            {revealed2fa}
+                            {selected2faPassword}
                           </span>
                           <button
                             type="button"
@@ -960,6 +1089,135 @@ export function TgLabPage() {
             )}
           </div>
 
+          {statusFilter === "twofa" && (
+            <section className="max-h-[300px] shrink-0 overflow-y-auto border-b border-line bg-surface p-3" aria-label="2FA batch recovery">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-ink">2FA recovery batch</h3>
+                  <p className="mt-0.5 text-2xs leading-relaxed text-muted">
+                    Select up to 500 accounts. Preview checks each account; only Telegram's official reset can be queued.
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-md border border-line px-1.5 py-1 text-2xs tabular-nums text-muted">
+                  {batchSelectedPhones.length}/500 selected
+                </span>
+              </div>
+
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBatchSelectedPhones((current) => Array.from(new Set([...current, ...accounts.map((account) => account.phone)])).slice(0, 500))}
+                  disabled={!accounts.length}
+                  className="press rounded-md border border-line bg-sunken px-2 py-1.5 text-2xs font-semibold text-ink hover:bg-surface disabled:opacity-50"
+                >
+                  Select loaded
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBatchSelectedPhones([])}
+                  disabled={!batchSelectedPhones.length}
+                  className="press rounded-md border border-line px-2 py-1.5 text-2xs font-semibold text-muted hover:bg-sunken disabled:opacity-50"
+                >
+                  Clear selection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => batchPreviewMutation.mutate(batchSelectedPhones)}
+                  disabled={!batchSelectedPhones.length || batchPreviewMutation.isPending}
+                  className="press rounded-md bg-accent px-2.5 py-1.5 text-2xs font-bold text-white hover:bg-accent/90 disabled:opacity-50"
+                >
+                  {batchPreviewMutation.isPending ? "Checking…" : "Preview selected"}
+                </button>
+                {batchId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBatchId(null);
+                      store(TWOFA_BATCH_KEY, "");
+                      setBatchConfirmArmed(false);
+                    }}
+                    className="ml-auto rounded-md px-2 py-1.5 text-2xs text-muted hover:bg-sunken hover:text-ink"
+                  >
+                    Hide batch
+                  </button>
+                )}
+              </div>
+
+              {batchId && (
+                <div className="mt-2 rounded-lg border border-line bg-sunken/40 p-2.5">
+                  {batchQuery.isLoading ? (
+                    <p className="text-2xs text-muted">Loading saved batch…</p>
+                  ) : batchQuery.isError ? (
+                    <div className="flex items-center justify-between gap-2 text-2xs text-muted">
+                      <span>Saved batch is unavailable. Start a new preview.</span>
+                      <button type="button" onClick={() => batchQuery.refetch()} className="text-accent hover:underline">Retry</button>
+                    </div>
+                  ) : batch ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-2xs font-bold text-ink">
+                          {batch.state === "preview" ? "Preview" : `Batch · ${batch.state.replace(/_/g, " ")}`}
+                          <span className="ml-1.5 font-normal text-muted">{batch.total} accounts</span>
+                        </p>
+                        <p className="text-2xs tabular-nums text-muted">
+                          {batch.eligible_count} eligible · {batch.already_active_count} active · {batch.blocked_count} blocked
+                        </p>
+                      </div>
+
+                      {batch.state === "preview" && (
+                        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2">
+                          <label className="flex items-start gap-2 text-2xs leading-relaxed text-ink">
+                            <input
+                              type="checkbox"
+                              checked={batchConfirmArmed}
+                              onChange={(event) => setBatchConfirmArmed(event.target.checked)}
+                              className="mt-0.5 accent-accent"
+                            />
+                            <span>I am authorized to administer these accounts. Queue Telegram's official seven-day password-reset process only for the eligible rows shown.</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => batchConfirmMutation.mutate(batch.batch_id)}
+                            disabled={!batchConfirmArmed || batch.eligible_count === 0 || batchConfirmMutation.isPending}
+                            className="press mt-2 w-full rounded-md bg-amber-600 px-2.5 py-2 text-2xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                          >
+                            {batchConfirmMutation.isPending ? "Queueing…" : `Confirm and queue ${batch.eligible_count} reset${batch.eligible_count === 1 ? "" : "s"}`}
+                          </button>
+                          <p className="mt-1 text-2xs text-muted">Preview expires at {new Date(batch.expires_at).toLocaleTimeString()}.</p>
+                        </div>
+                      )}
+
+                      {batch.state === "expired" && (
+                        <p className="mt-2 text-2xs font-semibold text-amber-700">Preview expired. Select the accounts again and create a fresh preview.</p>
+                      )}
+
+                      {(batch.queued_count + batch.running_count + batch.completed_count + batch.waiting_count + batch.restricted_count + batch.failed_count + batch.skipped_count > 0) && (
+                        <p className="mt-2 text-2xs text-muted" aria-live="polite">
+                          {batch.queued_count} queued · {batch.running_count} running · {batch.completed_count} complete · {batch.waiting_count} waiting · {batch.restricted_count} restricted · {batch.failed_count} need review · {batch.skipped_count} safely skipped
+                        </p>
+                      )}
+
+                      <div className="mt-2 space-y-1 border-t border-line/70 pt-2">
+                        {batch.items.map((item, index) => (
+                          <div key={`${item.account_id ?? item.phone_masked}-${index}`} className="flex items-start justify-between gap-2 text-2xs">
+                            <span className="font-mono text-muted">{item.phone_masked}</span>
+                            <span className="text-right">
+                              <span className={cx("font-semibold", item.status === "blocked" || item.status === "failed" || item.status === "skipped" ? "text-bad" : item.status === "completed" ? "text-good" : "text-ink")}>
+                                {item.status.replace(/_/g, " ")}
+                              </span>
+                              {item.waiting_until && <span className="ml-1 text-muted">until {new Date(item.waiting_until).toLocaleString()}</span>}
+                              {item.reason && <span className="ml-1 text-muted">· {item.reason}</span>}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* 3. ACCOUNTS LIST (Showing accounts with phone, country & status) */}
           <div className="flex-1 min-h-0 flex flex-col bg-surface/40">
             <div className="px-3 py-2 border-b border-line bg-sunken/40 flex items-center justify-between text-2xs text-muted">
@@ -985,40 +1243,58 @@ export function TgLabPage() {
                 accounts.map((acc) => {
                   const isSelected = selectedPhone === acc.phone;
                   return (
-                    <button
-                      key={acc.phone}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPhone(acc.phone);
-                        // Explicitly does NOT auto-select app or start workflows per requirement
-                      }}
-                      className={cx(
-                        "press w-full flex items-center justify-between p-3 text-left transition-colors border-l-2",
-                        isSelected
-                          ? "bg-accent-soft/40 border-accent"
-                          : "border-transparent hover:bg-sunken",
+                    <div key={acc.phone} className="flex items-stretch">
+                      {statusFilter === "twofa" && (
+                        <label className="flex shrink-0 items-center px-2" title="Select for a 2FA recovery preview">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select +${acc.phone} for 2FA recovery batch`}
+                            checked={batchSelectedPhones.includes(acc.phone)}
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+                              setBatchSelectedPhones((current) => {
+                                if (checked) return current.includes(acc.phone) || current.length >= 500 ? current : [...current, acc.phone];
+                                return current.filter((phone) => phone !== acc.phone);
+                              });
+                            }}
+                            className="accent-accent"
+                          />
+                        </label>
                       )}
-                    >
-                      <div className="min-w-0 pr-2 space-y-0.5">
-                        <p className="font-mono text-xs font-bold text-ink truncate flex items-center gap-1.5">
-                          <span>+{acc.phone}</span>
-                          {isSelected && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                          )}
-                        </p>
-                        <p className="text-2xs text-muted truncate">
-                          {acc.first_name || acc.country_name || acc.country_iso || "Account"}
-                          {acc.username ? ` · @${acc.username}` : ""}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        {acc.country_iso && (
-                          <CountryCell iso={acc.country_iso} name={acc.country_name} compact />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectAccount(acc.phone);
+                          // Explicitly does NOT auto-select app or start workflows per requirement
+                        }}
+                        className={cx(
+                          "press flex-1 flex items-center justify-between p-3 text-left transition-colors border-l-2",
+                          isSelected
+                            ? "bg-accent-soft/40 border-accent"
+                            : "border-transparent hover:bg-sunken",
                         )}
-                        <AccountStatusBadge account={acc} />
-                      </div>
-                    </button>
+                      >
+                        <div className="min-w-0 pr-2 space-y-0.5">
+                          <p className="font-mono text-xs font-bold text-ink truncate flex items-center gap-1.5">
+                            <span>+{acc.phone}</span>
+                            {isSelected && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                            )}
+                          </p>
+                          <p className="text-2xs text-muted truncate">
+                            {acc.first_name || acc.country_name || acc.country_iso || "Account"}
+                            {acc.username ? ` · @${acc.username}` : ""}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          {acc.country_iso && (
+                            <CountryCell iso={acc.country_iso} name={acc.country_name} compact />
+                          )}
+                          <AccountStatusBadge account={acc} />
+                        </div>
+                      </button>
+                    </div>
                   );
                 })
               )}
@@ -1369,8 +1645,8 @@ export function TgLabPage() {
                         <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-sunken/40 border border-line/60">
                           <div className="min-w-0">
                             <p className="text-2xs font-semibold text-muted uppercase">2FA Cloud Password</p>
-                            {revealed2fa ? (
-                              <p className="font-mono text-sm font-bold text-accent">{revealed2fa}</p>
+                            {selected2faPassword ? (
+                              <p className="font-mono text-sm font-bold text-accent">{selected2faPassword}</p>
                             ) : (
                               <button
                                 type="button"
@@ -1383,7 +1659,7 @@ export function TgLabPage() {
                             )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            {revealed2fa && (
+                            {selected2faPassword && (
                               <button
                                 type="button"
                                 onClick={handleCopy2fa}
@@ -1395,13 +1671,13 @@ export function TgLabPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                revealed2fa &&
+                                selected2faPassword &&
                                 injectTextMutation.mutate({
-                                  text: revealed2fa,
+                                  text: selected2faPassword,
                                   serial: androidSerial ?? undefined,
                                 })
                               }
-                              disabled={!revealed2fa || injectTextMutation.isPending}
+                              disabled={!selected2faPassword || injectTextMutation.isPending}
                               className="press px-3 py-1.5 rounded-md bg-accent text-white text-2xs font-bold hover:bg-accent/90 transition-colors shadow-2xs disabled:opacity-40"
                             >
                               Type 2FA in App

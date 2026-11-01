@@ -298,7 +298,8 @@ export function RunConsole({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["live-run", runId] });
       queryClient.invalidateQueries({ queryKey: ["live-runs"] });
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-stats"] });
       setConfirmEmergencyStop(false);
       toast.info("Emergency Stop Triggered", "Run halted immediately. Uncontacted accounts released back to stock.");
     },

@@ -57,6 +57,7 @@ export function useImportRun() {
   const toast = useToast();
 
   const [path, setPath] = useState("");
+  const [note, setNote] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   /** The exact text in the folder box when the preview was taken.
    *
@@ -192,7 +193,7 @@ export function useImportRun() {
     // No operator note: the folder path is what identifies a delivery in the history, and a
     // free-text box beside it was one more thing to fill in for a line nobody wrote. The
     // endpoint still accepts `note`, and a row that carries one still renders it.
-    mutationFn: () => api.startImport(path),
+    mutationFn: () => api.startImport(path, note),
     // Frozen at the moment of the click. Reading `preview !== null` later would let an edit
     // to the folder box halfway through a run rewrite what the rail says already happened.
     onMutate: () => setPrescanned(preview !== null && path.trim() === previewedInput),
@@ -256,6 +257,19 @@ export function useImportRun() {
       toast.success("Scan queued", `${result.verify_queued} account(s) will be dialled again.`);
     },
     onError: (error) => toast.error("Could not queue that scan", problemDetail(error)),
+  });
+
+  const uploadDelivery = useMutation({
+    mutationFn: (files: File[]) => api.uploadImportDelivery(files, note),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["incoming-deliveries"] });
+      setNote("");
+      toast.success(
+        "Upload staged for review",
+        `${result.pairs_count} account pair(s) are waiting in Incoming deliveries.`,
+      );
+    },
+    onError: (error) => setProblem(error),
   });
 
   /* ------------------------------------------------------------- the effects */
@@ -395,6 +409,9 @@ export function useImportRun() {
     // form
     path,
     setPath,
+    note,
+    setNote,
+    uploadDelivery,
     pathChanged,
     // stage
     stage,

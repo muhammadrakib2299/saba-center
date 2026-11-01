@@ -558,6 +558,58 @@ class BulkAction(BaseModel):
         return self
 
 
+class TwofaRecoveryBatchPreviewRequest(BaseModel):
+    """An explicit, bounded selection; no filter is ever interpreted as "all accounts"."""
+
+    phones: list[str] = Field(min_length=1, max_length=500)
+
+    @field_validator("phones")
+    @classmethod
+    def _normalize_phones(cls, phones: list[str]) -> list[str]:
+        normalized = [phone.strip().removeprefix("+") for phone in phones]
+        if any(
+            not phone.isascii() or not phone.isdigit() or not 5 <= len(phone) <= 20
+            for phone in normalized
+        ):
+            raise ValueError("Each phone must contain 5–20 digits, with an optional leading +.")
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("Duplicate phone numbers are not allowed in a recovery batch.")
+        return normalized
+
+
+class TwofaRecoveryBatchItemOut(BaseModel):
+    account_id: int | None
+    phone_masked: str
+    status: str
+    reason: str | None = None
+    task_id: int | None = None
+    task_state: str | None = None
+    waiting_until: str | None = None
+
+
+class TwofaRecoveryBatchOut(BaseModel):
+    """Preview and resumable per-account progress; contains no credential fields."""
+
+    batch_id: str
+    state: str
+    created_by: str
+    created_at: Utc
+    expires_at: Utc
+    confirmed_at: Utc | None = None
+    total: int
+    eligible_count: int
+    already_active_count: int
+    blocked_count: int
+    queued_count: int
+    running_count: int
+    waiting_count: int
+    completed_count: int
+    failed_count: int
+    restricted_count: int
+    skipped_count: int
+    items: list[TwofaRecoveryBatchItemOut]
+
+
 class ExitProvidersRequest(BaseModel):
     """The accounts *Change proxy → From a proxy account* would move — asked before it does."""
 
@@ -594,14 +646,16 @@ class ImportRequest(BaseModel):
     """A short operator note shown beside the path in history. Bounded so a paste gone
     wrong cannot wedge a book-length string into the report."""
     verify_after: bool = True
-    """Ignored — the import route always verifies. Kept for request compatibility."""
+    """Accepted for compatibility; imports from the API always verify after copying."""
     check_proxies: bool = True
-    """Ignored — the import route always dials the exits. Kept for request compatibility."""
+    """Accepted for compatibility; imports always check their configured exits."""
     scan_conversations: bool = True
-    """Ignored — the import route always classifies conversations once an account signs in.
-    Kept for request compatibility. Historic note: after a new account proves it still signs in,
-    a conversation-classification
-    scan for it. Off by default; a scan failure is a scan failure, never an import failure."""
+    """Accepted for compatibility; admitted accounts always receive conversation classification.
+
+    The server deliberately does not provide a partial-import mode through this endpoint. The
+    flags remain in the schema so older clients can upgrade without breaking their payloads, but
+    the persisted task always records all three workflow stages as enabled.
+    """
 
 
 class ImportPreviewRequest(BaseModel):

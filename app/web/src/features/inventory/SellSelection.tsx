@@ -365,12 +365,15 @@ export function SellSelectionModal({
   const [activeRunId, setActiveRunId] = useState<number | null>(initialRunId ?? null);
   const [waitingForRun, setWaitingForRun] = useState(false);
   const [waitSince, setWaitSince] = useState<number | null>(null);
+  const [queuedTaskId, setQueuedTaskId] = useState<number | null>(null);
 
   useEffect(() => {
     if (initialRunId) {
       setActiveRunId(initialRunId);
     }
   }, [initialRunId]);
+
+  const [buyer, setBuyer] = useState<string>("");
 
   // When run has been queued, poll until worker produces the active run row
   const pollRuns = useQuery({
@@ -380,23 +383,71 @@ export function SellSelectionModal({
     refetchInterval: 650,
   });
 
+  const taskQuery = useQuery({
+    queryKey: ["task", queuedTaskId],
+    queryFn: () => (queuedTaskId ? api.task(queuedTaskId) : null),
+    enabled: waitingForRun && queuedTaskId !== null,
+    refetchInterval: 800,
+  });
+
+  useEffect(() => {
+    if (!waitingForRun || !taskQuery.data) return;
+    const task = taskQuery.data;
+    if (task.state === "dead" || task.state === "failed") {
+      setWaitingForRun(false);
+      setWaitSince(null);
+      setQueuedTaskId(null);
+      toast.error(
+        "Could not launch run",
+        task.last_error ?? "Worker refused or could not launch the selling workflow.",
+      );
+    } else if (task.result?.run_id && waitingForRun) {
+      setWaitingForRun(false);
+      setWaitSince(null);
+      setQueuedTaskId(null);
+      setActiveRunId(task.result.run_id as number);
+      onStarted?.(task.result.run_id as number);
+    }
+  }, [taskQuery.data, waitingForRun, toast, onStarted]);
+
+  useEffect(() => {
+    if (!waitingForRun || waitSince === null) return;
+    const timeout = window.setTimeout(() => {
+      if (waitingForRun) {
+        setWaitingForRun(false);
+        setWaitSince(null);
+        setQueuedTaskId(null);
+        toast.info(
+          "Workflow Dispatched in Background",
+          "The selling run is being claimed by the worker. You can check its progress on the Live Runs board.",
+        );
+        onClose();
+      }
+    }, 25_000);
+    return () => window.clearTimeout(timeout);
+  }, [waitingForRun, waitSince, toast, onClose]);
+
   useEffect(() => {
     if (!waitingForRun || waitSince === null) return;
     const runs = pollRuns.data ?? [];
     const match = runs.find((r) => {
+      // 1. If there's an active run for this buyer that is currently in progress
+      if (r.buyer === buyer && ["running", "queued", "stopping", "paused"].includes(r.state)) {
+        return true;
+      }
+      // 2. Or by timestamp (with a generous 60s margin for clock skew between browser and server)
       if (!r.started_at) return false;
       const t = Date.parse(r.started_at);
-      return t >= waitSince - 8000;
+      return !Number.isNaN(t) && t >= waitSince - 60_000;
     });
     if (match) {
       setWaitingForRun(false);
       setWaitSince(null);
+      setQueuedTaskId(null);
       setActiveRunId(match.id);
       onStarted?.(match.id);
     }
-  }, [pollRuns.data, waitingForRun, waitSince, onStarted]);
-
-  const [buyer, setBuyer] = useState<string>("");
+  }, [pollRuns.data, waitingForRun, waitSince, buyer, onStarted]);
   /* Which connected account does the talking. Empty means "whichever the server would pick",
      which is the first able one, oldest first. That was always the behaviour and, with one
      account connected, always invisible — but `sellers_for` orders by `created_at`, so the
@@ -488,8 +539,9 @@ export function SellSelectionModal({
           sign_out_at_end: signOutAtEnd,
         }),
       ),
-    onSuccess: () => {
+    onSuccess: (task) => {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-stats"] });
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       toast.success(
         "Selling queued",
@@ -497,6 +549,9 @@ export function SellSelectionModal({
           preview.data?.display_name ?? buyer
         }. Preparing live console...`,
       );
+      if (task?.id) {
+        setQueuedTaskId(task.id);
+      }
       setWaitingForRun(true);
       setWaitSince(Date.now());
     },
@@ -523,6 +578,7 @@ export function SellSelectionModal({
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["live-runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account-stats"] });
       setHaltRunId(null);
       toast.info("Emergency Stop Executed", "Active selling workflow was halted immediately.");
     },
@@ -586,6 +642,7 @@ export function SellSelectionModal({
   const buyerName = data?.display_name ?? selectedBuyerObj?.display_name ?? buyer;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [activeTab, setActiveTab] = useState<"config" | "mobile">("config");
   if (activeRunId !== null) {
     return (
       <RunConsole
@@ -675,8 +732,6 @@ export function SellSelectionModal({
       </Modal>
     );
   }
-
-  const [activeTab, setActiveTab] = useState<"config" | "mobile">("config");
 
   if (isMinimized) {
     return (

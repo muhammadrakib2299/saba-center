@@ -181,7 +181,7 @@ export function AccountDrawer({
     mutationFn: () => api.bulk("recover_frozen", [phone]),
     onSuccess: () => {
       invalidateAccount();
-      toast.success("Account Recovered", "Frozen disposition removed and account sent to verification.");
+      toast.success("Frozen Session Recheck Queued", "Verification is queued. The frozen status remains until Telegram restriction is confirmed lifted and the account is explicitly released.");
     },
     onError: (error) => toast.error("Could not recover account", problemOf(error)?.detail),
   });
@@ -269,10 +269,10 @@ export function AccountDrawer({
                 variant="primary"
                 onClick={() => recoverFrozen.mutate()}
                 loading={recoverFrozen.isPending}
-                title="Clear frozen disposition tag and run verify to restore alive account to Active Stock"
+                title="Queue a guarded session recheck; this does not clear the frozen disposition"
               >
                 <Icon.Verify size={12} {...ICON} />
-                Recover Stock
+                Recheck Session
               </Button>
             )}
             <Button
@@ -427,7 +427,7 @@ export function AccountDrawer({
                 <div className="flex flex-wrap items-baseline gap-1.5 min-w-0 text-xs">
                   <span className="font-semibold text-info">Frozen Disposition Flagged:</span>
                   <span className="text-2xs text-muted">
-                    Liveness: <strong className="font-mono text-ink">{data.liveness}</strong>. Recovery clears tag &amp; restores to Active Stock.
+                    Liveness: <strong className="font-mono text-ink">{data.liveness}</strong>. A recheck will not clear this tag; release only after confirming the restriction is lifted in Telegram.
                   </span>
                 </div>
               </div>
@@ -439,7 +439,7 @@ export function AccountDrawer({
                 className="shrink-0 h-6 text-2xs px-2"
               >
                 <Icon.Verify size={10} {...ICON} />
-                Recover Stock
+                Recheck Session
               </Button>
             </div>
           )}
@@ -453,8 +453,8 @@ export function AccountDrawer({
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-warn text-xs">Password-Wall / 2FA Locked</span>
                   </div>
-                  <p className="text-2xs text-muted truncate mt-0.5">
-                    This session is blocked at the 2FA cloud password wall. Initiating the 7-day Telegram reset workflow queues <code className="font-mono text-3xs bg-surface px-1 py-0.2 rounded border border-line/60">account.resetPassword</code> via MTProto.
+                  <p className="text-2xs text-muted mt-0.5">
+                    {data.twofa_wall ? "This session was saved at the password wall before sign-in. Telegram requires an authorized session to request a reset, so this account cannot use that workflow." : <>This signed-in session may request the 7-day cloud-password reset via <code className="font-mono text-3xs bg-surface px-1 py-0.2 rounded border border-line/60">account.resetPassword</code>.</>}
                   </p>
                 </div>
               </div>
@@ -463,10 +463,11 @@ export function AccountDrawer({
                 variant="primary"
                 onClick={() => resetPassword.mutate()}
                 loading={resetPassword.isPending}
+                disabled={data.twofa_wall}
                 className="shrink-0 h-6 text-2xs px-2"
               >
                 <Icon.Refresh size={10} {...ICON} />
-                Start 7-Day 2FA Reset
+                {data.twofa_wall ? "Reset Unavailable" : "Start 7-Day 2FA Reset"}
               </Button>
             </div>
           )}

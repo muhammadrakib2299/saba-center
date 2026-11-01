@@ -80,6 +80,11 @@ export function SiteSettingsTab({
         shared={find("offer_shared_accounts")}
         loading={settings.isLoading}
       />
+      <ImportRecoverySection
+        clearCloudPasswords={find("clear_cloud_passwords_automatically")}
+        clearNewStock={find("clear_new_stock_automatically")}
+        loading={settings.isLoading}
+      />
       <PricesSection
         channels={find("price_channel_seconds")}
         bots={find("price_refresh_seconds")}
@@ -502,6 +507,38 @@ function SellingSection({
           <Divider />
           <SettingSwitch setting={shared} loading={loading} />
         </div>
+      </Panel>
+    </section>
+  );
+}
+
+/* ========================================================== import & recovery */
+function ImportRecoverySection({
+  clearCloudPasswords,
+  clearNewStock,
+  loading,
+}: {
+  clearCloudPasswords: SiteSetting | undefined;
+  clearNewStock: SiteSetting | undefined;
+  loading: boolean;
+}) {
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.Imports size={13} {...ICON} />}
+        title="Import & recovery"
+        hint="what happens after a delivery is admitted — and what the worker can recover unattended"
+      />
+      <Panel>
+        <SettingSwitch setting={clearCloudPasswords} loading={loading} />
+        <Divider />
+        <SettingSwitch setting={clearNewStock} loading={loading} />
+        <p className="mt-2.5 flex items-start gap-1.5 rounded-[6px] bg-sunken px-2.5 py-2 text-sm leading-relaxed text-muted">
+          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
+          Every import from the Imports page still runs the complete server workflow: preview,
+          copy, verification, proxy checks, conversation classification, and a final report.
+          These settings only control the follow-up actions after an account is admitted.
+        </p>
       </Panel>
     </section>
   );

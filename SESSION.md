@@ -24502,3 +24502,32 @@ re-exits a non-alive one. Full suite **303 passed**, ruff clean.
 **Open, for the operator.** The 49 `locked_2fa` from today are recoverable (cloud password, or the
 seven-day reset where a session is signed in) — not dead. The ~8 revoked sessions are gone; moving the
 exit back cannot undo a revoked auth key.
+
+---
+
+## Session 2026-10-24: Guarded batch 2FA recovery, staged import uploads, runtime repairs & live console transition
+
+**Asked:** 1) Full batch 2FA recovery workflow with preview, server-side guardrails, and progress tracking. 2) Staged import delivery workflow and note persistence. 3) Frontend launch resilience and UI repairs. 4) Verification of `SESSION.md` and `start.bat` ready to push and run.
+
+**Built.**
+- **Guarded Batch 2FA Recovery Workflow:**
+  - Durable preview (`POST /api/v1/accounts/recovery/2fa/preview`) and confirmation (`POST /api/v1/accounts/recovery/2fa`) backed by database model `TwofaRecoveryBatch`.
+  - Server-side guard validation in `cloud_password.reset_eligibility` and `twofa_recovery`: ensures password-wall sessions, stored passwords, frozen/banned/dead/deleted accounts, leased accounts, and active reset timers cannot be queued.
+  - Resumable progress reporting via `GET /api/v1/accounts/recovery/batches/{batch_id}`.
+  - Fixed summary status resolution in `twofa_recovery.py`: already-active accounts stay `already_active` while on an existing timer, and completed tasks correctly resolve to `completed` without spurious failures.
+- **Staged Import Deliveries & Notes:**
+  - Drag-and-drop delivery staging under `deliveries/` with Incoming Deliveries review card and note persistence across local imports.
+  - Documented staged import API workflow and exposed import recovery settings.
+- **Frontend & Launcher Repairs:**
+  - Fixed `SellSelectionModal` automated sale transition: tracks worker task directly (`queuedTaskId`) with fallback to wide-margin active run matching.
+  - Synchronized query cache invalidation (`["accounts"]` and `["account-stats"]`) across `RunConsole` and `SellSelectionModal`. Fixed React Hook ordering (`activeTab`).
+  - Removed global CyberCursor overlay in favor of clean native pointer behavior.
+  - Simplified device access screen with Saba Center brand mark.
+  - `start.bat`: validated elevation handoff, toolchain discovery (Python 3.12, bundled Node.js), and automated recovery of stale virtual environments.
+
+**Verified.**
+- Full backend test suite passing clean (322 passed, 1 skipped).
+- Frontend tests passing clean (16 passed).
+- Frontend production build clean (`tsc -b && vite build` 0 errors).
+- Python code formatted and linted with `ruff` (0 errors).
+

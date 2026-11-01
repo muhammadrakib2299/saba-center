@@ -1530,7 +1530,9 @@ skipping the gate is allowed and the same checks run either way. **And a list to
 from, newest first, each with its day, its pair count and *imported #N* where it was already
 taken in. Choosing one pre-scans it, because choosing a folder *is* asking what it holds. Every
 import on the operator's laptop came from one parent folder, typed by hand each time, and a
-typed path was the one mistake this step still had.
+typed path was the one mistake this step still had. The same panel also offers a drag-and-drop
+zone and file/folder pickers for a ZIP or `.session` + `.json` delivery; those are staged for
+operator review rather than imported immediately.
 
 **The panel hands itself back when the run is over** (§237). The finished run used to occupy
 the wizard — verdict, tiles, health scan, footer — with the old path still in a box no longer
@@ -1539,11 +1541,15 @@ cleared. The moment the scan settles the wizard returns to Step 1 with the box e
 answer moves to a **strip over the box** — *Import #13 · 12 of 14 admitted*, the verdict's own
 sentence, the four counts, and the three places to go (*Full report · Open these accounts · 2FA
 Waiting*) — until the next pre-scan or import, or its ✕. The History row it names stays
-highlighted, and is the same report one click away for ever. There is no operator note — the
-path is what identifies a delivery, and a free-text box beside it was one more thing to fill in
-for a line nobody wrote; `POST /imports` still accepts `note`, and a row that carries one still
-renders it. Nothing in the source tree is modified (**B20**), which the Review says in the step
-where it matters rather than as standing text over an empty form.
+highlighted, and is the same report one click away for ever. The source step includes an optional
+operator note, limited to 500 characters, and the same note is carried on local-path imports and
+staged uploads. Nothing in the source tree is modified (**B20**), which the Review says in the
+step where it matters rather than as standing text over an empty form.
+
+**Staged delivery state.** A dropped ZIP, selected folder, or partner API upload shows the file
+count and note in **Incoming deliveries**. The card has **Accept & Import** and **Dismiss** actions;
+neither extraction nor verification starts before acceptance. A pending delivery survives a page
+refresh because it is persisted by the server, not held only in React state.
 
 **Step 2/3 — Pre-scan, and the Review it produces.** Read-only, a second, no disk: four tiles
 (*Pairs found · New · Already held · Needs attention*), one sentence saying how many are
@@ -2031,7 +2037,11 @@ off a screen is one that leaks through a screenshot, and *"can this be recovered
 this leaked?"* are the same question — and the scope checkboxes default to **none**, which
 means read-only, because every route that changes something names a permission. The **Calls**
 column is what makes revoking possible at all: nobody turns off a credential they cannot tell
-is unused. Below the table, the three curl lines another project actually needs.
+is unused. Import-capable keys are explicitly marked with the `imports.run` scope. The tab shows
+the local/tunnel browser upload portal, the `POST /api/v1/imports/upload` endpoint, the optional
+500-character note field, and the fact that every upload remains `pending_acceptance` until the
+operator accepts it in Imports. Below the table, the three curl lines another project actually
+needs.
 
 **Scheduled work** shows each job, its age and whether it is due; the daily backup is the only
 one an operator can switch off. (**Exits** stood here until §219 and is on Activity now: it
@@ -2065,6 +2075,14 @@ the policy is read off the screen instead of off an error. The two-factor card t
 on Site Settings. *Where you are signed in*: every live session with a device glyph, the
 address in the mono, when it began and when it expires, this browser marked, and *Sign out
 everywhere else*.
+
+**Device permissions.** A single compact desktop panel replaces the hardware dashboard and
+capability catalog. One sentence describes the app's local allow-list and makes clear that it does
+not grant Windows Administrator rights or bypass UAC; one **Allow all device access** checkbox
+enables or disables the app's built-in capabilities. Disabling all access asks for confirmation
+because device-dependent features will stop working. The panel shows the current state and a small
+allowed-capability count; OS and hardware inventory, search, category filters, and the detailed
+capability grid do not belong on this operator setting.
 
 **Login activity** leads with the rhythm: *Sign-ins, last 30 days* as one bar per day in the
 accent ink (the app's own `Bars`, hover names the date and both counts; a day with a tick and no
@@ -2169,8 +2187,11 @@ dead at 04:05* are one question asked twice, and they used to live two pages apa
 *Rebuilt 2026-10-20 (`docs/TODO.md`, the TG Lab review).* Two columns.
 
 **Left.** The search — the server's: any part of a phone, a name, `@username`, or a two-letter
-country code — with the count of every account, 100 a page and *Show more*. Above the list, the
-selected account's card: number (copy), name, country, the 2FA / status / availability badges, then
+country code — with the count of every account, 100 a page and *Show more*. A compact status filter
+row narrows the same server-paged query to **All · Frozen · Banned · 2FA Waiting**; its count names
+the result set, not just the rows loaded so far. Changing status never leaves the previous status's
+rows visible while the new query loads. Above the list, the selected account's card: number (copy),
+name, country, the 2FA / status / availability badges, then
 **Open** — one primary button, with a two-icon toggle beside it for the client it opens
 (Portable · Android, remembered). Under it **the light**, the bridge's own word:
 
@@ -2182,9 +2203,23 @@ selected account's card: number (copy), name, country, the 2FA / status / availa
 | red *The exit refused: …* | the exit's own words — nothing it can carry |
 | grey *Not open* | no bridge |
 
-Then *Signed in in its Portable profile* when the profile says so, the code panel (listening · the
-code, digit by digit, already on the clipboard · *No code came* with why · *Listen for a code*), and
-the 2FA password (reveal · copy).
+Then a **status-specific next-step panel** for restricted accounts: Frozen says inspect Telegram and
+keep quarantine until the restriction is confirmed lifted; Banned points to Telegram's official
+appeal path and says TG Lab cannot clear it; 2FA distinguishes a stored password, a recoverable
+signed-in password gap, and a session that never passed the password wall. The panel explains rather
+than silently changing inventory state. Then *Signed in in its Portable profile* when the profile
+says so, the code panel (listening · the code, digit by digit, already on the clipboard · *No code
+came* with why · *Listen for a code*), and the 2FA password (reveal · copy).
+
+When **2FA Waiting** is active, the list adds per-row checkboxes and a bounded batch workbench:
+select loaded rows or individual accounts across pages (maximum 500), preview, inspect eligible ·
+already active · blocked counts and per-row reasons, then explicitly attest authority before
+confirming. Preview creates no Telegram tasks and expires after ten minutes. Confirmation rechecks
+each account server-side; stale or newly restricted rows are skipped, and only eligible signed-in
+sessions queue Telegram's official reset. Durable progress survives a reload and distinguishes
+queued · running · completed · failed · safely skipped; an existing reset timer is never restarted.
+The panel never changes a frozen or banned disposition and never offers a bypass around Telegram's
+password-wall or appeal process.
 
 **Right.** With no client chosen, two cards — *Telegram Portable*, *Telegram Android* — each one
 click to open. With one chosen: a Portable · Android switch, the target number, the light again,
@@ -2594,3 +2629,10 @@ it as the delivery's name: the report modal, `report.csv`, the quarantine rows t
 of referring to one, and the single screen that lists deliveries was the only place that would
 not say it. Two runs of the same folder on the same day were otherwise told apart by a clock
 alone, which is a worse handle than a number that never repeats.
+
+
+### Import speed and service-state messaging
+
+The Imports page treats file intake and Telegram health scanning as separate stages. The copy counter settles when the `import_path` task finishes; the health card remains live until verification and proxy checks settle, so an operator never mistakes "copied" for "sellable". ZIP review and acceptance reuse a validated unchanged archive extraction, while a changed archive is rescanned.
+
+If the worker is stopped or the project virtual environment is stale, the launcher repairs the environment or reports the service state instead of leaving an unexplained indefinite import indicator. Refresh recovery continues to use the persisted task and import identifiers rather than transient browser state.

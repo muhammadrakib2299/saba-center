@@ -151,7 +151,7 @@ const VERB: Record<string, string> = {
   refresh_exit: "queued for a fresh exit",
   end_sessions: "queued to sign their other devices out",
   reset_2fa: "queued 7-day 2FA reset",
-  recover_frozen: "cleared frozen disposition & queued verification",
+  recover_frozen: "queued a frozen-session recheck",
 };
 
 /** The line under it, for the actions that only *start* something. Nothing where the verb
@@ -164,7 +164,7 @@ const HINT: Record<string, string> = {
   reset_2fa:
     "Telegram enforces a mandatory 7-day waiting period. Background sweep finalizes reset upon expiry.",
   recover_frozen:
-    "Frozen restriction cleared. Accounts are re-verified; alive sessions return directly to Active Stock.",
+    "The recheck does not clear the frozen tag. Inspect Telegram, then explicitly release only when the restriction is confirmed lifted.",
 };
 
 /** The actions that hand work to the worker rather than finishing in the request. The page
@@ -2419,16 +2419,16 @@ export function InventoryPage() {
               onClick={() => {
                 bulk.mutate({ action: "recover_frozen", phones: rows.map((r) => r.phone) });
               }}
-              title="Clear frozen tag and re-verify session liveness to restore alive accounts to Active Stock"
+              title="Queue a session recheck; the frozen tag remains until an operator confirms the restriction is lifted"
             >
               <Icon.Verify size={12} {...ICON} />
-              Recover to Active Stock ({rows.length})
+              Recheck Sessions ({rows.length})
             </Button>
           }
         >
           <div className="text-xs leading-relaxed">
-            <span className="font-semibold text-ink">Automated Frozen Account Recovery Workflow:</span>{" "}
-            These accounts were quarantined when registration triggered Telegram's temporary method freeze. Sessions verified as alive on MTProto can be recovered: one click clears the frozen tag and runs automated verification to immediately restore them to Active Stock.
+            <span className="font-semibold text-ink">Frozen Account Recheck:</span>{" "}
+            A successful MTProto session check does not prove Telegram has lifted a spam or method restriction. This action only rechecks the session and keeps the account quarantined; inspect the Telegram client and use Release only after the restriction is confirmed lifted.
           </div>
         </Banner>
       )}
@@ -2592,10 +2592,10 @@ export function InventoryPage() {
                     onClick={() => bulk.mutate({ action: "recover_frozen", phones: [...chosen] })}
                     loading={bulk.isPending}
                     disabled={!inventorySnapshot.canBulkAct}
-                    title="Recover selected frozen accounts to Active Stock"
+                    title="Queue a guarded session recheck; frozen disposition remains unchanged"
                   >
                     <Icon.Verify size={12} {...ICON} />
-                    Recover Stock
+                    Recheck Frozen
                   </Button>
                 )}
                 <Dropdown
@@ -2747,10 +2747,10 @@ export function InventoryPage() {
                         </MenuItem>
                         <MenuItem
                           icon={<Icon.Verify size={13} {...ICON} />}
-                          title="Clear frozen disposition tag and run verification to return alive accounts to Active Stock."
+                          title="Queue a guarded session recheck; frozen disposition remains unchanged."
                           onClick={run("recover_frozen")}
                         >
-                          Recover Frozen to Active Stock
+                          Recheck frozen session
                         </MenuItem>
                         {FATE_OPTIONS.map((fate) => (
                           <MenuItem

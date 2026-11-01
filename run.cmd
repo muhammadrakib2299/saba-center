@@ -39,6 +39,17 @@ REM every day after the first, so it has to know that too -- otherwise `npm run 
 REM fails to find npm on exactly the machines start.bat has just finished setting up.
 if exist ".tools\node\node.exe" set "PATH=%CD%\.tools\node;%PATH%"
 
+REM A copied or upgraded machine can retain the venv launcher while the Python installation it
+REM points to has been removed. Do not trust the file's existence: prove it can start Python,
+REM otherwise the later preflight commands all fail with a misleading "path not found".
+if exist ".venv\Scripts\python.exe" (
+  .venv\Scripts\python.exe -c "import sys; print(sys.executable)" >nul 2>&1
+  if errorlevel 1 (
+    echo The project Python environment is stale; removing it so start.bat can rebuild it.
+    rmdir /s /q ".venv"
+  )
+)
+
 if not exist ".venv\Scripts\python.exe" (
   echo Creating the virtual environment...
   python -m venv .venv

@@ -73,6 +73,14 @@ X-API-Key: tgs_<prefix>_<secret>          or      Authorization: Bearer tgs_<pre
 
 Mint one under *Settings → API keys*, or `POST /api-keys`. It is shown once.
 
+For account delivery, create a key with the `imports.run` scope. Settings → API keys exposes
+the browser upload portal and the API endpoint so the key can be shared with a partner without
+sharing a person’s sign-in cookie. The upload accepts one ZIP or repeated `.session`/`.json`
+parts plus an optional `note` of at most 500 characters. Every upload is staged with
+`status=pending_acceptance`; it never imports automatically. The operator reviews the delivery
+and note under **Imports → Incoming deliveries**, then uses **Accept & Import** to start the
+normal extraction, verification, proxy, and reporting pipeline.
+
 **A keyed request is exempt from `X-Requested-With` and from nothing else.** That is not a
 relaxation — it is the same reasoning that put the header there. The header exists because a
 cookie is *ambient*: the browser attaches it to any request to this origin, including one made
@@ -346,7 +354,28 @@ POST   /accounts/{phone}/cloud-password/reset
                                  sweep asks again on the day, and Telegram's *ok* puts it
                                  back sellable and re-verified. 409 for a sold account, one
                                  with no password, one filed **frozen** or one with no API
-                                 credentials (§258). Needs `inventory.write`
+                                 credentials (§258), an unverified/non-2FA row, an active
+                                 account operation, or an already active reset timer. Requires
+                                 a verified signed-in session, not a password-wall session.
+                                 Needs `inventory.write`
+POST   /accounts/recovery/2fa/batches/preview {phones[]}
+                                 → durable preview for 1–500 explicitly selected accounts;
+                                 queues no Telegram work. Each row is classified eligible ·
+                                 already active · blocked, with masked phone and reason. The
+                                 preview expires after 10 minutes. Needs `inventory.write`.
+POST   /accounts/recovery/2fa/batches/{batch_id}/confirm
+                                 → 202 with durable per-account progress. Rechecks the account
+                                 state at confirmation, then queues the existing official
+                                 Telegram reset task only for rows still eligible. Repeating
+                                 this same batch confirmation is idempotent. The preview's
+                                 creating operator must confirm it. Needs `inventory.write`.
+GET    /accounts/recovery/2fa/batches/{batch_id}
+                                 → refresh-safe progress and masked per-account outcomes for
+                                 the creating operator: queued · running · completed · failed ·
+                                   waiting · restricted · failed · skipped. `waiting` means
+                                   Telegram's seven-day timer is still open; `restricted` means
+                                   Telegram returned a ban/freeze verdict and the row needs
+                                   operator review. Includes no password or session material.
 POST   /accounts/{phone}/cloud-password/cancel
                                  → 202 task. Withdraws a pending reset; the account goes back
                                  to `locked_2fa`. 409 when nothing is pending
@@ -1642,3 +1671,10 @@ describes the design as though it were the build is the failure this list exists
 - **Bulk destructive endpoints.** There is no "sign out these 50". Sign-out exists only as a
   settlement step inside a confirmed run.
 - **Upload of `.session` files over HTTP:** Built for authenticated remote partner and LAN imports (`POST /api/v1/imports/upload` and `POST /api/v1/imports/push`) requiring explicit `imports.run` scope with web upload portal (`/upload?key=...`). Supported worldwide over HTTPS reverse tunnels (Cloudflare Tunnel or ngrok) with strict host-header validation; uploaded archives are safely staged outside the vault into `deliveries/` before atomic quarantine and verification. Unauthenticated uploads remain strictly forbidden.
+
+
+### Import throughput and ZIP staging
+
+`POST /imports/preview` and the accepted import task validate the same source. For ZIP sources, the server reuses a validated extraction tree when the archive fingerprint is unchanged, avoiding a second full extraction between review and acceptance. The cache is keyed by the resolved source path and its size/modification timestamp; changed archives are extracted into a fresh tree. ZIP members are still confined to the extraction root, and invalid members are never allowed to escape it.
+
+The import lane remains single-width by design. Per-pair transactions preserve partial progress and duplicate safety. Telegram verification runs in its separate bounded lane; tune `verify_concurrency` only while monitoring flood waits, proxy failures, and unreachable requeues. A completed copy task may continue into the health scan, so clients should follow the task result's `import_id` and then poll the import scan until `done=true`.

@@ -18,6 +18,7 @@ imported rather than nothing.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import time
@@ -1255,28 +1256,58 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
         if path.suffix.lower() == ".zip":
             import zipfile
 
-            dest_dir = settings.data_dir.parent / "deliveries" / "extracted_zips" / path.stem
-            # Fresh each time: this runs at preview and again at start, and two archives
-            # with the same name would otherwise be merged into one folder.
-            shutil.rmtree(dest_dir, ignore_errors=True)
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            root = dest_dir.resolve()
-            try:
-                with zipfile.ZipFile(path, "r") as zf:
-                    for member in zf.infolist():
-                        member_path = (dest_dir / member.filename).resolve()
-                        # `startswith` let `../<stem>x/…` into a sibling folder.
-                        if not member_path.is_relative_to(root):
-                            continue
-                        if member.is_dir():
-                            member_path.mkdir(parents=True, exist_ok=True)
-                        else:
-                            member_path.parent.mkdir(parents=True, exist_ok=True)
-                            with zf.open(member) as src, open(member_path, "wb") as dst:
-                                shutil.copyfileobj(src, dst)
-                path = dest_dir
-            except Exception as exc:
-                raise ImportPathError(f"Could not extract zip archive: {exc}") from exc
+            # Preview and start both validate the source. Re-extracting a large archive here
+            # doubled the work, and using only ``path.stem`` let two same-named archives from
+            # different folders overwrite each other's staging tree. The source fingerprint is
+            # deliberately metadata-only: a changed archive is re-extracted, while an unchanged
+            # one reuses the already validated tree from preview. The marker lives beside the
+            # extracted tree so it can never become an import candidate.
+            source_key = hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
+            dest_dir = (
+                settings.data_dir.parent
+                / "deliveries"
+                / "extracted_zips"
+                / f"{path.stem}-{source_key}"
+            )
+            marker = dest_dir.with_name(dest_dir.name + ".source.json")
+            fingerprint = {
+                "source": str(path),
+                "size": path.stat().st_size,
+                "mtime_ns": path.stat().st_mtime_ns,
+            }
+            if dest_dir.is_dir() and marker.is_file():
+                try:
+                    if json.loads(marker.read_text(encoding="utf-8")) == fingerprint:
+                        path = dest_dir
+                    else:
+                        raise ValueError("archive changed")
+                except (OSError, ValueError, json.JSONDecodeError):
+                    shutil.rmtree(dest_dir, ignore_errors=True)
+                    marker.unlink(missing_ok=True)
+            if path.is_file():
+                shutil.rmtree(dest_dir, ignore_errors=True)
+                marker.unlink(missing_ok=True)
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                root = dest_dir.resolve()
+                try:
+                    with zipfile.ZipFile(path, "r") as zf:
+                        for member in zf.infolist():
+                            member_path = (dest_dir / member.filename).resolve()
+                            # `startswith` let `../<stem>x/…` into a sibling folder.
+                            if not member_path.is_relative_to(root):
+                                continue
+                            if member.is_dir():
+                                member_path.mkdir(parents=True, exist_ok=True)
+                            else:
+                                member_path.parent.mkdir(parents=True, exist_ok=True)
+                                with zf.open(member) as src, open(member_path, "wb") as dst:
+                                    shutil.copyfileobj(src, dst)
+                    marker.write_text(json.dumps(fingerprint), encoding="utf-8")
+                    path = dest_dir
+                except Exception as exc:
+                    shutil.rmtree(dest_dir, ignore_errors=True)
+                    marker.unlink(missing_ok=True)
+                    raise ImportPathError(f"Could not extract zip archive: {exc}") from exc
         else:
             raise ImportPathError("The import source must be a folder or a .zip archive.")
 

@@ -56,6 +56,11 @@ if not exist ".venv\Scripts\python.exe" (
   if exist ".venv\Scripts\python.exe" .venv\Scripts\python.exe -m pip install -r requirements.txt
 )
 
+REM The pre-commit hook (the secret scan and the formatter, on what is staged) lives in
+REM .githooks and is active only once the clone points at it. Pointed here, on every start,
+REM so it is never opt-in: idempotent when already set, skipped where this is not a clone.
+if exist ".git" git config core.hooksPath .githooks >nul 2>&1
+
 REM The `python` on the line above is a bare name, and on a machine that has never had Python
 REM it is Windows' App Execution Alias: a stub that advertises the Microsoft Store and creates
 REM nothing. Nothing here used to notice. Every line below then ran an interpreter at a path

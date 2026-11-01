@@ -23,11 +23,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import threading
 import contextvars
 import inspect
 import os
 import socket
+import threading
 import time
 from collections.abc import Callable, Collection, Mapping
 from datetime import timedelta

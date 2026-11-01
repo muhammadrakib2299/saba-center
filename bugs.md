@@ -930,3 +930,77 @@ and reproduced again here before anything was changed.
 - **Found with T2, gone with it:** the bundled APK is `org.telegram.messenger.web` (12.9.0, read from
   its manifest); Android's *open blank* launched `org.telegram.messenger` — the Play Store build — so
   on an emulator with only the bundle it installed Telegram and then failed to open it.
+
+---
+
+## 2026-11-01 — the selling path, the worker and the door (the repository review, PR #44)
+
+Found by reading `worker.py`, `settlement.py`, `selling.py` and the selling routes against the
+rules in `docs/PRODUCT.md` §6, and confirmed in the tree before being written down
+(`docs/REVIEW-2026-11-01.md` §5 has the evidence line by line). Each fix has a test that was
+watched **red** on the old code and **green** on the new — the same rule as every entry above.
+
+- **High — `GET /sell/recovery` was a mutating endpoint.** It ran `settlement.recover()` on every
+  request: every offer in flight aborted, their accounts back to stock, every running run paused.
+  A browser prefetch or a probe during run #30 aborted the account the run was mid-offer on, and
+  the balancer then read the seller as free — two scripts in one buyer chat. The GET now reads
+  what the last pass found; the pass is `POST /sell/recovery`, refused while a run is going.
+  (`tests/test_the_recovery_endpoint_only_reads.py`)
+- **High — a confirmed live run died if it queued more than five minutes.** The token's TTL was
+  checked when the *worker* started the run, and the balancer holds `sell_run` back while every
+  connected account is mid-run; `max_attempts = 1`. Confirmed at 10:00 behind run #24, admitted
+  at 10:12: *"That confirmation has expired"*, no run row, one dead task. The token is verified
+  and spent at the click; the queue carries the set's fingerprint, never the raw token.
+  (`tests/test_a_confirmation_is_spent_at_the_click.py`)
+- **High — a due exclusive task drained every lane for the length of a live run.** Settlement
+  enqueued `purge_sessions` (exclusive) on every sign-out, so the first sale of a batch stopped
+  the login-code read for an open hand sale, the settlements, the verifies and the price passes
+  until the last number had been offered. `purge_sessions` is ordinary maintenance (it prunes
+  rows; session files are kept), and a drain never begins while the sell lane is carrying a run.
+  (`tests/test_a_backup_does_not_drain_the_lanes_under_a_run.py`)
+- **High — leases were shorter than the work they guard and never renewed.** A fixed 300 s task
+  lease and a 120 s account lease, against a scrub `claim_one`'s own docstring records at nine
+  minutes: past the expiry the number left `busy_accounts` and a verify, a login-code read or a
+  run's pre-flight could open the same session file mid-clear (**I6**). A heartbeat renews both
+  leases for as long as the handler runs. (`tests/test_a_lease_outlives_a_long_dial.py`)
+- **High — `synchronous=NORMAL` under WAL made "the sale before the sign-out" non-durable.** A
+  power cut could roll back the sale commit *after* `log_out()` had run. `synchronous=FULL`.
+  (`tests/test_the_sale_commit_is_durable.py`)
+- **Important — no breaker on consecutive settlement refusals.** The vault gone read-only or the
+  sign-out exit dead refuses every account the same way, after each has been handed over; a run
+  walked all 300 into the buyer's hands, live and unpaid. Two refusals in a row with the same
+  code stop the run (`stop_reason = "settlement"`).
+  (`tests/test_two_refused_sign_outs_stop_the_run.py`)
+- **Important — `enqueue` returned any row carrying an idempotency key, whatever its state.**
+  Once a settlement had died, *Settle* answered 202 with the dead task for the life of the
+  database; a hand-sale's `watch:<offer>` chain never restarted. A key deduplicates what has not
+  run yet; a finished row keeps a key of its own (`key#id`). The settle task now names its account
+  so the per-account guard can see it. (`tests/test_a_spent_key_does_not_block_new_work.py`)
+- **Important — the scheduler failed silently and all-or-nothing.** One job whose switch or
+  enqueue raised rolled back every other job's turn, every tick, and the tick's exception vanished
+  into `contextlib.suppress`. Each job runs in its own savepoint and is logged by name; a failing
+  tick is logged once and then every 120th. (`tests/test_the_scheduler_fails_one_job_at_a_time.py`)
+- **Important — a cancelled task was rewritten as a success.** `cancel_task` marks a running
+  import DEAD; when its thread returned, `_execute` wrote DONE over the operator's decision.
+  (`tests/test_a_cancelled_task_stays_cancelled.py`)
+- **Medium — `claim_one` re-leased an expired lease without an attempts ceiling**, so a handler
+  that took the process down came back on every restart (attempts 4/3, 5/3, …), and startup gave
+  back only *expired* leases although the PID lock had proved every lease dead. The claim is a
+  compare-and-set now. (`tests/test_a_lost_lease_is_not_another_attempt.py`)
+- **Medium — a blocked preview still minted a confirmation** (`docs/TODO.md`, 2160): the token was
+  issued above the seller check, so *"no connected account can sell"* came with a token for exactly
+  those accounts. Minted last, after every blocker is known.
+  (`tests/test_a_blocked_preview_mints_no_confirmation.py`)
+- **Medium — four indexes the worker reads did not exist**: `accounts.lease_until` (the busy-account
+  scan, up to six times a second), `tasks(account_id, state)` (the sweeps), `tasks(state,
+  updated_at)` (the Lanes panel), `sell_runs.state`. Migration `5d1c2e9f7a3b`.
+  (`tests/test_the_indexes_the_worker_reads.py`)
+- **Low — the batch 2FA summary read one account per row per poll** (up to 500 every two seconds).
+  One query.
+
+**Looked at and left alone, with the reason:** a crash between `log_out()` and finalise — the
+review's §5.7 — is recoverable as the code stands, because the session file is preserved since
+2026-10-19 and the adapter already treats Telegram's 401 at the next `log_out()` as *already
+gone*; only a connect-time refusal on a revoked key is unproven, and that needs a live check.
+The PID lock released while lane threads still run (§5.5) needs a Windows runtime check before
+it is changed.

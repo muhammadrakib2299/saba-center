@@ -284,6 +284,12 @@ tick rows on Inventory → Sell → one dialog
    "Each account TG-Lion takes is archived and signed out permanently — its session
     file is deleted and that cannot be undone."      one tick naming buyer + count [D90]
         ▼  POST /sell/runs {..., confirm_token}
+   the token is verified and SPENT here, at the click (2026-11-01): its five
+   minutes are measured from the preview, never from how long the run then
+   waits in the queue behind another run. The queue carries only the
+   fingerprint of the confirmed set, and the run checks the set it is about
+   to touch against it — an account sold meanwhile changes the fingerprint
+   and the run is refused rather than run against the wrong stock      [B15]
    refused unless: seller authorised · peer pinned and matching (B13) ·
                    buyer.live_runs_enabled · token valid and matching the
                    eligible set · proxy breaker closed

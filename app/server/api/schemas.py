@@ -2348,6 +2348,8 @@ class RecoveryOut(BaseModel):
     resumable: list[int]
     aborted: list[int]
     needs_attention: list[int]
+    at: str | None = None
+    """When the pass that found these ran. ``None`` until the first one has."""
 
 
 class ReconcileInternalOut(BaseModel):

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import threading
 import contextvars
 import inspect
 import os
@@ -33,7 +34,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .domain.errors import LockedError
@@ -49,6 +50,13 @@ from .services.sellers import SellerBusyError
 log = get_logger("worker")
 
 LEASE_SECONDS = 300
+#: How often a running task renews its leases. A lease is a *claim*, not a budget: the task
+#: lease was a fixed five minutes set once at claim, the account lease a fixed two for a scrub —
+#: and a scrub of 950 chats takes nine. Past the expiry the account left `busy_accounts`, and a
+#: verify, a login-code read or a run's pre-flight for that number could be claimed and dial the
+#: same session file mid-clear (2026-11-01 review, §5.4). Renewed for as long as the handler
+#: runs, a lease now expires only when the process holding it is gone.
+HEARTBEAT_SECONDS = 60.0
 POLL_SECONDS = 0.5
 #: How many idle poll cycles between scheduler ticks. At POLL_SECONDS this is ~20s, tight enough
 #: that the 60-second near-real-time channel job fires on time; when the worker is busy, ticks
@@ -135,11 +143,25 @@ def enqueue(
     if idempotency_key:
         existing = session.scalar(select(Task).where(Task.idempotency_key == idempotency_key))
         if existing is not None:
-            return existing
+            if existing.state in (TaskState.PENDING, TaskState.LEASED):
+                return existing
+            # The key named work that is over. Returning the finished row made `settle_offer`
+            # answer 202 with a *dead* task for the life of the database once a settlement had
+            # died, and kept a hand-sale's `watch:<offer>` chain from ever restarting. A key
+            # deduplicates what has not run yet; a terminal row steps aside, keeping a key of
+            # its own so it is still findable by what it was.
+            existing.idempotency_key = _retired_key(idempotency_key, existing.id)
+            session.flush()
     task = Task(kind=kind, payload=payload, idempotency_key=idempotency_key, account_id=account_id)
     session.add(task)
     session.flush()
     return task
+
+
+def _retired_key(key: str, task_id: int) -> str:
+    """``key#id``, trimmed so the column's 120 characters are never exceeded."""
+    suffix = f"#{task_id}"
+    return key[: 120 - len(suffix)] + suffix
 
 
 # --- handlers --------------------------------------------------------------
@@ -466,6 +488,7 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         dry_run=bool(payload.get("dry_run", True)),
         limit=payload.get("limit"),
         confirm_token=payload.get("confirm_token"),
+        confirm_set_hash=payload.get("confirm_set_hash"),
         seller_phone=payload.get("seller_phone") or None,
         retry_tried=bool(payload.get("retry_tried", False)),
         sign_out_at_end=bool(payload.get("sign_out_at_end", False)),
@@ -1105,15 +1128,48 @@ def claim_one(
             continue  # this process is running it right now, whatever its lease says
         if task.state is TaskState.LEASED and task.lease_until and task.lease_until > now:
             continue  # still held by a live worker
+        if task.state is TaskState.LEASED and task.attempts >= task.max_attempts:
+            # An expired lease on a task that has spent its last attempt: the process that
+            # held it died inside the handler. Re-leasing it is how a task whose handler took
+            # the process down came back on every restart — attempts 4/3, 5/3 — never dead
+            # and never triaged (2026-11-01 review, §5.11).
+            task.state = TaskState.DEAD
+            task.lease_owner = None
+            task.lease_until = None
+            task.last_error = task.last_error or "the lease expired after the last attempt"
+            session.flush()
+            log.error(
+                "task.dead_after_lost_lease",
+                task_id=task.id,
+                kind=task.kind,
+                attempts=task.attempts,
+            )
+            continue
         if task.account_id and task.account_id in busy_accounts:
             continue
         if task.account_id and task.account_id in crowded_accounts:
             continue
-        task.state = TaskState.LEASED
-        task.lease_owner = owner
-        task.lease_until = now + timedelta(seconds=LEASE_SECONDS)
-        task.attempts += 1
-        session.flush()
+        # Compare-and-set, not read-modify-write: the row is taken only if it is still exactly
+        # what was read. A second claimer in the window between the read and the write — a
+        # process that outlived its lock, a test's `run_once` beside the loop — gets zero rows
+        # and moves on, instead of both of them executing the same task.
+        taken = session.execute(
+            update(Task)
+            .where(
+                Task.id == task.id,
+                Task.state == task.state,
+                Task.lease_until == task.lease_until,
+            )
+            .values(
+                state=TaskState.LEASED,
+                lease_owner=owner,
+                lease_until=now + timedelta(seconds=LEASE_SECONDS),
+                attempts=Task.attempts + 1,
+            )
+        ).rowcount
+        if taken != 1:
+            continue
+        session.refresh(task)
         return task
     return None
 
@@ -1226,6 +1282,52 @@ def declined_because(result: Any) -> str | None:
     return None
 
 
+def extend_leases(task_id: int, account_id: int | None, *, seconds: float = LEASE_SECONDS) -> bool:
+    """Push this task's lease — and its account's, if something holds one — out by ``seconds``.
+
+    ``False`` when the task is no longer leased: finished, or cancelled by hand while it ran.
+    The task lease is left alone then. The account lease is renewed regardless, because the
+    thread is still dialling whatever the task row says — a cancel is not a stop.
+    """
+    now = utcnow()
+    until = now + timedelta(seconds=seconds)
+    with session_scope() as session:
+        task = session.get(Task, task_id)
+        still_ours = task is not None and task.state is TaskState.LEASED
+        if still_ours:
+            task.lease_until = until
+        if account_id is not None:
+            account = session.get(Account, account_id)
+            if account is not None and account.lease_owner is not None:
+                account.lease_until = max(account.lease_until or now, until)
+    return still_ours
+
+
+class _LeaseHeartbeat:
+    """Renews a running task's leases on a timer, for exactly as long as the handler runs."""
+
+    def __init__(self, task_id: int, account_id: int | None) -> None:
+        self._task_id = task_id
+        self._account_id = account_id
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"lease-{task_id}", daemon=True)
+
+    def __enter__(self) -> _LeaseHeartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _run(self) -> None:
+        while not self._stop.wait(HEARTBEAT_SECONDS):
+            try:
+                extend_leases(self._task_id, self._account_id)
+            except Exception as exc:  # a missed beat is a log line, never a dead task
+                log.warning("task.heartbeat_failed", task_id=self._task_id, error=str(exc))
+
+
 def _execute(
     task_id: int,
     kind: str,
@@ -1254,7 +1356,8 @@ def _execute(
 
     token = _current_task_id.set(task_id)
     try:
-        result = _call(func, payload)
+        with _LeaseHeartbeat(task_id, _account_id):
+            result = _call(func, payload)
     except SellerBusyError:
         # Another task is holding the connected account this one needs.
         #
@@ -1360,11 +1463,20 @@ def _execute(
     with session_scope() as session:
         done = session.get(Task, task_id)
         assert done is not None
-        done.state = TaskState.DONE
-        done.result = result
-        done.lease_owner = None
-        done.lease_until = None
-        done.last_error = None
+        # Cancelled by hand while it ran (`cancel_task`): the thread could not be stopped, so
+        # the work happened — but the row says what the operator decided, and it stays dead
+        # rather than being rewritten as a success a moment later.
+        cancelled = done.state is TaskState.DEAD
+        if not cancelled:
+            done.state = TaskState.DONE
+            done.result = result
+            done.lease_owner = None
+            done.lease_until = None
+            done.last_error = None
+    if cancelled:
+        log.info("task.finished_after_cancel", task_id=task_id, kind=kind)
+        _current_task_id.reset(token)
+        return True
     # A handler that declined the work finished cleanly, but it did not do the thing. Logging
     # both as `task.done` is how an empty `data/backups/` sat behind a green log for days.
     reason = declined_because(result)
@@ -1527,6 +1639,11 @@ def _per_exit() -> int:
         return 2
 
 
+def _a_run_is_going(in_flight: _InFlight) -> bool:
+    """Is the sell lane carrying anything? A drain must not begin under a run."""
+    return any(in_flight.by_lane.get("sell", {}).values())
+
+
 def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
     """Claim whatever the lanes have room for. Serial, short, and runs in a thread.
 
@@ -1547,8 +1664,14 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
             exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session, exclude_ids=in_flight.ids)
             if exclusive is not None:
                 return [exclusive]
-        elif _exclusive_waiting(session):
-            return []  # draining: admit nothing new until the lanes are empty
+        elif _exclusive_waiting(session) and not _a_run_is_going(in_flight):
+            # Draining: admit nothing new until the lanes are empty. Never under a run —
+            # a run is hours of conversation, and a backup falling due in its first minute
+            # used to stop every lane for the rest of it: the login-code read for an open
+            # hand sale, the settlements, the verifies and the price passes all sat
+            # *pending* until the last number had been offered (2026-11-01 review, §5.1).
+            # The backup waits for the run instead; nothing else waits for the backup.
+            return []
 
         per_exit = _per_exit()
         for lane in LANES:
@@ -1623,8 +1746,12 @@ async def loop(stop: asyncio.Event) -> None:
     while not stop.is_set():
         ticks += 1
         if ticks % SCHEDULER_EVERY_TICKS == 1:
-            with contextlib.suppress(Exception):
+            try:
                 await asyncio.to_thread(tick_scheduler)
+            except Exception as exc:
+                _scheduler_failed(exc)
+            else:
+                _scheduler_succeeded()
 
         try:
             for claimed in await asyncio.to_thread(_fill, owner, _snapshot(running)):
@@ -1668,6 +1795,25 @@ async def loop(stop: asyncio.Event) -> None:
     log.info("worker.stopped", owner=owner)
 
 
+_scheduler_failures = 0
+"""Scheduler ticks that have raised in a row. Zero whenever one reached the end."""
+
+
+def _scheduler_failed(exc: Exception) -> None:
+    """A tick that raised used to vanish into ``contextlib.suppress`` — every tick, for ever,
+    with a frozen heartbeat as the only evidence. One line on the first failure and one every
+    ``CLAIM_LOG_EVERY`` after that: the claim path's own rule."""
+    global _scheduler_failures
+    _scheduler_failures += 1
+    if _scheduler_failures == 1 or _scheduler_failures % CLAIM_LOG_EVERY == 0:
+        log.error("scheduler.tick_failed", failures=_scheduler_failures, error=str(exc)[:300])
+
+
+def _scheduler_succeeded() -> None:
+    global _scheduler_failures
+    _scheduler_failures = 0
+
+
 def tick_scheduler() -> list[str]:
     """Enqueue whatever periodic work is due. Cheap; runs every few seconds."""
     from .jobs import schedule_due
@@ -1682,7 +1828,8 @@ def recover_stale_leases() -> int:
     There are two kinds, and until now only the first was collected. Returns the count of the
     first, which is what the startup line reports.
 
-    **Task** leases are given back once they have *expired*, unchanged.
+    **Task** leases are given back whatever their expiry says, since the 2026-11-01 review
+    (they used to wait for the expiry, which the PID lock had already proved pointless).
 
     **Account** leases are given back whatever their expiry says, because nothing can be
     holding one when this process starts: the lease is taken inside a running dial and given
@@ -1693,11 +1840,12 @@ def recover_stale_leases() -> int:
     number's work off the queue and refuse to offer it — for up to twenty-two minutes after a
     run interrupted mid-offer, which on this machine means every power cut.
     """
-    now = utcnow()
     with session_scope() as session:
-        stale = session.scalars(
-            select(Task).where(Task.state == TaskState.LEASED, Task.lease_until < now)
-        ).all()
+        # Every leased task, not only the expired ones: the same reasoning as the account
+        # leases below. The PID lock proves no other process is running, so a lease that
+        # survived a restart belonged to one that is gone — and waiting out its five minutes
+        # held an import, a run or a login-code read for no reason.
+        stale = session.scalars(select(Task).where(Task.state == TaskState.LEASED)).all()
         for task in stale:
             task.state = TaskState.PENDING
             task.lease_owner = None

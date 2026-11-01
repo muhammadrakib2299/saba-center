@@ -70,6 +70,18 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
         if task_ids
         else {}
     )
+    # One read for every account in the batch. TG Lab polls this every two seconds while a
+    # batch is queued, and a batch is up to 500 rows — which was up to 500 `session.get`
+    # calls per poll.
+    account_ids = [item.get("account_id") for item in items if item.get("account_id") is not None]
+    accounts = (
+        {
+            account.id: account
+            for account in session.scalars(select(Account).where(Account.id.in_(account_ids))).all()
+        }
+        if account_ids
+        else {}
+    )
 
     for item in items:
         if item.get("status") == "skipped":
@@ -77,7 +89,7 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
         task_id = item.get("task_id")
         task = tasks.get(task_id)
         account_id = item.get("account_id")
-        account = session.get(Account, account_id) if account_id is not None else None
+        account = accounts.get(account_id) if account_id is not None else None
         item["waiting_until"] = (
             account.waiting_until.isoformat()
             if account and account.waiting_until

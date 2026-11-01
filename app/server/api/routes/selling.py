@@ -492,16 +492,6 @@ def preview_run(
     # its own accounts, one at a time, the way a hand-sale does (**D48**). What gates it
     # is the buyer's live-runs switch above, this token, and the buyer's name typed in.
 
-    token = None
-    expires = None
-    phrase = None
-    if not payload.dry_run and not blockers and not live_blockers:
-        token, _hash = settlement.issue_confirm_token(
-            session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
-        )
-        expires = utcnow() + settlement.CONFIRM_TTL
-        phrase = buyer.display_name
-
     # Who would do the talking. `run_offers` resolves this the same way — the account named,
     # else the first able one, oldest first — and used to resolve it silently at the moment the
     # run started. With one connected account that is invisible; with two it is a choice being
@@ -529,6 +519,20 @@ def preview_run(
             *blockers,
             "No connected Telegram account can sell. Connect one on Connects → Telegram Accounts.",
         ]
+
+    # Minted last, after *every* blocker is known. It used to be minted above the seller
+    # check, so a preview that then said "no connected account can sell" still carried a
+    # confirmation the dialog could present (`docs/TODO.md`, 2160). A blocked preview is not
+    # a confirmation of anything.
+    token = None
+    expires = None
+    phrase = None
+    if not payload.dry_run and not blockers and not live_blockers:
+        token, _hash = settlement.issue_confirm_token(
+            session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
+        )
+        expires = utcnow() + settlement.CONFIRM_TTL
+        phrase = buyer.display_name
 
     return RunPreviewOut(
         buyer=buyer.key,
@@ -576,9 +580,37 @@ def preview_run(
 
 @router.get("/sell/recovery", response_model=RecoveryOut)
 def recovery_state(_: str = Depends(require_operator)) -> RecoveryOut:
-    """What the last restart found. Nothing is ever re-sent automatically."""
+    """What the last recovery pass found. Nothing is ever re-sent automatically.
+
+    A read. This used to call `settlement.recover()` itself, which aborts every offer in
+    flight and pauses every running run — so a browser prefetch or a health probe during a
+    live run aborted the account the run was mid-offer on, and the balancer then read the
+    seller as free. The pass is `POST /sell/recovery`, and only when nothing is running.
+    """
     from ...services import settlement
 
+    return RecoveryOut(**settlement.last_recovery())
+
+
+@router.post(
+    "/sell/recovery",
+    response_model=RecoveryOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
+def run_recovery(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> RecoveryOut:
+    """Run the recovery pass now — the one the app runs at startup — while nothing is running."""
+    from ...services import settlement
+
+    busy = settlement.runs_in_flight(session)
+    if busy:
+        raise ConflictError(
+            f"Run #{busy[0]} is still going. The recovery pass rewrites every offer in flight, "
+            "so it waits until no run is running.",
+            code="run.in_progress",
+        )
+    session.commit()
     return RecoveryOut(**settlement.recover())
 
 
@@ -604,13 +636,19 @@ def settle_offer(
     _: str = Depends(require_operator),
 ) -> TaskOut:
     """Resume a settlement that stopped mid-door. Idempotent; never double-signs-out."""
-    if session.get(Offer, offer_id) is None:
+    offer = session.get(Offer, offer_id)
+    if offer is None:
         raise NotFoundError(f"No offer {offer_id}.")
+    # Named with its account, so `claim_one`'s per-account guard can see it: a settle claimed
+    # while something else was dialling the number used to be a refusal (`account_in_use`)
+    # that burned an attempt, three of which made the task dead. Now it waits its turn.
+    account_id = session.scalar(select(Account.id).where(Account.phone == offer.account_phone))
     task = enqueue(
         session,
         "settle_offer",
         {"offer_id": offer_id},
         idempotency_key=f"settle:{offer_id}",
+        account_id=account_id,
     )
     return TaskOut.model_validate(task)
 
@@ -668,6 +706,27 @@ def start_run(
                 code="run.already_queued",
             )
 
+    # The confirmation is verified — and spent — *here*, at the click. Its five-minute life
+    # used to be measured when the worker started the run, so a live run confirmed while
+    # another occupied the only connected account was dead on arrival once it had queued for
+    # six minutes: *"That confirmation has expired"*, no run row, no console, one dead task in
+    # the bell (2026-11-01 review, §5.2). The run is handed the fingerprint of the set the
+    # operator confirmed, and checks the set it is about to touch against that — the raw
+    # token never reaches the queue, so `GET /tasks/{id}` cannot serve it either.
+    confirm_set_hash: str | None = None
+    if not payload.dry_run:
+        from ...services import settlement
+
+        selected = payload.phones[: payload.limit] if payload.limit else payload.phones
+        taken, _skipped = selling.eligible(
+            session, buyer, selected, retry_tried=payload.retry_tried
+        )
+        eligible_phones = [account.phone for account in taken]
+        settlement.verify_confirm_token(
+            session, payload.confirm_token or "", buyer_key=payload.buyer, phones=eligible_phones
+        )
+        confirm_set_hash = settlement.account_set_hash(eligible_phones)
+
     task = enqueue(
         session,
         "sell_run",
@@ -676,7 +735,7 @@ def start_run(
             "phones": payload.phones,
             "dry_run": payload.dry_run,
             "limit": payload.limit,
-            "confirm_token": payload.confirm_token,
+            "confirm_set_hash": confirm_set_hash,
             "seller_phone": payload.seller_phone,
             "retry_tried": payload.retry_tried,
             "sign_out_at_end": payload.sign_out_at_end and not payload.dry_run,

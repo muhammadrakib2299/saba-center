@@ -314,11 +314,16 @@ def due(session: Session) -> list[Job]:
     now = utcnow()
     out: list[Job] = []
     for job in JOBS:
-        if not enabled(job.kind):
-            continue
-        last = get_last_run(session, job.kind)
-        if last is None or now - last >= every(job):
-            out.append(job)
+        try:
+            if not enabled(job.kind):
+                continue
+            last = get_last_run(session, job.kind)
+            if last is None or now - last >= every(job):
+                out.append(job)
+        except Exception as exc:
+            # One job's bad switch — `app_settings._coerce` raises on an override that is not
+            # true/false — used to take every other job's turn with it, every tick, for ever.
+            log.error("jobs.due_failed", kind=job.kind, error=str(exc)[:200])
     return out
 
 
@@ -375,17 +380,26 @@ def schedule_due(session: Session) -> list[str]:
     scheduled: list[str] = []
     heartbeat(session)
     for job in due(session):
-        waiting = session.scalar(
-            select(Task.id).where(Task.kind == job.kind, Task.state == TaskState.PENDING).limit(1)
-        )
-        if waiting is not None:
-            # Already queued and not yet claimed. Mark the period run so this does not ask
-            # again on every tick, and leave the queue the one copy it already has.
-            mark_ran(session, job.kind)
-            continue
-        enqueue(session, job.kind, job.payload, idempotency_key=None)
-        mark_ran(session, job.kind)
-        scheduled.append(job.kind)
+        # Each job in a savepoint of its own: a job that cannot be queued is that job's
+        # failure, logged by name, and not the end of every other job's turn — which it was
+        # while the whole tick was one transaction (2026-11-01 review, §5.10).
+        try:
+            with session.begin_nested():
+                waiting = session.scalar(
+                    select(Task.id)
+                    .where(Task.kind == job.kind, Task.state == TaskState.PENDING)
+                    .limit(1)
+                )
+                if waiting is not None:
+                    # Already queued and not yet claimed. Mark the period run so this does not
+                    # ask again on every tick, and leave the queue the one copy it already has.
+                    mark_ran(session, job.kind)
+                    continue
+                enqueue(session, job.kind, job.payload, idempotency_key=None)
+                mark_ran(session, job.kind)
+                scheduled.append(job.kind)
+        except Exception as exc:
+            log.error("jobs.schedule_failed", kind=job.kind, error=str(exc)[:200])
     if scheduled:
         log.info("jobs.scheduled", kinds=",".join(scheduled))
     return scheduled

@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "electron": "^44.7.0",
-    "electron-builder": "^26.5.0"
+    "electron-builder": "^26.18.0"
   },
   "allowScripts": {
     "electron@44.7.0": true

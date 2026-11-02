@@ -75,7 +75,11 @@ def utcnow() -> datetime:
 def _configure_connection(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA synchronous=NORMAL")
+    # FULL, not NORMAL. Under WAL, NORMAL defers the fsync to the checkpoint, so a committed
+    # sale can be rolled back by a power cut *after* settlement has already deleted the auth
+    # key — the one ordering `services/settlement.py` exists to make impossible. One fsync per
+    # commit is nothing at this volume, and it makes "the sale is written first" true on disk.
+    cursor.execute("PRAGMA synchronous=FULL")
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.execute("PRAGMA busy_timeout=15000")
     cursor.execute("PRAGMA cache_size=-64000")

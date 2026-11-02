@@ -154,6 +154,12 @@ class OfferOutcome:
     """The buyer said **it** was not taking anything — under maintenance. Not this account's
     fault and not the next one's, so the run stops on the first one rather than walking the
     selection into the same silence (**D70**)."""
+    settlement_refused: str | None = None
+    """The door's own code when it refused this account *after* the hand-over — `logout_failed`,
+    `archive_mismatch`, `account_in_use`. One refusal is this number's story and the run goes
+    on. The same refusal twice running is the vault, the exit or the machine, and every
+    further number handed over is another live account in the buyer's hands, unpaid — so the
+    loop counts these the way it counts errors (2026-11-01 review, §5.9)."""
 
 
 #: How many numbers in a row may fail to dial before the run calls it the machine.
@@ -1356,6 +1362,41 @@ def sellers_running(session: Session) -> dict[int, int]:
     return held
 
 
+def confirmed_set_hash(
+    session: Session,
+    buyer_key: str,
+    eligible_phones: list[str],
+    *,
+    confirm_token: str | None,
+    confirm_set_hash: str | None,
+) -> str:
+    """The fingerprint of the set the operator confirmed, held against what this run will touch.
+
+    Two ways in. `POST /sell/runs` verifies and *spends* the token at the click — its
+    five-minute life is measured from the preview, not from however long the run then waits
+    in the queue — and hands the run the set's hash. A caller that still presents the raw
+    token (the CLI, older tests) is verified here as before. Either way the set the run is
+    about to touch must be the set that was confirmed: an account sold meanwhile changes the
+    fingerprint and the run is refused rather than run against the wrong stock (**B15**).
+    """
+    from .settlement import SettlementRefused, account_set_hash, verify_confirm_token
+
+    if confirm_set_hash:
+        if confirm_set_hash != account_set_hash(eligible_phones):
+            raise SettlementRefused(
+                "The accounts changed since you confirmed. Preview the run again.",
+                code="run.confirm_token_invalid",
+            )
+        return confirm_set_hash
+    if not confirm_token:
+        raise ConflictError(
+            "A live run needs a confirmation token naming the exact accounts.",
+            code="run.confirm_token_invalid",
+        )
+    verify_confirm_token(session, confirm_token, buyer_key=buyer_key, phones=eligible_phones)
+    return account_set_hash(eligible_phones)
+
+
 async def run_offers(
     *,
     buyer_key: str,
@@ -1365,6 +1406,7 @@ async def run_offers(
     actor: str = "operator",
     limit: int | None = None,
     confirm_token: str | None = None,
+    confirm_set_hash: str | None = None,
     retry_tried: bool = False,
     sign_out_at_end: bool = False,
 ) -> RunOutcome:
@@ -1444,17 +1486,13 @@ async def run_offers(
 
         token_hash = None
         if not dry_run:
-            from .settlement import account_set_hash, verify_confirm_token
-
-            if not confirm_token:
-                raise ConflictError(
-                    "A live run needs a confirmation token naming the exact accounts.",
-                    code="run.confirm_token_invalid",
-                )
-            verify_confirm_token(
-                session, confirm_token, buyer_key=buyer_key, phones=eligible_phones
+            token_hash = confirmed_set_hash(
+                session,
+                buyer_key,
+                eligible_phones,
+                confirm_token=confirm_token,
+                confirm_set_hash=confirm_set_hash,
             )
-            token_hash = account_set_hash(eligible_phones)
 
         # The run talks to the buyer *through the operator's own connected account*. Pick
         # the one named, or the first offers-capable one, and refuse cleanly if there is none
@@ -1563,6 +1601,7 @@ async def run_offers(
     failure: str | None = None
     errors_in_a_row = 0
     account_faults_in_a_row = 0
+    refusals_in_a_row: tuple[str, int] = ("", 0)
     blocked_in_a_row = 0
     #: Set the moment the first account has been through, so the buyer's opening step — a
     #: reset the run has already performed — is not repeated for the rest.
@@ -1649,6 +1688,7 @@ async def run_offers(
                         # and `_offer_one` has already said so. The offer waits for a human,
                         # and the row says why, so the console can too.
                         result.detail = f"settlement refused: {exc.message}"
+                        result.settlement_refused = exc.code
                         _note_refusal(result.offer_id, exc.code, result.detail)
                         log.error("run.settlement_refused", phone=result.phone, error=exc.code)
             finally:
@@ -1735,6 +1775,29 @@ async def run_offers(
                     f"be dialled — check the exits and the vault: {result.detail}"
                 )[:300]
                 log.error("run.stopped_on_stock", run_id=run_id, error=failure)
+                break
+
+            # The door refusing the same way twice running is not two numbers' bad luck. A
+            # vault directory gone read-only or a sign-out exit that died refuses every
+            # account the same way, *after* each has been handed over — so without this the
+            # run walked the whole batch into the buyer's hands, every account still live and
+            # none of them paid.
+            if result.settlement_refused:
+                code, count = refusals_in_a_row
+                refusals_in_a_row = (
+                    (result.settlement_refused, count + 1)
+                    if code == result.settlement_refused
+                    else (result.settlement_refused, 1)
+                )
+            else:
+                refusals_in_a_row = ("", 0)
+            if refusals_in_a_row[1] >= 2:
+                outcome.stop_reason = "settlement"
+                failure = (
+                    f"stopped after two sign-outs in a row were refused the same way "
+                    f"({refusals_in_a_row[0]}): {result.detail}"
+                )[:300]
+                log.error("run.stopped_on_settlement", run_id=run_id, error=failure)
                 break
 
             # The same argument, for a refusal that is about the *seller* rather than the

@@ -142,7 +142,14 @@ class Task(Base):
     error and its attempts stay readable. It says only that a person has seen it.
     """
 
-    __table_args__ = (Index("ix_tasks_state_next_run", "state", "next_run_at"),)
+    __table_args__ = (
+        Index("ix_tasks_state_next_run", "state", "next_run_at"),
+        # What the sweeps ask, one account at a time: "is there open work for this number?"
+        Index("ix_tasks_account_state", "account_id", "state"),
+        # What the Lanes panel asks every 2.5 s: "how many finished in the last hour?" — which
+        # walked every DONE row ever written before this existed.
+        Index("ix_tasks_state_updated", "state", "updated_at"),
+    )
 
 
 class TwofaRecoveryBatch(Base):
@@ -532,7 +539,9 @@ class Account(Base):
     legacy ledger row can name an offer that predates this database."""
 
     lease_owner: Mapped[str | None] = mapped_column(String(64))
-    lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    """Indexed: `worker.claim_one` reads every live account lease on every claim, up to six
+    times a second, and without this that was a full scan of the table each time."""
 
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
@@ -711,7 +720,9 @@ class SellRun(Base):
     seller_account_id: Mapped[int | None] = mapped_column(
         ForeignKey("seller_accounts.id", ondelete="SET NULL")
     )
-    state: Mapped[RunState] = mapped_column(_enum(RunState, "run_state"), default=RunState.QUEUED)
+    state: Mapped[RunState] = mapped_column(
+        _enum(RunState, "run_state"), default=RunState.QUEUED, index=True
+    )
     dry_run: Mapped[bool] = mapped_column(Boolean)
     """No default: a run\'s dry/live nature is always explicit (**C1**)."""
     params: Mapped[dict] = mapped_column(JSON, default=dict)

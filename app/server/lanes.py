@@ -159,6 +159,12 @@ LANES: tuple[Lane, ...] = (
         kinds=frozenset(
             {
                 "verify_sweep",
+                # Was exclusive beside `backup`. It prunes old `sync_runs` rows and nothing
+                # else — session files are kept for ever by operator policy — so owning the
+                # machine bought nothing, and settlement enqueues one per sign-out: every
+                # first sale of a run started a drain that starved every other lane for the
+                # length of the run (2026-11-01 review, §5.1).
+                "purge_sessions",
                 "check_proxies",
                 "possession_sweep",
                 # Both are sweeps in the same shape as `possession_sweep`: they read, decide,
@@ -193,7 +199,7 @@ LANES: tuple[Lane, ...] = (
     ),
     Lane(
         name="exclusive",
-        kinds=frozenset({"backup", "purge_sessions"}),
+        kinds=frozenset({"backup"}),
         width=1,
         setting="lane_exclusive_width",
         label="Owns the machine",

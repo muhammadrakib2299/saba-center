@@ -7,14 +7,14 @@ uvicorn[standard]==0.42.0
 sqlalchemy==2.0.48
 alembic==1.18.4
 pydantic==2.12.5
-pydantic-settings==2.13.1
+pydantic-settings==2.14.2
 phonenumbers==9.0.37
 structlog==26.1.0
-cryptography==46.0.7
+cryptography==50.0.0
 argon2-cffi==25.1.0
 keyring==25.7.0
 httpx==0.28.1
-python-multipart==0.0.20
+python-multipart==0.0.31
 openpyxl==3.1.5       # The conversations export as a real workbook: names in any script,
                       # dates as dates, a sheet per kind. A UTF-8 CSV without a BOM opens as
                       # mojibake in Excel on Windows, which is what the operator reads it in.
@@ -33,6 +33,12 @@ cryptg==0.6.0         # Without it Telethon does AES in pure Python for every ac
 # was evaluated for a session export and removed: nothing imports it, it cannot route the tdata
 # through a proxy, and it dragged PyQt5 (~149 MB) plus tgcrypto (which ships a top-level `tests`
 # package that shadowed ours). If a proxy-verified export is ever wanted, reintroduce it then.
+
+# 2026-11-01: `pip-audit --strict` is a blocking step in CI now (it was `|| true`), and it found
+# nine advisories against the pins above as they were: three in cryptography (46.0.7 → 50.0.0),
+# six in python-multipart (0.0.20 → 0.0.31 — the multipart parser every remote delivery goes
+# through) and one in pydantic-settings (2.13.1 → 2.14.2). Each bump was verified against the
+# suite before it was pinned.
 
 # Development
 pytest==9.1.1

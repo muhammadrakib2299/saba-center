@@ -996,7 +996,11 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  the fact that tells two open consoles apart now that runs
                                  overlap one per account
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
-GET    /sell/recovery            what the last restart found; nothing is ever re-sent
+GET    /sell/recovery            what the last recovery pass found; a read, never a pass
+                                 (it used to *run* the pass, which aborted whatever offer
+                                 was in flight — 2026-11-01)
+POST   /sell/recovery            run the recovery pass now, the one startup runs; 409
+                                 `run.in_progress` while any run is running. Needs `sell.run`
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
 GET    /offers/{id}/transcript   the verbatim exchange behind a verdict
 POST   /offers/{id}/review       {note} — clears it from the review queue

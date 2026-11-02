@@ -2,7 +2,19 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# One run per ref at a time: a push on top of a running PR cancels the stale run instead of
+# queueing a second full matrix behind it. Every push used to run the whole matrix twice (once
+# for the push, once for the PR), which is how the private repository's monthly minutes ran out
+# on 2026-10-20 and nothing was verified for eleven days.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   # `3de426f` committed .env, carrying the live kookeey security pass, to a branch that is an
@@ -11,6 +23,7 @@ jobs:
   # so it runs first and fails fast.
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,11 +46,13 @@ jobs:
         # "everything broke" need different responses.
         python-version: ["3.12", "3.14"]
     name: server (py${{ matrix.python-version }})
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
       - run: pip install -r requirements.txt
       - name: Lint
         run: ruff check app/ tests/
@@ -47,10 +62,16 @@ jobs:
         # The acceptance tests skip here: the operator's real folders are not in CI.
         run: pytest -q
       - name: Dependency audit
-        run: pip install pip-audit && pip-audit --strict || true
+        # Blocking. `|| true` made this step decorative: it could not fail on a CVE or on
+        # pip-audit failing to install, and on 2026-11-01 it was sitting green over three
+        # advisories in `cryptography` and six in `python-multipart` — the multipart parser
+        # every remote delivery goes through. An advisory that genuinely does not apply is
+        # ignored by id, in this file, with the reason beside it.
+        run: pip install pip-audit==2.10.1 && pip-audit --strict --desc -r requirements.txt
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: app/web
@@ -59,6 +80,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: app/web/package-lock.json
       - run: npm ci
       - name: Unit tests
         run: npm test

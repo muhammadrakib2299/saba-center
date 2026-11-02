@@ -757,8 +757,43 @@ def _rollback_archive(vault: Vault, phone: str) -> None:
 # ---------------------------------------------------------------- recovery
 
 
+#: Where the last recovery pass left its answer. `GET /sell/recovery` reads this row; it used
+#: to *run* the pass, which aborted whatever offer was in flight at the time (§5.3 of the
+#: 2026-11-01 review).
+LAST_RECOVERY_KEY = "recovery.last_startup"
+
+
+def last_recovery() -> dict:
+    """What the last recovery pass found — a read, never a pass."""
+    empty = {"resumable": [], "aborted": [], "needs_attention": [], "at": None}
+    with session_scope() as session:
+        row = session.get(SettingRow, LAST_RECOVERY_KEY)
+        if row is None or not isinstance(row.value, dict):
+            return empty
+        return {**empty, **row.value}
+
+
+def runs_in_flight(session: Session) -> list[int]:
+    """The runs a recovery pass would pause mid-offer. Nobody may run one while these exist."""
+    from ..domain.states import RunState
+
+    return list(
+        session.scalars(
+            select(SellRun.id)
+            .where(SellRun.state.in_([RunState.RUNNING, RunState.STOPPING]))
+            .order_by(SellRun.id)
+        )
+    )
+
+
 def recover() -> dict:
-    """Startup recovery. Never re-sends an offer; ambiguity stops and asks (**I9**)."""
+    """The recovery pass. Never re-sends an offer; ambiguity stops and asks (**I9**).
+
+    Run at startup, before the worker — and, since the 2026-11-01 review, only ever on
+    purpose: it rewrites the state of every offer in flight, so a *read* of what it found is
+    :func:`last_recovery`, and a deliberate re-run is `POST /sell/recovery`, which refuses
+    while a run is going.
+    """
     resumable: list[int] = []
     aborted: list[int] = []
     attention: list[int] = []
@@ -821,7 +856,19 @@ def recover() -> dict:
             aborted=len(aborted),
             attention=len(attention),
         )
-    return {"resumable": resumable, "aborted": aborted, "needs_attention": attention}
+    found = {
+        "resumable": resumable,
+        "aborted": aborted,
+        "needs_attention": attention,
+        "at": utcnow().isoformat(),
+    }
+    with session_scope() as session:
+        row = session.get(SettingRow, LAST_RECOVERY_KEY)
+        if row is None:
+            session.add(SettingRow(key=LAST_RECOVERY_KEY, value=found, updated_by="system"))
+        else:
+            row.value = found
+    return found
 
 
 def reconcile_internal(session: Session) -> dict:

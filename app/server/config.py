@@ -51,9 +51,9 @@ class Settings(BaseSettings):
     Chromium, Telegram Portable and its APK, ADB, scrcpy and the Android emulator
     (``tools_setup``). What is there already is skipped in a moment. Off leaves ``tools\\`` alone."""
 
-    tools_emulator: bool = True
-    """Include the Android emulator (LDPlayer 9, 809 MB) in that setup. It is the one tool Windows
-    asks about — it installs a driver — unless TG Sell already runs as Administrator."""
+    tools_emulator: bool = False
+    """Include the Android emulator (LDPlayer 9, 809 MB) in that setup. Off by default to keep
+    the project lightweight; enable via TGSELL_TOOLS_EMULATOR=true if Android emulation is required."""
 
     chromium_path: Path | None = None
     """Optional explicit path to a Chromium binary (e.g. Chrome, Edge, Brave, or custom chromium.exe).

@@ -336,3 +336,22 @@ def test_the_window_finds_a_downloaded_chromium_and_quiets_its_keys_bar(monkeypa
 
     assert own is not None and own["GOOGLE_API_KEY"] == "no"
     assert other is None, "an installed Chrome keeps its own keys"
+
+
+def test_tools_emulator_defaults_to_false_for_lightweight_operation():
+    from app.server.config import Settings
+
+    settings = Settings()
+    assert settings.tools_emulator is False
+
+
+def test_chromium_elsewhere_detects_system_browser(monkeypatch, layout):
+    _no_network(monkeypatch)
+    from app.server import cli
+
+    fake_chrome = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    monkeypatch.setattr(cli, "_find_chromium_candidates", lambda: [str(fake_chrome)])
+    monkeypatch.setattr(Path, "is_file", lambda p: str(p) == str(fake_chrome))
+
+    tool = next(t for t in tools_setup.TOOLS if t.key == "chromium")
+    assert tools_setup._elsewhere(tool) is True

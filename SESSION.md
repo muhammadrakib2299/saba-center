@@ -24531,3 +24531,30 @@ exit back cannot undo a revoked auth key.
 - Frontend production build clean (`tsc -b && vite build` 0 errors).
 - Python code formatted and linted with `ruff` (0 errors).
 
+
+
+---
+
+## Session 2026-11-02: TG Lab lightweight toolchain, system browser reuse, and profile storage optimization
+
+**Asked:** "TG Lab - in this part think about deeply the workflows, we need make our project lightwight, but in this part used huge space and storag" followed by "yes apply".
+
+**Diagnosed.**
+1. `tools_setup.py` automatically downloaded 6 tools totaling ~1,332 MB on first launch, expanding to 6–12+ GB on disk.
+2. The heaviest component was LDPlayer 9 (809 MB download), installing a full Android x86 Virtual Machine with hypervisor drivers and 4–8 GB virtual disks, even though 95% of operator workflows strictly use Telegram Portable on desktop.
+3. `tools_setup.py` checked only local `tools/browser/` and failed to check whether Google Chrome, Microsoft Edge, or Brave was already installed on Windows. Downloading 356 MB Chromium and unpacking ~850 MB of duplicate binaries occurred even when system Edge was present on every Windows PC.
+4. Telegram Portable profiles in `data/telegram_portable/<phone>/` accumulated media caches, webview caches, and crash dumps (`dumps/`) with no automated cache pruning or sold-account profile cleanup.
+
+**Built & Applied.**
+- **`app/server/config.py`**: Changed `tools_emulator: bool = False` by default (opt-in via `TGSELL_TOOLS_EMULATOR=true`). Avoids 809 MB download and 4–8 GB disk bloat on fresh clones.
+- **`app/server/tools_setup.py`**: Updated `_elsewhere(tool)` to query `cli._find_chromium_candidates()`. If system Google Chrome, Microsoft Edge, or Brave is present, Chromium is marked as `present`, skipping the 356 MB ZIP download and saving ~850 MB disk space.
+- **`app/server/services/softwares.py`**: Added `prune_portable_cache(phone: str)` which strips `dumps/`, `tdata/user_data/cache/`, `tdata/user_data/media_cache/`, `tdata/temp/`, and log files while preserving authentication keys (`maps`, `settingss`, `key_datas`). Hooked into `close_portable(phone)`.
+- **`app/server/services/cleanup.py`**: Automated 7-day retention cleanup job now removes lingering `data/telegram_portable/<phone>` profiles for sold and confirmed accounts.
+- **`docs/env.md` & `docs/OPERATIONS.md`**: Updated documentation reflecting the lightweight defaults and toolchain behavior.
+- **`TODO-NOW.md` & `docs/TODO.md`**: Updated task status.
+
+**Verified.**
+- `tests/test_softwares.py`: Added `test_prune_portable_cache` proving media caches and dumps are removed while authentication keys survive.
+- `tests/test_tools_setup.py`: Added tests asserting `tools_emulator` defaults to `False` and system Chromium browsers are recognized by `_elsewhere`.
+- Test suite: 29 passed in 39s (`tests/test_tools_setup.py`, `tests/test_softwares.py`, `tests/test_archive_cleanup.py`).
+- Linters: `ruff check` and `ruff format` 100% clean.

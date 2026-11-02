@@ -115,6 +115,11 @@ Last updated: **2026-10-19** (Public HTTPS reverse tunnels via Cloudflare & ngro
   - In-app Minimize, Maximize/Restore toggle, and Close controls in top-right app header with exit confirmation dialog.
   - API routes: `POST /api/v1/system/window/minimize`, `POST /api/v1/system/window/maximize`, `POST /api/v1/system/window/close`, `POST /api/v1/system/window/strip-frame`.
 - `[x]` **TG Lab Real Client Workflows & Real App Automation (`/tglab`)**:
+  - **Lightweight Toolchain & Storage Optimization (2026-11-02)**:
+    - Android emulator (LDPlayer 9, 809 MB) made opt-in via `TGSELL_TOOLS_EMULATOR=false` by default, saving 4–8 GB of virtual disk storage.
+    - System Chromium detection (`tools_setup.py`) checking installed Google Chrome, Microsoft Edge, and Brave before downloading redundant 356 MB portable Chromium.
+    - Automated transient cache pruning (`prune_portable_cache`) stripping `dumps/`, `cache/`, `media_cache/` on `close_portable` while keeping authentication session intact.
+    - Automated cleanup of `data/telegram_portable/<phone>` folders in `services/cleanup.py` during 7-day retention sweep.
   - Real-time automatic streaming of Telegram official service OTP codes (channel 777000) via MTProto.
   - 1-click Cloud 2FA Password reveal from encrypted vault.
   - Sandboxed multi-instance native Telegram Portable (`Telegram.exe` v7.3.1.0 with `-many` and `-workdir data/telegram_portable/{phone}`).

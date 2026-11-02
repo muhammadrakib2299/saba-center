@@ -442,12 +442,15 @@ first start the same day — five of them downloaded for real into a scratch fol
    | scrcpy | Genymobile's GitHub releases | the release's SHA-256 | 11 MB |
    | Telegram Portable | telegram.org | `Telegram.exe` signed by Telegram FZ-LLC | 77 MB |
    | Telegram for Android | telegram.org | its manifest names Telegram | 71 MB |
-   | Chromium — the app's window | Google's Chromium build store, the build at the current stable release | Google's own MD5 | 356 MB |
-   | LDPlayer 9.5.39.2 — the Android emulator | LDPlayer's CDN | the installer signed by LDPlayer's publisher | 809 MB |
+   | Chromium — the app's window | Google's Chromium build store | Google's own MD5 (skipped if system Edge/Chrome/Brave is present) | 356 MB |
+   | LDPlayer 9.5.39.2 — the Android emulator | LDPlayer's CDN | the installer signed by publisher (opt-in via `TGSELL_TOOLS_EMULATOR=true`) | 809 MB |
 
-   About 1.3 GB the first time; a tool that is already there is skipped (the check takes under a
-   second on every later start). One that fails — no internet, a checksum that does not match — says
-   why in one line and is tried again on the next start; the app opens regardless.
+   **Lightweight by default.** To prevent consuming gigabytes of bandwidth and disk storage on a new PC, the
+   heavy Android emulator (809 MB download / 4–8 GB disk space) is **opt-in** (`TGSELL_TOOLS_EMULATOR=false` by
+   default), and Chromium download is skipped whenever Google Chrome, Microsoft Edge, or Brave is already
+   installed on the machine. TG Lab runs on the lightweight core (~77 MB Telegram Portable). Transient media
+   caches in `data/telegram_portable/<phone>` are automatically pruned upon closing TG Lab, and sold accounts
+   have their portable profiles removed during 7-day retention cleanup.
 4. **The app opens** in its own Chromium window.
 
 **The one thing Windows asks.** LDPlayer installs a hypervisor driver, and Windows lets nothing do that

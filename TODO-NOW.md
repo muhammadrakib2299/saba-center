@@ -9,6 +9,20 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-11-02 — TG Lab lightweight toolchain, system browser reuse, and profile storage optimization
+
+`[x]` **Reported.** TG Lab used excessive disk space and bandwidth during project preparation (`start.bat` downloaded ~1,332 MB of tools on first start, including 809 MB LDPlayer 9 and 356 MB Chromium bundle, expanding to 6–12+ GB on disk; and `data/telegram_portable/<phone>` profiles grew indefinitely with media caches).
+`[x]` **Root cause.** `tools_setup.py` automatically downloaded LDPlayer 9 by default, failed to check whether a system Chromium browser (Microsoft Edge, Google Chrome, or Brave) was already installed on Windows, and `services/softwares.py` never pruned transient media cache (`tdata/user_data/cache`) and crash dumps upon closing an account.
+`[x]` **Built.**
+- `app/server/config.py`: Set `tools_emulator = False` by default (opt-in via `TGSELL_TOOLS_EMULATOR=true`). Avoids 809 MB download and 4–8 GB virtual machine disk allocation for users focusing on desktop Telegram Portable.
+- `app/server/tools_setup.py`: Updated `_elsewhere(tool)` to query `cli._find_chromium_candidates()`. If system Google Chrome, Microsoft Edge, or Brave is present on the PC, Chromium is marked as `present`, skipping the 356 MB ZIP download and saving ~850 MB of disk space.
+- `app/server/services/softwares.py`: Added `prune_portable_cache(phone: str)` which strips `dumps/`, `tdata/user_data/cache/`, `tdata/user_data/media_cache/`, `tdata/temp/`, and log files while preserving all authentication session files (`maps`, `settingss`, `key_datas`). Integrated into `close_portable(phone)`.
+- `app/server/services/cleanup.py`: Hooked into the automated 7-day retention cleanup job to remove any lingering `data/telegram_portable/<phone>` folders for sold and confirmed accounts.
+- `tests/test_softwares.py` & `tests/test_tools_setup.py`: Added comprehensive unit tests for `prune_portable_cache`, system browser recognition, and default configuration values.
+`[x]` **Verified.** Pytest suite (29 passed in 39s), `ruff check` and `ruff format` clean.
+
+---
+
 ## 2026-10-21 — The kookeey → NodeMaven "dead accounts", diagnosed + a safeguard (item 1 of a list)
 
 `[x]` **Reported.** "I changed some accounts' proxy from kookeey to NodeMaven and then the accounts

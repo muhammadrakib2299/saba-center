@@ -723,6 +723,41 @@ def _terminate(pid: int) -> None:
         os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
 
 
+def prune_portable_cache(phone: str) -> int:
+    """Remove transient caches, dumps, and media from a portable profile to save disk space.
+
+    Preserves authentication keys (tdata/D877F783D5D3EF8C, settingss, key_datas)
+    while reclaiming space from media caches, dumps, and temp files.
+    Returns the number of bytes reclaimed.
+    """
+    profile = portable_profile(phone)
+    if not profile.is_dir():
+        return 0
+    reclaimed = 0
+    targets = [
+        profile / "dumps",
+        profile / "tdata" / "user_data" / "cache",
+        profile / "tdata" / "user_data" / "media_cache",
+        profile / "tdata" / "temp",
+        profile / "tdata" / "emoji",
+    ]
+    for target in targets:
+        if target.is_dir():
+            for f in target.rglob("*"):
+                if f.is_file():
+                    with contextlib.suppress(OSError):
+                        reclaimed += f.stat().st_size
+            shutil.rmtree(target, ignore_errors=True)
+
+    for f_name in ("log.txt", "log_start.txt"):
+        log_f = profile / f_name
+        if log_f.is_file():
+            with contextlib.suppress(OSError):
+                reclaimed += log_f.stat().st_size
+                log_f.unlink(missing_ok=True)
+    return reclaimed
+
+
 def close_portable(phone: str) -> dict[str, Any]:
     """End the Telegram Portable running **this account's** profile — and nothing else.
 
@@ -740,10 +775,12 @@ def close_portable(phone: str) -> dict[str, Any]:
     ]
     for pid in pids:
         _terminate(pid)
-    log.info("tglab.portable_closed", phone=phone, closed=len(pids))
+    reclaimed = prune_portable_cache(phone)
+    log.info("tglab.portable_closed", phone=phone, closed=len(pids), reclaimed_bytes=reclaimed)
     return {
         "ok": True,
         "closed": len(pids),
+        "reclaimed_bytes": reclaimed,
         "message": f"Closed this account's Telegram ({len(pids)} process(es))."
         if pids
         else "This account's Telegram is not running.",

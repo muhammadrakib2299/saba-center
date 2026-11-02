@@ -561,6 +561,13 @@ def _elsewhere(tool: Tool) -> bool:
         return softwares._find_scrcpy_path() is not None
     if tool.key == "telegram_portable":
         return softwares.portable_exe() is not None
+    if tool.key == "chromium":
+        from .cli import _find_chromium_candidates
+
+        return any(
+            Path(c).is_file() and not Path(c).is_relative_to(REPO_ROOT)
+            for c in _find_chromium_candidates()
+        )
     return False
 
 

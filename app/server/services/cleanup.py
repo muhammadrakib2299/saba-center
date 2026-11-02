@@ -349,6 +349,21 @@ def run_cleanup_job(
         # Step 4: Update archive status & audit
         archive.cleanup_status = "folder_deleted"
         archive.folder_cleaned_at = utcnow()
+
+        # Clean up any lingering TG Lab portable profile for this sold account
+        try:
+            import shutil
+
+            from .softwares import portable_profile
+
+            p_profile = portable_profile(phone)
+            if p_profile.is_dir():
+                p_bytes = sum(f.stat().st_size for f in p_profile.rglob("*") if f.is_file())
+                shutil.rmtree(p_profile, ignore_errors=True)
+                folder_bytes += p_bytes
+        except Exception:
+            pass
+
         job.accounts_cleaned += 1
         job.reclaimed_bytes += folder_bytes
 

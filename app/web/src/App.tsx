@@ -60,6 +60,7 @@ import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMe
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
 import { StatusStrip } from "./components/StatusStrip";
+import { splitNav } from "./components/navSplit";
 
 /* Each page is its own chunk, fetched on first visit (F2 of the 2026-11-03 workflow
    roadmap). The shell — rail, banner, palette, footer — loads alone; a page's 300 kB of
@@ -92,6 +93,8 @@ type NavItem = {
   key: string;
   /** Drawn only for a person holding this permission. The server decides regardless. */
   permission?: string;
+  /** Pinned to the foot of the rail rather than drawn in its group (2026-11-04, the operator). */
+  bottom?: boolean;
 };
 
 /**
@@ -139,8 +142,8 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
-      { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
-      { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a" },
+      { to: "/settings", label: "Settings", icon: Icon.Settings, key: ",", bottom: true },
+      { to: "/activity", label: "Audits & Logs", icon: Icon.ActivityLog, key: "a", bottom: true },
     ],
   },
 ];
@@ -852,6 +855,9 @@ function Sidebar({
     quarantine,
   };
 
+  // Settings and Audits & Logs sit at the foot of the rail, the rest in their groups.
+  const pinned = splitNav(groups);
+
   const badgeTitles: Record<string, string> = {
     sellable: `${sellable} number${sellable === 1 ? "" : "s"} ready to sell`,
     quarantine: `${quarantine} number${quarantine === 1 ? "" : "s"} in quarantine`,
@@ -895,7 +901,7 @@ function Sidebar({
         </div>
 
         <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
-          {groups.map((group, index) => (
+          {pinned.main.map((group, index) => (
             <div key={group.label || index} className={index > 0 ? "mt-4" : undefined}>
               {group.label &&
                 (collapsed ? (
@@ -921,6 +927,21 @@ function Sidebar({
             </div>
           ))}
         </div>
+
+        {pinned.bottom.length > 0 && (
+          <ul className={cx("shrink-0 space-y-0.5 border-t border-rail-line py-2", collapsed ? "px-2" : "px-2.5")}>
+            {pinned.bottom.map((item) => (
+              <NavRow
+                key={item.to}
+                item={item}
+                collapsed={collapsed}
+                badge={item.badge ? badges[item.badge] : 0}
+                badgeTitle={item.badge ? badgeTitles[item.badge] : undefined}
+                onNavigate={onCloseMobile}
+              />
+            ))}
+          </ul>
+        )}
 
         <RailFoot
           collapsed={collapsed}

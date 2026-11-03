@@ -431,7 +431,14 @@ first start the same day — five of them downloaded for real into a scratch fol
 
 **Double-click `start.bat`. On the first start, by itself:**
 
-1. **Python 3.12** and **Node.js** — used if they are there; if not, offered (python.org, nodejs.org).
+1. **Python 3.12** and **Node.js** — used if they are there; if not, **downloaded, checked and
+   installed without a question** (since 2026-11-03, the operator: *"when user click that file then
+   automatically download all the things"*): Python 3.12.10 from python.org, installed for this user
+   only with *Add python.exe to PATH* ticked, and run only with the Python Software Foundation's
+   Authenticode signature on it; Node 22 as a portable copy from nodejs.org, unpacked into
+   `.tools\node` only when its SHA-256 matches the `SHASUMS256.txt` published beside it. A download
+   that fails its check is deleted, never run, and the address to install by hand is shown.
+   `TGSELL_AUTO_INSTALL=false` asks before each download, as the file did before.
 2. **The Python packages**, **the web packages**, **the interface**, **the database**.
 3. **TG Lab's tools** (`app/server/tools_setup.py`, run by `run.cmd` before the server) — each from its
    maker, and **checked before it is used**:
@@ -467,7 +474,8 @@ downloader); if a future version ignores it, LDPlayer's installer window appears
 attached and waits for it to boot (up to 150 s), installs Telegram into it when missing or older, and
 switches its proxy to the account's exit.
 
-**Switches** (`.env`): `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone; `TGSELL_TOOLS_EMULATOR=false`
+**Switches** (`.env`): `TGSELL_AUTO_INSTALL=false` asks before Python or Node is downloaded;
+`TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone; `TGSELL_TOOLS_EMULATOR=false`
 skips only the emulator. Chromium is not updated by itself — delete `tools\browser\` and the next start
 fetches the current stable build.
 

@@ -19,7 +19,21 @@ REM
 REM So PATH is now the first place looked and not the only one. After it come the launcher at
 REM its own two locations, the registry keys the installers write, and the folders they actually
 REM use. A machine that has Python anywhere is found to have it. Only when all of that comes up
-REM empty is anything offered for download, and then it is offered rather than done.
+REM empty is anything downloaded.
+REM
+REM And then it is done, not offered (since 2026-11-03, the operator: "when user click that file
+REM then automatically download all the things to run the project"). The click on this file is
+REM the instruction: a machine with no Python gets Python %PY_VERSION% from python.org, installed
+REM for this user; one with no Node gets a portable Node unpacked into .tools
+ode; then the
+REM virtual environment, the packages, the interface's packages and build, TG Lab's tools, and the
+REM app itself -- each step saying what it is doing, none of them asking. What is fetched is
+REM checked before it is used: the Python installer for the Python Software Foundation's own
+REM Authenticode signature, the Node archive against the SHASUMS256.txt nodejs.org publishes
+REM beside it -- the same rule tools_setup.py applies to every tool it fetches. A download that
+REM fails the check is deleted, never run. TGSELL_AUTO_INSTALL=false (window or .env) asks before
+REM each download, as this file did until then; the one thing still asked is Windows' own
+REM Administrator prompt, which is Windows' to ask.
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
@@ -102,6 +116,9 @@ if defined HANDED_TO_ADMIN exit /b 0
 REM What gets fetched for a machine that has neither. Bump these two lines and nothing else.
 set "PY_VERSION=3.12.10"
 set "NODE_VERSION=v22.20.0"
+
+REM Fetch them without asking (the default), or ask first (TGSELL_AUTO_INSTALL=false).
+call :resolve_auto_install
 
 REM One scratch file, reused by every probe below and deleted after each. The answers are taken
 REM through a file rather than `for /f ('...')` because a candidate can be a quoted absolute
@@ -342,6 +359,9 @@ exit /b 0
 :usage
 echo.
 echo   start.bat            start TG Sell Automations -- or open its window if it is running.
+echo                        On a machine that lacks them it downloads, checks and installs
+echo                        Python and Node by itself, then the packages, the interface and
+echo                        TG Lab's tools; TGSELL_AUTO_INSTALL=false asks before a download.
 echo                        It starts as Administrator: Windows asks once, and No starts it
 echo                        with standard rights. TGSELL_RUN_AS_ADMIN=false never asks.
 echo   start.bat open       open the app window of the server that is running
@@ -457,6 +477,33 @@ if defined TGSELL_RUN_AS_ADMIN (
 )
 if not exist ".env" goto :eof
 for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_RUN_AS_ADMIN" set "RUN_AS_ADMIN=%%~B"
+goto :eof
+
+:resolve_auto_install
+REM :resolve_port's rule again: this window, else .env, else on. On, a machine with no Python or
+REM no Node gets them without a question -- the click on start.bat is the answer. Off asks before
+REM each download, which is what this file did until 2026-11-03.
+set "AUTO_INSTALL=true"
+if defined TGSELL_AUTO_INSTALL (
+    set "AUTO_INSTALL=%TGSELL_AUTO_INSTALL%"
+    goto :eof
+)
+if not exist ".env" goto :eof
+for /f "usebackq eol=# tokens=1,* delims== " %%A in (".env") do if /i "%%A"=="TGSELL_AUTO_INSTALL" set "AUTO_INSTALL=%%~B"
+goto :eof
+
+:ask_to_continue
+REM Nothing is asked unless TGSELL_AUTO_INSTALL is off. Off, the question is the one this file
+REM always asked: Enter goes on, C stops this download and the caller says how to do it by hand.
+set "INSTALL_DECLINED="
+for %%V in (false 0 no off) do if /i "%AUTO_INSTALL%"=="%%V" goto :ask_to_continue_prompt
+goto :eof
+
+:ask_to_continue_prompt
+set "REPLY="
+set /p "REPLY=      Press Enter to continue, or C to cancel: "
+if /i "%REPLY%"=="C" set "INSTALL_DECLINED=1"
+echo.
 goto :eof
 
 :sleep_1s
@@ -640,21 +687,24 @@ echo       side by side, and this script picks the one it can use.
 
 :offer_python_ask
 echo.
-echo       I can download and install Python %PY_VERSION% now. About 26 MB. It
-echo       installs for your user only -- no administrator rights, and nothing
-echo       outside your own account changes -- and it ticks "Add python.exe to
-echo       PATH", the box the installer leaves clear and almost nobody notices.
+echo       Python %PY_VERSION% is downloaded from python.org now -- about 26 MB -- and
+echo       installed for your user only: no administrator rights, nothing outside
+echo       your own account changes, and "Add python.exe to PATH" -- the box the
+echo       installer leaves clear and almost nobody notices -- is ticked for you.
+echo       The installer is checked for the Python Software Foundation's own
+echo       signature before it runs. Nothing to click: its progress window is the
+echo       installer's own, and this window carries on when it has finished.
 echo.
-set "REPLY="
-set /p "REPLY=      Press Enter to install, or C to cancel: "
-if /i "%REPLY%"=="C" goto :eof
-echo.
-echo   Downloading Python %PY_VERSION%...
+call :ask_to_continue
+if defined INSTALL_DECLINED goto :eof
+echo   [●] Downloading Python %PY_VERSION%...
 set "PY_SETUP=%TEMP%\python-%PY_VERSION%-%PY_ARCH%.exe"
 call :download "https://www.python.org/ftp/python/%PY_VERSION%/python-%PY_VERSION%-%PY_ARCH%.exe" "%PY_SETUP%"
 if not exist "%PY_SETUP%" goto :download_failed
+call :verify_signature "%PY_SETUP%" "Python Software Foundation"
+if not defined SIGNATURE_OK goto :unverified_download
 echo.
-echo   Installing. The progress window that appears is the installer's own.
+echo   [●] Installing Python %PY_VERSION%. The progress window that appears is the installer's own.
 REM InstallAllUsers=0 and InstallLauncherAllUsers=0 are together what keep this out of UAC:
 REM both halves go under the user's profile, and nothing needs elevation. PrependPath=1 is the
 REM box nobody ticks, ticked.
@@ -678,20 +728,26 @@ echo       needs Node. Without it the app starts with no screens at all -- only
 echo       the API reference at http://127.0.0.1:%PORT%/api/docs. The Imports
 echo       upload and note workflow is available after this UI build completes.
 echo.
-echo       I can download Node %NODE_VERSION% now. About 34 MB. This one is not an
-echo       installer: it unpacks into .tools\node inside this folder, so nothing is
-echo       installed on the machine and deleting this project removes every trace.
+echo       Node %NODE_VERSION% is downloaded from nodejs.org now -- about 34 MB. This one
+echo       is not an installer: it unpacks into .tools\node inside this folder, so
+echo       nothing is installed on the machine and deleting this project removes
+echo       every trace. The archive is checked against the SHASUMS256.txt nodejs.org
+echo       publishes beside it before it is unpacked.
 echo.
-set "REPLY="
-set /p "REPLY=      Press Enter to download, or C to cancel: "
-if /i "%REPLY%"=="C" goto :eof
-echo.
-echo   Downloading Node %NODE_VERSION%...
+call :ask_to_continue
+if defined INSTALL_DECLINED goto :eof
+echo   [●] Downloading Node %NODE_VERSION%...
 set "NODE_ZIP=%TEMP%\node-%NODE_VERSION%-win-%NODE_ARCH%.zip"
+set "NODE_SUMS=%TEMP%\node-%NODE_VERSION%-SHASUMS256.txt"
 call :download "https://nodejs.org/dist/%NODE_VERSION%/node-%NODE_VERSION%-win-%NODE_ARCH%.zip" "%NODE_ZIP%"
 if not exist "%NODE_ZIP%" goto :download_failed
+call :download "https://nodejs.org/dist/%NODE_VERSION%/SHASUMS256.txt" "%NODE_SUMS%"
+if not exist "%NODE_SUMS%" goto :download_failed
+call :verify_sha256 "%NODE_ZIP%" "%NODE_SUMS%" "node-%NODE_VERSION%-win-%NODE_ARCH%.zip"
+del /q "%NODE_SUMS%" >nul 2>&1
+if not defined DIGEST_OK goto :unverified_node
 echo.
-echo   Unpacking...
+echo   [●] Unpacking Node into .tools\node...
 if not exist ".tools" mkdir ".tools"
 if exist ".tools\node" rd /s /q ".tools\node"
 REM tar has shipped in Windows since 1803 and reads zip perfectly well. Expand-Archive is the
@@ -726,6 +782,55 @@ echo.
 echo   [X] The download did not finish. Usually no internet connection, or a proxy
 echo       or a firewall in the way.
 echo.
+goto :eof
+
+
+:verify_signature
+REM %1 a downloaded executable, %2 the publisher its certificate must name. Windows' own check
+REM of the Authenticode signature, and the signer must be the maker -- the rule tools_setup.py
+REM applies to every executable it fetches, applied here to the one this file fetches. An
+REM unattended installer is the one download that must never run unchecked: a proxy or a captive
+REM portal that rewrites downloads would otherwise be handed a run as this user.
+set "SIGNATURE_OK="
+set "SIG_FILE=%~1"
+set "SIG_PUBLISHER=%~2"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath $env:SIG_FILE; if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like ('*' + $env:SIG_PUBLISHER + '*')) { exit 0 } else { exit 1 }" >nul 2>&1
+if not errorlevel 1 set "SIGNATURE_OK=1"
+goto :eof
+
+
+:verify_sha256
+REM %1 a downloaded archive, %2 the SHASUMS256.txt its maker publishes beside it, %3 the name to
+REM look up in that list. nodejs.org signs nothing inside a zip, so the digest it publishes is
+REM the check; the list is fetched over HTTPS from the same place as the archive.
+set "DIGEST_OK="
+set "DG_FILE=%~1"
+set "DG_SUMS=%~2"
+set "DG_NAME=%~3"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$line = Select-String -LiteralPath $env:DG_SUMS -Pattern ('\s' + [regex]::Escape($env:DG_NAME) + '$') | Select-Object -First 1; if (-not $line) { exit 1 }; $want = ($line.Line -split '\s+')[0].ToLower(); $have = (Get-FileHash -LiteralPath $env:DG_FILE -Algorithm SHA256).Hash.ToLower(); if ($want -eq $have) { exit 0 } else { exit 1 }" >nul 2>&1
+if not errorlevel 1 set "DIGEST_OK=1"
+goto :eof
+
+
+:unverified_download
+echo.
+echo   [X] The download does not carry its maker's signature, so it was not run and has
+echo       been deleted. A proxy or a captive portal that rewrites downloads does this;
+echo       so does a download cut short. Try again on another connection, or install by
+echo       hand from the address below.
+echo.
+del /q "%SIG_FILE%" >nul 2>&1
+goto :eof
+
+
+:unverified_node
+echo.
+echo   [X] The Node archive does not match the checksum nodejs.org publishes for it, so
+echo       it was not unpacked and has been deleted. A proxy or a captive portal that
+echo       rewrites downloads does this; so does a download cut short. Try again on
+echo       another connection, or install Node by hand from the address below.
+echo.
+del /q "%NODE_ZIP%" >nul 2>&1
 goto :eof
 
 

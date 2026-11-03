@@ -1042,8 +1042,11 @@ curl -N -H "X-API-Key: $TGSELL_KEY" ${localUrl}/api/v1/events`}
               The next request made with this key is refused and written down.
               <span className="mt-2 block text-muted">
                 {revoking.calls > 0
-                  ? `It has made ${revoking.calls} ${plural(revoking.calls, "call")}, most recently ` +
-                    "— so something is using it. Point that program at a new key first."
+                  ? `It has made ${revoking.calls} ${plural(revoking.calls, "call")}` +
+                    (revoking.last_used_at
+                      ? `, most recently ${new Date(revoking.last_used_at).toLocaleString()}`
+                      : "") +
+                    " — so something is using it. Point that program at a new key first."
                   : "It has never been used, so nothing is depending on it."}
               </span>
             </>

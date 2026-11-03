@@ -84,21 +84,28 @@ function store(key: string, value: string) {
 }
 
 /** Copy from a click — the page has focus, so the browser's own clipboard works; the server's
- *  is the fallback. */
-function copyText(text: string) {
-  navigator.clipboard.writeText(text).catch(() => api.tglabClipboard(text).catch(() => {}));
+ *  is the fallback. Resolves to whether *either* wrote it: a toast that says "is on the
+ *  clipboard" waits for this, since `set_clipboard` can answer no. */
+function copyText(text: string): Promise<boolean> {
+  return navigator.clipboard
+    .writeText(text)
+    .then(() => true)
+    .catch(() => api.tglabClipboard(text).then((res) => res.ok).catch(() => false));
 }
 
 /** Copy when the page may be in the background (a login code arriving while the operator is in
  *  Telegram): the server first — the browser refuses a document without focus. */
-function copyInBackground(text: string) {
-  api
+function copyInBackground(text: string): Promise<boolean> {
+  return api
     .tglabClipboard(text)
-    .then((res) => {
-      if (!res.ok) throw new Error("the server could not write the clipboard");
-    })
-    .catch(() => navigator.clipboard.writeText(text).catch(() => {}));
+    .then((res) => res.ok)
+    .catch(() => false)
+    .then((ok) => ok || navigator.clipboard.writeText(text).then(() => true).catch(() => false));
 }
+
+/** Every availability but `sold`: a sold account's session is gone and the code listener
+ *  refuses it, so the picker never offers one. The same list the server filters by. */
+const LISTED_AVAILABILITY = ["unverified", "sellable", "held", "locked_2fa", "offered", "quarantined"];
 
 function ago(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -375,6 +382,7 @@ export function TgLabPage() {
       api.accounts({
         q: countryCode ? undefined : debouncedSearch.replace(/^\+/, "") || undefined,
         country: countryCode ? [countryCode] : undefined,
+        availability: LISTED_AVAILABILITY,
         disposition: statusFilter === "frozen" ? ["frozen"] : statusFilter === "banned" ? ["banned"] : undefined,
         twofa_waiting: statusFilter === "twofa" ? true : undefined,
         page: pageParam,
@@ -448,9 +456,26 @@ export function TgLabPage() {
   const softwaresQuery = useQuery({
     queryKey: ["tglab-softwares"],
     queryFn: api.tglabSoftwares,
-    refetchInterval: selectedClient === "android" ? 5000 : false,
+    // Every 2 s while *Download and install LDPlayer 9* is running, for its progress.
+    refetchInterval: (query) => {
+      const state = query.state.data?.android?.emulator?.state;
+      if (state === "downloading" || state === "installing") return 2000;
+      return selectedClient === "android" ? 5000 : false;
+    },
   });
   const softwares = softwaresQuery.data;
+  const emulator = softwares?.android?.emulator;
+  const emulatorBusy = emulator?.state === "downloading" || emulator?.state === "installing";
+  const emulatorButtonLabel =
+    emulator?.state === "downloading"
+      ? "Downloading LDPlayer 9…"
+      : emulator?.state === "installing"
+        ? "Installing LDPlayer 9…"
+        : softwares?.android?.emulator_installer_available
+          ? "Install LDPlayer 9 (installer in tools/softwares)"
+          : emulator?.state === "failed"
+            ? `Retry — download and install LDPlayer 9 (${emulator.download_mb} MB)`
+            : `Download and install LDPlayer 9 (${emulator?.download_mb ?? 809} MB)`;
 
   // The selected account's Telegram, from its bridges — in memory on the server, so cheap.
   const clientQuery = useQuery({
@@ -484,15 +509,18 @@ export function TgLabPage() {
       const code = codeReader.code;
       prevCodeRef.current = code;
       playOtpChime();
-      copyInBackground(code);
       const typeIt = autoType && selectedClient === "android" && androidSerial;
-      if (typeIt) typeCodeRef.current(code, androidSerial);
-      toast.success(
-        "Login code received",
-        typeIt
-          ? `Code ${code} typed into Telegram on ${androidSerial}.`
-          : `Code ${code} is on the clipboard — paste it into Telegram.`,
-      );
+      if (typeIt) typeCodeRef.current(code, androidSerial); // its own toast says whether it took
+      // The toast waits for the clipboard's answer: the server can refuse to write it.
+      void copyInBackground(code).then((copied) => {
+        if (typeIt) {
+          toast.success("Login code received", `Code ${code} — typing it into Telegram on ${androidSerial}.`);
+        } else if (copied) {
+          toast.success("Login code received", `Code ${code} is on the clipboard — paste it into Telegram.`);
+        } else {
+          toast.error("Login code received — type it in", `Code ${code}. The clipboard could not be written.`);
+        }
+      });
     }
   }, [codeReader.phase, codeReader.code, toast, autoType, selectedClient, androidSerial]);
 
@@ -502,8 +530,12 @@ export function TgLabPage() {
     onSuccess: (res, phone) => {
       if (!pageActiveRef.current || selectedRef.current !== phone) return;
       setRevealed2fa({ phone, value: res.value });
-      copyText(res.value);
-      toast.success("2FA Cloud Password Revealed", "Password copied to clipboard.");
+      void copyText(res.value).then((copied) =>
+        toast.success(
+          "2FA Cloud Password Revealed",
+          copied ? "Password copied to clipboard." : "Shown below — the clipboard could not be written.",
+        ),
+      );
     },
     onError: (err, phone) => {
       if (!pageActiveRef.current || selectedRef.current !== phone) return;
@@ -515,11 +547,18 @@ export function TgLabPage() {
   // the account is signed in there already, the listener for its code. The number went onto the
   // clipboard at the click, while the page still had the focus.
   const openMutation = useMutation({
-    mutationFn: (v: { phone: string; client: ClientViewMode; resendProxy?: boolean }) =>
+    mutationFn: (v: {
+      phone: string;
+      client: ClientViewMode;
+      resendProxy?: boolean;
+      /** Whether the number reached the clipboard at the click — awaited before the toast
+       *  says so. */
+      copied: Promise<boolean>;
+    }) =>
       v.client === "android"
         ? api.tglabPrepareAndroid(v.phone)
         : api.tglabPreparePortable(v.phone, { resendProxy: v.resendProxy }),
-    onSuccess: (res, v) => {
+    onSuccess: async (res, v) => {
       queryClient.invalidateQueries({ queryKey: ["tglab-client", v.phone] });
       if (selectedRef.current !== v.phone) return; // the operator has moved on
       setPrepared(res);
@@ -527,17 +566,23 @@ export function TgLabPage() {
       if (!res.signed_in_here && !v.resendProxy) {
         codeReader.requestFresh(OTP_LISTEN_S);
       }
+      const copied = await v.copied;
+      const number = copied
+        ? "the number is on the clipboard"
+        : `type the number, +${v.phone} — the clipboard could not be written`;
       toast.success(
         v.resendProxy
           ? "Proxy sent again"
           : v.client === "android"
             ? `Telegram ready on ${res.serial}`
-            : "Telegram Portable opened",
+            : res.relaunched
+              ? "Telegram Portable reopened"
+              : "Telegram Portable opened",
         res.signed_in_here
           ? "Signed in here already — nothing to sign in."
           : res.proxy_handed
-            ? "Enable the proxy it offers, then sign in — the number is on the clipboard."
-            : "It has this account's proxy already — sign in; the number is on the clipboard.",
+            ? `Enable the proxy it offers, then sign in — ${number}.`
+            : `It has this account's proxy already — sign in; ${number}.`,
       );
     },
     onError: (err) =>
@@ -547,10 +592,9 @@ export function TgLabPage() {
   const openAccount = (client: ClientViewMode, resendProxy = false) => {
     if (!selectedPhone) return;
     choosePreferred(client);
-    if (!resendProxy && !(client === "portable" && live?.portable.signed_in_here)) {
-      copyText(`+${selectedPhone}`);
-    }
-    openMutation.mutate({ phone: selectedPhone, client, resendProxy });
+    const wantsNumber = !resendProxy && !(client === "portable" && live?.portable.signed_in_here);
+    const copied = wantsNumber ? copyText(`+${selectedPhone}`) : Promise.resolve(false);
+    openMutation.mutate({ phone: selectedPhone, client, resendProxy, copied });
   };
 
   // Highlight APK Mutation
@@ -610,7 +654,9 @@ export function TgLabPage() {
     mutationFn: (payload: { text: string; serial?: string }) =>
       api.tglabInjectAdbText(payload),
     onSuccess: (res) => {
-      toast.success("Sent to Device", `Typed: "${res.text}" into active Android field.`);
+      // `ok` is adb's exit code: the request can come back fine with the text not taken.
+      if (res.ok) toast.success("Sent to Device", `Typed: "${res.text}" into active Android field.`);
+      else toast.error("Input Failed", res.message);
     },
     onError: (err) => {
       toast.error("Input Failed", problemOf(err)?.detail ?? "Failed to inject text into device.");
@@ -630,11 +676,13 @@ export function TgLabPage() {
       toast.error("Could not start it", problemOf(err)?.detail ?? "Failed to start the emulator."),
   });
 
-  // Install LDPlayer 9 Emulator
+  // *Download and install LDPlayer 9*: the server downloads LDPlayer's own installer and runs
+  // it silently in the background; `softwares.android.emulator` carries the progress.
   const installEmulatorMutation = useMutation({
     mutationFn: () => api.tglabInstallEmulator(),
     onSuccess: (res) => {
-      toast.success("Emulator Setup Started", res.message);
+      toast.success("LDPlayer 9", res.message);
+      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
     },
     onError: (err) => {
       toast.error("Setup Failed", problemOf(err)?.detail ?? "Failed to start emulator setup.");
@@ -674,28 +722,35 @@ export function TgLabPage() {
   const handleCopyPhone = useCallback(() => {
     if (!selectedPhone) return;
     const clean = selectedPhone.startsWith("+") ? selectedPhone : `+${selectedPhone}`;
-    copyText(clean);
-    setCopiedPhoneFeedback(true);
-    setTimeout(() => setCopiedPhoneFeedback(false), 2000);
-    toast.success("Phone Number Copied", `${clean} ready to paste.`);
+    void copyText(clean).then((copied) => {
+      if (!copied) return toast.error("Could not copy", `${clean} — the clipboard could not be written.`);
+      setCopiedPhoneFeedback(true);
+      setTimeout(() => setCopiedPhoneFeedback(false), 2000);
+      toast.success("Phone Number Copied", `${clean} ready to paste.`);
+    });
   }, [selectedPhone, toast]);
 
   // Quick Copy Code Helper
   const handleCopyCode = useCallback(() => {
     if (!codeReader.code) return;
-    copyText(codeReader.code);
-    setCopiedCodeFeedback(true);
-    setTimeout(() => setCopiedCodeFeedback(false), 2000);
-    toast.success("Login Code Copied", `${codeReader.code} ready to paste.`);
+    const code = codeReader.code;
+    void copyText(code).then((copied) => {
+      if (!copied) return toast.error("Could not copy", `${code} — the clipboard could not be written.`);
+      setCopiedCodeFeedback(true);
+      setTimeout(() => setCopiedCodeFeedback(false), 2000);
+      toast.success("Login Code Copied", `${code} ready to paste.`);
+    });
   }, [codeReader.code, toast]);
 
   // Quick Copy 2FA Helper
   const handleCopy2fa = useCallback(() => {
     if (!selected2faPassword) return;
-    copyText(selected2faPassword);
-    setCopied2faFeedback(true);
-    setTimeout(() => setCopied2faFeedback(false), 2000);
-    toast.success("2FA Password Copied", "Ready to paste.");
+    void copyText(selected2faPassword).then((copied) => {
+      if (!copied) return toast.error("Could not copy", "The clipboard could not be written.");
+      setCopied2faFeedback(true);
+      setTimeout(() => setCopied2faFeedback(false), 2000);
+      toast.success("2FA Password Copied", "Ready to paste.");
+    });
   }, [selected2faPassword, toast]);
 
   // Current selected account summary
@@ -1731,20 +1786,33 @@ export function TgLabPage() {
                               <Icon.Play size={12} {...ICON} />
                               <span>Start emulator</span>
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="default"
-                              onClick={() => installEmulatorMutation.mutate()}
-                              disabled={installEmulatorMutation.isPending}
-                            >
-                              <Icon.Download size={12} {...ICON} />
-                              <span>Install / Launch LDPlayer 9 Emulator</span>
-                            </Button>
+                            {emulator?.state !== "installed" && (
+                              <Button
+                                size="sm"
+                                variant="default"
+                                onClick={() => installEmulatorMutation.mutate()}
+                                disabled={installEmulatorMutation.isPending || emulatorBusy}
+                                title="Fetches LDPlayer's own installer, checks its signature and installs it silently — Windows asks once for its driver"
+                              >
+                                <Icon.Download size={12} {...ICON} />
+                                <span>{emulatorButtonLabel}</span>
+                              </Button>
+                            )}
                             <CopyButton
                               value='adb install -r "tools/softwares/Telegram.apk"'
                               label="Copy Sideload Command"
                             />
                           </div>
+                          {(emulatorBusy || emulator?.state === "failed") && (
+                            <p className={cx("font-mono", emulator?.state === "failed" ? "text-bad" : "text-muted")}>
+                              {emulator?.state === "failed"
+                                ? `LDPlayer 9 was not set up: ${emulator.detail}`
+                                : emulator?.detail}
+                            </p>
+                          )}
+                          {emulator?.state === "installed" && (
+                            <p className="font-mono text-muted">LDPlayer 9 is installed at {emulator.detail} — start it.</p>
+                          )}
                         </div>
                       )}
 

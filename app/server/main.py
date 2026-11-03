@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors, reference
+from .api.delivery_guard import DeliveryGuard
 from .api.deps import SESSION_COOKIE, request_allowed
 from .api.routes import (
     accounts,
@@ -249,6 +251,7 @@ class LoopbackOnly:
             if not request_allowed(
                 scope.get("method", "GET"), path, client[0] if client else None, host
             ):
+                _note_refusal(host, path, client[0] if client else None)
                 response = errors.problem(
                     status=403,
                     code="request.csrf",
@@ -262,6 +265,21 @@ class LoopbackOnly:
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+#: ``host -> when it was last written down``. A refused request used to leave no trace at
+#: all, so a tunnel being probed or a key being sprayed was invisible in ``app.jsonl``. One
+#: line a minute per name: enough to see it, not enough for a port scan to fill the log.
+_refusals_noted: dict[str, float] = {}
+
+
+def _note_refusal(host: str, path: str, client: str | None) -> None:
+    now = time.monotonic()
+    key = host or "(no host)"
+    if now - _refusals_noted.get(key, 0.0) < 60:
+        return
+    _refusals_noted[key] = now
+    log.warning("request.refused", host=key, path=path, client=client or "")
 
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -482,6 +500,9 @@ def create_app() -> FastAPI:
 
     errors.install(app)
     app.add_middleware(ActorContext)
+    # Inside the loopback guard, so a remote delivery is asked where it is from before what it
+    # carries: a key and a body it may send, judged on the headers before the body is read.
+    app.add_middleware(DeliveryGuard)
     # Added before the headers, so it still runs before anyone is named: the host is checked
     # ahead of routing, as it has been since it was written.
     app.add_middleware(LoopbackOnly)

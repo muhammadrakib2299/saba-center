@@ -113,17 +113,20 @@ irreversible button feel deliberate.
 | Type | **IBM Plex Sans** (variable, with a width axis) + **IBM Plex Mono**, bundled via `@fontsource` | Drawn as one family, so a phone number in the mono sits beside a country name in the sans without a change of voice; the mono's dotted zero settles `0`/`O` in a number; the width axis tightens column headings without shrinking them. Bundled, never fetched — the workstation may be offline (UI-UX §10). | Inter + JetBrains Mono, the pair every operator console ships with — and what this app wore until 2026-09-01. |
 | Toasts | **`components/toast.tsx`**, hand-rolled | Top-right, success 4.5s, errors 20s. Run progress is transient and must never be modal. | sonner. |
 | URL state | `useSearchParams` | Filters live in the URL, so a view survives a reload and a link. | `nuqs`, for typed parsing. |
+| Motion | **anime.js 4.5**, in `components/motion.tsx` only | One policy in one file: the dashboard's figures count from the value they showed to the value the server sent (`AnimatedNumber`), so an operator sees *which* tile changed rather than reading five twice. Nothing moves under `prefers-reduced-motion`; motion reports a change and never invents one; the first paint and every end state are the server's figure exactly. Added 2026-11-03 at the operator's request; ~11 KB gzipped for the `animate`/`utils` imports. | CSS transitions, for anything that is only a fade or a slide — the toasts already use one. |
 
 > **This table used to name Zustand, shadcn/ui, TanStack Table, react-hook-form, zod,
 > Recharts, sonner and `nuqs` as the choice. None of them is installed** — check
 > `app/web/package.json`. The design pass in SESSION.md §12–13 hand-rolled the table, the
 > charts, the toasts and the icon set deliberately and for good reasons, and this file was
 > never updated to say so. It says so now: the dependency list is React, React Router,
-> TanStack Query, Tailwind, Lucide, `country-flag-icons` and two bundled fonts (IBM Plex Sans
-> and IBM Plex Mono).
+> TanStack Query, Tailwind, Lucide, `country-flag-icons`, two bundled fonts (IBM Plex Sans
+> and IBM Plex Mono), lightweight-charts for the one price chart — and, since 2026-11-03,
+> anime.js, confined to `components/motion.tsx`.
 
-**Deliberately not used:** Redux, GraphQL clients, animation libraries, i18n, a theme
-builder — and, as it turns out, most component libraries. The rule that emerged from
+**Deliberately not used:** Redux, GraphQL clients, i18n, a theme builder — and, as it turns
+out, most component libraries. (An animation library was on this list until the operator asked
+for one; the row above says the terms it was let in on.) The rule that emerged from
 building it: a dependency earns its place when the thing it replaces is *hard*, not when it
 is merely tedious. A table with pinned columns was hard and got 1,300 lines of care; a
 toast was tedious and got 120.

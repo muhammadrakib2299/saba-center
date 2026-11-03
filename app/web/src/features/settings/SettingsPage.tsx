@@ -206,9 +206,13 @@ function ScheduleTab({
       render: (row) => (
         <span className="flex items-center gap-1.5 font-mono text-sm">
           <span
-            className={cx("h-[6px] w-[6px] shrink-0 rounded-full", row.due ? "bg-warn" : "bg-good")}
+            className={cx(
+              "h-[6px] w-[6px] shrink-0 rounded-full",
+              !row.enabled ? "bg-faint" : row.due ? "bg-warn" : "bg-good",
+            )}
           />
           {row.kind}
+          {!row.enabled && <span className="text-2xs text-faint">switched off</span>}
         </span>
       ),
     },
@@ -235,7 +239,10 @@ function ScheduleTab({
       sortable: true,
       value: (row) => row.age_seconds ?? Number.MAX_SAFE_INTEGER,
       render: (row) =>
-        row.last_run ? (
+        !row.enabled ? (
+          // Its age is not a fault while it is off; the Site Settings switch says why.
+          <span className="text-faint">off</span>
+        ) : row.last_run ? (
           <Age
             seconds={row.age_seconds}
             warnAfter={row.every_seconds}
@@ -247,7 +254,8 @@ function ScheduleTab({
     },
   ];
 
-  const overdue = rows.filter((row) => row.due).length;
+  const overdue = rows.filter((row) => row.enabled && row.due).length;
+  const off = rows.filter((row) => !row.enabled).length;
 
   return (
     <Panel
@@ -256,7 +264,8 @@ function ScheduleTab({
       hint="the worker runs these on a timer"
       bodyClassName="p-0"
       footer={
-        overdue > 0 ? `${overdue} overdue — is the worker running?` : "Everything has run on time."
+        (overdue > 0 ? `${overdue} overdue — is the worker running?` : "Everything has run on time.") +
+        (off > 0 ? ` ${off} switched off in Site Settings.` : "")
       }
     >
       <DataTable

@@ -1351,9 +1351,20 @@ def sellers_running(session: Session) -> dict[int, int]:
     Returns ``{seller_account_id: run_id}``, so a caller can name the run rather than saying
     "busy".
     """
+    # Not ``state == RUNNING``: a run asked to stop keeps its seller client open through the
+    # rest of the account in the door, its settlement and — with *sign out at the end* — every
+    # sign-out of the batch, and an emergency stop marks the row ``stopped`` while the thread
+    # does the same. ``ended_at`` is written by the closing block, after the client is closed,
+    # so a run with none is one still holding its account. Before this, the preview named a
+    # stopping run's account as free, the balancer admitted the new run, and it failed thirty
+    # seconds later on the seller lock with its confirmation already spent.
     rows = session.execute(
         select(SellRun.seller_account_id, SellRun.id)
-        .where(SellRun.state == RunState.RUNNING, SellRun.seller_account_id.is_not(None))
+        .where(
+            SellRun.ended_at.is_(None),
+            SellRun.state.in_([RunState.RUNNING, RunState.STOPPING, RunState.STOPPED]),
+            SellRun.seller_account_id.is_not(None),
+        )
         .order_by(SellRun.id)
     ).all()
     held: dict[int, int] = {}
@@ -1873,14 +1884,23 @@ async def run_offers(
     with session_scope() as session:
         run = session.get(SellRun, run_id)
         assert run is not None
-        if outcome.stop_reason == "completed":
+        if run.state is RunState.STOPPED and run.stop_reason == "emergency_stopped":
+            # `request_stop(emergency=True)` wrote the ending already; the loop only reads
+            # the flag between accounts, so a stop that landed during the end-of-batch
+            # sign-out or the listen never reached `outcome` and was finalised here as
+            # *completed* — "Ran to the end of the list" over nine accounts the sign-out
+            # never reached. What the operator did stands.
+            pass
+        elif outcome.stop_reason == "completed":
             run.state = RunState.COMPLETED
+            run.stop_reason = outcome.stop_reason
         elif outcome.stop_reason == "error":
             run.state = RunState.FAILED
             run.params = {**(run.params or {}), "error": failure}
+            run.stop_reason = outcome.stop_reason
         else:
             run.state = RunState.STOPPED
-        run.stop_reason = outcome.stop_reason
+            run.stop_reason = outcome.stop_reason
         # From the offers, not from what this loop held in memory (§257). The two agree about
         # everything the run itself decided — every offer it makes is a row — and the offers
         # also carry what a buyer said *during* the run about a number the run had already

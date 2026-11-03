@@ -97,18 +97,25 @@ def otp_success(session: Session) -> list[dict]:
     ]
 
 
-def _adjustments_since(session: Session, since, scope=None) -> int:
+def _adjustments_since(session: Session, since, scope=None, *, verified_only: bool = False) -> int:
     """Signed total of the corrections against sales in a window (**B19**).
 
     Everything the dashboard reports as money has to agree with `/sales/summary`, which has
     always netted these off. It did not, so a correction the operator recorded on the Sales
     screen left the dashboard still quoting the buyer's original figure.
+
+    Only the sales the total it feeds actually counts: never a refused sale's corrections
+    (its price is left out, so its corrections must be too), and for the *received* figure
+    only the sales the buyer has confirmed — a correction on a sale still in its window
+    used to land in "Received today" while the sale itself did not.
     """
     stmt = (
         select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
         .join(Sale, Sale.id == SaleAdjustment.sale_id)
-        .where(Sale.sold_at >= since)
+        .where(Sale.sold_at >= since, Sale.rejected_at.is_(None))
     )
+    if verified_only:
+        stmt = stmt.where(Sale.verified_at.is_not(None))
     # A correction belongs to the same account as the sale it corrects, so it is narrowed
     # with it — otherwise a scoped tile would net off adjustments made against somebody
     # else's sales (§199).
@@ -183,7 +190,9 @@ def dashboard(session: Session, *, tz_offset_minutes: int = 0, seller: str = "")
         ).where(Sale.sold_at >= day_ago, Sale.rejected_at.is_(None), *money_scope)
     ).one()
     earned_today = int(earned_today or 0) + _adjustments_since(session, day_ago, scope)
-    verified_today = int(verified_today or 0) + _adjustments_since(session, day_ago, scope)
+    verified_today = int(verified_today or 0) + _adjustments_since(
+        session, day_ago, scope, verified_only=True
+    )
     sold_week, earned_week, verified_week = session.execute(
         select(
             func.count(Sale.id),
@@ -194,7 +203,9 @@ def dashboard(session: Session, *, tz_offset_minutes: int = 0, seller: str = "")
         ).where(Sale.sold_at >= week_ago, Sale.rejected_at.is_(None), *money_scope)
     ).one()
     earned_week = int(earned_week or 0) + _adjustments_since(session, week_ago, scope)
-    verified_week = int(verified_week or 0) + _adjustments_since(session, week_ago, scope)
+    verified_week = int(verified_week or 0) + _adjustments_since(
+        session, week_ago, scope, verified_only=True
+    )
 
     unreviewed = (
         session.scalar(

@@ -70,11 +70,9 @@ export const LIVE_RUN_STATES = new Set(["queued", "running", "stopping", "paused
 /** The settlement journal, in the operator's words — `settlement:archived` is a resume token
  *  the worker stamps into the offer, not a sentence. */
 const SETTLEMENT_STEP: Record<string, string> = {
-  asserted: "Checks passed — the sign-out is next.",
-  archived: "A hash-verified copy of the credential is archived.",
-  sold: "The sale is on the books; logging out of Telegram.",
-  signed_out: "Signed out from Telegram — session preserved in vault.",
-  purged: "The working copy is verified.",
+  asserted: "Checks passed — the sale is written next.",
+  sale_written: "The sale is on the books; archiving the credential.",
+  archived: "A hash-verified copy of the credential is archived; logging out of Telegram.",
 };
 
 /** Stages where we are waiting on the buyer rather than doing something.
@@ -238,7 +236,15 @@ export function RunConsole({
     queryFn: () => api.liveRun(runId),
     // Fast while it is running, then stop: a finished run does not change. `paused` is live —
     // a console that stopped refreshing the moment settlement paused would go quietly stale.
-    refetchInterval: (query) => (LIVE_RUN_STATES.has(query.state.data?.state ?? "") ? 1500 : false),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return 1500;
+      // An emergency stop marks the row `stopped` at once; the account in the door still
+      // finishes, and its sale, sign-out and the run's `ended_at` land minutes later.
+      return LIVE_RUN_STATES.has(data.state) || (data.state === "stopped" && !data.ended_at)
+        ? 1500
+        : false;
+    },
   });
 
   const run = live.data;
@@ -274,7 +280,11 @@ export function RunConsole({
   const freeSellers = useMemo(() => {
     const busy = new Set(
       (liveRuns.data ?? [])
-        .filter((entry) => LIVE_RUN_STATES.has(entry.state) && entry.seller_phone)
+        .filter(
+          (entry) =>
+            (LIVE_RUN_STATES.has(entry.state) || (entry.state === "stopped" && !entry.ended_at)) &&
+            entry.seller_phone,
+        )
         .map((entry) => entry.seller_phone as string),
     );
     return (sellers.data ?? []).filter(
@@ -297,7 +307,7 @@ export function RunConsole({
     mutationFn: () => api.emergencyStopRun(runId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["live-run", runId] });
-      queryClient.invalidateQueries({ queryKey: ["live-runs"] });
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account-stats"] });
       setConfirmEmergencyStop(false);

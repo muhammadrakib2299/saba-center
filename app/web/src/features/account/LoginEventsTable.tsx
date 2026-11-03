@@ -41,6 +41,7 @@ export const LOGOUT_LABEL: Record<string, string> = {
   revoked: "revoked",
   vault_locked: "vault locked",
   password_changed: "password changed",
+  screen_pin_exhausted: "five wrong PINs",
 };
 
 export function deviceOf(row: { browser: string; os: string; device: string }): string {

@@ -72,6 +72,7 @@ LDPLAYER = ("JUST OKAY LIMITED", "XUANZHI INTERNATIONAL CO., LIMITED")
 #: switch is LDPlayer's, read from the downloader (``XZModel::_threadInsPlayer``), not guessed.
 LDPLAYER_URL = "https://static.ldrescdn.com/download/package/LDPlayer_9.5.39.2.exe"
 LDPLAYER_FILE = "LDPlayer_9.5.39.2.exe"
+LDPLAYER_MB = 809
 
 TELEGRAM_PORTABLE_URL = "https://telegram.org/dl/desktop/win64_portable"
 TELEGRAM_APK_URL = "https://telegram.org/dl/android/apk"
@@ -165,9 +166,16 @@ def _get_json(url: str):
         return json.loads(response.read().decode("utf-8"))
 
 
-def _download(url: str, dest: Path, label: str) -> Path:
+def _download(
+    url: str,
+    dest: Path,
+    label: str,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> Path:
     """``url`` to ``dest``, through a ``.part`` file so a cut download never looks finished.
-    Three tries; a length the server announced and did not deliver is a failed try."""
+    Three tries; a length the server announced and did not deliver is a failed try.
+    ``on_progress(done, total)`` is told what the console is, for a caller with a page to
+    update (TG Lab's *Download and install LDPlayer 9*)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     problem: Exception | None = None
@@ -183,8 +191,12 @@ def _download(url: str, dest: Path, label: str) -> Path:
                         done += len(chunk)
                         if time.monotonic() - shown > 0.5:
                             _progress(label, done, total)
+                            if on_progress:
+                                on_progress(done, total)
                             shown = time.monotonic()
             _progress(label, done, total)
+            if on_progress:
+                on_progress(done, total)
             print(flush=True)
             if total and done != total:
                 raise SetupError(f"the download stopped at {done:,} of {total:,} bytes")
@@ -495,7 +507,13 @@ def _emulator_present(_layout: Layout) -> bool:
     return find_emulator() is not None
 
 
-def _install_emulator(layout: Layout) -> str:
+def _install_emulator(layout: Layout, *, report: Callable[[str, str], None] | None = None) -> str:
+    """Download LDPlayer's installer, check its signature, run it silently, wait for it.
+
+    ``report(state, detail)`` — ``downloading`` with the megabytes so far, then ``installing`` —
+    is for TG Lab's *Download and install LDPlayer 9* button, which runs this on a thread and
+    shows the page where it stands; the console lines are for ``run.cmd``.
+    """
     from .services import device_permissions
     from .services.softwares import find_emulator
 
@@ -504,7 +522,21 @@ def _install_emulator(layout: Layout) -> str:
             raise SetupError(f"'{capability}' is turned off in Device Permissions")
     installer = layout.downloads / LDPLAYER_FILE
     if not installer.is_file():
-        _download(LDPLAYER_URL, installer, "LDPlayer 9")
+        if report:
+            report("downloading", f"LDPlayer 9, about {LDPLAYER_MB} MB")
+            _download(
+                LDPLAYER_URL,
+                installer,
+                "LDPlayer 9",
+                on_progress=lambda done, total: report(
+                    "downloading",
+                    f"{done / 1e6:,.0f} of {total / 1e6:,.0f} MB ({done * 100 // total}%)"
+                    if total
+                    else f"{done / 1e6:,.0f} MB so far",
+                ),
+            )
+        else:
+            _download(LDPLAYER_URL, installer, "LDPlayer 9")
     try:
         publisher = _signed_by(installer, LDPLAYER)
     except SetupError:
@@ -515,6 +547,12 @@ def _install_emulator(layout: Layout) -> str:
     else:
         _say("      Installing it. Windows asks once to let it install its driver — Windows' own")
         _say("      prompt, the one TG Sell's Restart as Administrator shows: say Yes.")
+    if report:
+        report(
+            "installing",
+            f"signed by {publisher}; installing silently"
+            + ("" if _is_admin() else " — say Yes to Windows' prompt for its driver"),
+        )
     _run_elevated(installer, ["-silence"], timeout_s=40 * 60)
     deadline = time.monotonic() + 10 * 60
     while find_emulator() is None:
@@ -547,7 +585,13 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool("telegram_apk", "Telegram for Android", 71, _apk_present, _install_telegram_apk),
     Tool("chromium", "Chromium", 356, _chromium_present, _install_chromium),
-    Tool("emulator", "LDPlayer 9 (Android emulator)", 809, _emulator_present, _install_emulator),
+    Tool(
+        "emulator",
+        "LDPlayer 9 (Android emulator)",
+        LDPLAYER_MB,
+        _emulator_present,
+        _install_emulator,
+    ),
 )
 
 

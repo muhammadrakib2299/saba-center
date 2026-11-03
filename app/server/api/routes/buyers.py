@@ -172,11 +172,16 @@ def _sales_by_account(session: Session, buyer) -> list[BuyerSalesByAccountOut]:
     trading with the buyer rather than the installation's all-time figure, which after a swap
     describes somebody the operator no longer is.
     """
+    # Counted, not banked, exactly as `_to_out` below: a refused sale is on the books and
+    # in the count, and its money went back. Summing it here made the figure change meaning
+    # the moment an account was picked.
     sales_rows = session.execute(
         select(
             Offer.seller_account_id,
             func.count(Sale.id),
-            func.coalesce(func.sum(ledger.net_sql()), 0),
+            func.coalesce(
+                func.sum(case((Sale.rejected_at.is_(None), ledger.net_sql()), else_=0)), 0
+            ),
         )
         .select_from(Sale)
         .join(Offer, Offer.id == Sale.offer_id, isouter=True)

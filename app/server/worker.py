@@ -185,7 +185,7 @@ def progress_payload(report: Any) -> dict[str, Any]:
     items = getattr(report, "items", None) or []
     last = items[-1] if items else None
     return {
-        "status": "running",
+        "status": "cancelled" if getattr(report, "cancelled", False) else "running",
         "total": total,
         "processed": int(report.found),
         "imported": int(report.imported),
@@ -211,8 +211,20 @@ def _write_progress(task_id: int, report: Any) -> None:
             task.result = {"progress": progress_payload(report)}
 
 
+def _spent_last_attempt(task_id: int) -> bool:
+    """Will `_execute` mark this task dead if the handler raises now?
+
+    The claim counts the attempt as it leases, so the row already carries this one.
+    """
+    with session_scope() as session:
+        task = session.get(Task, task_id)
+        return task is not None and task.attempts >= task.max_attempts
+
+
 @handler("import_path")
 def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services import incoming_deliveries
+
     source = validate_source(str(payload["source_path"]))
     verify = bool(payload.get("verify_after", True))
     proxies = bool(payload.get("check_proxies", True))
@@ -225,22 +237,43 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
         if task_id is None:
             return
         now = time.monotonic()
-        final = int(report.found) >= int(report.total or 0) and int(report.total or 0) > 0
+        final = (
+            int(report.found) >= int(report.total or 0) and int(report.total or 0) > 0
+        ) or bool(getattr(report, "cancelled", False))
         if not final and now - last_write < PROGRESS_WRITE_INTERVAL_S:
             return
         last_write = now
         _write_progress(task_id, report)
 
-    report = Importer().run(
-        Path(source),
-        note=payload.get("note"),
-        verify_after=verify,
-        check_proxies=proxies,
-        progress=progress,
-    )
+    try:
+        report = Importer().run(
+            Path(source),
+            note=payload.get("note"),
+            verify_after=verify,
+            check_proxies=proxies,
+            progress=progress,
+            task_id=task_id,
+        )
+    except LockedError:
+        # A deferral, not a failure: the task waits for the vault and runs this folder again,
+        # so what was staged for it has to still be there.
+        raise
+    except Exception:
+        # The worker retries over the same tree; only once it has given up is the staged
+        # plaintext without a future, and then it goes with the attempt.
+        if task_id is not None and _spent_last_attempt(task_id):
+            incoming_deliveries.tidy_staged_source(Path(source))
+        raise
+
+    # A delivery accepted on the Imports page or a `.zip` the operator named was unpacked
+    # into the app's own staging area, as plaintext sessions. The run is over — finished or
+    # stopped — and every pair it took is in the vault, so the copy goes; the manifest stays
+    # for the card. The operator's own folders are not the app's to tidy and are left alone.
+    incoming_deliveries.tidy_staged_source(Path(source))
 
     # Workflow A, step 8: copying the files is not the end of an import. Every new
-    # account is asked whether it still signs in, and the exits are dialled once.
+    # account is asked whether it still signs in, and the exits are dialled once. A run the
+    # operator stopped part-way still has the pairs it took, and they are asked the same.
     scan = {"verify_queued": 0, "proxy_check": 0}
     if (verify or proxies or scan_conversations) and report.imported:
         from .services.importing import schedule_scan

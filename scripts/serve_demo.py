@@ -636,14 +636,21 @@ if __name__ == "__main__":
     @app.middleware("http")
     async def demo_cookie(request, call_next):
         minted = None
-        if not request.cookies.get(SESSION_COOKIE):
+        # Missing *or unknown*: sessions live in memory, so a browser that still holds the
+        # cookie from the previous demo process sent a token this one has never seen and sat
+        # on "Unlock workspace" — and the app's own sign-out could not clear it, because this
+        # cookie was set at ``/`` while the app sets and deletes its own at ``/api``.
+        held = request.cookies.get(SESSION_COOKIE)
+        if not held or auth.principal_for(held) is None:
             minted = auth.issue_token_for_tests()
             headers = [(k, v) for k, v in request.scope["headers"] if k != b"cookie"]
             headers.append((b"cookie", f"{SESSION_COOKIE}={minted}".encode()))
             request.scope["headers"] = headers
         response = await call_next(request)
         if minted:
-            response.set_cookie(SESSION_COOKIE, minted, httponly=True, samesite="strict")
+            response.set_cookie(
+                SESSION_COOKIE, minted, httponly=True, samesite="strict", path="/api"
+            )
         return response
 
     script_the_exits()

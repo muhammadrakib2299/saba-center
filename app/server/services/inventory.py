@@ -682,7 +682,7 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             "the offer ends.",
             code="account.offered",
         )
-    if new_exit and account.liveness is Liveness.ALIVE:
+    if new_exit and account.liveness is Liveness.ALIVE and not exit_in_doubt(account):
         raise ConflictError(
             "That account is working on the exit it has, so its exit is not changed — moving a "
             "live session to a new exit can make Telegram revoke it. Change it only once the "
@@ -690,6 +690,17 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             code="account.alive",
         )
     refuse_undialable(account)
+
+
+def exit_in_doubt(account: Account) -> bool:
+    """Did the last dial fail to reach Telegram through the account's exit?
+
+    Verification never demotes liveness on a network failure, so an account whose kookeey IP
+    died is ``alive`` *and* ``unreachable`` — the state the *Fresh exit* button exists for.
+    :func:`refuse_dial` used to test liveness alone and refuse it as "working on the exit it
+    has", while ``POST /accounts/reproxy:unreachable`` queued the very same account.
+    """
+    return (account.verify_result or "") == "unreachable"
 
 
 def refuse_account(

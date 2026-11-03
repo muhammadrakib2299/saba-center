@@ -79,11 +79,19 @@ def install(app: FastAPI) -> None:
             }
             for err in exc.errors()
         ]
+        # The field and its sentence, in `detail` as well as in `errors`: every toast in the
+        # app prints `detail` and almost none reads `errors`, so "One or more fields are
+        # invalid" was all an operator saw of "username: String should have at least 3
+        # characters".
+        named = [
+            f"{err['field']}: {err['message']}" if err["field"] else err["message"]
+            for err in errors
+        ]
         return problem(
             status=422,
             code="request.invalid",
             title="The request could not be accepted",
-            detail="One or more fields are invalid.",
+            detail="; ".join(named) if named else "One or more fields are invalid.",
             instance=request.url.path,
             errors=errors,
         )

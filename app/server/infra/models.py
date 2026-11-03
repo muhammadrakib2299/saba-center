@@ -372,7 +372,7 @@ class Account(Base):
     """Whether that fetch found one. ``False`` with a ``photo_at`` means we looked and the
     account has no photo, which is a different fact from never having looked."""
 
-    dialogs: Mapped[dict] = mapped_column(JSON, default=dict)
+    dialogs: Mapped[dict | None] = mapped_column(JSON, default=dict)
     """How many chats the account holds, by kind — ``private``, ``bots``, ``groups``,
     ``channels``, ``archived``, ``unread``, ``total``. An account that looks lived-in sells
     differently from a blank one, and the count is free while we are already connected."""
@@ -674,9 +674,10 @@ class SellerAccount(Base):
     """When the profile photo was last fetched. ``has_photo=0`` with a ``photo_at`` set means
     we looked and there is none; both null means nobody has looked — same as ``accounts``."""
 
-    dialogs: Mapped[dict] = mapped_column(JSON, default=dict)
+    dialogs: Mapped[dict | None] = mapped_column(JSON, default=dict)
     """Chat counts by kind, from the last health snapshot — the account's face and shape
-    without signing in by hand."""
+    without signing in by hand. Nullable, as ``e8b41c9d3a72`` and ``5f1a2c9d6e40`` made both
+    columns: a row from before them holds NULL, and every reader says ``or {}``."""
     dialogs_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
     last_error: Mapped[str | None] = mapped_column(Text)
@@ -1561,6 +1562,9 @@ class AccountArchive(Base):
     """Permanent historical record of an account, preserved forever."""
 
     __tablename__ = "account_archives"
+    # ``a8e4c1f92b70`` declared the phone unique twice — a named constraint and a unique
+    # index. The model names both, so a migrated database and this metadata agree.
+    __table_args__ = (UniqueConstraint("phone", name="uq_account_archives_phone"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)

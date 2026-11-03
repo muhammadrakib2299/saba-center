@@ -179,14 +179,23 @@ export function AccountDrawer({
 
   const recoverFrozen = useMutation({
     mutationFn: () => api.bulk("recover_frozen", [phone]),
-    onSuccess: () => {
+    onSuccess: (result) => {
       invalidateAccount();
+      // A refusal — not frozen, banned, a verify already queued — comes back as 200 with
+      // the account in `skipped` and its reason; it used to be announced as queued.
+      if (result.changed === 0) {
+        toast.error("Not rechecked", result.skipped[0]?.reason ?? "The server skipped it.");
+        return;
+      }
       toast.success("Frozen Session Recheck Queued", "Verification is queued. The frozen status remains until Telegram restriction is confirmed lifted and the account is explicitly released.");
     },
     onError: (error) => toast.error("Could not recover account", problemOf(error)?.detail),
   });
 
-  const sellable = data && !["sold", "quarantined"].includes(data.availability);
+  const sellable =
+    data &&
+    !["sold", "quarantined"].includes(data.availability) &&
+    (data.availability !== "offered" || !!data.hand_sale_offer_id);
 
   /* The sale that ended this account, in the Sales page's own words (D66, §171). The drawer
      carried nothing about it: the list joined the sale (§147) and the detail never did, so
@@ -445,7 +454,12 @@ export function AccountDrawer({
           )}
 
           {/* Locked 2FA / Password-Wall Start Reset Banner */}
-          {data.waiting_kind !== "twofa_reset" && (data.twofa_wall || (data.twofa_present && !data.twofa_password_stored)) && (
+          {/* Only where the server would accept the reset: an account in 2FA Waiting (or one
+              saved at the wall, where the button explains why it cannot). Sold, set-aside and
+              sellable rows used to get the same banner and a refusal on the click. */}
+          {data.waiting_kind !== "twofa_reset" &&
+            data.availability !== "sold" &&
+            (data.twofa_wall || (data.availability === "locked_2fa" && data.twofa_present && !data.twofa_password_stored)) && (
             <div className="rounded-[8px] border border-warn/35 bg-warn/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <Icon.Lock size={13} {...ICON} className="shrink-0 text-warn" />
@@ -544,12 +558,13 @@ export function AccountDrawer({
                       "set · password stored"
                     ) : (
                       <span className="text-warn">
-                        set · no password stored — 7-day reset available above
+                        set · no password stored
+                        {data.availability === "locked_2fa" ? " — 7-day reset available above" : ""}
                       </span>
                     )
                   ) : data.twofa_wall ? (
                     <span className="text-warn">
-                      saved at cloud-password wall · 7-day reset available above
+                      saved at cloud-password wall · a reset needs a signed-in session
                     </span>
                   ) : (
                     "not set"

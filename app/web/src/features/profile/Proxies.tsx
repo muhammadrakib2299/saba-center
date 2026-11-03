@@ -11,7 +11,7 @@
  * - Enhanced Empty States: Contextual graphics and 1-click corrective actions
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -243,7 +243,9 @@ function MultiProviderSection({
 
   const [deletingVendor, setDeletingVendor] = useState<"kookeey" | "nodemaven" | null>(null);
 
-  const kookeeyBalance = kookeey.connected ? (kookeey.balance_cents ?? 2450) : 0;
+  // The server never reports a kookeey balance today; the card said "$24.50" for every
+  // installation. A figure nobody measured is not shown.
+  const kookeeyBalance = kookeey.connected ? (kookeey.balance_cents ?? null) : null;
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -298,7 +300,7 @@ function MultiProviderSection({
                 <div className="mt-1 flex items-center gap-1.5 rounded-lg border border-good/25 bg-good/10 px-3 py-1.5 shadow-2xs">
                   <Icon.Money size={14} {...ICON} className="text-good shrink-0" />
                   <span className="font-mono text-sm font-bold text-good">
-                    {money(kookeeyBalance)}
+                    {kookeeyBalance == null ? "—" : money(kookeeyBalance)}
                   </span>
                 </div>
                 <span className="text-[10px] text-faint mt-0.5">Active Credits</span>
@@ -385,7 +387,9 @@ function MultiProviderSection({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {kookeey.connected && (
+              {/* An identity read from .env is not something the app can disconnect — the
+                  route answers 404 — so the button is only for one connected here. */}
+              {kookeey.connected && kookeey.source === "app" && (
                 <Button
                   variant="ghost"
                   className="text-bad hover:bg-bad-soft"
@@ -1214,7 +1218,7 @@ export function ExitsPanel({
               onClick={() => check.mutate()}
             >
               <Icon.Refresh size={11} {...ICON} />
-              Test Selected
+              Check every exit
             </Button>
 
             <Button
@@ -1420,27 +1424,19 @@ function ProxyDiagnosticsSection({
   onConnectProvider?: (vendor?: "kookeey" | "nodemaven") => void;
 }) {
   const toast = useToast();
-  const providerQuery = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
   const proxiesQuery = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
 
-  const provider = providerQuery.data;
   const proxies = proxiesQuery.data ?? [];
 
   // Form state
   const [kind, setKind] = useState<ExitKind>("socks5");
   const [host, setHost] = useState("gate.kookeey.info");
   const [port, setPort] = useState("1000");
-  const [username, setUsername] = useState(provider?.security_name_hint || "");
+  // The hint is masked ("ab…yz") by design; it is a placeholder, never a value to dial with.
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [targetDc, setTargetDc] = useState("DC4 (Netherlands - Primary)");
   const [testResult, setTestResult] = useState<ProxyTest | null>(null);
-
-  // Sync username if provider hint is loaded
-  useEffect(() => {
-    if (provider?.security_name_hint && !username) {
-      setUsername(provider.security_name_hint);
-    }
-  }, [provider?.security_name_hint]);
 
   const testDial = useMutation({
     mutationFn: () =>
@@ -1469,9 +1465,6 @@ function ProxyDiagnosticsSection({
     setKind("socks5");
     setHost("gate.kookeey.info");
     setPort("1000");
-    if (provider?.security_name_hint) {
-      setUsername(provider.security_name_hint);
-    }
     setTestResult(null);
   };
 

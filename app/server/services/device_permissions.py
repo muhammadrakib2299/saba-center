@@ -435,13 +435,18 @@ def get_device_permissions() -> dict[str, Any]:
     path = _get_storage_path()
     device_info = get_real_device_info()
 
+    # Before a first-run record exists nothing is withheld (`_granted_names`), and the answer
+    # says so. It used to report an empty grant for the same state, which the first-run
+    # screen adopted as its selection: *Continue* then saved `[]`, and the server flipped from
+    # "nothing withheld" to "everything withheld" — Site Settings, imports and network info
+    # all 403 on a fresh install whose operator pressed the one button.
     record: dict[str, Any] = {
         "completed": False,
-        "all_access": False,
-        "granted_permissions": [],
+        "all_access": True,
+        "granted_permissions": sorted(ALL_CAPABILITY_NAMES),
         "total_count": len(ALL_CAPABILITY_NAMES),
-        "granted_count": 0,
-        "sensitive_count": 0,
+        "granted_count": len(ALL_CAPABILITY_NAMES),
+        "sensitive_count": len(SENSITIVE_CAPABILITY_NAMES),
         "completed_at": None,
     }
     if path.is_file():

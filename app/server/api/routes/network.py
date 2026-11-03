@@ -139,7 +139,10 @@ def get_configured_tunnel_host() -> str | None:
     return None
 
 
-@router.get("/network-info")
+# The older spelling is still answered for any saved link, but documented once: two paths on
+# one function gave the OpenAPI document two operations with one id, which FastAPI warns about
+# on every start.
+@router.get("/network-info", include_in_schema=False)
 @router.get("/network/info")
 def get_network_info(_: str = Depends(require_operator)) -> dict[str, Any]:
     """Return local LAN and public tunnel (Cloudflare / Ngrok) connection details."""
@@ -188,6 +191,13 @@ def set_tunnel_config(
     if not re.match(r"^https?://[a-zA-Z0-9_\-\.:]+", raw_url):
         raise HTTPException(
             status_code=400, detail="Invalid tunnel URL. Must start with http:// or https://"
+        )
+    # The tunnel publishes the upload portal, and the key with it, on the Internet: plain
+    # http there is the key in clear. Loopback is the one place http is fine (a local test).
+    if not _tunnel_target_allowed(raw_url, saving=True):
+        raise HTTPException(
+            status_code=400,
+            detail="A tunnel URL must be https:// — it carries the upload key over the Internet.",
         )
 
     kind = payload.kind or detect_tunnel_kind(raw_url)
@@ -240,10 +250,43 @@ def _is_our_refusal(resp: httpx.Response) -> bool:
         return False
 
 
+def _tunnel_target_allowed(url: str, *, saving: bool = False) -> bool:
+    """May this app be asked to fetch, or to publish itself at, this address?
+
+    ``https`` only, except loopback. Never a private or link-local address, and never a
+    bare IP on the Internet: the test endpoint fetches whatever it is given and reports what
+    came back, which made it a probe of ``127.0.0.1:4040``, the router and the LAN for any
+    caller holding a read key. A tunnel has a public hostname; that is all this accepts.
+    """
+    import ipaddress
+    from urllib.parse import urlparse
+
+    try:
+        parts = urlparse(url)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    if not host or parts.username or parts.password:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if host == "localhost" or (ip is not None and ip.is_loopback):
+        # A local address may be *saved* (a tunnel pointed at this machine, for a test), but
+        # the reachability test fetching ``127.0.0.1:4040`` is the ngrok-inspector probe.
+        return saving and parts.scheme in ("http", "https")
+    if ip is not None:
+        # Private, link-local, reserved, or simply an IP: a tunnel is a name.
+        return False
+    return parts.scheme == "https"
+
+
 @router.post("/network/tunnel/test")
 def test_tunnel_reachability(
     payload: TunnelTestIn | None = None,
     _: str = Depends(require_operator),
+    __: object = Depends(require_permission("settings.manage")),
 ) -> dict[str, Any]:
     """Test whether the public tunnel URL is reachable over the Internet and routes back to our app."""
     device_permissions.require_capability("Network Diagnostics")
@@ -259,11 +302,17 @@ def test_tunnel_reachability(
     target_url = target_url.rstrip("/")
     if not target_url.startswith("http://") and not target_url.startswith("https://"):
         target_url = f"https://{target_url}"
+    if not _tunnel_target_allowed(target_url):
+        raise HTTPException(
+            status_code=400,
+            detail="Only a public https:// tunnel address can be tested from here.",
+        )
 
     upload_endpoint = f"{target_url}/upload"
 
     try:
-        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
+        # No redirects: a 3xx to somewhere else is not this app answering.
+        with httpx.Client(timeout=8.0, follow_redirects=False) as client:
             upload_resp = client.get(upload_endpoint)
             if upload_resp.status_code == 200 and "TG Sell" in upload_resp.text:
                 return {
@@ -300,6 +349,6 @@ def test_tunnel_reachability(
             "ok": False,
             "reachable": False,
             "url": target_url,
-            "error": str(exc),
-            "message": f"Could not reach tunnel: {exc}",
+            "error": type(exc).__name__,
+            "message": "Could not reach the tunnel. The server log has the reason.",
         }

@@ -28,6 +28,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -62,6 +63,13 @@ export function SiteSettingsTab({
   const settings = useQuery({ queryKey: ["site-settings"], queryFn: api.siteSettings });
   const rows = settings.data ?? [];
   const find = (key: string) => rows.find((row) => row.key === key);
+  // The Lanes tab links here as `#lane_sell_width`; a client-side navigation does not scroll
+  // to an anchor that is drawn after the data lands, so this does it once the rows are in.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash || settings.isLoading) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, [hash, settings.isLoading]);
 
   if (settings.error) {
     return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
@@ -78,6 +86,21 @@ export function SiteSettingsTab({
       <SellingSection
         possession={find("sole_possession_before_handover")}
         shared={find("offer_shared_accounts")}
+        signOutDuringRuns={find("sign_out_other_devices_during_runs")}
+        loading={settings.isLoading}
+      />
+      <WorkersSection
+        keys={[
+          "lane_interactive_width",
+          "lane_sell_width",
+          "lane_import_width",
+          "verify_concurrency",
+          "lane_sync_width",
+          "lane_maintenance_width",
+          "verify_per_exit",
+          "retry_unreachable_accounts",
+        ]}
+        find={find}
         loading={settings.isLoading}
       />
       <ImportRecoverySection
@@ -101,6 +124,7 @@ export function SiteSettingsTab({
       />
       <BackupSection
         daily={find("backup_daily_enabled")}
+        interval={find("backup_interval_seconds")}
         keep={find("backup_keep")}
         retention={find("retention_days")}
         loading={settings.isLoading}
@@ -488,10 +512,12 @@ function SafetySection({
 function SellingSection({
   possession,
   shared,
+  signOutDuringRuns,
   loading,
 }: {
   possession: SiteSetting | undefined;
   shared: SiteSetting | undefined;
+  signOutDuringRuns: SiteSetting | undefined;
   loading: boolean;
 }) {
   return (
@@ -507,6 +533,56 @@ function SellingSection({
           <Divider />
           <SettingSwitch setting={shared} loading={loading} />
         </div>
+        <div className="mt-1">
+          <Divider />
+          <SettingSwitch setting={signOutDuringRuns} loading={loading} />
+        </div>
+      </Panel>
+    </section>
+  );
+}
+
+/* ==================================================================== workers */
+/** The lanes' widths and the retry ladder (D74, D88). These were defined on the server, and
+ *  linked to from the Lanes tab, and drawn nowhere — a lane "narrowed to 1 of 4" pointed at a
+ *  page with no control for it. Each is wrapped in an element carrying its key, which is
+ *  what those links name. */
+function WorkersSection({
+  keys,
+  find,
+  loading,
+}: {
+  keys: string[];
+  find: (key: string) => SiteSetting | undefined;
+  loading: boolean;
+}) {
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.Verify size={13} {...ICON} />}
+        title="Workers"
+        hint="how many of each kind of work run at once — a ceiling, not a plan (Settings → Lanes shows what each is doing)"
+      />
+      <Panel>
+        {keys.map((key, index) => {
+          const setting = find(key);
+          return (
+            <div key={key} id={key} className={index > 0 ? "mt-1" : undefined}>
+              {index > 0 && <Divider />}
+              {setting?.kind === "bool" ? (
+                <SettingSwitch setting={setting} loading={loading} />
+              ) : (
+                <SettingNumber setting={setting} loading={loading} />
+              )}
+            </div>
+          );
+        })}
+        <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
+          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
+          A width takes effect on the next claim; the thread pool is sized from these at
+          start-up, so a much wider lane is a restart. A Telegram flood wait halves the lane it
+          was met in and widens it back a slot at a time.
+        </p>
       </Panel>
     </section>
   );
@@ -615,10 +691,14 @@ function DiagnosticsSection() {
           ) : (
             <>
               <Row label="Worker">
-                {data.worker_heartbeat_at ? (
-                  <span className={cx(quiet ? "text-bad" : "text-good")}>
-                    {quiet ? "quiet" : "ticking"} · last heartbeat{" "}
-                    <RelativeTime value={data.worker_heartbeat_at} />
+                {!data.worker_running && data.worker_stall_reason ? (
+                  // The heartbeat keeps ticking through a claim stall (§231), so "ticking"
+                  // in green here contradicted the red banner upstairs for the same outage.
+                  <span className="text-bad">stalled · {data.worker_stall_reason}</span>
+                ) : data.worker_heartbeat_at ? (
+                  <span className={cx(quiet || !data.worker_running ? "text-bad" : "text-good")}>
+                    {quiet ? "quiet" : data.worker_running ? "ticking" : "not taking work"} · last
+                    heartbeat <RelativeTime value={data.worker_heartbeat_at} />
                   </span>
                 ) : data.worker_running ? (
                   <span className="text-muted">running · no heartbeat yet</span>
@@ -727,8 +807,18 @@ function SecuritySection({
 
 /* ==================================================================== backup */
 
+function everyWords(seconds: number): string {
+  if (seconds % 3600 === 0) {
+    const hours = seconds / 3600;
+    return hours === 1 ? "every hour" : hours === 24 ? "daily" : `every ${hours} hours`;
+  }
+  if (seconds % 60 === 0) return `every ${seconds / 60} minutes`;
+  return `every ${seconds} seconds`;
+}
+
 function BackupSection({
   daily,
+  interval,
   keep,
   retention,
   loading,
@@ -736,6 +826,7 @@ function BackupSection({
   backupPending,
 }: {
   daily: SiteSetting | undefined;
+  interval: SiteSetting | undefined;
   keep: SiteSetting | undefined;
   retention: SiteSetting | undefined;
   loading: boolean;
@@ -756,6 +847,8 @@ function BackupSection({
         <Panel>
           <SettingSwitch setting={daily} loading={loading} />
           <Divider />
+          <SettingNumber setting={interval} loading={loading} />
+          <Divider />
           <SettingNumber setting={keep} loading={loading} />
           <Divider />
           <SettingNumber setting={retention} loading={loading} />
@@ -773,7 +866,11 @@ function BackupSection({
             {daily?.value === false ? (
               <span className="text-warn">switched off</span>
             ) : (
-              <span className="text-muted">daily</span>
+              // The real cadence is `backup_interval_seconds` (hourly by default); the row
+              // said "daily" whatever it was set to.
+              <span className="text-muted">
+                {typeof interval?.value === "number" ? everyWords(interval.value) : "hourly"}
+              </span>
             )}
           </Row>
           <p className="mt-2.5 text-sm leading-relaxed text-muted">

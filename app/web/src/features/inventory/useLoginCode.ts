@@ -45,7 +45,7 @@ export type LoginCodeReader = {
   codeAgeSeconds: number;
   codeIsStale: boolean;
   /** Ask for a code now. Safe to call again: it replaces whatever was on screen. */
-  request: () => void;
+  request: (options?: LoginCodeOptions) => void;
   /** The same, taking only a code that arrives after the ask — TG Lab's *Open* listens before
    *  the number is typed, so one already in the chat is another sign-in's. The hand sale uses
    *  `request`: there the buyer may have asked first. */
@@ -59,7 +59,13 @@ export type LoginCodeReader = {
   markMissed: (why: string) => void;
 };
 
-export type LoginCodeOptions = { fresh?: boolean; timeoutS?: number };
+export type LoginCodeOptions = {
+  fresh?: boolean;
+  timeoutS?: number;
+  /** This read is the hand-sale drawer's own step 2, so the open hand sale advances to
+   *  *the buyer asked for the code*. Every other reader leaves the sale where it is. */
+  handSale?: boolean;
+};
 
 export function useLoginCode(phone: string): LoginCodeReader {
   const [phase, setPhase] = useState<LoginCodePhase>("idle");
@@ -101,7 +107,7 @@ export function useLoginCode(phone: string): LoginCodeReader {
 
   const fetchCode = useMutation({
     mutationFn: (options?: LoginCodeOptions) =>
-      api.loginCode(phone, options?.timeoutS, options?.fresh),
+      api.loginCode(phone, options?.timeoutS, options?.fresh, options?.handSale),
     onMutate: () => {
       setPhase("waiting");
       setCode(null);
@@ -184,7 +190,7 @@ export function useLoginCode(phone: string): LoginCodeReader {
     waitedSeconds: startedAt ? Math.round((now - startedAt) / 1000) : 0,
     codeAgeSeconds: revealedAt ? Math.round((now - revealedAt) / 1000) : 0,
     codeIsStale: !!revealedAt && Math.round((now - revealedAt) / 1000) >= CODE_STALE_AFTER_S,
-    request: () => fetchCode.mutate(undefined),
+    request: (options?: LoginCodeOptions) => fetchCode.mutate(options),
     requestFresh: (timeoutS?: number) => fetchCode.mutate({ fresh: true, timeoutS }),
     requesting: fetchCode.isPending,
     reset,

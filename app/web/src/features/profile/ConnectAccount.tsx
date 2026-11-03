@@ -387,15 +387,23 @@ function FirstSyncProgress({
     queryFn: () => api.firstSyncStatus(phone, ids ?? []),
     enabled: !!ids && ids.length > 0,
     refetchInterval: (query) => {
-      const tasks = query.state.data?.tasks ?? [];
-      const settled = tasks.length > 0 && tasks.every((task) => TERMINAL.has(task.state));
-      return settled ? false : 1000;
+      const tasks = query.state.data?.tasks;
+      // An answer with no tasks at all means the ids are unknown to the server (pruned, or
+      // another installation's): there is nothing to wait for. A failed poll slows down
+      // rather than asking every second for as long as the modal is open.
+      if (tasks && tasks.length === 0) return false;
+      const settled = !!tasks && tasks.length > 0 && tasks.every((task) => TERMINAL.has(task.state));
+      if (settled) return false;
+      return query.state.status === "error" ? 5000 : 1000;
     },
   });
 
   const tasks = status.data?.tasks ?? [];
   const byKind = new Map(tasks.map((task) => [task.kind, task]));
-  const settled = (!!ids && ids.length === 0) || (tasks.length > 0 && tasks.every((t) => TERMINAL.has(t.state)));
+  const settled =
+    (!!ids && ids.length === 0) ||
+    (status.data !== undefined && tasks.length === 0) ||
+    (tasks.length > 0 && tasks.every((t) => TERMINAL.has(t.state)));
   const failures = tasks.filter((task) => task.state !== "done" && TERMINAL.has(task.state));
 
   useEffect(() => {
@@ -418,7 +426,14 @@ function FirstSyncProgress({
       queryClient.invalidateQueries({ queryKey: key });
     }
 
-    if (failures.length) {
+    if (startError) {
+      // The account is connected — that happened before this screen — but nothing was
+      // synced, and a green "prices are up to date" over a red callout was a lie.
+      toast.error(
+        "Connected, but the first sync did not start",
+        `${name} is connected. ${startError} Start the sync from the account's card.`,
+      );
+    } else if (failures.length) {
       toast.error(
         "Connected, with one step incomplete",
         `${name} is connected. ${failures[0].error ?? "A sync step did not finish"} — you can retry it from the account's card.`,

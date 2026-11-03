@@ -1004,3 +1004,231 @@ review's §5.7 — is recoverable as the code stands, because the session file i
 gone*; only a connect-time refusal on a revoked key is unproven, and that needs a live check.
 The PID lock released while lane threads still run (§5.5) needs a Windows runtime check before
 it is changed.
+
+## 2026-11-03 — the whole-app alignment pass: frontend ↔ backend, every workflow, both sides
+
+Found by reading every screen's calls against the routes, request models and response models
+they reach, one feature area at a time — inventory, selling, sales/prices/buyers, imports,
+the connected accounts, auth/settings/shell, TG Lab — and then the logic on each side, with
+`docs/REVIEW-2026-11-01.md` re-checked line by line. The wire contract itself was sound: every
+path the browser calls is a registered route, every body field is read, every field the UI
+reads is set, every string the UI switches on is one the server emits. The defects were in
+what the two sides *did* with the same facts. Each fix below carries the test that was
+watched red first; a UI-only fix says so.
+
+**The database**
+
+- **Critical — a batch migration could empty the tables that reference the one it rebuilt.**
+  The app's engine turns `PRAGMA foreign_keys=ON` on for every connection and `ensure_schema`
+  migrated through one of them. Alembic's batch mode rebuilds a table by copy → drop → rename,
+  and SQLite with enforcement on runs an implicit `DELETE FROM` before the drop, which fires
+  every `ON DELETE CASCADE` pointing at the table: an `alter_column` on `accounts` would have
+  removed its offers, tasks, scans and conversations at startup, silently. Reproduced with a
+  parent/child pair (both children gone with enforcement on, both kept with it off).
+  `migrations/env.py` switches enforcement off for the run and `schema.run_upgrade` switches
+  it back on before the connection returns to the pool.
+  (`tests/test_a_migration_keeps_the_children.py`)
+- **Medium — the models and the migrations had drifted in nine places** and nothing compared
+  them: a foreign key the model declared that no migration created (`buyer_balances →
+  seller_accounts`, migration `e1f6a9c3b7d2`), a unique constraint a migration created that the
+  model did not name, two `NOT NULL`s the migrations never made, five columns created as
+  `DATETIME` while the models say `UtcDateTime`. Alembic's own autogenerate comparison is a
+  test now. (`tests/test_the_models_and_the_migrations_agree.py`)
+
+**Security (the review's §4, re-checked)**
+
+- **High — the two remote delivery routes read the whole body before any key was checked**
+  (§4.1). FastAPI reads the form before it resolves dependencies, so anyone on the WiFi or
+  holding the tunnel URL could spool gigabytes into `%TEMP%` with no credential. A pure-ASGI
+  `DeliveryGuard` ahead of routing demands a key-shaped header, a numeric `Content-Length`
+  under the ceiling, and cuts a body that passes it.
+  (`tests/test_a_remote_delivery_is_refused_before_its_body_is_read.py`)
+- **Medium — an API key was accepted in the query string** on every route (§4.4); a key in a
+  URL ends up in browser history, link previews, ngrok's inspector and the access log. Headers
+  only. (`tests/test_a_key_in_the_query_string_is_not_a_key.py`)
+- **Low — the tunnel test fetched any URL, followed redirects and returned the exception
+  text** (§4.8), and a tunnel could be saved as `http://` (§4.10). Public https names only, no
+  redirects, no exception text, and `settings.manage`.
+  (`tests/test_the_tunnel_test_reaches_only_public_names.py`)
+- **Low — the vault lock was reachable from a locked screen.** `POST /auth/lock` resolved the
+  principal itself and never asked whether the curtain was drawn.
+  (`tests/test_a_locked_screen_cannot_lock_the_vault.py`)
+- **Low — a refused request left no trace** (§4.9): one `request.refused` line a minute per
+  host now. **The proxy-header options locality rests on are pinned** in `serving.py` (§4.7).
+- **Low — TG Lab's close and open-profile-folder took any string as a phone**, and
+  `prune_portable_cache` deleted under it. Digits only, and the row is looked up.
+  (`tests/test_tglab_close_takes_only_an_accounts_number.py`)
+- **Medium — what TG Lab handed `adb shell` was not quoted.** The device's `sh` read the `&`
+  in `tg://socks?server=…&port=…` as a background operator, so Telegram Android got a proxy
+  link with no port and offered nothing; and a 2FA password like `Ab$9;x(1` typed through
+  `input text` was expanded and split. One POSIX quoting helper for every argument.
+  (`tests/test_tglab_quotes_what_it_hands_the_device_shell.py`)
+
+**Selling**
+
+- **High — after *Start*, the Sell modal opened the console on the wrong run** whenever another
+  run for the same buyer was live or any run had started in the last minute. It matches the
+  run this click queued — same buyer, same account when one was named, started after the
+  click. (UI)
+- **Medium — a run asked to stop read as no longer holding its connected account**, so the
+  preview offered the account, the balancer admitted the new run, and it failed thirty seconds
+  later on the seller lock with its confirmation spent. A run with no `ended_at` holds its
+  account, whatever its state. (`tests/test_a_stopping_run_still_holds_its_account.py`)
+- **Medium — an emergency stop that landed during the batch sign-out was finalised as
+  *completed*** ("Ran to the end of the list" over the accounts the sign-out never reached), and
+  the console stopped reading the moment the row said `stopped`, minutes before the account in
+  the door had finished. The operator's stop stands; the console reads until `ended_at`. (UI +
+  `selling.py`)
+- **Medium — a hand sale's watch on the buyer's chat could not be started twice.** The first
+  task of the chain finishes within seconds and keeps the key on a `done` row; the second
+  *I copied the number* found it and queued nothing, and the drawer spun on *Watching the
+  buyer's chat*. (`tests/test_the_hand_sale_watch_can_start_again.py`)
+- **Medium — the confirmation's five minutes were never tracked**: a dialog left open pressed
+  *Start* into "That confirmation has expired" with nothing re-previewing. The preview re-mints
+  before the token lapses and again when a start is refused for it. (UI)
+- **Low** — a named connected account that was mid-run previewed clean (the run then died on
+  `run.seller_busy`); a failed preview showed "Working out what can be sold" for ever; the runs
+  board was asked for ten cards by one screen and twenty-four by two others under one query
+  key; `stop_requested`, `emergency_stopped`, `settlement` and `process_restart` printed as bare
+  column values. (UI, `routes/selling.py`)
+
+**Inventory**
+
+- **High — *Fresh exit*, *Change exit* and *From a proxy account* refused every alive account,
+  including the unreachable ones they exist for**, while the header's *Fresh exit · N* button
+  queued the very same accounts. Verification never demotes liveness on a network failure, so
+  "alive and unreachable" is the state a fresh exit is the recovery for.
+  (`tests/test_a_fresh_exit_reaches_an_alive_but_unreachable_account.py`)
+- **Medium — *Verify now* on a row a hand sale had reserved wrote `sellable` over the
+  reservation**, so a run's pre-flight could take a number that was in a buyer's hands. A
+  reserved account stays reserved. (`verification.py`)
+- **Medium — any login-code read advanced an open hand sale to *the buyer asked for the code*
+  and ended its watch** — the row drawer's and TG Lab's reads included. Only the sale drawer's
+  own read says so now (`hand_sale` on the request). (`routes/accounts.py`, UI)
+- **Medium — *Recheck session* announced "queued" when the server had skipped the account**
+  (banned, not frozen, a verify already pending): the reason is shown. (UI)
+- **Low** — `DELETE /accounts/{phone}/exit` had no guard against an account mid-offer; the
+  login-code route queued a task for a row nothing can dial (three failures into a dead task);
+  the 7-day 2FA reset was offered on every row of the 2FA tab and on sold and sellable rows,
+  then refused for all of them; the Health filter's `proxy_alive` matched nothing and
+  `pending` never occurred. (`routes/accounts.py`, UI)
+
+**Sales, prices, buyers**
+
+- **High — the Sales page's *Verified* tile and the Dashboard's revenue hint counted every
+  correction twice** (`verified_cents` is already net of them). A $0.60 sale corrected +$0.40
+  read $1.40. (UI)
+- **Medium — *Received today* absorbed corrections on pending and refused sales**, and *Earned*
+  the corrections on refused ones. Each total nets the corrections of the sales it counts.
+  (`tests/test_the_dashboard_nets_only_its_own_corrections.py`)
+- **Medium — `GET /prices` returned delisted countries as live quotes** while `/prices/best`,
+  routing and the run pre-flight all leave them out: the matrix named a buyer *best* at a
+  price it no longer publishes. Excluded by default; `?include_delisted=true` asks for them,
+  and the row carries `delisted_at`. (`tests/test_a_delisted_price_is_not_listed.py`)
+- **Medium — the buyer card's per-account *Sales* summed refused money** that the card's own
+  total leaves out, so picking an account changed what the word meant. (`routes/buyers.py`)
+- **Medium — the Sales table stopped at 200 rows under tiles that counted 905**, titled "200
+  sales", with column totals over the 200 and nothing saying more existed. It pages, says
+  "200 of 905", and offers the next 200. (UI)
+- **Low** — a pasted price list was recorded as the bot's own `command` answer and outranked
+  the live channel feed for an hour (`manual` now); the day-bucket labels were local dates
+  over UTC buckets; the *Revenue by day* panel reported the table query's state. (UI)
+
+**The connected accounts and the profile**
+
+- **High — the conversation drawer re-dialled Telegram every 2.5 s** for every page loaded,
+  holding the account's lock (a hand-sale watch or a price pass queued behind it failed as
+  *busy*) and writing an audit row per read. Following a chat is opt-in and every 15 s. (UI)
+- **Medium — a live read that found the session dead answered *connect it again* but left the
+  row `authorized`**, so the reconnect it pointed at was refused with *already connected* until
+  the fifteen-minute sweep. The read writes the row as the sweep does; a network failure is
+  answered as one (503 `seller.unreachable`) and changes nothing.
+  (`tests/test_a_dead_read_is_written_on_the_row.py`)
+- **Medium — a cancelled, expired or repeated sign-in left its Telethon client open on the
+  session file** while the next attempt opened a second one on the same file (**B23**). Every
+  discarded login session is closed. (`tests/test_a_discarded_login_is_closed.py`)
+- **Medium — the NodeMaven test answered "verified" for any exception once the key was sixteen
+  characters long**, and *Connect* sealed a key the API had refused outright.
+  (`tests/test_the_nodemaven_probe_does_not_invent_a_pass.py`)
+- **Medium — the composer's `send_chat_message` was not part of the Telegram port**, so the fake
+  gateway answered it with a 500. (`tests/test_the_fake_seller_can_send.py`)
+- **Low** — the kookeey card invented a $24.50 balance; *Open buyer chat* opened a drawer on
+  conversation id 0 that could only 404; the first-sync screen toasted "prices are up to date"
+  over a sync that had not started and polled for ever on an empty answer; the diagnostics
+  form pre-filled the *masked* security name as the username; *Disconnect* was offered for an
+  `.env` identity the route 404s; the NodeMaven *Done* step reported kookeey's numbers; *Test
+  selected* tested everything; the stored chat list did not follow the live stream. (UI)
+
+**Auth, settings, the shell**
+
+- **Medium — a fresh install that pressed *Continue* on the first-run screen withheld every
+  device capability.** The server treated "no record" as "nothing withheld" but reported an
+  empty grant; the screen adopted it and saved `[]`, after which Site Settings, imports and
+  network info all 403. (`tests/test_first_run_withholds_nothing.py`)
+- **Medium — the lane widths, the retry ladder and the backup interval were defined on the
+  server and linked to from the Lanes tab, and drawn on no page.** A *Workers* section, with
+  the anchors those links name, and the backup row now says the real cadence. (UI)
+- **Medium — during a worker claim-stall the banner said "not running" while Diagnostics said
+  "ticking" in green**, and the server's one-line reason was shown nowhere. (UI)
+- **Medium — a server that did not answer reached 82 toasts with no message** (§6.2): `fetch`'s
+  bare `TypeError` has no `.problem`. It is an `ApiError` (`network.unreachable`) now. (UI)
+- **Low** — a 422 said "One or more fields are invalid" and named nothing
+  (`tests/test_a_422_names_the_field.py`); the fifth PIN digit and Enter submitted the same PIN
+  twice; a job switched off read as both fine and overdue; the revoke dialog's dangling
+  "most recently —"; "Safe Mode ON" over a dead server; one error boundary for the whole shell
+  (now one per page). (UI)
+
+**Imports and deliveries**
+
+- **Medium — *Cancel* during an import could not stop it, and every cancelled row in History
+  read "stopped before the worker started it."** The importer checks its task between pairs
+  and stops, the run row says "cancelled by the operator after N of M pairs", and the three
+  screens say what was copied stays. (`tests/test_a_cancelled_import_stops_at_the_next_pair.py`)
+- **Medium — a queued import vanished on refresh**: `GET /imports/active` reported run rows,
+  which exist only once the worker has started. Pending tasks are listed with `import_id:
+  null`. (`tests/test_a_queued_import_is_visible_before_it_starts.py`)
+- **Medium — accepting a delivery marked it accepted before the source was validated**, and
+  with `import_allowed_roots` set the app's own staging folders were refused, stranding every
+  delivery and ZIP. Validated first; the staging folders are always the app's.
+  (`tests/test_a_delivery_is_accepted_whatever_the_import_roots.py`)
+- **Low** — the one-import-per-folder guard looked only at the newest task
+  (`tests/test_one_import_of_a_folder_at_a_time_sees_every_queued_task.py`); cancelling or
+  retrying an import needed `inventory.write` although starting one needs `imports.run`
+  (`tests/test_an_importer_may_stop_and_requeue_an_import.py`); two ZIPs or a ZIP among loose
+  files were refused or silently dropped (`tests/test_two_zips_and_loose_files_become_one_delivery.py`);
+  staged plaintext deliveries were never cleaned (§4.3 —
+  `tests/test_a_finished_delivery_leaves_only_its_manifest.py`); two polls ran every 3 s for
+  ever. (UI)
+
+**TG Lab**
+
+- **Medium — *Install / Launch LDPlayer 9* could never succeed**: it wanted an installer nothing
+  produces, and after `tools_emulator=False` it was the only path left. The button downloads
+  and installs, reporting progress through the page's own poll.
+  (`tests/test_the_emulator_button_does_the_real_thing.py`)
+- **Medium — *Open* and *Send the proxy again* launched a second Telegram on the same profile**
+  (`-many` disables the single-instance guard). The one running that profile is closed and
+  relaunched with the link. (`tests/test_tglab_opens_one_telegram_per_profile.py`)
+- **Low** — the 7-day retention deleted a profile whose Telegram was running and counted bytes
+  it had not reclaimed (`tests/test_cleanup_leaves_a_running_profile_alone.py`); the exit
+  bridge was gated on *Remote Access*, the tunnel-deliveries capability
+  (`tests/test_the_bridge_asks_for_network_access.py`); clipboard toasts asserted before the
+  result; sold rows were offered to a listener that refuses them; two messages still sent the
+  operator to a `start.bat` step that no longer happens. (UI)
+
+**Also found on the way:** `scripts/serve_demo.py` — the throwaway instance the design reviews
+are run against — crashed on start: the four price fixtures it reads
+(`tests/fixtures/prices/*.txt`) and the six transcripts beside them went with the test-suite
+purge of 2026-10-08 (`1d0ddbb`). Restored from that commit's parent; the demo seeds and serves
+again, and the dashboard and Settings changes above were looked at through it. Its second
+start then sat on *Unlock workspace* for a browser that still held the first process's
+cookie: sessions are in memory, the demo minted a token only when the cookie was *missing*,
+and it set that cookie at `/` while the app signs out at `/api`. It replaces an unknown
+token now, at the app's own path.
+
+**Looked at and left alone, with the reason:** the `0.0.0.0` bind and the plaintext LAN
+upload link (§4.2) are the operator's own decision for WiFi deliveries and are a product
+change, not a fix; the Administrator launch (§4.5/§4.6) needs a Windows runtime check; the
+same-origin download digests (§4.11) have no cheap improvement (the privileged binaries are
+Authenticode-checked); ESLint, memoisation and request cancellation (§6.5/§6.6/§6.8) are
+tooling and performance work, not defects; §5.5 and §5.7 stand as recorded on 2026-11-01.

@@ -58,6 +58,13 @@ def lifespan_finished(lifespan: Any) -> bool:
 def config(app: Any, *, host: str, port: int, **options: Any) -> uvicorn.Config:
     """The uvicorn configuration every way of serving this app shares."""
     options.setdefault("timeout_graceful_shutdown", SHUTDOWN_TIMEOUT_SECONDS)
+    # `deps.is_local_request` decides locality from the client address, and a tunnel's own
+    # process is local: it is the `X-Forwarded-For` that cloudflared and ngrok add, honoured
+    # only from 127.0.0.1, that turns such a request into the remote one it is. Those are
+    # uvicorn's defaults today; pinned here so a future option or version cannot quietly
+    # make every Internet request look local.
+    options.setdefault("proxy_headers", True)
+    options.setdefault("forwarded_allow_ips", "127.0.0.1")
     return uvicorn.Config(app, host=host, port=port, **options)
 
 

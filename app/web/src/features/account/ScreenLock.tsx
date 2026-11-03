@@ -19,7 +19,7 @@
  * lands where it left off.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -212,6 +212,8 @@ export function ScreenLockScreen() {
   });
 
   const ready = usePassword ? password.length > 0 : pin.length === PIN_LENGTH;
+  /** True while the fifth digit's own submission is in flight (below). */
+  const autoSubmitting = useRef(false);
 
   return (
     <div className="flex h-full flex-col items-center justify-center p-4 sm:p-6 bg-app select-none overflow-y-auto">
@@ -243,7 +245,9 @@ export function ScreenLockScreen() {
             className="w-full flex flex-col items-center"
             onSubmit={(event) => {
               event.preventDefault();
-              if (ready) unlock.mutate();
+              // The fifth digit submits on its own below; Enter straight after it used to
+              // send the same PIN again and burn a second of the five attempts.
+              if (ready && !autoSubmitting.current) unlock.mutate();
             }}
           >
             {usePassword ? (
@@ -308,15 +312,18 @@ export function ScreenLockScreen() {
                       setError(null);
                       const next = event.target.value.replace(/\D/g, "").slice(0, PIN_LENGTH);
                       setPin(next);
-                      if (next.length === PIN_LENGTH) {
+                      if (next.length === PIN_LENGTH && !autoSubmitting.current) {
+                        autoSubmitting.current = true;
                         api.unlockScreen({ pin: next }).then(
                           (result) => {
+                            autoSubmitting.current = false;
                             setError(null);
                             setPin("");
                             queryClient.setQueryData(["session"], result);
                             queryClient.invalidateQueries();
                           },
                           (err) => {
+                            autoSubmitting.current = false;
                             setPin("");
                             setError(problemOf(err)?.detail ?? "Incorrect PIN.");
                           },

@@ -104,7 +104,7 @@ export function ActionRow({
         <Button
           size="sm"
           variant={reader.phase === "idle" ? "primary" : undefined}
-          onClick={reader.request}
+          onClick={() => reader.request()}
           loading={reader.requesting}
           disabled={reader.phase === "waiting" || noCredentials}
           title={
@@ -155,7 +155,7 @@ export function ActionRow({
           Sign others out
         </Button>
       )}
-      {(gap || walled) && !resetQueued && !sold && (
+      {((gap && account.availability === "locked_2fa") || walled) && !resetQueued && !sold && (
         <Button
           size="sm"
           onClick={onResetPassword}

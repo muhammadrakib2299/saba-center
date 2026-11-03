@@ -1250,6 +1250,10 @@ class BackupFileOut(BaseModel):
 class LoginCodeRequest(BaseModel):
     timeout_s: int | None = Field(default=None, ge=10, le=600)
     fresh_only: bool = False
+    hand_sale: bool = False
+    """This read is the hand-sale drawer's own step 2 — *the buyer asked, get the code* — and
+    the open hand sale moves to ``otp_requested``. A read from the row drawer or TG Lab says
+    nothing about the sale."""
     """Only a code that arrives after this request. TG Lab's *Open* starts listening before the
     operator has typed the number, so a code already in the chat is from another sign-in — the
     hand-sale reader, where the buyer may have asked first, keeps offering recent ones."""
@@ -2022,6 +2026,9 @@ class PriceRowOut(BaseModel):
     closed_by: str | None = None
     """``"operator"`` when the operator shut this country for this buyer (§242): the price
     stands, no run offers it, and the hourly sync cannot reopen it. ``None`` otherwise."""
+    delisted_at: Utc | None = None
+    """When the buyer stopped publishing this country. Only present with
+    ``?include_delisted=true``; a row carrying it is not a price a run can route to."""
 
 
 class SellOverviewRequest(BaseModel):

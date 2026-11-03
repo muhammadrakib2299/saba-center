@@ -479,10 +479,14 @@ function ImportingStep({ run }: { run: Run }) {
 
   if (run.taskBroken) {
     const cancelled = run.task.data?.last_error === "cancelled by operator";
+    // The task row keeps the last progress snapshot the worker wrote — unthrottled, once the
+    // importer has stopped — so this is how far it got. No snapshot means the task was still
+    // queued: the folder was never opened.
+    const stoppedAt = cancelled && progress ? `Stopped after ${progress.processed} of ${progress.total} pairs` : null;
     return (
       <Callout
         tone={cancelled ? "neutral" : "bad"}
-        title={cancelled ? "Cancelled before the worker started it" : "This import failed"}
+        title={cancelled ? (stoppedAt ?? "Stopped before the worker started it") : "This import failed"}
         action={
           <div className="flex items-center gap-1.5">
             <Button size="sm" variant="ghost" onClick={run.reset}>
@@ -496,7 +500,9 @@ function ImportingStep({ run }: { run: Run }) {
         }
       >
         {cancelled
-          ? "Nothing was copied. The folder is untouched and can be imported again at any time."
+          ? stoppedAt
+            ? "What was copied stays — every pair before the stop is in the vault and in inventory; the rest was never read. The folder is untouched and can be imported again at any time."
+            : "Nothing was copied. The folder is untouched and can be imported again at any time."
           : run.task.data?.last_error ||
             "The worker gave up on this task. Retrying starts a fresh run over the same folder; anything already copied is skipped as a duplicate."}
       </Callout>

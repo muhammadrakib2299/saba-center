@@ -638,7 +638,9 @@ function ProviderConnected({
       : row.host.toLowerCase().includes("kookeey"),
   );
   const answering = matched.filter((row) => row.health === "ok").length;
-  const waiting = provider.data?.unreachable_accounts ?? 0;
+  // `unreachable_accounts` and `reverify` are kookeey's: the count is of accounts behind
+  // kookeey exits and the button re-verifies exactly those. Shown for that vendor only.
+  const waiting = vendor === "nodemaven" ? 0 : (provider.data?.unreachable_accounts ?? 0);
   const vendorLabel = vendor === "nodemaven" ? "NodeMaven" : "Kookeey";
 
   const reverify = useMutation({

@@ -14,6 +14,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.server.config import get_settings
 from app.server.infra.models import Base
+from app.server.schema import compare_column_type, foreign_keys_off_for_migrations
 
 config = context.config
 
@@ -55,11 +56,19 @@ def run_migrations_online() -> None:
 
 
 def _run(connection) -> None:
+    # Batch mode rebuilds a table by copying it into a new one and dropping the old. SQLite
+    # with ``PRAGMA foreign_keys=ON`` — which every connection of the app's engine has —
+    # runs an implicit ``DELETE FROM`` before that drop, and the delete fires every child
+    # table's ``ON DELETE CASCADE``: rebuilding ``accounts`` would empty its offers, tasks and
+    # conversations. Enforcement is switched off for the migration run (``schema.py`` turns
+    # it back on before the connection returns to the pool). A PRAGMA inside a transaction
+    # is a no-op, so this has to come before anything that opens one.
+    foreign_keys_off_for_migrations(connection)
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
         render_as_batch=True,  # SQLite needs batch mode for ALTER
-        compare_type=True,
+        compare_type=compare_column_type,
     )
     with context.begin_transaction():
         context.run_migrations()

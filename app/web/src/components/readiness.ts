@@ -93,6 +93,12 @@ export const STOP_REASON_WORDS: Record<string, string> = {
   // a word here the board would fall through to `reason.replace(/_/g, " ")` and print the bare
   // column name at the operator, which is the thing `STOP_REASON_WORDS` exists to stop.
   interrupted: "stopped — the app closed while it was running",
+  stop_requested: "you stopped it — it finished the account it was on",
+  emergency_stopped: "you stopped it with the emergency stop",
+  // Two sign-outs in a row refused with the same words (§5.9): the vault or the exit, not
+  // the stock, so the run stops rather than handing every number over unsigned-out.
+  settlement: "stopped — two sign-outs in a row were refused; check the vault and the exit",
+  process_restart: "stopped — the app restarted while it was running",
 };
 
 export function stopReasonWords(reason: string | null | undefined): string | null {

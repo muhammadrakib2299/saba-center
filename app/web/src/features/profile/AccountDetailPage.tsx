@@ -236,24 +236,16 @@ export function AccountDetailPage() {
         setOpenConv(match);
         return;
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      toast.error("Could not look the chat up", problemOf(error)?.detail);
+      return;
     }
-    // Fallback if not indexed in scan yet
-    setOpenConv({
-      id: 0,
-      account_id: 0,
-      seller_account_id: 1,
-      scan_id: 0,
-      external_conversation_id: 0,
-      conversation_type: "bot",
-      title: fallbackTitle || handle,
-      username: clean,
-      is_archived: false,
-      is_pinned: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    } as unknown as AccountConversation);
+    // The server reads a chat only through a row the conversation scan wrote, so a drawer
+    // opened on an invented id could only ever answer 404. Say what to do instead.
+    toast.error(
+      `${fallbackTitle || handle} is not in this account's conversation list yet`,
+      "Run a conversation rescan from the Conversations tab, or open the chat in Telegram once so the next scan finds it.",
+    );
   };
 
   if (seller.isError && seller.error instanceof ApiError && seller.error.problem.status === 404) {

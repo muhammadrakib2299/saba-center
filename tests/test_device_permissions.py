@@ -48,11 +48,14 @@ def test_real_device_info_structure():
 def test_device_permissions_lifecycle():
     reset_device_permissions()
 
-    # Initial state
+    # Initial state: nothing is withheld before a record exists, and the answer says so —
+    # an empty grant here is what the first-run screen used to adopt and save as "withhold
+    # everything" (tests/test_first_run_withholds_nothing.py).
     initial = get_device_permissions()
     assert initial["completed"] is False
     assert initial["total_count"] == len(ALL_CAPABILITY_NAMES)
-    assert initial["granted_count"] == 0
+    assert initial["all_access"] is True
+    assert initial["granted_count"] == len(ALL_CAPABILITY_NAMES)
 
     # Save capabilities
     saved = save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)

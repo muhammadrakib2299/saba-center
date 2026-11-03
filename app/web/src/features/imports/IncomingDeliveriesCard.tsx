@@ -37,10 +37,15 @@ export function IncomingDeliveriesCard({
   const toast = useToast();
   const [rejecting, setRejecting] = useState<IncomingDelivery | null>(null);
 
+  // A delivery arrives from another device, unannounced, so this has to look on its own — but
+  // not every 3 s for ever: a quarter of a minute, and again whenever the operator comes back
+  // to the tab, is as fresh as a card nobody is staring at needs to be. An upload from this
+  // page invalidates the query directly.
   const deliveries = useQuery({
     queryKey: ["incoming-deliveries"],
     queryFn: () => api.incomingDeliveries("pending"),
-    refetchInterval: 3000,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const accept = useMutation({

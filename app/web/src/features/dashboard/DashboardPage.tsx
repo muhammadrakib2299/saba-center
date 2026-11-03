@@ -23,6 +23,7 @@ import { AreaLine, Donut, HBars, Sparkline } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { AnimatedNumber } from "../../components/motion";
 import {
   AVAILABILITY_LABEL,
   Age,
@@ -241,7 +242,7 @@ export function DashboardPage() {
               <Grid cols={5}>
                 <Stat
                   label="Sellable now"
-                  value={stats.data?.by_availability.sellable ?? 0}
+                  value={<AnimatedNumber value={stats.data?.by_availability.sellable ?? 0} />}
                   tone="good"
                   icon={<Icon.Inventory size={13} {...ICON} />}
                   breakdown={[
@@ -259,7 +260,7 @@ export function DashboardPage() {
                 />
                 <Stat
                   label="Stock is worth"
-                  value={money(overview.data?.expected_total_cents)}
+                  value={<AnimatedNumber value={overview.data?.expected_total_cents} format={money} />}
                   tone="accent"
                   icon={<Icon.Money size={13} {...ICON} />}
                   sub="each country routed to whoever pays most"
@@ -268,7 +269,7 @@ export function DashboardPage() {
                 />
                 <Stat
                   label="Received today"
-                  value={money(dashboard.data?.verified_today_cents)}
+                  value={<AnimatedNumber value={dashboard.data?.verified_today_cents} format={money} />}
                   tone="good"
                   icon={<Icon.Up size={13} {...ICON} />}
                   delta={weekDelta}
@@ -318,8 +319,12 @@ export function DashboardPage() {
                 <Stat
                   label="Needs attention"
                   value={
-                    (dashboard.data?.needs_attention ?? 0) +
-                    (dashboard.data?.unreviewed_unknowns ?? 0)
+                    <AnimatedNumber
+                      value={
+                        (dashboard.data?.needs_attention ?? 0) +
+                        (dashboard.data?.unreviewed_unknowns ?? 0)
+                      }
+                    />
                   }
                   tone={
                     (dashboard.data?.needs_attention ?? 0) > 0
@@ -366,7 +371,7 @@ export function DashboardPage() {
                 // still refusable — on a dashboard hint that reads as cash in hand.
                 hint={
                   summary.data
-                    ? `30 days · ${money(summary.data.verified_cents + summary.data.adjustments_cents)} received${
+                    ? `30 days · ${money(summary.data.verified_cents)} received${
                         summary.data.pending_cents
                           ? ` · ${money(summary.data.pending_cents)} pending`
                           : ""
@@ -609,7 +614,8 @@ function byDay(rows: { day: string; net_cents: number; count: number }[]) {
     const date = new Date(Date.now() - index * DAY_MS);
     const key = date.toISOString().slice(0, 10);
     buckets.set(key, 0);
-    labels.push({ key, label: `${date.getDate()}` });
+    // UTC, like the key: the server buckets by the UTC date of `sold_at`.
+    labels.push({ key, label: `${date.getUTCDate()}` });
   }
 
   let count = 0;

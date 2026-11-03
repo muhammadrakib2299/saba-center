@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import shutil
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -51,7 +52,16 @@ from ...services.importing import (
 )
 from ...services.upload_portal import portal_response
 from ...worker import enqueue
-from ..deps import ForbiddenError, db_session, is_local, require_operator, require_permission
+from ..delivery_guard import MULTIPART_SLACK
+from ..deps import (
+    ForbiddenError,
+    Principal,
+    db_session,
+    is_local,
+    require_operator,
+    require_permission,
+    require_principal,
+)
 from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
@@ -171,15 +181,21 @@ def start_import(
     # constraint is only "while one is in flight", so it is asked as such — and the caller
     # gets the running task back rather than an error, which is what the page is already
     # built to poll.
-    running = session.scalar(
+    #
+    # Every in-flight import, not the newest one: with two folders queued, a repeat of the
+    # first was compared against the second alone and queued a third time.
+    in_flight = session.scalars(
         select(Task)
         .where(
             Task.kind == "import_path",
             Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
         )
         .order_by(Task.id.desc())
+    ).all()
+    running = next(
+        (t for t in in_flight if (t.payload or {}).get("source_path") == str(source)), None
     )
-    if running is not None and (running.payload or {}).get("source_path") == str(source):
+    if running is not None:
         log.info("import.already_running", task_id=running.id, source_path=str(source))
         return TaskOut.model_validate(running)
 
@@ -248,6 +264,72 @@ async def _read_capped(upload: UploadFile, spent: int = 0) -> bytes:
     return b"".join(chunks)
 
 
+_NOISE_FILES = {".ds_store", "thumbs.db", "desktop.ini"}
+
+
+def _unique_folder(stem: str, used: set[str]) -> str:
+    """A folder name for one archive's members that no earlier archive in the same upload
+    took — two ``accounts.zip`` picked from two folders arrive with the same name."""
+    base = "".join(c for c in stem if c.isalnum() or c in "+-_. ").strip() or "archive"
+    name, n = base, 1
+    while name.lower() in used:
+        n += 1
+        name = f"{base}-{n}"
+    used.add(name.lower())
+    return name
+
+
+async def _bundle_files(files: list[UploadFile]) -> bytes:
+    """Everything the browser sent through the repeated ``files`` field, as the one archive
+    a delivery is.
+
+    The Imports page lets the operator pick several ZIPs, or ZIPs and loose files together,
+    and sends them all here. This used to handle exactly one ZIP: a second was dropped on the
+    floor, and two together answered *"No valid .session or .json files found"* over a
+    perfectly good delivery. Each archive's account files go in under a folder named after
+    it — the importer pairs by folder and stem, so the same number in two archives stays two
+    pairs — and loose files sit at the top, as they did.
+    """
+    buf = io.BytesIO()
+    spent = 0
+    valid = False
+    folders: set[str] = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in files:
+            if not f.filename:
+                continue
+            name = Path(f.filename).name
+            lower = name.lower()
+            if name.startswith("._") or lower in _NOISE_FILES:
+                continue
+            if lower.endswith(".zip"):
+                data = await _read_capped(f, spent)
+                spent += len(data)
+                folder = _unique_folder(Path(name).stem, folders)
+                try:
+                    with zipfile.ZipFile(io.BytesIO(data)) as inner:
+                        for member, rel in incoming_deliveries.account_members(inner):
+                            with (
+                                inner.open(member) as src,
+                                zf.open(f"{folder}/{rel.as_posix()}", "w") as dst,
+                            ):
+                                shutil.copyfileobj(src, dst)
+                            valid = True
+                except zipfile.BadZipFile:
+                    raise ValidationError(f"{name} is not a valid ZIP archive.") from None
+            elif lower.endswith((".session", ".json")):
+                data = await _read_capped(f, spent)
+                spent += len(data)
+                zf.writestr(name, data)
+                valid = True
+    if not valid:
+        raise ValidationError(
+            "No .session or .json files were found in the upload. Send .session and .json "
+            "files, or ZIP archives containing them."
+        )
+    return buf.getvalue()
+
+
 def _refuse_remote_auto_start(request: Request, auto_start: bool) -> None:
     """A delivery from another device waits for the operator — that is the promise the portal
     and the key's own page make. ``auto_start`` stays for programs on this machine."""
@@ -295,8 +377,13 @@ async def upload_import(
     """
     client_ip = request.client.host if request.client else ""
     _refuse_remote_auto_start(request, auto_start)
+    # For a remote sender `DeliveryGuard` has already asked this of the headers, before the
+    # body was read; this is the same question for a program on this machine.
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > incoming_deliveries.MAX_DELIVERY_BYTES + 2**20:
+    if (
+        declared.isdigit()
+        and int(declared) > incoming_deliveries.MAX_DELIVERY_BYTES + MULTIPART_SLACK
+    ):
         raise _too_large()
 
     # 1. Read files and assemble ZIP buffer if multipart
@@ -329,28 +416,7 @@ async def upload_import(
         filename = files[0].filename
         content = await _read_capped(files[0])
     elif files:
-        buf = io.BytesIO()
-        valid = False
-        spent = 0
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in files:
-                if not f.filename:
-                    continue
-                name = Path(f.filename).name
-                if name.startswith("._") or name.lower() in {
-                    ".ds_store",
-                    "thumbs.db",
-                    "desktop.ini",
-                }:
-                    continue
-                if name.lower().endswith((".session", ".json")):
-                    data = await _read_capped(f, spent)
-                    spent += len(data)
-                    zf.writestr(name, data)
-                    valid = True
-        if not valid:
-            raise ValidationError("No valid .session or .json files found in the upload.")
-        content = buf.getvalue()
+        content = await _bundle_files(files)
         filename = "multipart_accounts.zip"
     else:
         raise ValidationError(
@@ -387,10 +453,11 @@ async def upload_import(
                 "The vault is locked, so an import cannot copy anything into it. Unlock it, then import.",
                 code="import.vault_locked",
             )
-        manifest, dest_dir = incoming_deliveries.extract_and_accept_delivery(
+        # Extracted and judged by `validate_source` in one step, so a refusal leaves the
+        # delivery pending rather than accepted-with-no-task.
+        manifest, source = incoming_deliveries.extract_and_accept_delivery(
             manifest["id"], actor=actor
         )
-        source = validate_source(str(dest_dir))
         delivery_note = manifest["note"] or f"Uploaded via WiFi/API by {actor}"
         task = enqueue(
             session,
@@ -458,8 +525,10 @@ def accept_incoming(
             code="import.vault_locked",
         )
 
-    manifest, dest_dir = incoming_deliveries.extract_and_accept_delivery(delivery_id, actor=actor)
-    source = validate_source(str(dest_dir))
+    # Extracted and judged by `validate_source` in one step — a tree the importer refuses
+    # (inside the vault, outside the allowed roots) leaves the delivery pending, with the
+    # reason, rather than flipped to "accepted" with no task behind it.
+    manifest, source = incoming_deliveries.extract_and_accept_delivery(delivery_id, actor=actor)
     delivery_note = manifest.get("note") or f"Accepted incoming delivery {delivery_id}"
 
     task = enqueue(
@@ -583,10 +652,9 @@ def push_import(
                 "The vault is locked, so an import cannot copy anything into it. Unlock it, then import.",
                 code="import.vault_locked",
             )
-        manifest, dest_dir = incoming_deliveries.extract_and_accept_delivery(
+        manifest, source = incoming_deliveries.extract_and_accept_delivery(
             manifest["id"], actor=actor
         )
-        source = validate_source(str(dest_dir))
         delivery_note = manifest["note"] or f"Pushed via WiFi/API by {actor}"
         task = enqueue(
             session,
@@ -720,12 +788,27 @@ def delivery_folders(
     ]
 
 
-@router.get("/imports/active", response_model=list[ActiveImportOut])
+class ActiveImportEntry(ActiveImportOut):
+    """One line of ``/imports/active``: a run row with its task — or a task with no run row.
+
+    The run row is created when the worker *starts* the task, so an import queued behind
+    forty verifications, waiting for the vault, or sitting there with the worker down had no
+    row and was invisible to a refreshed page, which re-attaches only from here: the wizard
+    came back empty while a task it could have been watching sat in the queue. Those come
+    through with ``import_id`` null, ``started_at`` as the moment they were queued, and
+    ``status`` ``queued`` (pending) or ``starting`` (leased, no row written yet).
+    """
+
+    import_id: int | None = None
+
+
+@router.get("/imports/active", response_model=list[ActiveImportEntry])
 def active_imports(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
-) -> list[ActiveImportOut]:
-    """Unfinished import runs, newest first, with their live worker task when one exists.
+) -> list[ActiveImportEntry]:
+    """Unfinished import runs, newest first, with their live worker task when one exists —
+    then every queued import that has no run row yet.
 
     This is the refresh-recovery hook: the Imports page reads it on mount and resumes
     polling the task it names instead of depending on transient React state.
@@ -744,14 +827,17 @@ def active_imports(
         )
         .order_by(Task.id.desc())
     ).all()
-    out: list[ActiveImportOut] = []
+    out: list[ActiveImportEntry] = []
+    attached: set[int] = set()
     for run in rows:
         task = next(
             (t for t in tasks if (t.payload or {}).get("source_path") == run.source_path),
             None,
         )
+        if task is not None:
+            attached.add(task.id)
         out.append(
-            ActiveImportOut(
+            ActiveImportEntry(
                 import_id=run.id,
                 source_path=run.source_path,
                 started_at=run.started_at,
@@ -760,7 +846,33 @@ def active_imports(
                 task_state=task.state.value if task is not None else None,
             )
         )
+    for task in tasks:
+        if task.id in attached:
+            continue
+        out.append(
+            ActiveImportEntry(
+                import_id=None,
+                source_path=str((task.payload or {}).get("source_path") or ""),
+                started_at=task.created_at,
+                status="queued" if task.state is TaskState.PENDING else "starting",
+                task_id=task.id,
+                task_state=task.state.value,
+            )
+        )
     return out
+
+
+def _lifecycle(run: ImportRun) -> str:
+    """``running · completed · failed · cancelled``.
+
+    The run row's own ``status`` knows three of these. A cancellation is recorded in
+    ``error`` — *cancelled by operator* the moment the button is pressed, then *cancelled by
+    the operator after N of M pairs* once the importer has stopped — and reading that as
+    ``failed`` told operators their own decision had gone wrong.
+    """
+    if run.error and run.error.startswith("cancelled by"):
+        return "cancelled"
+    return run.status
 
 
 @router.get("/imports", response_model=list[ImportSummary])
@@ -847,6 +959,7 @@ def list_imports(
     out: list[ImportSummary] = []
     for run in rows:
         summary = ImportSummary.model_validate(run)
+        summary.status = _lifecycle(run)
         summary.admitted = int(admitted.get(run.id, 0))
         summary.refused = int(refused.get(run.id, 0))
         summary.twofa_wall = int(walled.get(run.id, 0))
@@ -904,7 +1017,7 @@ def import_report(
             for i in items
         ],
         reconciles=run.reconciles,
-        status=run.status,
+        status=_lifecycle(run),
         error=run.error,
     )
 
@@ -1066,30 +1179,45 @@ def get_task(
 _CANCELLABLE_KINDS = ("import_path", "conversation_scan")
 
 
-@router.post(
-    "/tasks/{task_id}/cancel",
-    response_model=TaskOut,
-    dependencies=[Depends(require_permission("inventory.write"))],
-)
+def _require_task_permission(principal: Principal, task: Task) -> None:
+    """``inventory.write`` acts on any background task, as it always has. An import is the
+    importer's own: whoever may start one (``imports.run``) may stop or re-queue it too —
+    the wizard offers *Cancel* and *Retry* in the same breath as *Import*, and used to answer
+    the person who had just started the run with *"It needs: Change stock"*."""
+    if principal.allows("inventory.write"):
+        return
+    if task.kind == "import_path" and principal.allows("imports.run"):
+        return
+    needed = "Import or Change stock" if task.kind == "import_path" else "Change stock"
+    raise ForbiddenError(
+        f"Your role cannot do this. It needs: {needed}. Ask an owner for the permission."
+    )
+
+
+@router.post("/tasks/{task_id}/cancel", response_model=TaskOut)
 def cancel_task(
     task_id: int,
     session: Session = Depends(db_session),
-    operator: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> TaskOut:
-    """Soft-cancel a queued import or conversation-scan task.
+    """Cancel a queued or running import or conversation-scan task.
 
     Only PENDING/LEASED tasks can be cancelled; a task already done cannot be undone from
-    here. The worker never starts a DEAD task, and any unfinished run/scan row left behind
-    by a cancelled task is closed here so nothing reads "running" forever.
+    here. The worker never starts a DEAD task. A running import stops at the next pair — the
+    importer reads its task row between pairs — and closes its own run row with how far it
+    got; any unfinished run/scan row is closed here as well, so a run whose process is gone
+    never reads "running" forever.
     """
     task = session.get(Task, task_id)
     if task is None:
         raise NotFoundError(f"No task with id {task_id}.")
     if task.kind not in _CANCELLABLE_KINDS:
         raise ConflictError(f"A {task.kind} task cannot be cancelled.")
+    _require_task_permission(principal, task)
     if task.state not in (TaskState.PENDING, TaskState.LEASED):
         raise ConflictError(f"A {task.state.value} task cannot be cancelled.")
 
+    never_started = task.state is TaskState.PENDING
     task.state = TaskState.DEAD
     task.lease_owner = None
     task.lease_until = None
@@ -1105,6 +1233,10 @@ def cancel_task(
             ):
                 run.finished_at = utcnow()
                 run.error = "cancelled by operator"
+            if never_started:
+                # Nothing is reading the tree and nothing will: a delivery staged for this
+                # task has no run coming. A running one is tidied by the importer as it stops.
+                incoming_deliveries.tidy_staged_source(Path(source))
     else:  # conversation_scan
         scan_id = (task.payload or {}).get("scan_id")
         if scan_id is not None:
@@ -1122,21 +1254,17 @@ def cancel_task(
         action="task.cancelled",
         entity_type="task",
         entity_id=task.id,
-        actor=operator,
+        actor=principal.username,
         after={"kind": task.kind, "state": "dead"},
     )
     return TaskOut.model_validate(task)
 
 
-@router.post(
-    "/tasks/{task_id}/retry",
-    response_model=TaskOut,
-    dependencies=[Depends(require_permission("inventory.write"))],
-)
+@router.post("/tasks/{task_id}/retry", response_model=TaskOut)
 def retry_task(
     task_id: int,
     session: Session = Depends(db_session),
-    operator: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> TaskOut:
     """Re-queue a failed or dead import/scan task with a clean slate.
 
@@ -1149,8 +1277,24 @@ def retry_task(
         raise NotFoundError(f"No task with id {task_id}.")
     if task.kind not in _CANCELLABLE_KINDS:
         raise ConflictError(f"A {task.kind} task cannot be retried.")
+    _require_task_permission(principal, task)
     if task.state not in (TaskState.FAILED, TaskState.DEAD):
         raise ConflictError(f"A {task.state.value} task cannot be retried; it is not failed.")
+    if task.kind == "import_path":
+        source = str((task.payload or {}).get("source_path") or "")
+        if (
+            source
+            and incoming_deliveries.is_staged_source(Path(source))
+            and not Path(source).exists()
+        ):
+            # The staged plaintext went with the run it was unpacked for; a retry over the
+            # empty path would only fail again, three times, with a less useful sentence.
+            raise ConflictError(
+                "The files this delivery was unpacked into were removed when the import "
+                "ended. Send the delivery again rather than retrying this task.",
+                code="import.folder_missing",
+                details={"path": source},
+            )
 
     task.state = TaskState.PENDING
     task.attempts = 0
@@ -1167,7 +1311,7 @@ def retry_task(
         action="task.retried",
         entity_type="task",
         entity_id=task.id,
-        actor=operator,
+        actor=principal.username,
         after={"kind": task.kind, "state": "pending"},
     )
     return TaskOut.model_validate(task)

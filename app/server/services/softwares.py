@@ -21,16 +21,30 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from ..config import REPO_ROOT, get_settings
+from ..domain.errors import ValidationError
 from ..infra.logging import get_logger
 from . import device_permissions
 
 log = get_logger("softwares")
+
+
+def shell_quote(text: str) -> str:
+    """``text`` as one word for the device's ``sh`` — what every ``adb shell`` argument that
+    carries operator- or account-shaped data goes through.
+
+    ``adb shell`` joins its arguments with spaces and hands the line to the device's shell
+    unescaped, so a ``&`` in a deep link backgrounded the command and ``port=NNNN`` became a
+    shell assignment, and a 2FA password with ``$``, ``;`` or ``(`` was mangled or run. POSIX
+    single quotes keep everything literal; an embedded ``'`` closes, escapes and reopens them.
+    """
+    return "'" + text.replace("'", "'\\''") + "'"
 
 
 def _find_adb_path() -> Path | None:
@@ -209,8 +223,15 @@ def portable_exe() -> Path | None:
 
 
 def portable_profile(phone: str) -> Path:
-    """The account's own Telegram Portable profile — the one ``-workdir`` it is ever given."""
-    return get_settings().data_dir / "telegram_portable" / phone.strip().lstrip("+")
+    """The account's own Telegram Portable profile — the one ``-workdir`` it is ever given.
+
+    A phone number and nothing else: the folder is pruned and, for a sold account, removed, so
+    the name under ``telegram_portable`` must never be able to point anywhere else (``..``).
+    """
+    digits = phone.strip().lstrip("+")
+    if not digits.isdigit():
+        raise ValidationError(f"{phone!r} is not a phone number.")
+    return get_settings().data_dir / "telegram_portable" / digits
 
 
 def apk_path() -> Path | None:
@@ -323,7 +344,7 @@ def get_softwares_status() -> dict[str, Any]:
     adb_path = _find_adb_path()
     scrcpy_path = _find_scrcpy_path()
     adb_devices = get_adb_devices() if adb_path else []
-    ldplayer_setup = root / "ldplayer9_setup.exe" if root else None
+    ldplayer_setup = _local_emulator_installer()
 
     android_info: dict[str, Any] = {
         "apk_available": apk_file is not None,
@@ -338,7 +359,9 @@ def get_softwares_status() -> dict[str, Any]:
         "devices": adb_devices,
         "devices_count": len(adb_devices),
         "emulator_detected": len(adb_devices) > 0,
-        "emulator_installer_available": ldplayer_setup is not None and ldplayer_setup.is_file(),
+        "emulator_installer_available": ldplayer_setup is not None,
+        # The emulator itself: installed, missing, or on its way (*Download and install*).
+        "emulator": emulator_state(),
     }
 
     return {
@@ -369,6 +392,17 @@ def launch_portable(phone: str, *, deep_link: str | None = None) -> dict[str, An
     args: list[str] = [str(exe), "-many", "-workdir", str(workdir)]
     workdir_desc = f"isolated ({workdir.name})"
 
+    # `-many` turns Telegram's own single-instance guard off, so a second Open — or *Send the
+    # proxy again* — used to start a second full Telegram on the same tdata. One Telegram per
+    # profile: the one running it is ended first, and this launch takes its place. A profile
+    # with no `tdata` has never been opened, so nothing can be running it — no process list.
+    running = portable_pids(phone) if (workdir / "tdata").is_dir() else []
+    for pid in running:
+        _terminate(pid)
+    if running:
+        _wait_until_gone(running)
+        log.info("tglab.portable_relaunched", phone=phone, ended=len(running))
+
     # A `--` separator, then the URL: Telegram Desktop reads the trailing `tg://` argument and
     # opens it in this instance (here, the add-proxy prompt for the account's exit).
     if deep_link:
@@ -384,12 +418,22 @@ def launch_portable(phone: str, *, deep_link: str | None = None) -> dict[str, An
         close_fds=True,
     )
     log.info("tglab.portable_launched", pid=proc.pid, exe=str(exe), mode=workdir_desc)
+    relaunched = (
+        f" Its Telegram was already open on this profile ({len(running)} process(es)): it was "
+        "closed and reopened, so there is one."
+        if running
+        else ""
+    )
     return {
         "ok": True,
         "pid": proc.pid,
         "mode": workdir_desc,
         "path": str(exe),
-        "message": f"Telegram Portable launched successfully (PID: {proc.pid}, mode: {workdir_desc}).",
+        "relaunched": len(running),
+        "message": (
+            f"Telegram Portable launched successfully (PID: {proc.pid}, mode: {workdir_desc})."
+            + relaunched
+        ),
     }
 
 
@@ -517,8 +561,9 @@ def start_emulator() -> dict[str, Any]:
         return {
             "ok": False,
             "mode": "no_emulator",
-            "message": "No Android emulator is installed here. start.bat sets LDPlayer 9 up on its "
-            "next start, or connect a device over USB or Wi-Fi.",
+            "message": "No Android emulator is installed here. Use *Download and install "
+            "LDPlayer 9* on this page (or set TGSELL_TOOLS_EMULATOR=true so the next start "
+            "sets it up), or connect a device over USB or Wi-Fi.",
         }
     creationflags = (
         subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -620,43 +665,153 @@ def inject_adb_text(text: str, serial: str | None = None) -> dict[str, Any]:
     if not target_serial:
         raise RuntimeError("No Android device connected to ADB.")
 
-    clean_text = (
-        text.replace(" ", "%s")
-        .replace("&", "\\&")
-        .replace("<", "\\<")
-        .replace(">", "\\>")
-        .replace('"', '\\"')
-        .replace("'", "\\'")
-    )
+    # `input text` wants a space as `%s`; everything else stays exactly as typed, which only a
+    # single-quoted word survives on the device's shell (`shell_quote`). It escaped six
+    # characters and left `$`, backtick, `;`, `|`, `(`… to the shell, so a 2FA password such as
+    # `Ab$9;x(1` was mangled — or run — and the page still said "Typed".
+    clean_text = shell_quote(text.replace(" ", "%s"))
     cmd = [str(adb), "-s", target_serial, "shell", "input", "text", clean_text]
     res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=5)
+    ok = res.returncode == 0
     return {
-        "ok": res.returncode == 0,
+        "ok": ok,
         "text": text,
         "serial": target_serial,
-        "message": f"Sent input text to device '{target_serial}'.",
+        "message": f"Sent input text to device '{target_serial}'."
+        if ok
+        else f"The device '{target_serial}' did not take the text: "
+        f"{(res.stderr or res.stdout).strip()[:160] or 'adb gave no reason'}.",
     }
 
 
-def launch_emulator_installer() -> dict[str, Any]:
-    """Launch the Android emulator setup installer from tools/softwares."""
-    device_permissions.require_capability("Command Execution")
+#: What the *Download and install LDPlayer 9* button started, for the page to poll through
+#: ``GET /tglab/softwares``: ``state`` is ``downloading`` → ``installing`` → ``installed`` or
+#: ``failed``; ``detail`` is the one line to show under the button.
+_emulator_job: dict[str, Any] = {"state": None, "detail": "", "thread": None}
+_emulator_lock = threading.Lock()
+
+
+def _emulator_mb() -> int:
+    """LDPlayer 9's download, about — the size the button names before it is clicked."""
+    from .. import tools_setup
+
+    return tools_setup.LDPLAYER_MB
+
+
+def _local_emulator_installer() -> Path | None:
+    """An LDPlayer installer the operator dropped into the softwares folder, if any — the one
+    thing the old button could run."""
     root = _find_softwares_root()
     setup_exe = (root / "ldplayer9_setup.exe") if root else None
-    if not setup_exe or not setup_exe.is_file():
-        raise RuntimeError("Emulator setup installer was not found in tools/softwares.")
+    return setup_exe if setup_exe is not None and setup_exe.is_file() else None
 
-    if sys.platform == "win32":
-        import ctypes
 
-        ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(setup_exe), None, None, 1)
-        if ret <= 32:
-            with contextlib.suppress(Exception):
-                subprocess.Popen([str(setup_exe)], shell=True)
+def emulator_state() -> dict[str, Any]:
+    """Where the emulator stands: ``installed`` (and where), ``downloading`` / ``installing``
+    (the button's job, with its progress), ``failed`` (with why), or ``missing``."""
+    with _emulator_lock:
+        job_state, detail = _emulator_job["state"], _emulator_job["detail"]
+    if job_state in ("downloading", "installing"):
+        state = job_state
+    else:
+        emulator = find_emulator()
+        if emulator is not None:
+            state, detail = "installed", str(emulator.parent)
+        elif job_state == "failed":
+            state = "failed"
+        else:
+            state, detail = "missing", ""
+    return {"state": state, "detail": detail, "download_mb": _emulator_mb()}
+
+
+def _set_emulator_job(state: str, detail: str) -> None:
+    with _emulator_lock:
+        _emulator_job["state"], _emulator_job["detail"] = state, detail
+
+
+def _run_emulator_install() -> None:
+    """The button's job, on its own thread: ``tools_setup``'s download + silent install — the
+    same path ``run.cmd`` takes with ``TGSELL_TOOLS_EMULATOR=true`` — reporting as it goes."""
+    from .. import tools_setup
+
+    try:
+        where = tools_setup._install_emulator(
+            tools_setup.Layout(REPO_ROOT / "tools"), report=_set_emulator_job
+        )
+    except Exception as exc:
+        _set_emulator_job("failed", str(exc)[:300])
+        log.warning("tglab.emulator_install_failed", error=str(exc)[:200])
+        return
+    _set_emulator_job("installed", where)
+    log.info("tglab.emulator_installed", where=where)
+
+
+def _run_local_installer(setup_exe: Path) -> None:
+    """Run an installer the operator dropped into the softwares folder, elevated (UAC asks)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(setup_exe), None, None, 1)
+    if ret <= 32:  # the shell refused (UAC declined, say): plainly, then — argv, no shell
+        with contextlib.suppress(Exception):
+            subprocess.Popen([str(setup_exe)])
+
+
+def install_emulator() -> dict[str, Any]:
+    """*Download and install LDPlayer 9*: do the real thing, and answer at once.
+
+    The button ran ``tools/softwares/ldplayer9_setup.exe`` — a file nothing in the project
+    produces (``tools_setup`` downloads LDPlayer's own installer into ``tools/.downloads`` and
+    deletes it after the install, and the emulator is off by default in that setup), so it
+    always failed with "installer was not found". Now: an installer the operator dropped there
+    is still run; otherwise ``tools_setup``'s download + silent install runs in the background,
+    and the page polls ``GET /tglab/softwares`` (``android.emulator``) for its progress.
+    """
+    device_permissions.require_capability("Command Execution")
+    emulator = find_emulator()
+    if emulator is not None:
+        return {
+            "ok": True,
+            "state": "installed",
+            "path": str(emulator),
+            "message": f"LDPlayer is installed already, at {emulator.parent}. Start it instead.",
+        }
+    setup_exe = _local_emulator_installer()
+    if setup_exe is not None:
+        _run_local_installer(setup_exe)
+        return {
+            "ok": True,
+            "state": "installing",
+            "path": str(setup_exe),
+            "message": "LDPlayer 9 setup installer started. Follow on-screen prompts.",
+        }
+    # The installer needs Administrator rights for its driver: refuse now, not minutes into a
+    # download, when the operator withheld that.
+    device_permissions.require_capability("Administrator Privilege")
+    with _emulator_lock:
+        thread = _emulator_job["thread"]
+        if _emulator_job["state"] in ("downloading", "installing") and thread and thread.is_alive():
+            return {
+                "ok": True,
+                "state": _emulator_job["state"],
+                "path": None,
+                "message": f"Already {_emulator_job['state']}: {_emulator_job['detail']}",
+            }
+        _emulator_job["state"] = "downloading"
+        _emulator_job["detail"] = f"LDPlayer 9, about {_emulator_mb()} MB, from LDPlayer's CDN"
+        thread = threading.Thread(
+            target=_run_emulator_install, name="tglab-emulator-install", daemon=True
+        )
+        _emulator_job["thread"] = thread
+        thread.start()
+    log.info("tglab.emulator_install_started")
     return {
         "ok": True,
-        "path": str(setup_exe),
-        "message": "LDPlayer 9 setup installer started. Follow on-screen prompts.",
+        "state": "downloading",
+        "path": None,
+        "message": f"Downloading LDPlayer 9 ({_emulator_mb()} MB) and installing it. "
+        "Windows asks once to let it install its driver — say Yes. This page shows the progress.",
     }
 
 
@@ -723,6 +878,41 @@ def _terminate(pid: int) -> None:
         os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
 
 
+def _wait_until_gone(pids: list[int], timeout_s: float = 5.0) -> None:
+    """Wait for ended processes to actually exit, so a relaunch finds the profile's lock free."""
+    if sys.platform != "win32" or not pids:
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    deadline = time.monotonic() + timeout_s
+    for pid in pids:
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            continue  # gone already
+        try:
+            kernel32.WaitForSingleObject(handle, int(max(0.0, deadline - time.monotonic()) * 1000))
+        finally:
+            kernel32.CloseHandle(handle)
+
+
+def portable_pids(phone: str) -> list[int]:
+    """The Telegram processes running **this account's** profile — matched by ``-workdir``."""
+    mine = str(portable_profile(phone))
+    return [
+        pid
+        for pid, command in _telegram_processes()
+        if (match := _WORKDIR.search(command))
+        and _same_folder(match.group(1) or match.group(2), mine)
+    ]
+
+
 def prune_portable_cache(phone: str) -> int:
     """Remove transient caches, dumps, and media from a portable profile to save disk space.
 
@@ -766,13 +956,7 @@ def close_portable(phone: str) -> dict[str, Any]:
     review, T3). A Telegram belongs to an account by its ``-workdir``; only that one is ended.
     """
     device_permissions.require_capability("Process Control")
-    mine = str(portable_profile(phone))
-    pids = [
-        pid
-        for pid, command in _telegram_processes()
-        if (match := _WORKDIR.search(command))
-        and _same_folder(match.group(1) or match.group(2), mine)
-    ]
+    pids = portable_pids(phone)
     for pid in pids:
         _terminate(pid)
     reclaimed = prune_portable_cache(phone)

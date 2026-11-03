@@ -20,7 +20,7 @@
  * the session says this browser may act.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -52,29 +52,37 @@ import {
   problemOf,
   useHotkey,
 } from "./components/ui";
-import { AccountPage } from "./features/account/AccountPage";
 import { Avatar } from "./features/account/Avatar";
 import { ClaimDialog } from "./features/account/Claim";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
-import { ActivityPage } from "./features/activity/ActivityPage";
-import { BuyersPage } from "./features/buyers/BuyersPage";
-import { DashboardPage } from "./features/dashboard/DashboardPage";
-import { ImportsPage } from "./features/imports/ImportsPage";
-import { InventoryPage } from "./features/inventory/InventoryPage";
-import { RunsPage } from "./features/inventory/RunsPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
-import { UsersPage } from "./features/people/UsersPage";
-import { PricesPage } from "./features/prices/PricesPage";
-import { AccountDetailPage } from "./features/profile/AccountDetailPage";
-import { ProfilePage } from "./features/profile/ProfilePage";
-import { SalesPage } from "./features/sales/SalesPage";
-import { SettingsPage } from "./features/settings/SettingsPage";
-import { TgLabPage } from "./features/tglab/TgLabPage";
 import { Tooltip } from "./components/tooltip";
 import { AppFooter } from "./components/AppFooter";
+
+/* Each page is its own chunk, fetched on first visit (F2 of the 2026-11-03 workflow
+   roadmap). The shell — rail, banner, palette, footer — loads alone; a page's 300 kB of
+   tables and charts is paid for when that page is opened, not before. Named exports are
+   kept on the pages themselves; `lazy` wants a default, so each is wrapped here once. */
+function page<T extends Record<string, unknown>>(load: () => Promise<T>, name: keyof T) {
+  return lazy(async () => ({ default: (await load())[name] as ComponentType }));
+}
+const AccountPage = page(() => import("./features/account/AccountPage"), "AccountPage");
+const ActivityPage = page(() => import("./features/activity/ActivityPage"), "ActivityPage");
+const BuyersPage = page(() => import("./features/buyers/BuyersPage"), "BuyersPage");
+const DashboardPage = page(() => import("./features/dashboard/DashboardPage"), "DashboardPage");
+const ImportsPage = page(() => import("./features/imports/ImportsPage"), "ImportsPage");
+const InventoryPage = page(() => import("./features/inventory/InventoryPage"), "InventoryPage");
+const RunsPage = page(() => import("./features/inventory/RunsPage"), "RunsPage");
+const UsersPage = page(() => import("./features/people/UsersPage"), "UsersPage");
+const PricesPage = page(() => import("./features/prices/PricesPage"), "PricesPage");
+const AccountDetailPage = page(() => import("./features/profile/AccountDetailPage"), "AccountDetailPage");
+const ProfilePage = page(() => import("./features/profile/ProfilePage"), "ProfilePage");
+const SalesPage = page(() => import("./features/sales/SalesPage"), "SalesPage");
+const SettingsPage = page(() => import("./features/settings/SettingsPage"), "SettingsPage");
+const TgLabPage = page(() => import("./features/tglab/TgLabPage"), "TgLabPage");
 
 
 type NavItem = {
@@ -534,6 +542,18 @@ function Shell() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <SystemBanner />
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* One boundary per page, keyed by the path: a page that throws takes itself
+                down and leaves the rail, the banner and the footer standing, and moving
+                to another page draws a fresh one. The root boundary in App stays for
+                anything outside a page. */}
+            <ErrorBoundary key={location.pathname} where="This page">
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
+                  Opening…
+                </div>
+              }
+            >
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
@@ -567,6 +587,8 @@ function Shell() {
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
+            </Suspense>
+            </ErrorBoundary>
           </main>
           <AppFooter />
         </div>
@@ -651,8 +673,9 @@ function SystemBanner() {
   if (!data.worker_running) {
     return (
       <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
-        The worker is not running. Nothing scheduled will happen — no price refresh, no
-        verification sweep, no backup.
+        {data.worker_stall_reason
+          ? `The worker is not taking work: ${data.worker_stall_reason} Nothing queued will run until it does.`
+          : "The worker is not running. Nothing scheduled will happen — no price refresh, no verification sweep, no backup."}
       </Banner>
     );
   }

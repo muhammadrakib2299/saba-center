@@ -1045,10 +1045,14 @@ export function InventoryPage() {
       banned: "Banned by Telegram",
       has_2fa: "2FA Password Set",
       no_2fa: "No 2FA Password",
-      fresh: "Fresh Check (< 24h)",
-      stale: "Stale Check (> 24h)",
-      proxy_alive: "Exit Proxy Up",
+      fresh: "Fresh Check",
+      stale: "Stale Check",
+      // `proxy_health` is ok · degraded · dead · unknown (`proxies.health`); the old
+      // `proxy_alive` label matched nothing and `proxy_ok` printed raw.
+      proxy_ok: "Exit Proxy Up",
+      proxy_degraded: "Exit Proxy Degraded",
       proxy_dead: "Exit Proxy Down",
+      proxy_unknown: "Exit Proxy Unchecked",
     };
     return [...counts.entries()]
       .filter(([, count]) => count > 0)
@@ -1266,7 +1270,8 @@ export function InventoryPage() {
     }
     const labels: Record<string, string> = {
       verified: "Verified (Paid Confirmed)",
-      pending: "Pending Verification",
+      // `verifiedWord` says `waiting`, never `pending`.
+      waiting: "Pending Verification",
       refused: "Refused / Disputed",
       blocked: "Blocked by Buyer",
     };
@@ -2383,18 +2388,35 @@ export function InventoryPage() {
               loading={bulk.isPending}
               disabled={!inventorySnapshot.canBulkAct || rows.length === 0}
               onClick={() => {
+                // Exactly the rows `cloud_password.reset_eligibility` accepts: in 2FA Waiting,
+                // alive, not at the wall, no reset already waiting. It used to fall back to
+                // every row on the page and announce "12 skipped" for all twelve.
                 const targetPhones = rows
-                  .filter((r) => r.waiting_until === null)
+                  .filter(
+                    (r) =>
+                      r.availability === "locked_2fa" &&
+                      r.waiting_until === null &&
+                      !r.twofa_wall &&
+                      r.liveness === "alive",
+                  )
                   .map((r) => r.phone);
-                bulk.mutate({
-                  action: "reset_2fa",
-                  phones: targetPhones.length > 0 ? targetPhones : rows.map((r) => r.phone),
-                });
+                if (targetPhones.length === 0) return;
+                bulk.mutate({ action: "reset_2fa", phones: targetPhones });
               }}
-              title="Automatically queue 7-day Telegram cloud password reset for locked accounts on this page"
+              title="Queue the 7-day Telegram cloud-password reset for every account on this page that can take one"
             >
               <Icon.Refresh size={12} {...ICON} />
-              Trigger 7-Day Reset ({rows.filter((r) => r.waiting_until === null).length || rows.length})
+              Trigger 7-Day Reset (
+              {
+                rows.filter(
+                  (r) =>
+                    r.availability === "locked_2fa" &&
+                    r.waiting_until === null &&
+                    !r.twofa_wall &&
+                    r.liveness === "alive",
+                ).length
+              }
+              )
             </Button>
           }
         >
@@ -3398,7 +3420,8 @@ function MinimizedRun({
     select: (rows) => rows.find((entry) => entry.id === runId),
   });
   const card = run.data;
-  const live = card ? LIVE_RUN_STATES.has(card.state) : true;
+  // A run the board does not carry is not thereby live; a spinner for ever was the old answer.
+  const live = !!card && LIVE_RUN_STATES.has(card.state);
   const total = card ? Math.max(card.candidate_count, card.offered, card.done) : 0;
 
   return (

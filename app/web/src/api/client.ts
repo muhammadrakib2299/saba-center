@@ -30,9 +30,37 @@ export class ApiError extends Error {
 
 const BASE = "/api/v1";
 
+/**
+ * A request the server never answered — it is down, restarting, or the machine is offline.
+ *
+ * `fetch` rejects with a bare `TypeError` then, which has no `.problem`; and every toast and
+ * error panel in the app reads `problemOf(error)?.detail` as its one line of explanation.
+ * So a stopped server used to read as *"Could not stop it"* with no reason, on every screen.
+ * One synthesised problem, with a `code` of its own, gives those call sites a sentence.
+ */
+function unreachable(): ApiError {
+  return new ApiError({
+    type: "about:blank",
+    title: "The app is not answering",
+    status: 0,
+    code: "network.unreachable",
+    detail: "The server did not answer. It may be restarting — try again in a moment.",
+    errors: [],
+    correlation_id: "",
+  });
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${BASE}${path}`, init);
+  } catch {
+    throw unreachable();
+  }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const mutating = !!init.method && !["GET", "HEAD"].includes(init.method);
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await send(path, {
     ...init,
     credentials: "same-origin",
     headers: {
@@ -69,7 +97,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 async function upload<T>(path: string, method: "PUT" | "POST", file: File): Promise<T> {
   const form = new FormData();
   form.append("file", file, file.name);
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await send(path, {
     method,
     credentials: "same-origin",
     headers: { "X-Requested-With": "tg-sell" },
@@ -381,12 +409,18 @@ export const api = {
 
   // --- selling one account by hand -------------------------------------------
   /** Read the login code Telegram sends to the account while a buyer signs in. A task. */
-  loginCode: (phone: string, timeout_s?: number, fresh_only?: boolean) =>
+  loginCode: (phone: string, timeout_s?: number, fresh_only?: boolean, hand_sale?: boolean) =>
     request<Task>(`/accounts/${phone}/login-code`, {
       method: "POST",
       // `fresh_only`: only a code that arrives after this — TG Lab listens before the number
-      // is typed, so one already in the chat is another sign-in's.
-      body: JSON.stringify({ ...(timeout_s ? { timeout_s } : {}), ...(fresh_only ? { fresh_only } : {}) }),
+      // is typed, so one already in the chat is another sign-in's. `hand_sale`: this read is
+      // the sale drawer's own step 2, so the open hand sale advances; any other reader's is
+      // not, and must not.
+      body: JSON.stringify({
+        ...(timeout_s ? { timeout_s } : {}),
+        ...(fresh_only ? { fresh_only } : {}),
+        ...(hand_sale ? { hand_sale } : {}),
+      }),
     }),
   /** Take the held login code — **once**. It is never persisted, so a second call finds nothing
    *  and a leaked database contains no codes. A POST with an audit line, like revealSecret. */
@@ -567,7 +601,10 @@ export const api = {
   /** Daily closes per `buyer:country`, oldest first, for a line in a cell. */
   priceSparklines: (days = 30) =>
     request<Record<string, number[]>>(`/prices/sparklines${qs({ days })}`),
-  ingestPrices: (buyer: string, text: string, source = "command") =>
+  /** A list the operator pasted. `manual`, not `command`: the words are the buyer's but the
+   *  carrier is a person, and a direct `command` answer outranks the live channel feed for
+   *  an hour (`pricing._supersedes`) — which a stale paste must not do. */
+  ingestPrices: (buyer: string, text: string, source = "manual") =>
     request<Record<string, unknown>>(`/buyers/${buyer}/prices`, {
       method: "POST",
       body: JSON.stringify({ text, source }),
@@ -1135,7 +1172,7 @@ export const api = {
     ),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
-  networkInfo: () => request<NetworkInfo>("/system/network-info"),
+  networkInfo: () => request<NetworkInfo>("/system/network/info"),
   setTunnelConfig: (url: string, kind?: string) =>
     request<{ ok: boolean; tunnel_url: string; tunnel_kind: string; upload_url: string }>(
       "/system/network/tunnel",
@@ -1282,6 +1319,9 @@ export type TgLabPrepared = {
   proxy_handed: boolean;
   /** The account is signed in in its own Portable profile already — nothing to sign in. */
   signed_in_here: boolean;
+  /** Portable: how many Telegram processes were already running this profile and were closed
+   *  before this launch — one Telegram per profile, never two on the same data. */
+  relaunched?: number;
   /** Android: what was done with the bundled APK — installed only when missing or older. */
   apk?: {
     action: "installed" | "updated" | "kept" | "none";
@@ -1347,8 +1387,21 @@ export type TgLabSoftwaresResponse = {
     }>;
     devices_count?: number;
     emulator_detected: boolean;
+    /** An `ldplayer9_setup.exe` the operator dropped into tools/softwares — run as is. */
     emulator_installer_available?: boolean;
+    /** The emulator itself: installed, missing, or being downloaded and installed by
+     *  *Download and install LDPlayer 9* (poll this while it is). */
+    emulator?: TgLabEmulatorState;
   };
+};
+
+/** Where LDPlayer stands, as `softwares.emulator_state` tells it. */
+export type TgLabEmulatorState = {
+  state: "installed" | "missing" | "downloading" | "installing" | "failed";
+  /** Installed: its folder. Downloading: the megabytes so far. Failed: why. */
+  detail: string;
+  /** What *Download and install* fetches, about. */
+  download_mb: number;
 };
 
 
@@ -1590,7 +1643,7 @@ export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number |
 export type SiteSetting = {
   key: string;
   kind: "bool" | "int" | "float";
-  section: "safety" | "selling" | "prices" | "security" | "backup";
+  section: "safety" | "selling" | "prices" | "security" | "backup" | "workers";
   label: string;
   description: string;
   env_var: string;
@@ -1619,6 +1672,9 @@ export type Health = {
   open_quarantine: number;
   pending_tasks: number;
   worker_running: boolean;
+  /** Why `worker_running` is false while the process is up: its claim has been failing
+   *  continuously (§231). Empty when it is taking work. */
+  worker_stall_reason?: string;
   /** Only true in a development instance routed at the in-memory Telegram. */
   telegram_fake: boolean;
   /** The scheduler's last tick (D61) — the fact; `worker_running` is this process's own task. */
@@ -2167,7 +2223,11 @@ export type ProxyCode =
   | "no_proxy"
   | "unsupported"
   | "tcp_only"
-  | "quota_exhausted";
+  | "quota_exhausted"
+  // The NodeMaven probe's own words (services/proxy_provider.try_nodemaven).
+  | "no_key"
+  | "http_error"
+  | "connection_failed";
 
 export type ImportPreviewItem = {
   stem: string;
@@ -2395,9 +2455,14 @@ export type ConversationRead = {
 };
 
 export type ActiveImport = {
-  import_id: number;
+  /** The run row, or null for an import still queued: the row is created when the worker
+   *  starts the task, so a task waiting behind other work, for the vault, or with the worker
+   *  down has none yet. `task_id` is what to poll in that case. */
+  import_id: number | null;
   source_path: string;
+  /** When the run started — or, for a queued task, when it was queued. */
   started_at: string;
+  /** running · queued · starting — the last two for a task with no run row yet. */
   status: string;
   task_id: number | null;
   task_state: string | null;
@@ -2428,11 +2493,12 @@ export type ImportSummary = {
   quarantined: number;
   orphans_resolved: number;
   operator_note: string | null;
-  /** running · completed · failed — the import's own lifecycle. */
+  /** running · completed · failed · cancelled — the import's own lifecycle. */
   status: string;
-  /** Why it is not `completed`, sanitized to one line. A cancellation is recorded as a
-   *  failure whose error reads "cancelled by operator", which is how the two are told
-   *  apart in the history. Null on a run that finished. */
+  /** Why it is not `completed`, sanitized to one line. A cancelled run reads "cancelled by
+   *  operator" the moment the button is pressed and "cancelled by the operator after N of M
+   *  pairs" once the importer has stopped at the next pair; `cancelledAfter` in the imports
+   *  vocabulary reads the numbers out. Null on a run that finished. */
   error: string | null;
   /** Accounts Telegram accepted and that are still in inventory, counted now. `imported` is
    *  what the import did; this is what it was allowed to keep, and they can differ entirely. */

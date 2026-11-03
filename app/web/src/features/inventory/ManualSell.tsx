@@ -295,7 +295,7 @@ export function ManualSellDrawer({
      where there is no sale to reserve. */
   const readCode = useCallback(async () => {
     await ensureReserved();
-    reader.request();
+    reader.request({ handSale: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ensureReserved, reader.request]);
   const saleReader = useMemo(
@@ -516,7 +516,12 @@ export function ManualSellDrawer({
           done={phase === "found"}
           active={step === 2}
         >
-          <CodeStep reader={saleReader} asked={otpRequested} buyerName={shown?.display_name ?? "the buyer"} />
+          <CodeStep
+            reader={saleReader}
+            asked={otpRequested}
+            buyerName={shown?.display_name ?? "the buyer"}
+            dialable={account.dialable}
+          />
           {shown?.twofa_present && (
             <CloudPassword phone={account.phone} stored={shown.twofa_password_stored} />
           )}
@@ -1038,11 +1043,15 @@ function CodeStep({
   reader,
   asked,
   buyerName,
+  dialable,
 }: {
   reader: LoginCodeReader;
   /** The buyer's own chat has been seen asking for it — the watcher, not a guess. */
   asked: boolean;
   buyerName: string;
+  /** False for a row with no API credentials: nothing can dial it to read a code, and the
+   *  task would fail three times into a dead one. The row drawer already gates on it. */
+  dialable: boolean;
 }) {
   const { phase, code, note, waitedSeconds, codeAgeSeconds, codeIsStale } = reader;
   const missed = phase === "none" || phase === "failed";
@@ -1149,8 +1158,14 @@ function CodeStep({
         <Button
           variant={asked || missed ? "primary" : "default"}
           size={phase === "found" || (phase === "idle" && !asked) ? "sm" : "md"}
-          onClick={reader.request}
+          onClick={() => reader.request({ handSale: true })}
           loading={reader.requesting}
+          disabled={!dialable}
+          title={
+            dialable
+              ? undefined
+              : "No API credentials in its sidecar — nothing can dial this account to read a code."
+          }
         >
           <Icon.Otp size={12} {...ICON} />
           {phase === "found"

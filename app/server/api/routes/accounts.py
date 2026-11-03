@@ -885,6 +885,20 @@ def clear_exit(
     from ...services import proxies as proxy_service
 
     account = inventory.get_account(session, phone)
+    if account.availability is Availability.SOLD:
+        from ...domain.errors import ConflictError
+
+        raise ConflictError(
+            "That account is sold — there is nothing left to dial.", code="account.sold"
+        )
+    if account.availability is Availability.OFFERED:
+        from ...domain.errors import ConflictError
+
+        raise ConflictError(
+            "That account is being offered to a buyer right now; its exit stays as it is until "
+            "the offer ends.",
+            code="account.offered",
+        )
     proxy_service.assign_to_account(session, account, None, actor=actor)
     return ExitOut(
         phone=account.phone,
@@ -1037,6 +1051,7 @@ def login_code(
         from ...domain.errors import ConflictError
 
         raise ConflictError("That account is sold; its session is gone.")
+    inventory.refuse_undialable(account)
     task = enqueue(
         session,
         "read_login_code",
@@ -1053,7 +1068,12 @@ def login_code(
     # that fact. Recorded on the reservation, so a reload comes back to step 2 instead of step 1.
     # Nothing is inferred beyond the click itself: no receipt, no "code sent", no stage the
     # operator has not actually reached.
-    manual_sales.note_code_requested(session, account)
+    #
+    # Only when the hand sale asked, though. The row drawer and TG Lab read codes too, and
+    # a read from either used to advance an open hand sale to *the buyer asked for the code*
+    # — which also ends the watch on the buyer's chat — when nothing had been seen.
+    if payload is not None and payload.hand_sale:
+        manual_sales.note_code_requested(session, account)
     return TaskOut.model_validate(task)
 
 

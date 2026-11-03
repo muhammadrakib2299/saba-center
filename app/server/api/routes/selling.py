@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -124,12 +124,20 @@ async def refresh_all_prices(_: str = Depends(require_operator)) -> PriceSyncOut
 @router.get("/prices", response_model=list[PriceRowOut])
 def list_prices(
     buyer: str | None = None,
+    include_delisted: bool = Query(
+        False,
+        description="Also return countries the buyer has stopped publishing (`delisted_at` "
+        "set). Off by default: a delisted price is not one a run can route to, and every "
+        "other price read leaves it out.",
+    ),
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> list[PriceRowOut]:
     stmt = select(BuyerCountryPrice)
     if buyer:
         stmt = stmt.where(BuyerCountryPrice.buyer_id == buyers_service.get_buyer(session, buyer).id)
+    if not include_delisted:
+        stmt = stmt.where(BuyerCountryPrice.delisted_at.is_(None))
 
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
     # Countries the operator shut for a buyer (§242): the price stands, and is drawn as one
@@ -153,6 +161,7 @@ def list_prices(
             observed_at=row.observed_at,
             raw_line=row.raw_line,
             closed_by=closed.get((row.buyer_id, row.country_iso)),
+            delisted_at=row.delisted_at,
         )
         for row in session.scalars(stmt.order_by(BuyerCountryPrice.country_iso))
     ]
@@ -505,8 +514,15 @@ def preview_run(
     # The same rule the run uses, so the modal names the account the run would actually take.
     # A preview that says "Default — 8801…115" and a run that then picks the other account is
     # the screen and the thing disagreeing about what is about to happen.
+    # A named account that is mid-run is not a choice either: the run would refuse it as
+    # `run.seller_busy` with the confirmation already spent. It falls through to the
+    # mismatch below and is named as unable to sell right now.
     chosen = next(
-        (row for row, ok, _ in choices if ok and row.phone == payload.seller_phone),
+        (
+            row
+            for row, ok, _ in choices
+            if ok and row.phone == payload.seller_phone and row.id not in busy_sellers
+        ),
         None,
     ) or next((row for row, ok, _ in choices if ok and row.id not in busy_sellers), None)
     if payload.seller_phone and chosen is not None and chosen.phone != payload.seller_phone:

@@ -43,10 +43,11 @@ from ..domain.states import (
     ImportItemOutcome,
     Liveness,
     QuarantineReason,
+    TaskState,
 )
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, ImportItem, ImportRun, Proxy, QuarantineItem
+from ..infra.models import Account, ImportItem, ImportRun, Proxy, QuarantineItem, Task
 from ..infra.secrets import secret_box
 from ..infra.vault import Vault
 from . import audit
@@ -106,6 +107,9 @@ class ImportReport:
     failed: int = 0
     """The subset of quarantined items that failed *unexpectedly* (defensive handler).
     Progress only; the report's reconciliation still counts them under quarantined."""
+    cancelled: bool = False
+    """The operator stopped it: the loop ended at a pair boundary with ``found`` of ``total``
+    done and the rest never read. Everything counted here is on disk and in the database."""
 
     @property
     def reconciles(self) -> bool:
@@ -1251,6 +1255,9 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
         path = path.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
         raise ImportPathError(f"That path could not be opened: {path_str}") from exc
+    #: What the operator actually named — the archive itself, when it is one. The allowed
+    #: roots are judged on this below, not on the folder it is extracted into.
+    origin = path
 
     if path.is_file():
         if path.suffix.lower() == ".zip":
@@ -1314,11 +1321,37 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
     if Vault(settings).is_inside_vault(path):
         raise ImportPathError("Refusing to import the vault into itself.")
 
+    # The allowed roots say where on the operator's disk the importer may *read*. They are
+    # judged on what was named — an archive's own location, not the folder it is unpacked
+    # into — and never on the app's own staging area: every accepted delivery is extracted
+    # to ``deliveries/upload_<id>/`` and every ``.zip`` to ``deliveries/extracted_zips/``,
+    # and with roots configured both were refused as "outside the allowed import roots",
+    # which stranded every delivery and every archive import on an installation that had
+    # taken the trouble to set roots at all.
     allowed = [Path(p).expanduser().resolve() for p in settings.import_allowed_roots if p]
-    if allowed and not any(path == root or root in path.parents for root in allowed):
+    staging = (settings.data_dir.parent / "deliveries").resolve()
+    staged = origin == staging or staging in origin.parents
+    if (
+        allowed
+        and not staged
+        and not any(origin == root or root in origin.parents for root in allowed)
+    ):
         raise ImportPathError("That folder is outside the allowed import roots.")
 
     return path
+
+
+def _task_cancelled(task_id: int) -> bool:
+    """Has the operator pulled the task this import runs under?
+
+    ``cancel_task`` marks a running import's task DEAD; the thread cannot be stopped from
+    outside, so the importer asks between pairs — one read by primary key against the
+    per-pair transaction that just committed. A task that is anything but LEASED is no longer
+    this import's to run: dead is the cancel, and pending or done means the lease was lost.
+    """
+    with session_scope() as session:
+        task = session.get(Task, task_id)
+        return task is None or task.state is not TaskState.LEASED
 
 
 class Importer:
@@ -1340,12 +1373,20 @@ class Importer:
         progress: Callable[[ImportReport], None] | None = None,
         verify_after: bool = True,
         check_proxies: bool = True,
+        task_id: int | None = None,
     ) -> ImportReport:
         """Take delivery of one folder.
 
         ``verify_after`` / ``check_proxies`` are recorded on the run row so the operator's
         intent outlives the task payload — the health scan reads them back to say whether
         verification was skipped rather than inferring it.
+
+        ``task_id`` is the worker task this runs under, when there is one. **Cancel used to
+        stop nothing**: it marked the task dead and the thread copied every remaining pair
+        regardless, then the run read *failed · cancelled by operator* over a folder that had
+        in fact been imported whole. With the id, the loop asks the task row between pairs
+        and stops at the next boundary — what is copied stays, the rest is never read, and
+        the run row says exactly that: ``cancelled by the operator after N of M pairs``.
 
         **A locked vault is refused here, before a run row exists**, and raised rather than
         recorded. Every pair is encrypted into the vault, so a locked one fails every pair —
@@ -1410,6 +1451,14 @@ class Importer:
 
         try:
             for candidate in candidates:
+                # Between pairs, never inside one: a pair is copied, encrypted and inserted in
+                # one transaction, and the operator's cancel takes effect after it.
+                if task_id is not None and _task_cancelled(task_id):
+                    report.cancelled = True
+                    log.info(
+                        "import.cancelled", import_id=import_id, done=report.found, of=report.total
+                    )
+                    break
                 # Every stem is its own transaction: a failure at 24 leaves 23 imported.
                 try:
                     with session_scope() as session:
@@ -1481,19 +1530,40 @@ class Importer:
             import_run.quarantined = report.quarantined
             import_run.orphans_resolved = report.orphans_resolved
             import_run.finished_at = utcnow()
-            audit.record(
-                session,
-                action="import.finished",
-                entity_type="import",
-                entity_id=import_id,
-                after={
-                    "found": report.found,
-                    "imported": report.imported,
-                    "duplicates": report.duplicates_skipped,
-                    "quarantined": report.quarantined,
-                    "orphans_resolved": report.orphans_resolved,
-                },
-            )
+            counted = {
+                "found": report.found,
+                "imported": report.imported,
+                "duplicates": report.duplicates_skipped,
+                "quarantined": report.quarantined,
+                "orphans_resolved": report.orphans_resolved,
+            }
+            if report.cancelled:
+                # `cancel_task` closed this row the moment the operator pressed the button,
+                # with the only sentence it could write. This is the honest one: how far it
+                # got, over counts that are now final.
+                import_run.error = (
+                    f"cancelled by the operator after {report.found} of {report.total} pairs"
+                )
+                audit.record(
+                    session,
+                    action="import.cancelled",
+                    entity_type="import",
+                    entity_id=import_id,
+                    after={**counted, "total": report.total},
+                )
+            else:
+                audit.record(
+                    session,
+                    action="import.finished",
+                    entity_type="import",
+                    entity_id=import_id,
+                    after=counted,
+                )
+
+        if progress and report.cancelled:
+            # The last snapshot the task row will carry: the worker writes it unthrottled,
+            # so the panel reads the final count rather than the one from 0.8 s before.
+            progress(report)
 
         if not report.reconciles:  # pragma: no cover - guarded by tests
             report.warnings.append(

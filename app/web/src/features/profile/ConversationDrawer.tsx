@@ -41,6 +41,8 @@ import {
 import { Tooltip } from "../../components/tooltip";
 
 const PAGE = 50;
+/** Each refetch is a live dial of the operator's account; see `livePolling`. */
+const LIVE_POLL_MS = 15_000;
 
 // Telegram Android signature avatar gradient colors based on string hash
 const TG_AVATAR_GRADIENTS = [
@@ -125,7 +127,10 @@ export function ConversationDrawer({
   const [q, setQ] = useState("");
   const [needle, setNeedle] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [livePolling, setLivePolling] = useState(true);
+  // Off by default, and slow when on: every tick opens the operator's own account, holds
+  // its lock (a hand-sale watch or a price pass queued behind it fails as *busy*), reads the
+  // chat and writes an audit row. 2.5 s on an open drawer was ~1,400 dials an hour.
+  const [livePolling, setLivePolling] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   // Message composer state
@@ -156,7 +161,7 @@ export function ConversationDrawer({
     setFilePreview(null);
   }, [selectedFile]);
 
-  // Real-time query with optional 2.5s live polling
+  // One page per read; optional slow polling for a chat the operator is watching
   const messages = useInfiniteQuery({
     queryKey: ["seller-messages", phone, conversation.id, needle],
     queryFn: ({ pageParam }) =>
@@ -171,7 +176,7 @@ export function ConversationDrawer({
     staleTime: 0,
     gcTime: 0,
     retry: false,
-    refetchInterval: livePolling && !needle ? 2500 : false,
+    refetchInterval: livePolling && !needle ? LIVE_POLL_MS : false,
   });
 
   // Local optimistic messages cache
@@ -479,7 +484,7 @@ export function ConversationDrawer({
                       close();
                     }}
                   >
-                    {livePolling ? "Pause live polling" : "Resume live polling (2.5s)"}
+                    {livePolling ? "Stop following this chat" : "Follow this chat (re-read every 15 s)"}
                   </MenuItem>
                   <MenuDivider />
                   <p className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-faint">

@@ -41,7 +41,9 @@ export function AppFooter() {
   // case, never as a healthy default. The fallbacks used to be a vault and worker that were
   // always fine and "28 ALIVE / 1584 ACCOUNTS" from another machine's stock.
   const online = health.isSuccess && !health.isError;
-  const isSafeMode = health.data?.safe_mode ?? true;
+  // Unknown while the server is unanswered: a dot that read "Safe Mode ON" over a dead
+  // server was the invented value the comment above forbids.
+  const isSafeMode = online && (health.data?.safe_mode ?? false);
   const isWorkerRunning = online && (health.data?.worker_running ?? false);
   const isVaultUnlocked = online && (health.data?.vault_unlocked ?? false);
   const pendingTasks = health.data?.pending_tasks ?? 0;

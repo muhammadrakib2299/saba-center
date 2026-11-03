@@ -107,14 +107,21 @@ def prepare_portable(phone: str, *, resend_proxy: bool = False) -> dict[str, Any
     hand = resend_proxy or not _proxy_saved_in_profile(phone, packet)
     launched = sw.launch_portable(phone, deep_link=str(packet["socks_url"]) if hand else None)
     signed_in = signed_in_here(phone)
+    relaunched = int(launched.get("relaunched") or 0)
     log.info(
         "tglab.prepared_portable",
         phone=phone,
         bridge_port=packet["port"],
         proxy_handed=hand,
         signed_in_here=signed_in,
+        relaunched=relaunched,
     )
-    steps = ["Telegram Portable opened in this account's own profile."]
+    steps = [
+        "This account's Telegram was already open: it was closed and reopened in its own "
+        "profile, so there is one — not two on the same data."
+        if relaunched
+        else "Telegram Portable opened in this account's own profile."
+    ]
     if hand:
         steps.append(
             "When it asks, enable the proxy it was handed — every connection then leaves "
@@ -138,6 +145,7 @@ def prepare_portable(phone: str, *, resend_proxy: bool = False) -> dict[str, Any
         "launch": launched,
         "proxy_handed": hand,
         "signed_in_here": signed_in,
+        "relaunched": relaunched,
         "steps": steps,
     }
 
@@ -171,7 +179,8 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
                 f" — the emulator was started and did not come up within {EMULATOR_BOOT_S} s. "
                 "Open again once it has booted."
                 if sw.find_emulator() is not None
-                else ". start.bat sets the emulator up on its next start, or connect a device."
+                else ". Use *Download and install LDPlayer 9* on this page (or set "
+                "TGSELL_TOOLS_EMULATOR=true so the next start sets it up), or connect a device."
             ),
             code="tglab.no_device",
         )
@@ -185,7 +194,10 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
     with _serials_lock:
         _android_serials[phone] = target
     apk = _ensure_apk(adb, target)
-    # Add + offer to enable the proxy (credential-free: the bridge needs none).
+    # Add + offer to enable the proxy (credential-free: the bridge needs none). Quoted for the
+    # device's shell: `adb shell` hands the line to `sh` as is, so an unquoted `&` backgrounded
+    # `am start` and `port=NNNN` became a shell assignment — Telegram got a link with no port,
+    # offered no proxy, and this still reported the proxy handed.
     _adb(
         adb,
         target,
@@ -195,7 +207,7 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
         "-a",
         "android.intent.action.VIEW",
         "-d",
-        f"tg://socks?server=127.0.0.1&port={port}",
+        sw.shell_quote(f"tg://socks?server=127.0.0.1&port={port}"),
     )
     log.info(
         "tglab.prepared_android", phone=phone, serial=target, bridge_port=port, apk=apk["action"]
@@ -217,6 +229,19 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
     }
 
 
+def known_account(phone: str) -> str:
+    """The number as the account's row has it — or a refusal, for a string that is not an
+    account's. ``close`` and *Open profile folder* took any string and handed it to the profile
+    path (``..`` reached the data folder); now they look the account up as ``prepare_*`` does."""
+    with session_scope() as session:
+        return get_account(session, phone.strip().lstrip("+")).phone
+
+
+def open_profile_folder(phone: str) -> dict[str, Any]:
+    """Open the account's own Portable profile folder in Explorer — for an account that exists."""
+    return sw.open_isolated_folder(known_account(phone))
+
+
 def close(phone: str) -> dict[str, Any]:
     """Done with this account: end the Telegram running its own profile, close its bridges, and
     take the Android port back from the device it was reversed onto.
@@ -225,6 +250,7 @@ def close(phone: str) -> dict[str, Any]:
     all — it never falls back to a direct dial — so closing the bridge alone was safe, but left
     the window behind. This ends both, and touches no other Telegram (T3).
     """
+    phone = known_account(phone)
     closed = sw.close_portable(phone)
     android = exit_bridge.status(phone)["android"]
     with _serials_lock:
@@ -292,7 +318,15 @@ def _pick_device(adb) -> str | None:
 def _installed_version(adb, serial: str, package: str) -> int | None:
     """The ``versionCode`` of ``package`` on the device, or ``None`` when it is not installed."""
     res = _adb(
-        adb, serial, "shell", "pm", "list", "packages", "--show-versioncode", package, check=False
+        adb,
+        serial,
+        "shell",
+        "pm",
+        "list",
+        "packages",
+        "--show-versioncode",
+        sw.shell_quote(package),  # read from an APK's manifest: data, for the device's shell
+        check=False,
     )
     for line in (res.stdout or "").splitlines():
         fields = dict(

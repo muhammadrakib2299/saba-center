@@ -91,6 +91,7 @@ const STALE: Record<string, string[][]> = {
     ["seller"],
     ["seller-scan"],
     ["seller-conversations"],
+    ["seller-reachable"],
     ["seller-sync-runs"],
     ["seller-history"],
   ],

@@ -352,6 +352,12 @@ def lock(
     _guard_csrf(request)
     token = request.cookies.get(SESSION_COOKIE)
     principal = auth.principal_for(token)
+    if principal is not None and principal.screen_locked:
+        # The curtain is drawn: a stranger at the desk can do nothing at all (D80), and
+        # locking the vault — which signs every operator out mid-run — is not nothing.
+        from ..deps import ScreenLocked
+
+        raise ScreenLocked("This screen is locked. Enter your PIN to carry on.")
     if principal is not None and not principal.allows("vault.lock"):
         from ..deps import ForbiddenError
 

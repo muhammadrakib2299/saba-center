@@ -672,6 +672,23 @@ class SellerSession(Protocol):
 
     async def send(self, peer: PinnedPeer, text: str) -> Message: ...
 
+    async def send_chat_message(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        text: str = "",
+        file_bytes: bytes | None = None,
+        file_name: str | None = None,
+        handle: str = "",
+        reply_to: int | None = None,
+    ) -> ChatMessage:
+        """Send text, or a file with a caption, into one chat — the conversation drawer's
+        composer. The same ``peer_id``/``kind``/``handle`` triple :meth:`read` takes. It was
+        only ever on the Telethon session, so the fake gateway answered the composer with an
+        ``AttributeError`` and the drawer with a 500."""
+        ...
+
     async def history(
         self,
         peer: PinnedPeer,

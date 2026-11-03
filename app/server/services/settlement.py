@@ -777,10 +777,15 @@ def runs_in_flight(session: Session) -> list[int]:
     """The runs a recovery pass would pause mid-offer. Nobody may run one while these exist."""
     from ..domain.states import RunState
 
+    # An emergency-stopped run is marked ``stopped`` at once while its thread finishes the
+    # account in the door; it has no ``ended_at`` until that is done, and it is in flight.
     return list(
         session.scalars(
             select(SellRun.id)
-            .where(SellRun.state.in_([RunState.RUNNING, RunState.STOPPING]))
+            .where(
+                SellRun.ended_at.is_(None),
+                SellRun.state.in_([RunState.RUNNING, RunState.STOPPING, RunState.STOPPED]),
+            )
             .order_by(SellRun.id)
         )
     )

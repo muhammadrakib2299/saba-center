@@ -486,7 +486,11 @@ def start_bridge(
     fallback."""
     from . import device_permissions
 
-    device_permissions.require_capability("Remote Access")
+    # What this bridge does is reach Telegram through the account's proxy, from loopback — the
+    # *Network Access* capability's own words. It was gated on *Remote Access* ("accept account
+    # deliveries over a tunnel"): inbound, nothing to do with this, and an operator who withheld
+    # that box had every TG Lab Open refused.
+    device_permissions.require_capability("Network Access")
     if client not in CLIENTS:
         raise ValueError(f"{client!r} is not a TG Lab client ({', '.join(CLIENTS)}).")
     exit_value = _exit_for(phone)

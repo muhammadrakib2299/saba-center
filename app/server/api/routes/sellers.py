@@ -200,8 +200,8 @@ async def submit_password(
     response_model=dict,
     dependencies=[Depends(require_permission("sellers.manage"))],
 )
-def cancel(login_id: str, _: str = Depends(require_operator)) -> dict:
-    sellers_service.cancel_login(login_id)
+async def cancel(login_id: str, _: str = Depends(require_operator)) -> dict:
+    await sellers_service.cancel_login(login_id)
     return {"cancelled": login_id}
 
 

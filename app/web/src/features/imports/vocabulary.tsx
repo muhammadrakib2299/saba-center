@@ -249,12 +249,35 @@ export function importStatus(row: { status: string; operator_note?: string | nul
   tone: Tone;
 } {
   if (row.status === "running") return { key: "running", label: "running", tone: "accent" };
-  if (row.status === "failed") {
-    return error === "cancelled by operator"
-      ? { key: "cancelled", label: "cancelled", tone: "neutral" }
-      : { key: "failed", label: "failed", tone: "bad" };
+  if (row.status === "cancelled" || (row.status === "failed" && isCancellation(error))) {
+    return { key: "cancelled", label: "stopped", tone: "neutral" };
   }
+  if (row.status === "failed") return { key: "failed", label: "failed", tone: "bad" };
   return { key: "completed", label: "completed", tone: "good" };
+}
+
+/** Was this run's `error` written by the operator's own Cancel rather than by a fault? */
+export function isCancellation(error?: string | null): boolean {
+  return (error ?? "").startsWith("cancelled by");
+}
+
+/** How far a cancelled run got, read out of its `error`: the importer closes a stopped run
+ *  with "cancelled by the operator after N of M pairs". Null while the row still carries the
+ *  sentence `cancel_task` wrote the moment the button was pressed — the importer rewrites it
+ *  at the next pair — or for a task that never started. */
+export function cancelledAfter(error?: string | null): { done: number; of: number } | null {
+  const match = /after (\d+) of (\d+) pairs/.exec(error ?? "");
+  return match ? { done: Number(match[1]), of: Number(match[2]) } : null;
+}
+
+/** What a cancelled run did, said honestly. A running import cannot be interrupted inside
+ *  a pair; it stops at the next one, and every pair before that is in the vault and in
+ *  inventory. The old text here — "stopped before the worker started it" — was only ever
+ *  true of a task cancelled while still queued. */
+export function cancelledSummary(error?: string | null): string {
+  const progress = cancelledAfter(error);
+  if (progress) return `stopped after ${progress.done} of ${progress.of}; what was copied stays`;
+  return "stopped; what was copied stays";
 }
 
 /** `02 Sep 2026` — the day, unambiguous about the month so 02/09 and 09/02 cannot be read
@@ -287,18 +310,20 @@ export function outcomeParts(row: ImportSummary) {
 
 /** What actually happened, said in the order it matters: admitted, then why not. */
 export function verdictOf(report: ImportReport | null, scan: ImportScan | undefined) {
+  if (report?.status === "cancelled" || (report?.status === "failed" && isCancellation(report.error))) {
+    // A cancellation lives in the run's `error` — `cancel_task` writes it and closes the row,
+    // the importer rewrites it with the count once it has stopped — and the server reports it
+    // as its own status now. Telling operators their own cancellation "failed" is a lie the
+    // data does not require.
+    const progress = cancelledAfter(report.error);
+    return {
+      tone: "neutral" as const,
+      icon: <Icon.Ok size={18} {...ICON} />,
+      title: progress ? `Stopped after ${progress.done} of ${progress.of} pairs` : "Stopped",
+      body: "You stopped this import at a pair boundary. Everything copied before that is in the vault and listed below; the rest was never read. The source folder is untouched and can be imported again at any time.",
+    };
+  }
   if (report?.status === "failed") {
-    // A cancellation is recorded as a failure — `cancel_task` writes the reason into the run's
-    // `error` and closes the row — but telling operators their own cancellation "failed" is a
-    // lie the data does not require. The reason is right there.
-    if (report.error === "cancelled by operator") {
-      return {
-        tone: "neutral" as const,
-        icon: <Icon.Ok size={18} {...ICON} />,
-        title: "Cancelled",
-        body: "You stopped this import. Anything already copied was kept and is listed below; the source folder is untouched and can be imported again at any time.",
-      };
-    }
     return {
       tone: "bad" as const,
       icon: <Icon.Critical size={18} {...ICON} />,

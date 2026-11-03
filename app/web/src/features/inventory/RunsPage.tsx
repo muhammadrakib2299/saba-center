@@ -335,7 +335,7 @@ export function RunsPage() {
     mutationFn: (id: number) => api.emergencyStopRun(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["runs"] });
-      queryClient.invalidateQueries({ queryKey: ["live-runs"] });
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       setHaltRunId(null);
       toast.info("Emergency Stop Executed", "The selling workflow was halted immediately.");

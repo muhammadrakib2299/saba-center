@@ -110,12 +110,18 @@ export function useImportRun() {
 
   /* ------------------------------------------------------------- the queries */
 
-  /** Refresh-recovery: unfinished runs and their live tasks, so a page loaded while the
-   *  worker was mid-import reconnects on its own. */
+  /** Refresh-recovery: unfinished runs and their live tasks — and queued tasks with no run
+   *  row yet — so a page loaded while the worker was mid-import, or while the import was
+   *  still waiting its turn, reconnects on its own.
+   *
+   *  Three seconds only while there is something to follow: a run on this panel, or an entry
+   *  the effect below has not attached to yet. Otherwise a quarter of a minute — this polled
+   *  every 3 s for ever, on an idle page, for a list that is empty almost all of the time. */
   const activeImports = useQuery({
     queryKey: ["active-imports"],
     queryFn: api.activeImports,
-    refetchInterval: 3000,
+    refetchInterval: (query) =>
+      taskId !== null || importId !== null || (query.state.data?.length ?? 0) > 0 ? 3000 : 15_000,
   });
 
   /** Polled a little faster while there is background work, because it is what tells the rest
@@ -230,10 +236,26 @@ export function useImportRun() {
   const cancel = useMutation({
     mutationFn: () => api.cancelTask(taskId as number),
     onSuccess: () => {
-      toast.success("Cancelled", "The worker will not start this task.");
-      ["imports", "active-imports", "task"].forEach((key) =>
-        queryClient.invalidateQueries({ queryKey: [key] }),
+      // A queued task is simply never started. A running one cannot be interrupted inside a
+      // pair: the importer reads its task row between pairs and stops at the next boundary,
+      // and every pair before that stays in the vault. The old text — "the worker will not
+      // start this task" — was only ever true of the first case.
+      const started = task.data?.state === "leased";
+      toast.success(
+        started ? "Stopping" : "Cancelled",
+        started
+          ? "The worker stops after the pair it is on. What was copied stays; the folder is untouched."
+          : "The worker will not start this task. Nothing was copied.",
       );
+      const touched = ["imports", "active-imports", "task"];
+      touched.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+      // The history row carries `cancel_task`'s sentence until the importer closes the run
+      // with the count; that lands one pair later, after the queries above have settled.
+      if (started) {
+        window.setTimeout(() => {
+          touched.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+        }, 3000);
+      }
       setTaskId(null);
     },
     onError: (error) => toast.error("Could not cancel that", problemDetail(error)),

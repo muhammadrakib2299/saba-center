@@ -484,6 +484,15 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if availability is Availability.SELLABLE and account.availability is Availability.HELD:
             availability = Availability.HELD
 
+        # And a reserved one stays reserved. *Verify now* on a row a hand sale had taken
+        # (`offered`, with the reservation still open) wrote `sellable` over it, so the run
+        # pre-flight could pick a number that was in a buyer's hands.
+        if (
+            availability in (Availability.SELLABLE, Availability.LOCKED_2FA)
+            and account.availability is Availability.OFFERED
+        ):
+            availability = Availability.OFFERED
+
         # A password nobody here holds parks the number instead of admitting it (**D84**).
         #
         # `SessionPasswordNeeded` — the `NEEDS_2FA` row of `OUTCOME_MAP` — is a *sign-in*

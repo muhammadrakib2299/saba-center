@@ -492,6 +492,33 @@ class FakeSellerSession:
                 self._gateway.pending.setdefault(peer.peer_id, []).extend(chat.default_reply)
         return message
 
+    async def send_chat_message(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        text: str = "",
+        file_bytes: bytes | None = None,
+        file_name: str | None = None,
+        handle: str = "",
+        reply_to: int | None = None,
+    ) -> ChatMessage:
+        self._gateway.calls.append(("send_chat_message", self._phone, peer_id))
+        self._gateway.sent.append((peer_id, text))
+        chat = self._gateway.chat(peer_id)
+        message = ChatMessage(
+            id=self._next_id,
+            at="",
+            outgoing=True,
+            text=text,
+            media="file" if file_bytes else "",
+            media_label=file_name or "",
+            reply_to=reply_to,
+        )
+        self._next_id += 1
+        chat.messages.append(message)
+        return message
+
     async def read(
         self,
         peer_id: int,

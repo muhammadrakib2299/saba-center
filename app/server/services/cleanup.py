@@ -350,17 +350,28 @@ def run_cleanup_job(
         archive.cleanup_status = "folder_deleted"
         archive.folder_cleaned_at = utcnow()
 
-        # Clean up any lingering TG Lab portable profile for this sold account
+        # Clean up any lingering TG Lab portable profile for this sold account — unless its
+        # Telegram is running (the folder is its live data; the next sweep gets it), and
+        # counting only what actually went: `rmtree(ignore_errors=True)` leaves whatever is
+        # locked behind, and the bytes summed before it over-reported what was reclaimed.
         try:
             import shutil
 
-            from .softwares import portable_profile
+            from .softwares import portable_pids, portable_profile
 
             p_profile = portable_profile(phone)
             if p_profile.is_dir():
-                p_bytes = sum(f.stat().st_size for f in p_profile.rglob("*") if f.is_file())
-                shutil.rmtree(p_profile, ignore_errors=True)
-                folder_bytes += p_bytes
+                if portable_pids(phone):
+                    log.warning("cleanup.portable_profile_in_use", phone=phone)
+                else:
+                    before = sum(f.stat().st_size for f in p_profile.rglob("*") if f.is_file())
+                    shutil.rmtree(p_profile, ignore_errors=True)
+                    left = (
+                        sum(f.stat().st_size for f in p_profile.rglob("*") if f.is_file())
+                        if p_profile.exists()
+                        else 0
+                    )
+                    folder_bytes += before - left
         except Exception:
             pass
 

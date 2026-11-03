@@ -272,20 +272,18 @@ API_KEY_HEADER = "x-api-key"
 
 
 def _presented_key(request: Request) -> str:
-    """The key on this request, from header or query param.
+    """The key on this request: ``Authorization: Bearer …`` or ``X-API-Key``.
 
-    Accepts ``Authorization: Bearer …``, ``X-API-Key``, or ``?key=...`` / ``?api_key=...``.
+    Headers only. ``?key=`` / ``?api_key=`` were accepted too, and a key in a URL ends up in
+    browser history, chat link previews, ngrok's inspector, Cloudflare's edge logs and the
+    access log — none of which the scrubber sees. The upload portal already carries its key
+    in the fragment (``/upload#key=…``) and sends it as a header; nothing else ever used the
+    query form.
     """
     header = request.headers.get("authorization", "")
     if header[:7].lower() == "bearer ":
         return header[7:].strip()
-    key = request.headers.get(API_KEY_HEADER, "").strip()
-    if key:
-        return key
-    return (
-        request.query_params.get("key", "").strip()
-        or request.query_params.get("api_key", "").strip()
-    )
+    return request.headers.get(API_KEY_HEADER, "").strip()
 
 
 #: How many requests one API key may make per minute, and the burst it may spend at once.

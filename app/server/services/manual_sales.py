@@ -303,10 +303,16 @@ def note_handed_over(session: Session, phone: str, *, actor: str = "operator") -
         # start, and nothing to reset.
         return _reservation_state(session, account, offer)
 
+    # Only a watch that is still going. The first task of a chain finishes within seconds
+    # and keeps its key on a `done` row for ever — the follow-up passes are queued unkeyed —
+    # so without the state filter a second *I copied the number* after the chain had ended
+    # ("watched long enough", three dead passes) bumped `stage_at` and started nothing, and
+    # the drawer spun on "Watching the buyer's chat" with nobody watching.
     already = session.scalar(
         select(Task).where(
             Task.kind == "watch_hand_sale",
             Task.idempotency_key == f"watch:{offer.id}",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
         )
     )
     offer.stage_at = utcnow()

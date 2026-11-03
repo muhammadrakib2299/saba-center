@@ -87,3 +87,8 @@ jobs:
         run: npm test
       - name: Typecheck and build
         run: npm run build
+      - name: Dependency audit
+        # The web half of the `pip-audit` step above. Runtime dependencies only: a build
+        # tool's advisory is noise here (bugs.md §7), a runtime one ships to the operator's
+        # browser. Blocking at `high`, like the Python audit.
+        run: npm audit --omit=dev --audit-level=high

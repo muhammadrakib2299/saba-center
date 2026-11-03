@@ -353,11 +353,35 @@ def _connected_payload(status: str, phone: str, identity: Identity | None, metas
     }
 
 
-def _expire_stale() -> None:
+async def _discard(pending: PendingLogin) -> None:
+    """Close a login session the flow is done with.
+
+    Cancel, expiry and a second *Send the code* used to pop the entry and leave the Telethon
+    client behind it connected — its receive loop running and its SQLite handle on the
+    ``.session`` file open — while the next ``start_login`` opened a second client on the
+    same file, which is the one condition **B23** exists to prevent. A session being thrown
+    away must not fail the request that throws it away.
+    """
+    try:
+        await pending.session.close()
+    except Exception as exc:  # the session is being discarded either way
+        log.warning("seller.login_close_failed", phone=pending.phone, error=str(exc))
+
+
+async def _expire_stale() -> None:
     cutoff = utcnow() - LOGIN_TTL
     for login_id, pending in list(_pending.items()):
         if pending.started_at < cutoff:
             _pending.pop(login_id, None)
+            await _discard(pending)
+
+
+async def _drop_pending_for(phone: str) -> None:
+    """A new sign-in for a number supersedes any earlier one still waiting for its code."""
+    for login_id, pending in list(_pending.items()):
+        if pending.phone == phone:
+            _pending.pop(login_id, None)
+            await _discard(pending)
 
 
 # --------------------------------------------------------------- the login flow
@@ -365,7 +389,7 @@ def _expire_stale() -> None:
 
 async def start_login(phone: str, *, actor: str = "operator") -> dict:
     """Ask Telegram to send the login code to the operator's own phone."""
-    _expire_stale()
+    await _expire_stale()
 
     digits = normalise_phone(phone)
 
@@ -374,6 +398,9 @@ async def start_login(phone: str, *, actor: str = "operator") -> dict:
         if existing is not None and existing.authorized:
             raise ConflictError(f"+{digits} is already connected.")
 
+    # *Send a new one* and *Change number* both land here while the earlier attempt's client
+    # is still open on the same session file. One client per file: close it first.
+    await _drop_pending_for(digits)
     login = await get_gateway().login_session(digits, seller_session_path(digits))
 
     # A session file already on disk that still signs in needs no code at all.
@@ -412,7 +439,7 @@ async def start_login(phone: str, *, actor: str = "operator") -> dict:
 
 async def submit_code(login_id: str, code: str, *, actor: str = "operator") -> dict:
     """The operator types the code Telegram sent them. It is used once and discarded."""
-    _expire_stale()
+    await _expire_stale()
     pending = _pending.get(login_id)
     if pending is None:
         raise LoginExpired("That sign-in has expired. Start again.")
@@ -496,6 +523,67 @@ async def _persist(phone: str, identity: Identity | None, *, actor: str) -> None
         adopt_default(session, row, actor=actor)
 
 
+class TelegramUnreachable(AppError):
+    """The account's own connection did not answer. Nothing about the account changed."""
+
+    code = "seller.unreachable"
+    http_status = 503
+    title = "Telegram could not be reached"
+
+
+def _deauthorise(phone: str, who) -> None:
+    """Write down what a live read just learned: the session is gone.
+
+    Only ``seller_health.check_one`` used to do this, on its fifteen-minute clock. Until it
+    ran, every read answered *no longer authorised — connect it again* while the row still
+    said ``authorized``, so the reconnect the error pointed at was refused with *already
+    connected*: a dead end, and the card read "connected" the whole time.
+    """
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if row is None or not row.authorized:
+            return
+        row.authorized = False
+        row.last_error = (
+            "Telegram is asking this account for its cloud password — reconnect it and "
+            "enter the password."
+            if who.outcome is VerifyOutcome.NEEDS_2FA
+            else "Signed out at Telegram's end — reconnect this account to use it."
+        )
+        audit.record(
+            session,
+            action="seller.deauthorized",
+            entity_type="seller",
+            entity_id=phone,
+            after={
+                "reason": who.outcome.value,
+                "detail": (who.detail or "")[:200],
+                "source": "live_read",
+            },
+        )
+    log.warning("seller.deauthorized_on_read", phone=phone, reason=who.outcome.value)
+
+
+async def _require_alive(client, phone: str) -> None:
+    """``whoami`` before a live read, with each answer filed where it belongs.
+
+    *Dead*, *banned* and *needs a password* are Telegram's verdicts on the session and are
+    written to the row (:func:`_deauthorise`); *unreachable* is the network's, changes
+    nothing, and is answered as such rather than as "connect it again".
+    """
+    who = await client.whoami()
+    if who.outcome is VerifyOutcome.ALIVE:
+        return
+    if who.outcome in (VerifyOutcome.DEAD, VerifyOutcome.BANNED, VerifyOutcome.NEEDS_2FA):
+        _deauthorise(phone, who)
+        raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+    raise TelegramUnreachable(
+        f"Could not reach Telegram through +{phone}'s connection"
+        + (f": {who.detail}" if who.detail else "")
+        + ". Nothing was changed; try again in a moment."
+    )
+
+
 async def list_dialogs(phone: str) -> list[dict]:
     """Re-read what a connected account can reach, without signing in again.
 
@@ -509,9 +597,7 @@ async def list_dialogs(phone: str) -> list[dict]:
 
     client = await open_seller(phone)
     try:
-        who = await client.whoami()
-        if who.outcome is not VerifyOutcome.ALIVE:
-            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        await _require_alive(client, phone)
         return _dialogs_out(await client.dialogs())
     finally:
         await client.close()
@@ -559,9 +645,7 @@ async def read_conversation(
 
     client = await open_seller(phone)
     try:
-        who = await client.whoami()
-        if who.outcome is not VerifyOutcome.ALIVE:
-            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        await _require_alive(client, phone)
         messages = await client.read(
             peer_id, kind, limit=limit, before_id=before_id, query=query, handle=username
         )
@@ -622,9 +706,7 @@ async def send_conversation_message(
 
     client = await open_seller(phone)
     try:
-        who = await client.whoami()
-        if who.outcome is not VerifyOutcome.ALIVE:
-            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        await _require_alive(client, phone)
         message = await client.send_chat_message(
             peer_id,
             kind,
@@ -702,9 +784,7 @@ async def export_conversation(
 
     client = await open_seller(phone)
     try:
-        who = await client.whoami()
-        if who.outcome is not VerifyOutcome.ALIVE:
-            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        await _require_alive(client, phone)
         before: int | None = None
         while True:
             try:
@@ -1164,10 +1244,11 @@ def _retire_session_files(phone: str) -> str:
     return "quarantined"
 
 
-def cancel_login(login_id: str) -> None:
-    _pending.pop(login_id, None)
+async def cancel_login(login_id: str) -> None:
+    pending = _pending.pop(login_id, None)
+    if pending is not None:
+        await _discard(pending)
 
 
 def pending_count() -> int:
-    _expire_stale()
     return len(_pending)

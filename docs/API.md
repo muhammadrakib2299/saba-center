@@ -71,7 +71,11 @@ Another program **on this machine** authenticates with a key instead of a cookie
 X-API-Key: tgs_<prefix>_<secret>          or      Authorization: Bearer tgs_<prefix>_<secret>
 ```
 
-Mint one under *Settings → API keys*, or `POST /api-keys`. It is shown once.
+Mint one under *Settings → API keys*, or `POST /api-keys`. It is shown once. **Headers
+only**: a key in the query string (`?key=`, `?api_key=`) is not read — a URL is copied into
+browser history, link previews, ngrok's inspector and the access log, none of which the
+scrubber sees. From another device the two delivery routes are also guarded *before* the body
+is read: no key-shaped header → 401, no numeric `Content-Length` → 411, over the ceiling → 413.
 
 For account delivery, create a key with the `imports.run` scope. Settings → API keys exposes
 the browser upload portal and the API endpoint so the key can be shared with a partner without
@@ -493,13 +497,16 @@ GET    /accounts/export.csv      the current filter as CSV; phones masked unless
 POST   /accounts/{phone}/login-code          → 202 task; result {code_available, source,
                                              waited_s}. Reads the login code Telegram sends to
                                              the account while a buyer signs in (manual sale).
-                                             Body {timeout_s?, fresh_only?}: `fresh_only` takes
-                                             only a code that arrives after the request — TG
-                                             Lab's *Open* listens before the number is typed,
-                                             so a code already in the chat is another sign-in's.
-                                             Also moves an open hand-sale reservation to
-                                             `otp_requested` — the drawer's button reads "The
-                                             buyer asked", so the request *is* that assertion.
+                                             Body {timeout_s?, fresh_only?, hand_sale?}:
+                                             `fresh_only` takes only a code that arrives after
+                                             the request — TG Lab's *Open* listens before the
+                                             number is typed, so a code already in the chat is
+                                             another sign-in's. `hand_sale` says this read is
+                                             the sale drawer's own step 2 and moves the open
+                                             hand-sale reservation to `otp_requested` — that
+                                             button reads "The buyer asked", so the request *is*
+                                             that assertion; a read from the row drawer or TG
+                                             Lab sends no flag and moves nothing.
                                              Nothing beyond the click is inferred: no receipt,
                                              no "code sent", no stage the operator has not
                                              reached (D44). It is what lets a reload resume at
@@ -781,9 +788,14 @@ GET    /imports/folders          the deliveries' own neighbours, newest first (�
                                  comes from the browser** — the same argument as open-folder
 GET    /imports/active           unfinished runs, newest first (≤5), each with its live
                                  worker task when one exists — `task_id: null` for a run a
-                                 crashed process abandoned. This is the refresh-recovery
-                                 hook: the page reads it on mount and resumes polling
-                                 instead of depending on transient browser state
+                                 crashed process abandoned — plus every queued or starting
+                                 `import_path` task that has no run row yet, as
+                                 `import_id: null` with its `task_id`, `source_path` and
+                                 state. This is the refresh-recovery hook: the page reads
+                                 it on mount and resumes polling instead of depending on
+                                 transient browser state; a run row exists only once the
+                                 worker has started, so without the task entries a queued
+                                 import vanished on refresh
 GET    /quarantine               ?reason= ?import_id= ?files_only=
                                                    what was skipped and why   (F1, F2)
                                  `files_only` drops the two reasons that are about a number
@@ -894,7 +906,8 @@ accounts this edit would have destroyed.
 ### Prices
 
 ```
-GET    /prices                       ?buyer=   every row: price, capacity, qty, source, age,
+GET    /prices                       ?buyer=&include_delisted=  every row a run can route to:
+                                     price, capacity, qty, source, age,
                                      and `closed_by` — `"operator"` where you shut that
                                      country for that buyer (§242), null otherwise
 POST   /prices/refresh               ask every active buyer and read every channel

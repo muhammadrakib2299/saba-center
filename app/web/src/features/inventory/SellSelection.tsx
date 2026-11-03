@@ -374,6 +374,12 @@ export function SellSelectionModal({
   }, [initialRunId]);
 
   const [buyer, setBuyer] = useState<string>("");
+  /* Which connected account does the talking. Empty means "whichever the server would pick",
+     which is the first able one, oldest first. That was always the behaviour and, with one
+     account connected, always invisible — but `sellers_for` orders by `created_at`, so the
+     moment a second account is connected the newer one never sells anything and no screen
+     says so. The preview names the resolved account either way. */
+  const [sellerPhone, setSellerPhone] = useState<string>("");
 
   // When run has been queued, poll until worker produces the active run row
   const pollRuns = useQuery({
@@ -430,15 +436,16 @@ export function SellSelectionModal({
   useEffect(() => {
     if (!waitingForRun || waitSince === null) return;
     const runs = pollRuns.data ?? [];
+    // The run this click queued and no other. Matching "any live run for this buyer" used to
+    // reopen run #30's console for the second set while #31 started with none — and the two
+    // can differ in nothing but the connected account, so that is checked too when it was
+    // named. Browser and server share one clock here (loopback), so the margin is small.
     const match = runs.find((r) => {
-      // 1. If there's an active run for this buyer that is currently in progress
-      if (r.buyer === buyer && ["running", "queued", "stopping", "paused"].includes(r.state)) {
-        return true;
-      }
-      // 2. Or by timestamp (with a generous 60s margin for clock skew between browser and server)
+      if (r.buyer !== buyer) return false;
+      if (sellerPhone && r.seller_phone && r.seller_phone !== sellerPhone) return false;
       if (!r.started_at) return false;
       const t = Date.parse(r.started_at);
-      return !Number.isNaN(t) && t >= waitSince - 60_000;
+      return !Number.isNaN(t) && t >= waitSince - 5_000;
     });
     if (match) {
       setWaitingForRun(false);
@@ -447,13 +454,7 @@ export function SellSelectionModal({
       setActiveRunId(match.id);
       onStarted?.(match.id);
     }
-  }, [pollRuns.data, waitingForRun, waitSince, buyer, onStarted]);
-  /* Which connected account does the talking. Empty means "whichever the server would pick",
-     which is the first able one, oldest first. That was always the behaviour and, with one
-     account connected, always invisible — but `sellers_for` orders by `created_at`, so the
-     moment a second account is connected the newer one never sells anything and no screen
-     says so. The preview names the resolved account either way. */
-  const [sellerPhone, setSellerPhone] = useState<string>("");
+  }, [pollRuns.data, waitingForRun, waitSince, buyer, sellerPhone, onStarted]);
   /* **B6** — one number, one offer, and the re-offer is the operator's to make.
      `retry_tried` has existed end to end on the server since the beginning and nothing in the
      browser ever sent it, so a number burnt by an offer that achieved nothing (a `settled`
@@ -521,6 +522,17 @@ export function SellSelectionModal({
         retry_tried: retryTried,
       }),
     enabled: !!buyer && activePhones.length > 0,
+    // The token is minted here and lives five minutes (`settlement.CONFIRM_TTL`). A dialog
+    // left open longer used to press Start into "That confirmation has expired" with nothing
+    // on screen re-previewing; a fresh preview over the same set re-mints it, and the tick —
+    // which names the set, not the token — stands.
+    refetchInterval: (query) => {
+      const at = query.state.data?.confirm_expires_at;
+      if (!at) return false;
+      const left = Date.parse(at) - Date.now();
+      if (Number.isNaN(left)) return false;
+      return Math.max(1_000, Math.min(left - 20_000, 4 * 60_000));
+    },
   });
 
   const start = useMutation({
@@ -555,15 +567,20 @@ export function SellSelectionModal({
       setWaitingForRun(true);
       setWaitSince(Date.now());
     },
-    onError: (error) =>
-      toast.error("Could not start", problemOf(error)?.detail ?? (error as ApiError).message),
+    onError: (error) => {
+      toast.error("Could not start", problemOf(error)?.detail ?? (error as ApiError).message);
+      // A spent or lapsed confirmation: the preview mints another over the same set.
+      if (problemOf(error)?.code === "run.confirm_token_invalid") preview.refetch();
+    },
   });
 
   const [haltRunId, setHaltRunId] = useState<number | null>(null);
 
+  // The same key and the same limit as the Runs page and the minimised pill: three callers
+  // of one key with two limits left the pill reading a ten-card list for a run outside it.
   const activeRunsQuery = useQuery({
     queryKey: ["runs", "board"],
-    queryFn: () => api.runsBoard(10),
+    queryFn: () => api.runsBoard(24),
     refetchInterval: 3000,
   });
 
@@ -576,7 +593,6 @@ export function SellSelectionModal({
     mutationFn: (id: number) => api.emergencyStopRun(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["runs"] });
-      queryClient.invalidateQueries({ queryKey: ["live-runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account-stats"] });
       setHaltRunId(null);
@@ -1199,6 +1215,19 @@ export function SellSelectionModal({
                   Bot Flow Simulator
                 </span>
               </div>
+              {preview.isError && (
+                <p className="mb-2 rounded-[6px] bg-bad-soft px-3 py-2 text-sm text-bad">
+                  The preview could not be read:{" "}
+                  {problemOf(preview.error)?.detail ?? (preview.error as Error)?.message ?? "no answer"}
+                  <button
+                    type="button"
+                    className="ml-2 underline underline-offset-2"
+                    onClick={() => preview.refetch()}
+                  >
+                    Try again
+                  </button>
+                </p>
+              )}
               <MobilePhoneSimulator
                 buyerName={buyerName}
                 buyerKey={buyer}

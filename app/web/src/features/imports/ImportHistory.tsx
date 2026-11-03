@@ -18,7 +18,7 @@ import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import { EmptyState, Pill, RelativeTime, dayLabel, problemOf, timeLabel } from "../../components/ui";
-import { duration, importStatus, outcomeParts } from "./vocabulary";
+import { cancelledSummary, duration, importStatus, outcomeParts } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
 
 /**
@@ -186,7 +186,7 @@ export function ImportHistory({
                 {state.key === "running"
                   ? "copying the folder"
                   : state.key === "cancelled"
-                    ? "stopped before the worker started it"
+                    ? cancelledSummary(row.error)
                     : row.error || "the worker gave up"}
               </span>
             </span>

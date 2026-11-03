@@ -95,7 +95,8 @@ def clipboard(payload: ClipboardIn, _: str = Depends(require_operator)) -> dict[
 
 @router.get("/softwares")
 def softwares_status(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """What is installed and attached: Portable, the APK and its version, ADB and its devices."""
+    """What is installed and attached: Portable, the APK and its version, ADB and its devices,
+    and where the emulator stands (``android.emulator``: installed, missing, or being set up)."""
     return softwares.get_softwares_status()
 
 
@@ -125,9 +126,12 @@ class OpenProfileIn(BaseModel):
 def open_profile_folder(
     payload: OpenProfileIn, _: str = Depends(require_operator)
 ) -> dict[str, Any]:
-    """Open the account's isolated portable data directory in Windows File Explorer."""
+    """Open the account's isolated portable data directory in Windows File Explorer. The account
+    is looked up first, as *Open* does: the folder is named after the row, never the request."""
     try:
-        return softwares.open_isolated_folder(phone=payload.phone)
+        return tglab_prepare.open_profile_folder(payload.phone)
+    except AppError:
+        raise
     except Exception as exc:
         raise ValidationError(str(exc)) from exc
 
@@ -197,9 +201,13 @@ def inject_text(payload: InjectTextIn, _: str = Depends(require_operator)) -> di
 
 @router.post("/android/install-emulator")
 def install_emulator(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Launch the LDPlayer 9 setup installer from tools/softwares."""
+    """*Download and install LDPlayer 9*: run an installer dropped into tools/softwares, or
+    download LDPlayer's own and install it silently in the background. Answers at once; the
+    progress is in ``GET /tglab/softwares`` → ``android.emulator`` (``state``, ``detail``)."""
     try:
-        return softwares.launch_emulator_installer()
+        return softwares.install_emulator()
+    except AppError:
+        raise
     except Exception as exc:
         raise ValidationError(str(exc)) from exc
 

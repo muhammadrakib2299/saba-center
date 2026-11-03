@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
 import { accountName, effectiveDefault } from "../profile/accounts";
@@ -224,16 +224,23 @@ export function SalesPage() {
   // already answers every tile over the whole window; the chart is a `daily` series now. So
   // the table asks for the rows it is showing, and the figures above it come from the server
   // that can see all of them.
-  const sales = useQuery({
+  // Paged. `/sales` caps a page at 200 and this asked for one page, so a ninety-day window
+  // of 905 sales drew 200 rows titled "200 sales" under a tile reading 905, with column
+  // totals over the 200 and nothing on screen saying more existed.
+  const sales = useInfiniteQuery({
     queryKey: ["sales", days, account, show],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       api.sales({
         from_: from,
+        page: pageParam,
         page_size: 200,
         seller,
         status: STATUS_PARAM[show],
         priced: show === "unstated" ? "unstated" : undefined,
       }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.page_size < last.total ? last.page + 1 : undefined,
   });
   const summary = useQuery({
     queryKey: ["sales-summary", days, account],
@@ -255,7 +262,8 @@ export function SalesPage() {
 
   // Already narrowed by the server, and by the same definitions the tiles are counted with
   // (`_status_clause` serves both) — which is what stops the tile and the table disagreeing.
-  const rows = sales.data?.items ?? [];
+  const rows = useMemo(() => sales.data?.pages.flatMap((page) => page.items) ?? [], [sales.data]);
+  const totalRows = sales.data?.pages[0]?.total ?? rows.length;
 
   const daily = useMemo(() => {
     // One bucket per day, capped so the axis stays readable — stated rather than silently
@@ -277,9 +285,11 @@ export function SalesPage() {
       const date = new Date(Date.now() - index * DAY_MS);
       const key = date.toISOString().slice(0, 10);
       points.push({
-        label: `${date.getDate()}`,
+        // UTC, like the key and the server's buckets: at UTC+6 between midnight and six the
+        // local date is already tomorrow, and every bar was labelled a day late.
+        label: `${date.getUTCDate()}`,
         value: totals.get(key) ?? 0,
-        hint: date.toLocaleDateString(undefined, { day: "numeric", month: "short" }),
+        hint: date.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" }),
       });
     }
     return points;
@@ -343,7 +353,10 @@ export function SalesPage() {
    *  green, was good news about something nobody knew (§271). */
   const unread = !s && summary.isError;
   const before = period ? previous.data : undefined;
-  const verifiedCents = (s?.verified_cents ?? 0) + (s?.adjustments_cents ?? 0);
+  // `verified_cents` is already net of corrections — the server sums `ledger.net_sql()`,
+  // price plus the sale's adjustments. Adding `adjustments_cents` on top counted every
+  // correction twice: a $0.60 sale corrected +$0.40 read $1.40 on this tile.
+  const verifiedCents = s?.verified_cents ?? 0;
   // The server's four buckets are disjoint: verified, waiting, blocked on our sign-out, refused.
   // Blocked used to keep a sale the operator had since marked verified, so the agreed total
   // counted that sale twice (§271); the server leaves it out of *blocked* now.
@@ -895,10 +908,10 @@ export function SalesPage() {
             <Panel
               title="Revenue by day"
               icon={<Icon.Sales size={13} {...ICON} />}
-              loading={sales.isLoading}
-              busy={sales.isFetching}
-              error={sales.error}
-              onRetry={() => sales.refetch()}
+              loading={summary.isLoading}
+              busy={summary.isFetching}
+              error={summary.error}
+              onRetry={() => summary.refetch()}
               skeleton={<SkeletonChart height={100} />}
               className="min-h-[220px] lg:h-[244px]"
               fill
@@ -998,9 +1011,9 @@ export function SalesPage() {
               // Names the slice when one is pressed. The tiles above always describe the whole
               // window, so a table showing 25 rows under a tile reading 734 has to say which
               // of the two is narrower and why — otherwise it reads as the ledger losing rows.
-              title={`${rows.length} sale${rows.length === 1 ? "" : "s"}${
-                show === "all" ? "" : ` · ${show === "unstated" ? "not stated" : show}`
-              }`}
+              title={`${rows.length}${totalRows > rows.length ? ` of ${totalRows}` : ""} sale${
+                totalRows === 1 ? "" : "s"
+              }${show === "all" ? "" : ` · ${show === "unstated" ? "not stated" : show}`}`}
               loading={sales.isLoading}
               error={sales.error}
               onRetry={() => sales.refetch()}
@@ -1095,6 +1108,21 @@ export function SalesPage() {
                 />
               }
             />
+            {sales.hasNextPage && (
+              <div className="flex items-center justify-center gap-3 border-t border-line px-3 py-2.5 text-sm text-muted">
+                <span>
+                  Showing {rows.length} of {totalRows}; the figures above count all of them.
+                </span>
+                <Button
+                  size="sm"
+                  variant="default"
+                  loading={sales.isFetchingNextPage}
+                  onClick={() => sales.fetchNextPage()}
+                >
+                  Show {Math.min(200, totalRows - rows.length)} more
+                </Button>
+              </div>
+            )}
           </Panel>
         </div>
       </PageFill>

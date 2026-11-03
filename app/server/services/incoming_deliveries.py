@@ -37,15 +37,25 @@ MAX_EXTRACTED_BYTES = 1024 * 1024 * 1024
 #: backslash path that walked out of ``incoming/`` and took the data folder with it.
 _DELIVERY_ID = re.compile(r"del_\d{8}_\d{6}_[0-9a-f]{6}")
 
+#: The folder an accepted delivery is extracted into, under :func:`staging_root`.
+_UPLOAD_DIR = re.compile(r"upload_(del_\d{8}_\d{6}_[0-9a-f]{6})")
+
 #: Accepting twice — a double click, two tabs — would extract twice and queue two imports.
 _accept_lock = threading.Lock()
 
 _NOISE = {".ds_store", "thumbs.db", "desktop.ini"}
 
 
+def staging_root() -> Path:
+    """Where this app keeps the plaintext it is about to import: ``deliveries/`` beside the
+    data folder. An accepted upload is extracted to ``upload_<id>/`` under it, a ``.zip`` the
+    operator imports directly to ``extracted_zips/<name>/``, and the archives still waiting to
+    be accepted sit in ``incoming/<id>/``."""
+    return get_settings().data_dir.parent / "deliveries"
+
+
 def get_incoming_dir() -> Path:
-    settings = get_settings()
-    d = settings.data_dir.parent / "deliveries" / "incoming"
+    d = staging_root() / "incoming"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -56,7 +66,7 @@ def _delivery_dir(delivery_id: str) -> Path:
     return get_incoming_dir() / delivery_id
 
 
-def _account_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
+def account_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
     """The archive's ``.session`` and ``.json`` files, each with a relative path safe to write.
 
     Folders are kept: the importer pairs by *folder and stem*, so a delivery sorted by country
@@ -125,7 +135,7 @@ def stage_incoming_delivery(
 
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
-            members = _account_members(zf)
+            members = account_members(zf)
     except zipfile.BadZipFile as exc:
         shutil.rmtree(delivery_dir, ignore_errors=True)
         raise ValidationError("Uploaded file is not a valid ZIP archive.") from exc
@@ -216,7 +226,13 @@ def extract_and_accept_delivery(
     *,
     actor: str = "operator",
 ) -> tuple[dict[str, Any], Path]:
-    """Extract staged zip archive into deliveries/upload_{delivery_id} for importing."""
+    """Extract the staged archive into ``deliveries/upload_<id>/`` and mark it accepted.
+
+    Returns the manifest and the extracted tree as the importer's own ``validate_source``
+    resolved it — the path to queue the import over. A tree the importer refuses is removed
+    again and the delivery stays *pending*, so the refusal is something the operator can act
+    on rather than a card that reads "accepted" over nothing.
+    """
     with _accept_lock:
         return _extract_and_accept(delivery_id, actor=actor)
 
@@ -234,8 +250,7 @@ def _extract_and_accept(delivery_id: str, *, actor: str) -> tuple[dict[str, Any]
     if not zip_path.exists():
         raise NotFoundError(f"Delivery archive file not found at {zip_path}")
 
-    settings = get_settings()
-    dest_dir = settings.data_dir.parent / "deliveries" / f"upload_{delivery_id}"
+    dest_dir = staging_root() / f"upload_{delivery_id}"
     if dest_dir.exists():
         # Left by an accept that failed half-way; start from nothing rather than mixing.
         shutil.rmtree(dest_dir, ignore_errors=True)
@@ -244,7 +259,7 @@ def _extract_and_accept(delivery_id: str, *, actor: str) -> tuple[dict[str, Any]
 
     extracted_count = 0
     with zipfile.ZipFile(zip_path) as zf:
-        for member, rel in _account_members(zf):
+        for member, rel in account_members(zf):
             target_file = dest_dir.joinpath(*rel.parts)
             if not target_file.resolve().is_relative_to(root):
                 continue
@@ -259,6 +274,20 @@ def _extract_and_accept(delivery_id: str, *, actor: str) -> tuple[dict[str, Any]
             "No valid account files could be extracted from this delivery archive."
         )
 
+    # Judged *before* it is accepted. ``validate_source`` is the importer's own check — not
+    # the vault, inside the allowed roots — and the route used to run it only after this
+    # manifest had been flipped, so a refusal left a delivery that read "accepted" with no
+    # task behind it and no way to accept it again. The tree goes; the archive and its
+    # manifest stay pending for the operator to try once the cause is fixed. Imported here
+    # rather than at the top: ``importing`` is the heavier module and does not need this one.
+    from .importing import validate_source
+
+    try:
+        source = validate_source(str(dest_dir))
+    except Exception:
+        shutil.rmtree(dest_dir, ignore_errors=True)
+        raise
+
     manifest["status"] = "accepted"
     manifest["accepted_at"] = utcnow().isoformat()
     manifest["accepted_by"] = actor
@@ -272,7 +301,75 @@ def _extract_and_accept(delivery_id: str, *, actor: str) -> tuple[dict[str, Any]
         actor=actor,
         extracted=extracted_count,
     )
-    return manifest, dest_dir
+    return manifest, source
+
+
+def _staged_tree(path: Path) -> tuple[Path, str | None] | None:
+    """The staging tree ``path`` lives in, and the delivery id when it is an accepted upload.
+
+    Two layouts, and only these two: ``upload_<id>/…`` for an accepted upload, and
+    ``extracted_zips/<name>/…`` for a ``.zip`` the operator imported directly. The archives
+    still waiting under ``incoming/`` are not an import source and are never touched here.
+    """
+    root = staging_root().resolve()
+    try:
+        parts = Path(path).resolve().relative_to(root).parts
+    except (OSError, ValueError):
+        return None
+    if not parts:
+        return None
+    if parts[0] == "extracted_zips":
+        return (root / parts[0] / parts[1], None) if len(parts) > 1 else None
+    match = _UPLOAD_DIR.fullmatch(parts[0])
+    if match is None:
+        return None
+    return root / parts[0], match.group(1)
+
+
+def is_staged_source(path: Path) -> bool:
+    """Was this import read from the app's own staging area rather than the operator's disk?"""
+    return _staged_tree(path) is not None
+
+
+def tidy_staged_source(path: Path) -> bool:
+    """Remove what the app staged for an import that is over: the extracted tree, and for an
+    accepted upload the archive it came from. The manifest stays, so the card's history does.
+
+    Every one of these trees holds plaintext ``.session`` files, and until now they were kept
+    for ever: a year of deliveries was a year of live credentials in ``deliveries/``. The
+    operator's own folders are never touched — this answers only for paths under
+    :func:`staging_root`, and says so by returning ``False`` for anything else.
+    """
+    staged = _staged_tree(path)
+    if staged is None:
+        return False
+    tree, delivery_id = staged
+    removed = False
+    if tree.exists():
+        shutil.rmtree(tree, ignore_errors=True)
+        removed = True
+    if delivery_id is None:
+        # The marker `validate_source` wrote beside the tree, naming the archive it came from.
+        tree.with_name(tree.name + ".source.json").unlink(missing_ok=True)
+    else:
+        delivery_dir = get_incoming_dir() / delivery_id
+        manifest_file = delivery_dir / "manifest.json"
+        if manifest_file.is_file():
+            try:
+                manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                archive = delivery_dir / Path(manifest.get("filename") or "accounts.zip").name
+                if archive.is_file():
+                    archive.unlink()
+                    removed = True
+                manifest["tidied_at"] = utcnow().isoformat()
+                manifest_file.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            except (OSError, ValueError) as exc:
+                log.warning(
+                    "incoming_delivery.tidy_failed", delivery_id=delivery_id, error=str(exc)
+                )
+    if removed:
+        log.info("incoming_delivery.tidied", path=str(tree), delivery_id=delivery_id)
+    return removed
 
 
 def mark_delivery_task(delivery_id: str, task_id: int) -> None:

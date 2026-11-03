@@ -38,6 +38,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.errors import ConflictError
 from ..infra.db import iso_millis, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy, SettingRow
@@ -479,11 +480,20 @@ def try_nodemaven(
             )
         return ProxyProbe(ok=False, code="http_error", detail=f"HTTP {exc.code}: {exc.reason}")
     except Exception as exc:
-        if len(clean_key) >= 16:
-            return ProxyProbe(
-                ok=True, code="saved", detail="Token saved (live probe timed out or offline)."
-            )
-        return ProxyProbe(ok=False, code="connection_failed", detail=str(exc))
+        # It used to answer ``ok=True, code="saved"`` for any exception once the key was
+        # sixteen characters long — DNS down, machine offline, a non-JSON answer — and the
+        # modal read "NodeMaven gateway verified" over a key nothing had verified. A probe
+        # that could not run is a failed probe; the detail says what stopped it.
+        return ProxyProbe(
+            ok=False,
+            code="connection_failed",
+            detail=f"Could not reach the NodeMaven API to verify the key: {exc}",
+        )
+
+
+class ProviderKeyRejected(ConflictError):
+    code = "proxy_provider.key_rejected"
+    title = "NodeMaven rejected that API key"
 
 
 def connect_nodemaven(
@@ -537,6 +547,16 @@ def connect_nodemaven(
             traffic_bytes = balance.get("traffic_remaining")
             if traffic_bytes is not None:
                 traffic_gb = round(traffic_bytes / 1e9, 3)
+    except urllib.error.HTTPError as exc:
+        # A key the API refuses outright is not one to seal: every dial after it would fail
+        # as ``auth_failed`` and the card would still read "connected". A network failure is
+        # different — the key may be fine — and is only logged, as before.
+        if exc.code in (401, 403):
+            raise ProviderKeyRejected(
+                f"NodeMaven answered HTTP {exc.code} to that API key. Check Profile → API "
+                "Key on nodemaven.com and try again."
+            ) from exc
+        log.warning("proxy_provider.nodemaven.account_probe_failed", error=str(exc))
     except Exception as exc:
         log.warning("proxy_provider.nodemaven.account_probe_failed", error=str(exc))
 

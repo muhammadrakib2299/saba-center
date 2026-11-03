@@ -364,13 +364,23 @@ def test_the_portals_script_is_allowed_to_run(client):
     assert client.get("/upload").headers["content-security-policy"] != policy
 
 
-def test_upload_import_with_query_key(client):
+def test_a_key_in_the_query_string_is_not_a_key(client):
+    """It was accepted here, and a key in a URL lands in browser history, link previews,
+    ngrok's inspector and the access log — none of which the scrubber sees. The portal
+    sends it as a header (``X-API-Key``), which is the only form there is now."""
     token = _key()
     res = client.post(
         f"/api/v1/imports/upload?key={token}",
         files={"file": ("batch.zip", _zip(_pair("18887776655")), "application/zip")},
         data={"note": "Note from browser upload test"},
         headers=LAN,
+    )
+    assert res.status_code == 401
+    res = client.post(
+        "/api/v1/imports/upload",
+        files={"file": ("batch.zip", _zip(_pair("18887776655")), "application/zip")},
+        data={"note": "Note from browser upload test"},
+        headers={**LAN, "X-API-Key": token},
     )
     assert res.status_code == 202
     assert res.json()["note"] == "Note from browser upload test"

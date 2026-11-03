@@ -44,6 +44,21 @@ def reset_permissions() -> dict[str, Any]:
     return device_permissions.reset_device_permissions()
 
 
+@router.post("/verify")
+def verify_permissions() -> dict[str, Any]:
+    """Exercise every granted capability once and report whether each really works.
+
+    Goes past the cheap availability shown on every GET: it reads the app's own files, opens its
+    database, spawns and reaps a child process and connects a socket, then returns the full view
+    with ``last_verification`` filled in — fresh, even on a machine where no grant has been saved
+    yet and so nothing could be stored.
+    """
+    summary = device_permissions.verify_capabilities()
+    view = device_permissions.get_device_permissions()
+    view["last_verification"] = summary
+    return view
+
+
 @router.post("/elevate")
 def elevate() -> dict[str, Any]:
     """Relaunch the app as Administrator (via the Windows UAC prompt) and hand over.

@@ -1548,6 +1548,72 @@ DELETE /api-keys/{key_id}        ?purge=(true|false)
                                  the database (`apikey.deleted` audit event). Needs `settings.manage` and signed-in person.
 ```
 
+### Device access
+
+The capabilities this app exercises on the machine it runs on — process listing and control for
+TG Lab, subprocess launches, a registry *read* to find Chromium, the files, database and logs it
+owns, the network it dials, the firewall port `start.bat` opens. A local allow-list, not an OS
+grant: nothing here acquires, elevates or changes a system setting, and `require_capability` at
+the real action sites refuses the feature a withheld capability gates.
+
+Asked before sign-in (the first-run screen), so these routes carry `require_local` and no
+permission: they cannot ask *who*, only *where from*.
+
+Three answers about one capability, and they are not the same question:
+
+* **`granted`** — the operator ticked it. Stored; enforced.
+* **`availability[name]`** — *could* the OS back it, asked cheaply on every `GET` (admin held,
+  network up, Windows or not). `in_effect` is `granted && available`.
+* **`last_verification.results[name]`** — it was *actually exercised once* and this is what
+  happened. Only `POST /verify` produces this.
+
+```
+GET    /system/permissions       the saved grant (or the initial state — before a first-run
+                                 record exists **nothing is withheld**, and the answer says
+                                 so with `completed: false, all_access: true`), plus
+                                 `device_info`, live `availability`, `in_effect_count`,
+                                 `not_available_count`, `admin_capabilities`,
+                                 `needs_elevation`, `can_elevate`, and `last_verification` —
+                                 the stored result of the last check, `null` until one has run
+POST   /system/permissions       {permissions[], all_access?} → the same view. Unknown names
+                                 are dropped. A save rewrites the record, so it also drops the
+                                 stored verification: a result must never outlive the grant it
+                                 describes
+POST   /system/permissions/reset clear the grant so first-run setup runs again
+POST   /system/permissions/verify
+                                 **exercise every granted capability once** and return the
+                                 full `GET` view with `last_verification` filled in. Goes past
+                                 the cheap probe: reads the app's own file, writes and deletes
+                                 a throwaway probe file, creates and removes a folder, opens
+                                 `app.db` read-only, counts `audit_events`, spawns a child and
+                                 stops it, runs a command, reads the registry's `CurrentBuild`,
+                                 connects `api.telegram.org:443`, finds a Chromium, writes under
+                                 `telegram_portable`. The admin-only two (firewall via `netsh`,
+                                 installs via `winget`) are **checked, never changed**. Every
+                                 write stays inside the app's own data dir and is cleaned up.
+                                 An ungranted capability is not exercised at all. Per capability
+                                 `{state, granted, ok, detail, needs_elevation, checked_at}`,
+                                 `state` one of `verified` · `needs_elevation` · `unavailable` ·
+                                 `not_granted`; the summary is `{checked_at, granted_count,
+                                 verified_ok, unavailable[], needs_elevation[], all_verified,
+                                 is_admin, results{}}`. `needs_elevation` is set **only** where
+                                 a restart would plausibly help (Windows, not already admin) —
+                                 elsewhere the same failure is `unavailable`, so a machine with
+                                 no UAC is never offered one. The answer is fresh even on a
+                                 machine with no saved grant, where nothing can be stored:
+                                 writing a file carrying a verification and no `all_access`
+                                 would read back as *everything withheld*. `is_admin` records
+                                 the elevation at the time of the check — a restart since makes
+                                 the result stale, and the screen re-checks rather than trust it
+POST   /system/permissions/elevate
+                                 ask Windows (via its own UAC prompt) to start a fresh, elevated
+                                 copy and hand over → {already_admin, launched, cancelled, rc}.
+                                 It does **not** bypass UAC and cannot elevate the running
+                                 process — Windows does not allow that. This server steps aside
+                                 only when the elevated launch actually started; a cancelled
+                                 prompt (`rc` 1223) leaves it running untouched
+```
+
 ## 5. Destructive endpoints and the confirmation token
 
 Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.

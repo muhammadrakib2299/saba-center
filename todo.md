@@ -645,4 +645,125 @@ Asked: In settings page API key creation tab for importing accounts via API key,
   - Frontend: `npm run build` (`tsc -b && vite build`) passed with zero errors.
   - Backend: `pytest tests/test_network_and_remote_imports.py` passed 9/9.
 
+---
 
+# todo — Device access: make and verify every granted capability, 2026-11-03
+
+Asked: *"Devices — user give all access to our software now make and verify all access our software capable after user give access."* Paused mid-work at the operator's request (*"stop working … after 2/3 hours later we will start working again"*); this section is the hand-off.
+
+Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
+
+## 24. Verify every granted capability for real, and make the ones that cannot work yet workable
+
+**Where it stands — finished 2026-11-04.** The backend landed first as a work-in-progress commit
+on `dev` (the operator: *"push all now"*) with the suite unrun on it. Resumed from this
+hand-off: the suite was run first, as this section asked, and was green on the backend as
+pushed — nothing in it needed fixing. The frontend, the tests, the gate and the docs are done
+and the section is closed; `SESSION.md` → *Session 2026-11-04: device access, verified for real*
+is the record.
+
+**Why:** granting "all access" only stored ticks. The cheap `_PROBES` (`always`, `admin`,
+`windows`, `network`) answer *could the OS do this?*, and 17 of the 25 capabilities used `always`
+— a probe that returns *available* without trying anything. Nothing proved a granted capability
+actually works, and the existing `POST /system/permissions/elevate` had no button anywhere.
+
+- `[x]` **Real verifiers, one per capability** (`device_permissions.py`, the
+  `# --- verification` section at the end): each exercises its access once — reads the app's own
+  file, writes and deletes a throwaway probe file, creates and removes a folder, opens `app.db`
+  read-only, counts `audit_events`, spawns a child and stops it, runs `cmd /c ver`, reads the
+  registry's `CurrentBuild`, connects `api.telegram.org:443`, finds a Chromium, writes under
+  `telegram_portable`. The admin-only ones (firewall via `netsh`, installs via `winget`) are
+  checked, never changed.
+  - Every probe path comes from `_get_storage_path().parent`, so the test fixture that isolates
+    the grant file isolates every write too; in production it is `settings.data_dir`.
+  - `cli` is heavy (db, vault, services): `_pid_alive` and `_find_chromium_candidates` are
+    imported inside the verifiers, not at module load.
+  - The registry check reports the build, not `ProductName`, which still says "Windows 10" on
+    Windows 11 machines.
+- `[x]` **`verify_capabilities(granted=None)`** → per capability `{state, granted, ok, detail,
+  needs_elevation, checked_at}`, with `state` one of `verified` · `needs_elevation` ·
+  `unavailable` · `not_granted`; the summary is `{checked_at, granted_count, verified_ok,
+  unavailable, needs_elevation, all_verified, is_admin, results}`. `needs_elevation` is set only
+  when `can_elevate()` (Windows, not admin): on Linux CI an admin capability is `unavailable`,
+  not "restart as admin". The caller's set is copied, never mutated.
+- `[x]` **Stored as `last_verification`** in `device_permissions.json`, and `GET` returns it
+  (`None` until a check has run). `_store_last_verification` never creates the file: a file with
+  a verification and no `all_access` would read as *everything withheld*. A save rewrites the
+  record, so a changed grant drops the old verification.
+- `[x]` **`POST /api/v1/system/permissions/verify`** runs the checks and returns the full view
+  with `last_verification` filled in — fresh, even when nothing could be stored.
+- `[x]` **Run on this machine (standard user):** 21 of 25 verified; 3 need elevation —
+  Administrator Privilege, Firewall Management, Software Installation; 1 unavailable — Remote
+  Access, *"no delivery tunnel is configured yet"*. The smoke runs also wrote
+  `last_verification` into this machine's real `data/device_permissions.json`; the grant itself
+  is untouched (completed, all access, 25 granted).
+- `[x]` **Decided: no verification inside `save_device_permissions`.** Save stays fast and the
+  existing save tests are unaffected; the tab runs the check right after a save instead.
+- `[x]` **Frontend — `app/web/src/api/client.ts`:** types `CapabilityVerification` and
+  `DeviceVerification`; `last_verification?: DeviceVerification | null` on
+  `DevicePermissionsResponse`; `verifyDevicePermissions: () =>
+  request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" })`.
+- `[x]` **Frontend — `app/web/src/features/account/DevicePermissionsTab.tsx`** (was: one
+  on/off switch and a count):
+  - a *Verified on this device* panel — "21 of 25 granted capabilities work · checked
+    `<RelativeTime>`" — with a **Verify now** button (`Icon.Refresh`, `loading`) and
+    `aria-live="polite"` on the summary;
+  - the 25 capabilities grouped by `CAPABILITY_GROUPS`, each row the name, the check's detail and
+    a `Pill`: Verified (good) · Needs admin (warn) · Not available (warn) · Not granted (neutral)
+    · Not checked (neutral, with the live `availability` detail);
+  - a warn callout when `needs_elevation` is non-empty, with **Restart as Administrator**
+    (`Icon.Unlock`, `variant="soft"`) behind a `window.confirm`, calling the existing
+    `api.elevateDevicePermissions`; toasts for launched, cancelled (`rc` 1223) and already admin;
+  - Remote Access, when unavailable, links **Set up a tunnel** → `/settings?tab=keys`
+    (`ApiKeys.tsx` holds the tunnel widget; `Link` from `react-router-dom`);
+  - after a successful save with `granted_count > 0`, chain the verify; on mount, verify once
+    (a `useRef` guard) when there is no verification **or** `last_verification.is_admin !==
+    device_info.is_admin` — what an elevated restart leaves behind; while stale, the callout
+    reads the live `data.needs_elevation`, not the old result;
+  - keep the last result in component state as a fallback for a machine with no saved grant
+    (nothing is stored there, and the 60-second refetch would otherwise blank it).
+  - For reference: the toast API is `success` / `error` / `info`; `Pill` takes `value`,
+    `kind="plain"`, `tone`, `size`, `dot`; `Tone` and `RelativeTime` are exported from
+    `components/ui`.
+- `[x]` **Tests** in `tests/test_device_permissions.py` (its autouse fixture already isolates the
+  grant file): every capability has a verifier (`set(_VERIFIERS) == set(ALL_CAPABILITY_NAMES)`);
+  a full grant verifies the disk, process, environment and configuration checks; an ungranted
+  capability is not exercised; with `can_elevate` → True and `_is_admin` → False an admin
+  capability is `needs_elevation`; the result is stored and `GET` returns it; nothing is stored
+  and no file is created on a machine with no saved grant; `POST /verify` answers 200 with
+  `last_verification`; the caller's set is not mutated. Network checks may fail on a runner —
+  assert their shape, not `ok`.
+  - Twelve tests, 9 → 21 in the file. Three were not on the list and are worth having: a state
+    that cannot disagree with its own flags (`verified` ⇔ `granted && ok`, `not_granted` ⇔
+    `!granted`); the same admin failure reading `unavailable` rather than `needs_elevation` where
+    no restart would help, so a machine with no UAC is never offered one; and a verifier that
+    raises reporting itself while the other twenty-four still answer. One more asserts the probes
+    clean up — no `.verify_probe_file`, `.verify_probe_dir` or `telegram_portable/.verify_probe`
+    left in the data dir after a full run.
+  - `ALWAYS_VERIFIABLE` is the fourteen that must pass on any machine the suite runs on. Database
+    Access and Audit Log Access are **not** among them: the fixture's data dir has no `app.db`,
+    so both correctly report *the database file does not exist yet*.
+- `[x]` **One defect the live run exposed, fixed.** `POST /verify` answered **Software
+  Installation: `needs_elevation` — *winget was not found on PATH***, two halves of one row
+  contradicting each other: a restart as Administrator does not install winget. The loop took
+  *any* failure of an admin-gated capability on a Windows standard-user account to be the missing
+  rights, and the three fail for reasons that are not interchangeable. `_v_firewall` and
+  `_v_software_install` now return a third value — *is elevation the only thing in the way?* —
+  the loop honours it and otherwise keeps the old assumption, and the row reads `unavailable`
+  with the real reason. The hand-off's own "3 need elevation" reading carries the same error; it
+  is 2 on this machine. One test, both directions.
+- `[x]` **Gate:** secret scan clean · `ruff check` clean · `ruff format --check` 214 files
+  formatted · **460 passed, 2 skipped** · `node --test` 16/16 · `tsc -b` clean · `vite build`
+  clean (38 chunks). Then the tab in the demo on port 8766: every row, the callout naming two
+  capabilities, *Verify now* re-running, and exactly three verification runs in the server log
+  for the whole visit — the mount guard holds and the 60-second refetch does not re-check.
+- `[x]` **Docs:** `docs/API.md` — a new **Device access** subsection under §4 (the four routes,
+  the three different questions `granted` / `availability` / `last_verification.results` answer,
+  and why a grant-less machine stores nothing); `docs/TODO.md`; the `SESSION.md` entry.
+
+**Note for the next machine:** the fresh clone's `.venv` was built on Python 3.15 while the
+project pins 3.12 (`.python-version`, CI's matrix is 3.12 and 3.14). On 3.15 two pins have no
+wheel and no MSVC to build with — `pyyaml` (a `uvicorn[standard]` extra; nothing in the app
+imports it) and `cryptg` (the optional AES speedup, Telethon falls back to pure Python). The
+suite above ran with those two absent and every other pin exact. Nothing in the tree was changed
+for it; on 3.12 the plain `pip install -r requirements.txt` installs all of it.

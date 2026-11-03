@@ -16,6 +16,11 @@ This version is honest:
   not, the tools present or not — so a granted item that cannot actually work says so.
 * **Enforced**. :func:`require_capability` is called at the real action sites (``softwares``,
   ``tglab_prepare``); deny a capability and the feature it gates refuses.
+* **Verified** on demand. :func:`verify_capabilities` goes past those cheap probes and actually
+  exercises each granted capability once — reads the app's own file, opens its database, spawns
+  and reaps a child, connects a socket — so the operator sees which granted capabilities really
+  work, not just which the OS could back. Every check stays inside the app's own data dir and
+  reaps what it starts.
 
 An app cannot grant itself OS access, so nothing here elevates, acquires, or changes a system
 setting — it reports what Windows already allows this process and gates what the app itself does.
@@ -23,10 +28,14 @@ setting — it reports what Windows already allows this process and gates what t
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import json
+import os
 import platform
+import shutil
 import socket
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -485,6 +494,8 @@ def get_device_permissions() -> dict[str, Any]:
         if availability.get(c, {}).get("granted") and not availability[c]["available"]
     )
     record["can_elevate"] = can_elevate()
+    # The last on-demand verification (POST /system/permissions/verify), if one is stored.
+    record.setdefault("last_verification", None)
     return record
 
 
@@ -660,3 +671,471 @@ def relaunch_as_admin() -> dict[str, Any]:
 def get_granted_capabilities() -> set[str]:
     """Every capability currently granted (all of them when *all access* is set)."""
     return _granted_names()
+
+
+# --- verification --------------------------------------------------------------------------
+# The ``_PROBES`` above answer "could the OS do this?" cheaply (admin held, network up, Windows)
+# and run on every GET. The verifiers below go further: once, on demand, they *exercise* each
+# granted capability for real — read the app's own file, open its database, spawn and reap a
+# child process, connect a socket — and report whether it actually worked. They run only from
+# POST /system/permissions/verify (and the "Verify now" button), never on a plain GET, because
+# some touch the disk or the network. Every check stays inside the app's own data dir and reaps
+# what it starts; none changes a system setting or touches anything outside the app.
+
+
+def _data_dir() -> Path:
+    """The app's data directory (the folder the grant file lives in), created if missing.
+
+    Derived from :func:`_get_storage_path` so a test that isolates the grant file also isolates
+    every probe that writes — the throwaway probe file, folder and profile never land in the
+    operator's real data dir during a test. In production this is exactly ``settings.data_dir``.
+    """
+    d = _get_storage_path().parent
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _probe_file() -> Path:
+    return _data_dir() / ".verify_probe_file"
+
+
+def _v_admin() -> tuple[bool, str]:
+    return (
+        (True, "running as Administrator")
+        if _is_admin()
+        else (False, "this app runs as a standard user")
+    )
+
+
+def _v_process_monitoring() -> tuple[bool, str]:
+    # Exercise the same no-psutil OS process query the app uses, against our own pid.
+    try:
+        from ..cli import _pid_alive
+
+        if _pid_alive(os.getpid()):
+            return True, "queried the OS process table"
+        return False, "the OS process query returned nothing"
+    except Exception as e:
+        return False, f"could not query processes: {e}"
+
+
+def _v_process_control() -> tuple[bool, str]:
+    # Start a short-lived child, then stop it before it would exit on its own — proving both.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+    except Exception as e:
+        return False, f"could not start a process: {e}"
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except Exception:
+        with contextlib.suppress(Exception):
+            proc.kill()
+        return False, "started a process but could not stop it"
+    return True, "started and stopped a child process"
+
+
+def _v_command_execution() -> tuple[bool, str]:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    cmd = ["cmd", "/c", "ver"] if sys.platform == "win32" else ["uname", "-s"]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10, creationflags=flags)
+    except Exception as e:
+        return False, f"could not run a command: {e}"
+    if res.returncode != 0:
+        return False, f"command exited {res.returncode}"
+    lines = (res.stdout or res.stderr or "").strip().splitlines()
+    first = lines[0].strip() if lines else ""
+    return True, f"ran a command — {first}" if first else "ran a command"
+
+
+def _v_system_info() -> tuple[bool, str]:
+    name = platform.system()
+    if not name:
+        return False, "no system information available"
+    return True, f"read system info — {name} {platform.release()}".rstrip()
+
+
+def _v_registry_read() -> tuple[bool, str]:
+    if sys.platform != "win32":
+        return False, "not on Windows"
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+        ) as key:
+            build, _ = winreg.QueryValueEx(key, "CurrentBuild")
+        return True, f"read the registry — Windows build {build}"
+    except Exception as e:
+        return False, f"could not read the registry: {e}"
+
+
+def _v_software_install() -> tuple[bool, str, bool]:
+    # Admin-gated and never run here: only confirm the installer is present and the rights held.
+    # The third value is whether elevation is the *only* thing in the way: a missing winget is
+    # not fixed by restarting as Administrator, and must not be reported as if it were.
+    if sys.platform != "win32":
+        return False, "not on Windows", False
+    if not shutil.which("winget"):
+        return False, "winget was not found on PATH", False
+    if not _is_admin():
+        return False, "winget is present, but installing a tool needs Administrator", True
+    return True, "winget is available and this app is elevated", False
+
+
+def _v_env_vars() -> tuple[bool, str]:
+    try:
+        count = len(os.environ)
+    except Exception as e:
+        return False, f"could not read the environment: {e}"
+    return (True, f"read {count} environment variables") if count else (False, "no environment")
+
+
+def _v_file_read() -> tuple[bool, str]:
+    path = _get_storage_path()
+    try:
+        if path.is_file():
+            path.read_bytes()
+            return True, "read the app's own data file"
+        list(_data_dir().iterdir())
+        return True, "read the app's data directory"
+    except Exception as e:
+        return False, f"could not read app data: {e}"
+
+
+def _v_file_write() -> tuple[bool, str]:
+    probe = _probe_file()
+    try:
+        probe.write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+    except Exception as e:
+        return False, f"could not write a file: {e}"
+    if not probe.is_file():
+        return False, "the write did not take"
+    return True, "wrote a file under the app's data dir"
+
+
+def _v_file_delete() -> tuple[bool, str]:
+    probe = _probe_file()
+    try:
+        if not probe.exists():
+            probe.write_text("probe", encoding="utf-8")
+        probe.unlink()
+    except Exception as e:
+        return False, f"could not delete a file: {e}"
+    if probe.exists():
+        return False, "the delete did not take"
+    return True, "deleted a file under the app's data dir"
+
+
+def _v_folder_management() -> tuple[bool, str]:
+    folder = _data_dir() / ".verify_probe_dir"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        ok = folder.is_dir()
+        with contextlib.suppress(Exception):
+            folder.rmdir()
+    except Exception as e:
+        return False, f"could not manage folders: {e}"
+    return (True, "created and removed a folder") if ok else (False, "could not create a folder")
+
+
+def _v_database() -> tuple[bool, str]:
+    import sqlite3
+
+    db = _data_dir() / "app.db"
+    if not db.is_file():
+        return False, "the database file does not exist yet"
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0)
+        try:
+            count = con.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+        finally:
+            con.close()
+    except Exception as e:
+        return False, f"could not open the database: {e}"
+    return True, f"opened the database read-only — {count} objects"
+
+
+def _v_app_config() -> tuple[bool, str]:
+    try:
+        settings = get_settings()
+        _ = settings.data_dir
+    except Exception as e:
+        return False, f"could not read the configuration: {e}"
+    return True, "read the app configuration"
+
+
+def _v_log_access() -> tuple[bool, str]:
+    logs = _data_dir() / "logs"
+    try:
+        logs.mkdir(parents=True, exist_ok=True)
+        app_log = logs / "app.jsonl"
+        if app_log.is_file():
+            with open(app_log, "rb") as handle:
+                handle.read(1)
+            return True, "read the app log"
+    except Exception as e:
+        return False, f"could not read the logs: {e}"
+    return True, "the log directory is readable (no log file written yet)"
+
+
+def _v_audit_log() -> tuple[bool, str]:
+    import sqlite3
+
+    db = _data_dir() / "app.db"
+    if not db.is_file():
+        return False, "the database file does not exist yet"
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0)
+        try:
+            count = con.execute("SELECT count(*) FROM audit_events").fetchone()[0]
+        finally:
+            con.close()
+    except Exception as e:
+        return False, f"could not read the audit history: {e}"
+    return True, f"read the audit history — {count} events"
+
+
+def _v_network() -> tuple[bool, str]:
+    return _probe_network()
+
+
+def _tunnel_configured() -> dict[str, Any] | None:
+    try:
+        from ..api.routes.network import get_stored_tunnel
+
+        tunnel = get_stored_tunnel()
+    except Exception:
+        return None
+    return tunnel if isinstance(tunnel, dict) and tunnel else None
+
+
+def _v_network_diagnostics() -> tuple[bool, str]:
+    online, _ = _probe_network()
+    if not online:
+        return False, "no outbound network right now"
+    return True, "connectivity confirmed" + (
+        " (delivery tunnel configured)" if _tunnel_configured() else ""
+    )
+
+
+def _v_firewall() -> tuple[bool, str, bool]:
+    # Admin-gated and never changed here: only confirm the tool is present and the rights held.
+    # The third value is whether elevation is the only thing in the way (see _v_software_install).
+    if sys.platform != "win32":
+        return False, "not on Windows", False
+    if not shutil.which("netsh"):
+        return False, "netsh was not found", False
+    if not _is_admin():
+        return False, "netsh is present, but changing the firewall needs Administrator", True
+    return True, "netsh is available and this app is elevated", False
+
+
+def _v_api_access() -> tuple[bool, str]:
+    # Prove an outbound HTTPS path to the provider without sending a request.
+    for host in ("api.telegram.org", "8.8.8.8"):
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(1.5)
+            sock.connect((host, 443))
+            sock.close()
+            return True, f"reached {host}:443"
+        except Exception:
+            continue
+    return False, "could not reach an HTTPS endpoint"
+
+
+def _v_remote_access() -> tuple[bool, str]:
+    tunnel = _tunnel_configured()
+    if not tunnel:
+        return False, "no delivery tunnel is configured yet"
+    url = tunnel.get("url") or tunnel.get("tunnel_url")
+    return True, f"a delivery tunnel is configured{f' — {url}' if url else ''}"
+
+
+def _v_browser_automation() -> tuple[bool, str]:
+    try:
+        from ..cli import _find_chromium_candidates
+
+        candidates = _find_chromium_candidates()
+    except Exception as e:
+        return False, f"could not look for a browser: {e}"
+    if candidates:
+        return True, f"found a Chromium browser — {Path(candidates[0]).name}"
+    return False, "no Chromium browser found (TG Lab needs one installed)"
+
+
+def _v_browser_profile() -> tuple[bool, str]:
+    root = _data_dir() / "telegram_portable"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        probe = root / ".verify_probe"
+        probe.write_text("probe", encoding="utf-8")
+        probe.unlink()
+    except Exception as e:
+        return False, f"per-account profile storage is not writable: {e}"
+    return True, "per-account profile storage is writable"
+
+
+def _v_device_info() -> tuple[bool, str]:
+    info = get_real_device_info()
+    if not info.get("os"):
+        return False, "no device information available"
+    return True, f"read device info — {info.get('os')} on {info.get('machine')}"
+
+
+def _v_privileged_approval() -> tuple[bool, str]:
+    # A policy guarantee rather than an OS probe: destructive actions route through confirmation
+    # and the delivery guard before they run. The mechanism is always present in this build.
+    return True, "destructive actions require confirmation before they run"
+
+
+_VERIFIERS: dict[str, Any] = {
+    "Administrator Privilege": _v_admin,
+    "Process Monitoring": _v_process_monitoring,
+    "Process Control": _v_process_control,
+    "Command Execution": _v_command_execution,
+    "System Information Access": _v_system_info,
+    "Registry Read": _v_registry_read,
+    "Software Installation": _v_software_install,
+    "Environment Variables Access": _v_env_vars,
+    "File Read": _v_file_read,
+    "File Write": _v_file_write,
+    "File Delete": _v_file_delete,
+    "Folder Management Access": _v_folder_management,
+    "Database Access": _v_database,
+    "Application Configuration Access": _v_app_config,
+    "Log Access": _v_log_access,
+    "Audit Log Access": _v_audit_log,
+    "Network Access": _v_network,
+    "Network Diagnostics": _v_network_diagnostics,
+    "Firewall Management": _v_firewall,
+    "API Access": _v_api_access,
+    "Remote Access": _v_remote_access,
+    "Browser Automation": _v_browser_automation,
+    "Browser Profile Access": _v_browser_profile,
+    "Device Information Access": _v_device_info,
+    "Privileged Operation Approval": _v_privileged_approval,
+}
+
+
+def _store_last_verification(summary: dict[str, Any]) -> None:
+    """Persist the latest verification into the grant file — but never create a grant-less file.
+
+    If no grant has been saved yet there is no file to merge into, and writing one here would be
+    a file with a verification and no ``all_access`` flag — which :func:`get_device_permissions`
+    would read as "everything withheld". So on a fresh machine the summary is returned to the
+    caller but not persisted; the moment the operator has saved a grant, it is stored.
+    """
+    path = _get_storage_path()
+    if not path.is_file():
+        return
+    try:
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+    except Exception:
+        return
+    record["last_verification"] = summary
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(record, handle, indent=2)
+    except Exception as e:
+        log.warning("device_permissions.verify_store_failed", error=str(e))
+
+
+def verify_capabilities(granted: set[str] | None = None) -> dict[str, Any]:
+    """Exercise every granted capability once and report whether each really works.
+
+    Per capability name, ``results`` carries ``{granted, ok, detail, needs_elevation, checked_at}``:
+
+    * **ok** — granted *and* the real exercise succeeded.
+    * **needs_elevation** — granted, the exercise could not succeed, and a "Restart as
+      Administrator" would plausibly fix it (an admin-only capability on a Windows standard-user
+      account). This is what the UI turns into the elevation prompt, so a verifier that can tell
+      the rights apart from the tool says which: ``_v_firewall`` and ``_v_software_install``
+      return a third value, and *netsh was not found* is **not** offered a restart that would
+      not help. Without that third value the failure of an admin-gated capability is taken to be
+      the missing rights.
+    * ungranted capabilities are not exercised (``ok=False``, detail "not granted").
+
+    ``state`` folds those into the one value the UI shows: ``verified``, ``needs_elevation``,
+    ``unavailable`` (granted and exercised, but this machine cannot back it yet — the detail
+    says why, e.g. no delivery tunnel configured) or ``not_granted``.
+
+    The run is summarised and (when a grant has been saved) stored, so the screen can show the
+    last result without re-running the disk and network checks on every page load.
+    """
+    granted = set(_granted_names() if granted is None else granted) & set(ALL_CAPABILITY_NAMES)
+    now_iso = datetime.now(UTC).isoformat()
+    elevation_helps = can_elevate()
+
+    results: dict[str, dict[str, Any]] = {}
+    for name in ALL_CAPABILITY_NAMES:
+        is_granted = name in granted
+        needs_elevation = False
+        if not is_granted:
+            ok, detail = False, "not granted"
+        else:
+            verifier = _VERIFIERS.get(name)
+            # A verifier returns (ok, detail), or (ok, detail, elevation_is_the_only_blocker)
+            # when it can tell the difference — the admin-gated ones can: *netsh is present but
+            # needs Administrator* is fixed by a restart, *netsh was not found* is not.
+            hint: bool | None = None
+            try:
+                ok, detail, *rest = verifier() if verifier else (True, "no check needed")
+                hint = bool(rest[0]) if rest else None
+            except Exception as e:  # a probe must never crash the whole run
+                ok, detail = False, f"check failed: {e}"
+            if not ok and name in ADMIN_CAPABILITY_NAMES and elevation_helps:
+                # No hint: the failure of an admin-gated capability is taken to be the missing
+                # rights, which is what it almost always is. A hint overrides that, so the
+                # screen never offers a restart that would change nothing.
+                needs_elevation = True if hint is None else hint
+        if not is_granted:
+            state = "not_granted"
+        elif ok:
+            state = "verified"
+        elif needs_elevation:
+            state = "needs_elevation"
+        else:
+            state = "unavailable"
+        results[name] = {
+            "state": state,
+            "granted": is_granted,
+            "ok": ok,
+            "detail": detail,
+            "needs_elevation": needs_elevation,
+            "checked_at": now_iso,
+        }
+
+    granted_names = [n for n in ALL_CAPABILITY_NAMES if n in granted]
+    verified_ok = sum(1 for n in granted_names if results[n]["ok"])
+    unavailable = sorted(n for n in granted_names if results[n]["state"] == "unavailable")
+    needs_elevation = sorted(n for n in granted_names if results[n]["needs_elevation"])
+    summary: dict[str, Any] = {
+        "checked_at": now_iso,
+        "granted_count": len(granted_names),
+        "verified_ok": verified_ok,
+        "unavailable": unavailable,
+        "needs_elevation": needs_elevation,
+        "all_verified": verified_ok == len(granted_names),
+        # Elevation at the time of the check: an elevated restart since makes this stale.
+        "is_admin": _is_admin(),
+        "results": results,
+    }
+    log.info(
+        "device_permissions.verified",
+        granted=len(granted_names),
+        ok=verified_ok,
+        unavailable=len(unavailable),
+        needs_elevation=len(needs_elevation),
+    )
+    _store_last_verification(summary)
+    return summary

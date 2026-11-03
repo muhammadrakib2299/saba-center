@@ -49,7 +49,9 @@ function withoutName(text: string, name: string): string {
  * (`drop`), no closing full stop, a capital first letter. The whole sentence belongs in a tooltip.
  */
 export function shortReason(sentence: string, drop: string[] = []): string {
-  let text = sentence.split(/\s+[—–]\s+|;\s+/)[0].trim();
+  // The first clause of the first sentence: a full stop counts only before a space and a capital,
+  // so "$3.05" and "v0.1.0" stay whole.
+  let text = sentence.split(/\s+[—–]\s+|;\s+|\.\s+(?=[A-Z])/)[0].trim();
   for (const name of drop.filter(Boolean)) text = withoutName(text, name);
   text = text.replace(/[.\s]+$/, "");
   return text ? text[0].toUpperCase() + text.slice(1) : text;

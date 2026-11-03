@@ -248,12 +248,15 @@ export function AreaLine({
   format = (value: number) => String(value),
   color = "var(--c-accent)",
   fill = "var(--c-accent-soft)",
+  emptyLabel = "Nothing in this window",
 }: {
   data: Point[];
   height?: number;
   format?: (value: number) => string;
   color?: string;
   fill?: string;
+  /** Said over the axis when every point is zero — a flat line reads as a broken chart. */
+  emptyLabel?: string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -277,6 +280,9 @@ export function AreaLine({
 
   return (
     <div ref={ref} className="relative w-full select-none" style={{ height }}>
+      {!hasValue(data) && (
+        <p className="absolute inset-0 z-[1] flex items-center justify-center text-sm text-muted">{emptyLabel}</p>
+      )}
       {width > 0 && points.length > 1 && (
         <>
           <svg key={redraw.key} width={width} height={height} role="img" onMouseLeave={() => setHover(null)}>
@@ -461,9 +467,9 @@ export function HBars({
             {leading?.(point)}
             <span className="min-w-0 truncate">{point.label}</span>
           </span>
-          <div className="h-[13px] min-w-0 flex-1 overflow-hidden rounded-[3px] bg-sunken">
+          <div className="h-[13px] min-w-0 flex-1 overflow-hidden rounded-sm bg-sunken">
             <div
-              className={cx(redraw.animate && "grow-x", "h-full rounded-[3px] transition-opacity group-hover:opacity-80")}
+              className={cx(redraw.animate && "grow-x", "h-full rounded-sm transition-opacity group-hover:opacity-80")}
               style={{
                 /* No bar where there is no value. The 2% floor exists so a small positive
                    figure still shows as a sliver; it used to apply to zero as well, so a
@@ -505,7 +511,7 @@ function Row({
   const shared = "group flex w-full items-center gap-2 text-left";
   return onBar ? (
     <Tooltip tip={title}>
-      <button type="button" onClick={onBar} className={cx(shared, "press rounded-[3px]")}>
+      <button type="button" onClick={onBar} className={cx(shared, "press rounded-sm")}>
         {children}
       </button>
     </Tooltip>
@@ -590,19 +596,24 @@ export function Donut({
 
       <ul className="min-w-0 flex-1 space-y-[3px]">
         {data.map((point, index) => (
-          <li
-            key={point.label}
-            onMouseEnter={() => setHover(index)}
-            onMouseLeave={() => setHover(null)}
-            onClick={() => onSlice?.(point)}
-            className={cx(
-              "flex items-center gap-1.5 rounded px-1 py-[1px] text-sm",
-              onSlice && "cursor-pointer",
-              hover === index && "bg-sunken",
-            )}
-          >
+          <li key={point.label}>
+            {/* A button when it opens something, so the keyboard reaches it too. */}
+            <button
+              type="button"
+              disabled={!onSlice}
+              onMouseEnter={() => setHover(index)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(index)}
+              onBlur={() => setHover(null)}
+              onClick={() => onSlice?.(point)}
+              className={cx(
+                "flex w-full items-center gap-1.5 rounded-sm px-1 py-px text-left text-sm disabled:cursor-default",
+                onSlice && "cursor-pointer",
+                hover === index && "bg-sunken",
+              )}
+            >
             <span
-              className="h-2 w-2 shrink-0 rounded-[2px]"
+              className="h-2 w-2 shrink-0 rounded-sm"
               style={{ background: colorFor?.(point, index) ?? SERIES[index % SERIES.length] }}
             />
             <span className="min-w-0 flex-1 truncate capitalize text-muted">
@@ -612,6 +623,7 @@ export function Donut({
             <span className="w-8 shrink-0 text-right tabular-nums text-faint">
               {total > 0 ? `${Math.round((point.value / total) * 100)}%` : "—"}
             </span>
+            </button>
           </li>
         ))}
       </ul>

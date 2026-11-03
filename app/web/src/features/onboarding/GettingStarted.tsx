@@ -19,6 +19,7 @@ import { api, type Onboarding, type OnboardingStep } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { Button, Panel, Progress, cx } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 const HIDE_KEY = "tgsell.checklist.hidden";
 
@@ -66,7 +67,7 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
       step.done
         ? step.source === "app"
           ? "Connected here"
-          : "Read from .env — connect it here to change it without a restart"
+          : "Connected outside the app"
         : "No proxy account connected yet",
   },
   import: {
@@ -117,7 +118,6 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
 export function GettingStarted({
   data,
   onHide,
-  compact,
 }: {
   data: Onboarding;
   onHide?: () => void;
@@ -144,55 +144,44 @@ export function GettingStarted({
       bodyClassName="p-0"
       footer={
         data.complete
-          ? "Every step is done. The checklist stays available from Help."
+          ? "Every step is done"
           : next
-            ? `Next: ${COPY[next.key].title.toLowerCase()}.`
+            ? `Next: ${COPY[next.key].title.toLowerCase()}`
             : undefined
       }
     >
       <div className="px-3 pt-3">
         <Progress value={done} max={data.steps.length} tone={data.complete ? "good" : "accent"} />
       </div>
-      <ol className={cx("px-1 pb-1 pt-2", compact ? "" : "")}>
+      <ol className="px-1 pb-1 pt-2">
         {data.steps.map((step, index) => {
           const copy = COPY[step.key];
           const isNext = next?.key === step.key;
           return (
             <li
               key={step.key}
-              className={cx(
-                "flex items-start gap-3 rounded-[7px] px-2 py-2",
-                isNext && "bg-accent-soft",
-              )}
+              className={cx("flex h-10 items-center gap-3 rounded-control px-2", isNext && "bg-accent-soft")}
             >
               <span
                 className={cx(
-                  "mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                  "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold",
                   step.done
                     ? "bg-good text-good-ink"
                     : isNext
                       ? "bg-accent text-accent-ink"
-                      : "bg-sunken text-faint ring-1 ring-line-strong",
+                      : "border border-line-strong bg-surface text-muted",
                 )}
               >
                 {step.done ? <Icon.Check size={12} {...ICON} /> : index + 1}
               </span>
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cx(
-                    "text-base font-medium leading-snug",
-                    step.done ? "text-muted line-through decoration-line-strong" : "text-ink",
-                  )}
-                >
+              <Tooltip tip={copy.what}>
+                <span className={cx("min-w-0 truncate text-base font-medium", step.done ? "text-muted" : "text-ink")}>
                   {copy.title}
-                </p>
-                {!compact && !step.done && (
-                  <p className="mt-0.5 text-xs leading-snug text-muted">{copy.what}</p>
-                )}
-                <p className={cx("mt-0.5 text-xs", step.done ? "text-good" : "text-faint")}>
-                  {copy.detail(step)}
-                </p>
-              </div>
+                </span>
+              </Tooltip>
+              <span className={cx("ml-auto min-w-0 truncate text-xs", step.done ? "text-good" : "text-faint")}>
+                {copy.detail(step)}
+              </span>
               {!step.done && (
                 <Button
                   size="sm"
@@ -201,7 +190,6 @@ export function GettingStarted({
                   onClick={() => navigate(step.to)}
                 >
                   {copy.action}
-                  <Icon.ArrowRight size={11} {...ICON} />
                 </Button>
               )}
             </li>

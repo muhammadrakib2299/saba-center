@@ -26,3 +26,10 @@ test("shortReason keeps the fact and drops the advice and the name already on sc
   assert.equal(shortReason("Telegram refuses this on a frozen account; put it back first", []), "Telegram refuses this on a frozen account");
   assert.equal(shortReason("", []), "");
 });
+
+test("shortReason stops at the first sentence, but not inside a price", async () => {
+  const { shortReason } = await import("./format.ts");
+  assert.equal(shortReason("6 task(s) failed past their retries. Latest: conversation_scan"), "6 task(s) failed past their retries");
+  assert.equal(shortReason("No fresh list from BOT - STAR. Routing refuses a price older than the window"), "No fresh list from BOT - STAR");
+  assert.equal(shortReason("4 sale(s) worth $3.05 are inside the window"), "4 sale(s) worth $3.05 are inside the window");
+});

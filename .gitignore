@@ -127,3 +127,6 @@ app/web/.design-sync/node_modules
 
 # Quarantine folder for caches/logs the operator sweeps aside (never committed)
 /Bin/
+
+# Playwright MCP screenshots and snapshots (local tooling output)
+.playwright-mcp/

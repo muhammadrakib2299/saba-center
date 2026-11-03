@@ -1014,7 +1014,7 @@ function PossessionNote(props: {
         note.action ? (
           <Button
             size="sm"
-            variant={note.primary ? "primary" : "default"}
+            variant={note.primary ? "primary" : "secondary"}
             onClick={props.onEnd}
             loading={props.pending}
           >
@@ -1156,7 +1156,7 @@ function CodeStep({
           when the buyer's has not come yet or a code is already in hand. */}
       {phase !== "waiting" && (
         <Button
-          variant={asked || missed ? "primary" : "default"}
+          variant={asked || missed ? "primary" : "secondary"}
           size={phase === "found" || (phase === "idle" && !asked) ? "sm" : "md"}
           onClick={() => reader.request({ handSale: true })}
           loading={reader.requesting}

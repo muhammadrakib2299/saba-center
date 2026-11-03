@@ -460,7 +460,7 @@ function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions
               <div className="text-[11px] text-muted">Real hardware & OS access on this machine (Read-only)</div>
             </div>
             {onGoToPermissions && (
-              <Button variant="default" size="sm" onClick={onGoToPermissions}>
+              <Button size="sm" onClick={onGoToPermissions}>
                 View all →
               </Button>
             )}
@@ -673,7 +673,7 @@ function SessionsCard() {
     <Panel
       title="Where you are signed in"
       icon={<Icon.Devices size={13} {...ICON} />}
-      hint={rows.length ? `${rows.length} live` : undefined}
+      meta={rows.length ? `${rows.length} live` : undefined}
       className="lg:col-span-2"
       bodyClassName="p-0"
       actions={
@@ -775,7 +775,7 @@ function ActivityTab() {
         <Panel
           title="Sign-ins, last 30 days"
           icon={<Icon.SignIn size={13} {...ICON} />}
-          hint={
+          meta={
             stats
               ? `${monthSuccess} signed in${monthFailed ? ` · ${monthFailed} failed` : ""}`
               : undefined
@@ -882,7 +882,7 @@ function ActivityTab() {
         <Panel
           title="Devices seen"
           icon={<Icon.Devices size={13} {...ICON} />}
-          hint="last 30 days"
+          meta="last 30 days"
           bodyClassName="p-0"
         >
           {activity.isLoading ? (

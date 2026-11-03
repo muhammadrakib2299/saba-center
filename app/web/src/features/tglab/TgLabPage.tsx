@@ -779,7 +779,6 @@ export function TgLabPage() {
             {selectedPhone && (
               <Button
                 size="sm"
-                variant="default"
                 onClick={() => setDrawerPhone(selectedPhone)}
                 title="Open full account drawer"
               >
@@ -1789,7 +1788,6 @@ export function TgLabPage() {
                             {emulator?.state !== "installed" && (
                               <Button
                                 size="sm"
-                                variant="default"
                                 onClick={() => installEmulatorMutation.mutate()}
                                 disabled={installEmulatorMutation.isPending || emulatorBusy}
                                 title="Fetches LDPlayer's own installer, checks its signature and installs it silently — Windows asks once for its driver"
@@ -1924,7 +1922,6 @@ export function TgLabPage() {
                         </p>
                         <Button
                           size="sm"
-                          variant="default"
                           onClick={() => openAccount("portable", true)}
                           disabled={openMutation.isPending}
                         >

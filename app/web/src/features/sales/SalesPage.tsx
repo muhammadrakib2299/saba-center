@@ -1115,7 +1115,6 @@ export function SalesPage() {
                 </span>
                 <Button
                   size="sm"
-                  variant="default"
                   loading={sales.isFetchingNextPage}
                   onClick={() => sales.fetchNextPage()}
                 >

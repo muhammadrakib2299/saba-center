@@ -131,7 +131,7 @@ export function GettingStarted({
     <Panel
       title="Getting started"
       icon={<Icon.Rocket size={13} {...ICON} />}
-      hint={`${done} of ${data.steps.length} done`}
+      meta={`${done} of ${data.steps.length} done`}
       tourId="getting-started"
       actions={
         onHide && (
@@ -196,7 +196,7 @@ export function GettingStarted({
               {!step.done && (
                 <Button
                   size="sm"
-                  variant={isNext ? "primary" : "default"}
+                  variant={isNext ? "primary" : "secondary"}
                   className="shrink-0"
                   onClick={() => navigate(step.to)}
                 >

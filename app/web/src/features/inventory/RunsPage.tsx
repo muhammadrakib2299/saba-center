@@ -267,7 +267,6 @@ function RunTile({
             <>
               <Button
                 size="sm"
-                variant="default"
                 loading={stopping}
                 onClick={onStop}
                 title="Finish the account it is on cleanly, then stop."

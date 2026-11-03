@@ -2384,7 +2384,6 @@ export function InventoryPage() {
           action={
             <Button
               size="sm"
-              variant="default"
               loading={bulk.isPending}
               disabled={!inventorySnapshot.canBulkAct || rows.length === 0}
               onClick={() => {
@@ -2464,7 +2463,7 @@ export function InventoryPage() {
           left for them to separate this from. `@layer components` holds `.panel`, so these
           utilities win. */}
       <PageFill flush>
-        <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none">
+        <Panel fill flush bodyClassName="p-0">
           {/* One table. There used to be two — a second one for *Refused*, the numbers Telegram
               would not accept, which under D41 had no account row to be a filter over. Since
               **D69** a refusal keeps the row and is set aside as **Dead**, so the question that
@@ -2597,7 +2596,6 @@ export function InventoryPage() {
                 {twofaWaiting && (
                   <Button
                     size="sm"
-                    variant="default"
                     onClick={() => bulk.mutate({ action: "reset_2fa", phones: [...chosen] })}
                     loading={bulk.isPending}
                     disabled={!inventorySnapshot.canBulkAct}
@@ -2629,7 +2627,7 @@ export function InventoryPage() {
                   trigger={({ open, toggle }) => (
                     <Button
                       size="sm"
-                      variant={open ? "soft" : "default"}
+                      active={open}
                       onClick={toggle}
                       loading={bulk.isPending}
                       disabled={!inventorySnapshot.canBulkAct}

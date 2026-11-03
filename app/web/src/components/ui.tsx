@@ -166,7 +166,7 @@ export function PageFill({
     <div
       className={cx(
         "min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app",
-        flush ? "p-0" : "p-2 sm:p-3 md:p-3.5",
+        flush ? "p-0" : "p-4",
         className,
       )}
     >
@@ -191,6 +191,8 @@ type PanelState = {
 export function Panel({
   title,
   hint,
+  meta,
+  flush,
   icon,
   actions,
   footer,
@@ -203,7 +205,12 @@ export function Panel({
   ...state
 }: PanelState & {
   title?: ReactNode;
+  /** What the panel is for, in a sentence. Shown as the title's tooltip, never on the page. */
   hint?: ReactNode;
+  /** A short fact drawn inline after the title: a count, an age ("4 of 6 done", "3 m ago"). */
+  meta?: ReactNode;
+  /** Meet the frame: no radius, border or shadow. The hairline under the header stays. */
+  flush?: boolean;
   icon?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
@@ -224,41 +231,34 @@ export function Panel({
         // `min-w-0` matters inside a grid: a child's default `min-width: auto` lets one long
         // unbreakable line push the column past the viewport, and the page then scrolls
         // sideways. Panels never want that.
-        "panel flex min-w-0 flex-col overflow-hidden",
+        flush ? "bg-surface" : "panel",
+        "flex min-w-0 flex-col overflow-hidden",
         fill && "h-full min-h-0",
         className,
       )}
     >
       {(title || actions) && (
-        <div className="flex min-h-[38px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-line px-2.5 sm:px-3 py-1 flex-wrap">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-            {icon && <span className="shrink-0 text-faint">{icon}</span>}
-            {/* The heading gives way *last*.
-                Both this and the hint are `truncate`, so both shrink — and flexbox shares
-                the deficit in proportion to width, which means the long hint took most of
-                it and the short title still lost half of itself. The Prices page read
-                "Price ..." and "Wh...". A near-zero shrink factor says: compress the hint
-                to nothing first, and only then start on the name of the panel. It is a
-                ratio, not an amount — a title with no hint beside it is still the only
-                thing that can give, so it still truncates rather than overflowing. */}
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-1">
+          <div className="flex min-w-0 items-center gap-2">
+            {icon && <span className="shrink-0 text-faint [&_svg]:size-4">{icon}</span>}
+            {/* The heading gives way last: the meta beside it shrinks first. */}
             {title && (
-              <Tooltip tip={typeof title === "string" ? title : undefined} whenClipped>
-                <h2 className="shrink-[0.001] truncate text-sm sm:text-base font-semibold text-ink">{title}</h2>
+              <Tooltip
+                tip={hint ?? (typeof title === "string" ? title : undefined)}
+                whenClipped={!hint}
+              >
+                <h2 className="shrink-[0.001] truncate text-base font-semibold text-ink">{title}</h2>
               </Tooltip>
             )}
             {state.busy && !state.loading && (
               <Icon.Spinner
-                size={11}
+                size={12}
                 {...ICON}
                 className="shrink-0 animate-spin text-faint"
                 aria-label="Refreshing"
               />
             )}
-            {hint && (
-              <Tooltip tip={typeof hint === "string" ? hint : undefined} whenClipped>
-                <span className="min-w-0 truncate text-xs text-faint">{hint}</span>
-              </Tooltip>
-            )}
+            {meta && <span className="min-w-0 truncate text-xs text-faint">{meta}</span>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
         </div>
@@ -307,7 +307,7 @@ export function Grid({
     5: "grid-cols-1 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-5",
     6: "grid-cols-1 min-[520px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
   } as const;
-  return <div className={cx("grid gap-2 sm:gap-2.5", map[cols], className)}>{children}</div>;
+  return <div className={cx("grid gap-3", map[cols], className)}>{children}</div>;
 }
 
 /** Two columns that each fill the height and scroll on their own. */
@@ -826,7 +826,7 @@ export function CopyButton({
     return (
       <Button
         size={size}
-        variant={copied ? "soft" : "default"}
+        active={copied}
         className={className}
         onClick={(event) => {
           event.stopPropagation();
@@ -1446,7 +1446,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
             </p>
           )}
           {onRetry && (
-            <Button variant="default" size="sm" className="mt-2" onClick={onRetry}>
+            <Button size="sm" className="mt-2" onClick={onRetry}>
               <Icon.Refresh size={12} {...ICON} />
               Try again
             </Button>
@@ -1526,26 +1526,27 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 /* ==================================================================== controls */
 
 const BUTTON_VARIANTS = {
-  primary: "bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-xs hover:shadow-sm transition-all",
-  default: "border border-line bg-surface text-ink hover:bg-sunken hover:border-line-strong shadow-xs transition-all",
-  soft: "border border-accent-line/40 bg-accent-soft text-accent hover:bg-accent-line/70 transition-all",
-  danger: "bg-bad text-bad-ink hover:opacity-95 border border-transparent shadow-xs hover:shadow-sm transition-all",
-  subtle: "border border-transparent bg-sunken text-ink hover:bg-neutral-soft transition-all",
-  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink transition-all",
-  link: "border border-transparent text-accent hover:underline px-0",
+  primary: "border border-transparent bg-accent text-accent-ink hover:bg-accent-hover",
+  secondary: "border border-line-strong bg-surface text-ink hover:bg-sunken",
+  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
+  danger: "border border-transparent bg-bad text-bad-ink hover:opacity-90",
+  link: "border border-transparent px-0 text-accent hover:underline",
 } as const;
 
+/** 28 / 32 / 36. The icon beside the label is sized here, not at the call site. */
 const BUTTON_SIZES = {
-  sm: "h-[26px] gap-1 px-2 text-sm",
-  md: "h-[30px] gap-1.5 px-2.5 text-sm",
-  lg: "h-[36px] gap-2 px-3.5 text-base",
+  sm: "h-7 gap-1.5 px-2 text-sm [&>svg]:size-3.5",
+  md: "h-8 gap-1.5 px-3 text-base [&>svg]:size-4",
+  lg: "h-9 gap-1.5 px-4 text-base [&>svg]:size-4",
 } as const;
 
 /** A button. Its `title` is shown as a `Tooltip`, not the browser's own; on a disabled button
- *  the title is the reason, and the button stays reachable by the keyboard so it can be read. */
+ *  the title is the reason, and the button stays reachable by the keyboard so it can be read.
+ *  `active` is the pressed state of a toggle-like button: an accent tint over the variant. */
 export function Button({
-  variant = "default",
+  variant = "secondary",
   size = "md",
+  active,
   className,
   loading,
   children,
@@ -1554,6 +1555,7 @@ export function Button({
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof BUTTON_VARIANTS;
   size?: keyof typeof BUTTON_SIZES;
+  active?: boolean;
   loading?: boolean;
 }) {
   return (
@@ -1561,16 +1563,19 @@ export function Button({
       <button
         type="button"
         {...props}
+        aria-pressed={active ?? props["aria-pressed"]}
         disabled={props.disabled || loading}
         className={cx(
-          "press inline-flex items-center justify-center whitespace-nowrap rounded-[6px] font-medium",
+          "press motion-fast inline-flex items-center justify-center whitespace-nowrap rounded-control font-medium",
           "disabled:cursor-not-allowed disabled:opacity-45",
           BUTTON_SIZES[size],
-          BUTTON_VARIANTS[variant],
+          active
+            ? "border border-accent-line bg-accent-soft text-accent hover:bg-accent-soft"
+            : BUTTON_VARIANTS[variant],
           className,
         )}
       >
-        {loading && <Icon.Spinner size={12} {...ICON} className="animate-spin" />}
+        {loading && <Icon.Spinner {...ICON} className="animate-spin" />}
         {children}
       </button>
     </Tooltip>
@@ -1620,9 +1625,8 @@ export function IconButton({
         {...props}
         aria-label={label}
         className={cx(
-          "press inline-flex items-center justify-center rounded-[6px]",
-          size === "sm" ? "[&_svg]:size-3.5" : "[&_svg]:size-4",
-          size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
+          "press motion-fast inline-flex shrink-0 items-center justify-center rounded-control",
+          size === "sm" ? "h-7 w-7 [&_svg]:size-3.5" : "h-8 w-8 [&_svg]:size-4",
           active ? "bg-accent-soft text-accent" : toned,
           "disabled:cursor-not-allowed disabled:opacity-45",
           className,
@@ -2523,7 +2527,9 @@ export function MenuItem({
           active && "bg-accent-soft text-accent",
         )}
       >
-        {icon && <span className={cx("shrink-0", active ? "text-accent" : "text-faint")}>{icon}</span>}
+        {icon && (
+          <span className={cx("shrink-0 [&_svg]:size-3.5", active ? "text-accent" : "text-faint")}>{icon}</span>
+        )}
         <span className="min-w-0 flex-1 truncate">{children}</span>
         {right && <span className="shrink-0 text-faint">{right}</span>}
       </button>

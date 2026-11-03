@@ -131,7 +131,7 @@ export function DevicePermissionsTab() {
           <Icon.Alert size={14} {...ICON} className="text-warn" />
           Could not read this device's access setting.
         </div>
-        <Button size="sm" variant="default" onClick={() => permsQuery.refetch()}>
+        <Button size="sm" onClick={() => permsQuery.refetch()}>
           Retry
         </Button>
       </section>
@@ -270,7 +270,6 @@ export function DevicePermissionsTab() {
           </div>
           <Button
             size="sm"
-            variant="default"
             loading={checking}
             onClick={() => verify.mutate()}
             title="Reads a file, opens the database, starts and stops a process and opens a socket — once each, for every granted capability."
@@ -291,7 +290,7 @@ export function DevicePermissionsTab() {
                 data.can_elevate ? (
                   <Button
                     size="sm"
-                    variant="soft"
+                    active
                     loading={elevate.isPending}
                     onClick={restartAsAdmin}
                   >

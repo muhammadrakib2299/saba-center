@@ -418,7 +418,6 @@ export function AccountDrawer({
               </div>
               <Button
                 size="sm"
-                variant="default"
                 onClick={() => cancelReset.mutate()}
                 loading={cancelReset.isPending}
                 className="shrink-0 h-6 text-2xs px-2"

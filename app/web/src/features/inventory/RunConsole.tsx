@@ -404,7 +404,7 @@ export function RunConsole({
           </div>
         </div>
         <div className="flex items-center gap-1.5 pl-2 border-l border-line">
-          <Button size="sm" variant="soft" onClick={() => setIsInternalMinimized(false)}>
+          <Button size="sm" active onClick={() => setIsInternalMinimized(false)}>
             <Icon.OpenExternal size={12} {...ICON} />
             Restore
           </Button>
@@ -490,7 +490,6 @@ export function RunConsole({
               <>
                 <Button
                   size="sm"
-                  variant="default"
                   loading={stop.isPending}
                   onClick={() => stop.mutate()}
                   title="Finish current account cleanly, then stop"

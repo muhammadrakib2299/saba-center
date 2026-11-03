@@ -837,7 +837,7 @@ function ChatBreakdown({ seller, onOpen }: { seller: SellerRow; onOpen: (type?: 
   ];
 
   return (
-    <div className="panel overflow-hidden rounded-none border-x-0 border-t-0 shadow-none">
+    <div className="overflow-hidden border-b border-line bg-surface">
       <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-5">
         {facts.map((fact) => (
           <Tooltip
@@ -915,7 +915,7 @@ function BuyersPanel({
   return (
     <Panel
       title="Connected buyer bots & feeds"
-      hint={
+      meta={
         history.data?.messages
           ? `${history.data.messages.toLocaleString()} messages · ${history.data.posts.toLocaleString()} posts recorded`
           : undefined
@@ -1154,7 +1154,7 @@ function ConversationsTab({
   return (
     <Panel
       title="Telegram Conversations"
-      hint={total ? `${total.toLocaleString()} chats indexed` : undefined}
+      meta={total ? `${total.toLocaleString()} chats indexed` : undefined}
       icon={<Icon.MessageSquare size={13} {...ICON} />}
       fill
       className={FLUSH}
@@ -1612,7 +1612,7 @@ function HistoryTab({
   return (
     <Panel
       title="Buyer History & Real-Time SMS"
-      hint={currentTotal ? `${currentTotal.toLocaleString()} on record` : undefined}
+      meta={currentTotal ? `${currentTotal.toLocaleString()} on record` : undefined}
       icon={<Icon.History size={13} {...ICON} />}
       fill
       className={FLUSH}
@@ -1856,9 +1856,9 @@ function SyncHistoryPanel({
   return (
     <Panel
       title="Live Sync History"
-      hint={total ? `${total} runs recorded` : undefined}
+      meta={total ? `${total} runs recorded` : undefined}
       icon={<Icon.History size={13} {...ICON} />}
-      className="rounded-none border-0 shadow-none"
+      flush
       busy={runs.isFetching}
       bodyClassName="p-0"
       actions={

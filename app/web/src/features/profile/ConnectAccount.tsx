@@ -1154,7 +1154,7 @@ export function DialogPicker({
                       where pressing it can only answer *already a buyer*. */}
                   {!already && (
                     <Button
-                      variant={needsBuyer ? "default" : "primary"}
+                      variant={needsBuyer ? "secondary" : "primary"}
                       className="shrink-0"
                       disabled={needsBuyer && !chosen}
                       loading={

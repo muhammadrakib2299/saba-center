@@ -473,7 +473,7 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
             )}
             <Button
               size="sm"
-              variant={tunnelEditing ? "ghost" : isTunnelActive ? "default" : "primary"}
+              variant={tunnelEditing ? "ghost" : isTunnelActive ? "secondary" : "primary"}
               onClick={() => {
                 if (!tunnelEditing) {
                   setTunnelUrlInput(tunnelUrl || "");
@@ -760,7 +760,6 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                         Save &amp; Activate
                       </Button>
                       <Button
-                        variant="default"
                         loading={testTunnel.isPending}
                         disabled={!tunnelUrlInput.trim()}
                         onClick={() => testTunnel.mutate(tunnelUrlInput.trim())}
@@ -826,7 +825,6 @@ Open the Browser Upload URL in Chrome, Edge, Safari, or on Mobile to drag & drop
                         Save &amp; Activate
                       </Button>
                       <Button
-                        variant="default"
                         loading={testTunnel.isPending}
                         disabled={!tunnelUrlInput.trim()}
                         onClick={() => testTunnel.mutate(tunnelUrlInput.trim())}

@@ -389,7 +389,7 @@ function BuyerCard({
   return (
     <Panel
       title={buyer.display_name}
-      hint={
+      meta={
         <div className="flex items-center gap-1.5 mt-0.5">
           <span className="font-mono text-xs text-muted truncate">{buyer.bot_handle}</span>
           <button

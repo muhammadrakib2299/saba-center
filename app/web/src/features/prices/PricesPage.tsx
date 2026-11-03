@@ -460,7 +460,8 @@ export function PricesPage() {
              no rows at all — the page's whole answer, gone, on the one screen size the
              operator actually uses. The floor is about seven rows; below that the window
              scrolls, which is the right thing to give up. */
-          className="min-h-[400px] flex-1 rounded-none border-x-0 border-t-0 shadow-none"
+          flush
+          className="min-h-[400px] flex-1 border-b border-line"
           busy={prices.isFetching}
           tourId="prices-matrix"
         >

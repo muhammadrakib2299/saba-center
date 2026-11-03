@@ -767,7 +767,7 @@ export function SellSelectionModal({
           </div>
         </div>
         <div className="flex items-center gap-1.5 pl-2 border-l border-line">
-          <Button size="sm" variant="soft" onClick={() => setIsMinimized(false)}>
+          <Button size="sm" active onClick={() => setIsMinimized(false)}>
             <Icon.OpenExternal size={12} {...ICON} />
             Restore
           </Button>
@@ -1053,7 +1053,7 @@ export function SellSelectionModal({
                     {data?.eligible_phones && data.eligible_phones.length > 0 && (
                       <Button
                         size="sm"
-                        variant="soft"
+                        active
                         onClick={pruneSkipped}
                         title="Remove skipped and dead accounts from this selling batch"
                       >

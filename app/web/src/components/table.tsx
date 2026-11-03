@@ -803,7 +803,7 @@ export function DataTable<T>({
               anchor={
                 <Button
                   size="sm"
-                  variant={filtersActive ? "soft" : "default"}
+                  active={filtersActive > 0}
                   onClick={() => setFiltersOpen((value) => !value)}
                   data-tour="table-filters"
                 >

@@ -368,7 +368,7 @@ export function DashboardPage() {
                 // Received and owed, not one figure. `net_display` is every sale in the window
                 // added together, which includes money still inside a verification window and
                 // still refusable — on a dashboard hint that reads as cash in hand.
-                hint={
+                meta={
                   summary.data
                     ? `30 days · ${money(summary.data.verified_cents)} received${
                         summary.data.pending_cents
@@ -461,7 +461,7 @@ export function DashboardPage() {
               <Panel
                 title="Inventory mix"
                 icon={<Icon.Inventory size={13} {...ICON} />}
-                hint={stats.data ? `${stats.data.total} accounts` : undefined}
+                meta={stats.data ? `${stats.data.total} accounts` : undefined}
                 loading={stats.isLoading}
                 busy={stats.isFetching}
                 error={stats.error}
@@ -503,7 +503,7 @@ export function DashboardPage() {
               <Panel
                 title="What is in the way"
                 icon={<Icon.Alert size={13} {...ICON} />}
-                hint={blocking.length ? `${blocking.length} open` : undefined}
+                meta={blocking.length ? `${blocking.length} open` : undefined}
                 fill
                 bodyClassName="p-0"
                 loading={notices.isLoading}

@@ -367,7 +367,7 @@ function MultiProviderSection({
           <div className="flex items-center justify-between gap-2 border-t border-line bg-sunken/60 px-4 py-2.5">
             <div className="flex items-center gap-2">
               <Button
-                variant={kookeey.connected ? "default" : "primary"}
+                variant={kookeey.connected ? "secondary" : "primary"}
                 size="sm"
                 onClick={() => onConnect("kookeey")}
               >
@@ -376,7 +376,6 @@ function MultiProviderSection({
               </Button>
 
               <Button
-                variant="default"
                 size="sm"
                 disabled={check.isPending}
                 onClick={() => check.mutate()}
@@ -592,7 +591,7 @@ function MultiProviderSection({
           <div className="flex items-center justify-between gap-2 border-t border-line bg-sunken/60 px-4 py-2.5">
             <div className="flex items-center gap-2">
               <Button
-                variant={nodemaven.connected ? "default" : "primary"}
+                variant={nodemaven.connected ? "secondary" : "primary"}
                 size="sm"
                 onClick={() => onConnect("nodemaven")}
               >
@@ -601,7 +600,6 @@ function MultiProviderSection({
               </Button>
 
               <Button
-                variant="default"
                 size="sm"
                 disabled={check.isPending}
                 onClick={() => check.mutate()}
@@ -1206,14 +1204,13 @@ export function ExitsPanel({
         }}
         selectionActions={() => (
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="default" onClick={handleBatchCopy}>
+            <Button size="sm" onClick={handleBatchCopy}>
               <Icon.Copy size={11} {...ICON} />
               Copy URLs
             </Button>
 
             <Button
               size="sm"
-              variant="default"
               loading={check.isPending}
               onClick={() => check.mutate()}
             >
@@ -1284,7 +1281,7 @@ export function ExitsPanel({
               }
               action={
                 hasActiveFilters ? (
-                  <Button size="sm" variant="default" onClick={resetAllFilters}>
+                  <Button size="sm" onClick={resetAllFilters}>
                     Reset all filters
                   </Button>
                 ) : undefined

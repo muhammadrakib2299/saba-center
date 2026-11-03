@@ -261,7 +261,7 @@ function PeopleTab() {
           {total} {total === 1 ? "person" : "people"}
         </span>
       </div>
-      <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none flex-1 min-h-0">
+      <Panel fill flush bodyClassName="p-0" className="min-h-0 flex-1">
         <DataTable
           id="users"
           rows={rows}

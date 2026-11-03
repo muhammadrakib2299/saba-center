@@ -20,8 +20,36 @@ from app.server.services.device_permissions import (
     require_capability,
     reset_device_permissions,
     save_device_permissions,
+    verify_capabilities,
     verify_core_capabilities,
 )
+
+# Capabilities whose verifier exercises something every machine the suite runs on can do: the
+# app's own files and folders, a child process, a command, the environment, the configuration.
+# Deliberately not here: the database and the audit history (no app.db under the isolated data
+# dir), the registry/firewall/winget checks (Windows and elevation), and anything that dials
+# out — those are asserted by shape, not by `ok`.
+ALWAYS_VERIFIABLE = {
+    "File Read",
+    "File Write",
+    "File Delete",
+    "Folder Management Access",
+    "Process Monitoring",
+    "Process Control",
+    "Command Execution",
+    "System Information Access",
+    "Environment Variables Access",
+    "Application Configuration Access",
+    "Log Access",
+    "Device Information Access",
+    "Browser Profile Access",
+    "Privileged Operation Approval",
+}
+
+# Dialled out, so a runner with no route may answer either way.
+NETWORK_CAPABILITIES = {"Network Access", "Network Diagnostics", "API Access", "Remote Access"}
+
+VALID_STATES = {"verified", "needs_elevation", "unavailable", "not_granted"}
 
 
 @pytest.fixture(autouse=True)
@@ -216,3 +244,255 @@ def test_the_dangerous_capabilities_were_removed():
         "Power Management",
     }
     assert gone.isdisjoint(ALL_CAPABILITY_NAMES)
+
+
+# --- verification -----------------------------------------------------------------------------
+# The probes above answer "could the OS do this?". These cover the on-demand run that actually
+# exercises each granted capability once, so a tick on the screen means something was tried.
+
+
+def test_every_capability_has_a_real_verifier():
+    """No capability can be reported as working by a check that tried nothing."""
+    assert set(dp._VERIFIERS) == set(ALL_CAPABILITY_NAMES)
+
+
+def test_verification_reports_every_capability_with_a_coherent_state():
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+    summary = verify_capabilities()
+
+    assert set(summary["results"]) == set(ALL_CAPABILITY_NAMES)
+    for name, result in summary["results"].items():
+        assert result["state"] in VALID_STATES, name
+        assert isinstance(result["ok"], bool), name
+        assert isinstance(result["granted"], bool), name
+        assert isinstance(result["needs_elevation"], bool), name
+        assert result["detail"], name
+        assert result["checked_at"] == summary["checked_at"], name
+        # The state and the flags cannot disagree.
+        assert (result["state"] == "verified") == (result["granted"] and result["ok"]), name
+        assert (result["state"] == "not_granted") == (not result["granted"]), name
+
+    assert summary["granted_count"] == len(ALL_CAPABILITY_NAMES)
+    assert summary["verified_ok"] == sum(1 for r in summary["results"].values() if r["ok"])
+    assert summary["all_verified"] == (summary["verified_ok"] == summary["granted_count"])
+    assert isinstance(summary["is_admin"], bool)
+
+
+def test_a_full_grant_really_exercises_the_disk_process_and_environment():
+    """The checks that must pass on any machine the suite runs on actually did something."""
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+    summary = verify_capabilities()
+
+    for name in sorted(ALWAYS_VERIFIABLE):
+        result = summary["results"][name]
+        assert result["ok"] is True, f"{name}: {result['detail']}"
+        assert result["state"] == "verified", name
+
+    # Network checks are asserted by shape, never by ok: a runner may have no route out.
+    for name in sorted(NETWORK_CAPABILITIES):
+        result = summary["results"][name]
+        assert isinstance(result["ok"], bool), name
+        assert result["state"] in VALID_STATES, name
+        assert result["detail"], name
+
+    # Every probe cleaned up after itself: nothing of its own is left in the app's data dir.
+    data_dir = dp._data_dir()
+    assert not (data_dir / ".verify_probe_file").exists()
+    assert not (data_dir / ".verify_probe_dir").exists()
+    assert not (data_dir / "telegram_portable" / ".verify_probe").exists()
+
+
+def test_an_ungranted_capability_is_not_exercised():
+    """A withheld capability is reported, not tried — no file is written to prove it works."""
+    reset_device_permissions()
+    save_device_permissions(["File Read"], all_access=False)
+    summary = verify_capabilities()
+
+    assert summary["granted_count"] == 1
+    assert summary["results"]["File Read"]["state"] == "verified"
+
+    withheld = summary["results"]["File Write"]
+    assert withheld["granted"] is False
+    assert withheld["ok"] is False
+    assert withheld["state"] == "not_granted"
+    assert withheld["detail"] == "not granted"
+    # The write probe never ran, so its file was never created.
+    assert not (dp._data_dir() / ".verify_probe_file").exists()
+    # Only granted capabilities count towards the summary.
+    assert summary["unavailable"] == []
+    assert summary["needs_elevation"] == []
+
+
+def test_an_admin_capability_asks_for_elevation_rather_than_reading_as_broken(monkeypatch):
+    """Granted, failing, and a restart would fix it: `needs_elevation`, not `unavailable`."""
+    monkeypatch.setattr(dp, "_is_admin", lambda: False)
+    monkeypatch.setattr(dp, "can_elevate", lambda: True)
+    reset_device_permissions()
+    save_device_permissions(["Administrator Privilege"], all_access=False)
+
+    summary = verify_capabilities()
+    result = summary["results"]["Administrator Privilege"]
+    assert result["granted"] is True
+    assert result["ok"] is False
+    assert result["needs_elevation"] is True
+    assert result["state"] == "needs_elevation"
+    assert summary["needs_elevation"] == ["Administrator Privilege"]
+    assert summary["unavailable"] == []
+    assert summary["is_admin"] is False
+
+    # Where no restart would help (a non-Windows runner), the same failure is `unavailable` —
+    # the screen must not offer "Restart as Administrator" on a machine that has no UAC.
+    monkeypatch.setattr(dp, "can_elevate", lambda: False)
+    summary = verify_capabilities()
+    result = summary["results"]["Administrator Privilege"]
+    assert result["needs_elevation"] is False
+    assert result["state"] == "unavailable"
+    assert summary["needs_elevation"] == []
+    assert summary["unavailable"] == ["Administrator Privilege"]
+
+
+def test_a_missing_tool_is_not_reported_as_needing_administrator(monkeypatch):
+    """*winget was not found* is not fixed by restarting elevated, and is not offered it.
+
+    Both admin-gated checks fail the same way to the loop — granted, `ok` False, on Windows, not
+    elevated — but for two different reasons. Reported alike, the screen would put a **Restart as
+    Administrator** button under a machine that has no winget, where the restart changes nothing.
+    """
+    monkeypatch.setattr(dp, "_is_admin", lambda: False)
+    monkeypatch.setattr(dp, "can_elevate", lambda: True)
+    monkeypatch.setattr(dp.sys, "platform", "win32")
+    reset_device_permissions()
+    save_device_permissions(["Software Installation", "Firewall Management"], all_access=False)
+
+    # The tools are there: only the rights are missing, so a restart is the fix.
+    monkeypatch.setattr(dp.shutil, "which", lambda name: f"C:/Windows/System32/{name}.exe")
+    summary = verify_capabilities()
+    assert summary["results"]["Software Installation"]["state"] == "needs_elevation"
+    assert summary["results"]["Firewall Management"]["state"] == "needs_elevation"
+    assert summary["needs_elevation"] == ["Firewall Management", "Software Installation"]
+    assert summary["unavailable"] == []
+
+    # The tools are not there: elevation is not the blocker, and is not claimed to be.
+    monkeypatch.setattr(dp.shutil, "which", lambda name: None)
+    summary = verify_capabilities()
+    for name in ("Software Installation", "Firewall Management"):
+        result = summary["results"][name]
+        assert result["ok"] is False, name
+        assert result["needs_elevation"] is False, name
+        assert result["state"] == "unavailable", name
+        assert "not found" in result["detail"], name
+    assert summary["needs_elevation"] == []
+    assert summary["unavailable"] == ["Firewall Management", "Software Installation"]
+
+
+def test_the_result_is_stored_and_the_next_get_returns_it():
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+    assert get_device_permissions()["last_verification"] is None
+
+    summary = verify_capabilities()
+    stored = get_device_permissions()["last_verification"]
+    assert stored is not None
+    assert stored["checked_at"] == summary["checked_at"]
+    assert stored["verified_ok"] == summary["verified_ok"]
+    assert set(stored["results"]) == set(ALL_CAPABILITY_NAMES)
+
+    # A changed grant drops the old result rather than describing a grant that no longer exists.
+    save_device_permissions(["File Read"], all_access=False)
+    assert get_device_permissions()["last_verification"] is None
+
+
+def test_a_verification_never_creates_the_grant_file():
+    """On a machine with no saved grant the result is returned but not stored.
+
+    Writing it would leave a file carrying a verification and no ``all_access`` flag, which
+    :func:`get_device_permissions` reads as *everything withheld* — a first-run screen that was
+    never answered would silently withhold every capability.
+    """
+    reset_device_permissions()
+    path = dp._get_storage_path()
+    assert not path.is_file()
+
+    summary = verify_capabilities()
+    assert summary["granted_count"] == len(ALL_CAPABILITY_NAMES)  # nothing is withheld yet
+    assert not path.is_file()
+
+    record = get_device_permissions()
+    assert record["completed"] is False
+    assert record["all_access"] is True
+    assert record["last_verification"] is None
+
+
+def test_verify_does_not_mutate_the_callers_set():
+    reset_device_permissions()
+    granted = {"File Read", "File Write"}
+    verify_capabilities(granted)
+    assert granted == {"File Read", "File Write"}
+
+    # A name that is not a capability is dropped, not reported as one.
+    summary = verify_capabilities({"File Read", "Telepathy"})
+    assert summary["granted_count"] == 1
+    assert "Telepathy" not in summary["results"]
+
+
+def test_verify_route_answers_with_the_full_view():
+    app = create_app()
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+
+    resp = client.post("/api/v1/system/permissions/verify")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    # The whole GET payload, plus the fresh result.
+    assert body["completed"] is True
+    assert body["total_count"] == len(ALL_CAPABILITY_NAMES)
+    assert body["availability"]
+    assert body["device_info"]["os"]
+
+    verification = body["last_verification"]
+    assert verification is not None
+    assert verification["granted_count"] == len(ALL_CAPABILITY_NAMES)
+    assert set(verification["results"]) == set(ALL_CAPABILITY_NAMES)
+    assert verification["results"]["File Read"]["state"] == "verified"
+
+    # And the stored copy comes back on a plain GET, without re-running the checks.
+    again = client.get("/api/v1/system/permissions").json()
+    assert again["last_verification"]["checked_at"] == verification["checked_at"]
+
+
+def test_verify_route_is_fresh_even_when_nothing_could_be_stored():
+    """A machine with no saved grant still gets an answer, and still has no grant file."""
+    app = create_app()
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+    reset_device_permissions()
+
+    resp = client.post("/api/v1/system/permissions/verify")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["last_verification"] is not None
+    assert body["completed"] is False
+    assert not dp._get_storage_path().is_file()
+
+
+def test_a_crashing_verifier_does_not_take_down_the_run(monkeypatch):
+    """One bad check reports itself; the other twenty-four still answer."""
+
+    def boom() -> tuple[bool, str]:
+        raise RuntimeError("the disk caught fire")
+
+    monkeypatch.setitem(dp._VERIFIERS, "File Read", boom)
+    reset_device_permissions()
+    save_device_permissions(ALL_CAPABILITY_NAMES, all_access=True)
+
+    summary = verify_capabilities()
+    broken = summary["results"]["File Read"]
+    assert broken["ok"] is False
+    assert broken["state"] == "unavailable"
+    assert "the disk caught fire" in broken["detail"]
+    assert len(summary["results"]) == len(ALL_CAPABILITY_NAMES)
+    assert summary["results"]["File Write"]["ok"] is True

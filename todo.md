@@ -655,12 +655,12 @@ Status: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the op
 
 ## 24. Verify every granted capability for real, and make the ones that cannot work yet workable
 
-**Where it stands:** the backend is built and works on this machine, and is committed and
-pushed on `dev` with this section as a **work-in-progress commit** (the operator: *"push all
-now"*): `app/server/services/device_permissions.py` and
-`app/server/api/routes/device_permissions.py`. Ruff check and format are clean on both; the full
-suite has **not** been run on them yet (a run was stopped when the work paused) — run it first
-when work resumes. `main` was not touched.
+**Where it stands — finished 2026-11-04.** The backend landed first as a work-in-progress commit
+on `dev` (the operator: *"push all now"*) with the suite unrun on it. Resumed from this
+hand-off: the suite was run first, as this section asked, and was green on the backend as
+pushed — nothing in it needed fixing. The frontend, the tests, the gate and the docs are done
+and the section is closed; `SESSION.md` → *Session 2026-11-04: device access, verified for real*
+is the record.
 
 **Why:** granting "all access" only stored ticks. The cheap `_PROBES` (`always`, `admin`,
 `windows`, `network`) answer *could the OS do this?*, and 17 of the 25 capabilities used `always`
@@ -699,11 +699,11 @@ actually works, and the existing `POST /system/permissions/elevate` had no butto
   is untouched (completed, all access, 25 granted).
 - `[x]` **Decided: no verification inside `save_device_permissions`.** Save stays fast and the
   existing save tests are unaffected; the tab runs the check right after a save instead.
-- `[ ]` **Frontend — `app/web/src/api/client.ts`:** types `CapabilityVerification` and
+- `[x]` **Frontend — `app/web/src/api/client.ts`:** types `CapabilityVerification` and
   `DeviceVerification`; `last_verification?: DeviceVerification | null` on
   `DevicePermissionsResponse`; `verifyDevicePermissions: () =>
   request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" })`.
-- `[ ]` **Frontend — `app/web/src/features/account/DevicePermissionsTab.tsx`** (today: one
+- `[x]` **Frontend — `app/web/src/features/account/DevicePermissionsTab.tsx`** (was: one
   on/off switch and a count):
   - a *Verified on this device* panel — "21 of 25 granted capabilities work · checked
     `<RelativeTime>`" — with a **Verify now** button (`Icon.Refresh`, `loading`) and
@@ -725,7 +725,7 @@ actually works, and the existing `POST /system/permissions/elevate` had no butto
   - For reference: the toast API is `success` / `error` / `info`; `Pill` takes `value`,
     `kind="plain"`, `tone`, `size`, `dot`; `Tone` and `RelativeTime` are exported from
     `components/ui`.
-- `[ ]` **Tests** in `tests/test_device_permissions.py` (its autouse fixture already isolates the
+- `[x]` **Tests** in `tests/test_device_permissions.py` (its autouse fixture already isolates the
   grant file): every capability has a verifier (`set(_VERIFIERS) == set(ALL_CAPABILITY_NAMES)`);
   a full grant verifies the disk, process, environment and configuration checks; an ungranted
   capability is not exercised; with `can_elevate` → True and `_is_admin` → False an admin
@@ -733,8 +733,37 @@ actually works, and the existing `POST /system/permissions/elevate` had no butto
   and no file is created on a machine with no saved grant; `POST /verify` answers 200 with
   `last_verification`; the caller's set is not mutated. Network checks may fail on a runner —
   assert their shape, not `ok`.
-- `[ ]` **Gate:** `python scripts/check.py` (secret scan → ruff → pytest → npm test → tsc + vite
-  build), then the tab in the demo (`.claude/launch.json` → `demo`, port 8766).
-- `[ ]` **Docs:** `docs/API.md` (the new route and `last_verification`), `docs/TODO.md`, and a
-  `SESSION.md` entry (Asked / Found / Built / Verified). Then commit on `dev`, push, and
-  fast-forward `main`.
+  - Twelve tests, 9 → 21 in the file. Three were not on the list and are worth having: a state
+    that cannot disagree with its own flags (`verified` ⇔ `granted && ok`, `not_granted` ⇔
+    `!granted`); the same admin failure reading `unavailable` rather than `needs_elevation` where
+    no restart would help, so a machine with no UAC is never offered one; and a verifier that
+    raises reporting itself while the other twenty-four still answer. One more asserts the probes
+    clean up — no `.verify_probe_file`, `.verify_probe_dir` or `telegram_portable/.verify_probe`
+    left in the data dir after a full run.
+  - `ALWAYS_VERIFIABLE` is the fourteen that must pass on any machine the suite runs on. Database
+    Access and Audit Log Access are **not** among them: the fixture's data dir has no `app.db`,
+    so both correctly report *the database file does not exist yet*.
+- `[x]` **One defect the live run exposed, fixed.** `POST /verify` answered **Software
+  Installation: `needs_elevation` — *winget was not found on PATH***, two halves of one row
+  contradicting each other: a restart as Administrator does not install winget. The loop took
+  *any* failure of an admin-gated capability on a Windows standard-user account to be the missing
+  rights, and the three fail for reasons that are not interchangeable. `_v_firewall` and
+  `_v_software_install` now return a third value — *is elevation the only thing in the way?* —
+  the loop honours it and otherwise keeps the old assumption, and the row reads `unavailable`
+  with the real reason. The hand-off's own "3 need elevation" reading carries the same error; it
+  is 2 on this machine. One test, both directions.
+- `[x]` **Gate:** secret scan clean · `ruff check` clean · `ruff format --check` 214 files
+  formatted · **460 passed, 2 skipped** · `node --test` 16/16 · `tsc -b` clean · `vite build`
+  clean (38 chunks). Then the tab in the demo on port 8766: every row, the callout naming two
+  capabilities, *Verify now* re-running, and exactly three verification runs in the server log
+  for the whole visit — the mount guard holds and the 60-second refetch does not re-check.
+- `[x]` **Docs:** `docs/API.md` — a new **Device access** subsection under §4 (the four routes,
+  the three different questions `granted` / `availability` / `last_verification.results` answer,
+  and why a grant-less machine stores nothing); `docs/TODO.md`; the `SESSION.md` entry.
+
+**Note for the next machine:** the fresh clone's `.venv` was built on Python 3.15 while the
+project pins 3.12 (`.python-version`, CI's matrix is 3.12 and 3.14). On 3.15 two pins have no
+wheel and no MSVC to build with — `pyyaml` (a `uvicorn[standard]` extra; nothing in the app
+imports it) and `cryptg` (the optional AES speedup, Telethon falls back to pure Python). The
+suite above ran with those two absent and every other pin exact. Nothing in the tree was changed
+for it; on 3.12 the plain `pip install -r requirements.txt` installs all of it.

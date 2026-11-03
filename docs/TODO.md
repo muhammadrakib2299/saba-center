@@ -7,6 +7,23 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-03 — Device access is verified for real, not asserted.** Granting *all access* used to
+store ticks and nothing more: 17 of the 25 capabilities carried a probe that answered *available*
+without trying anything. Each now has a verifier that exercises it once, `POST
+/system/permissions/verify` runs them, the result is stored on the grant, and the **Device
+permissions** tab shows a per-capability state with a *Verify now* button. Built and closed in
+`SESSION.md` → *Session 2026-11-03 (cont.): device access, verified*. What that leaves open is
+not code:
+
+- `[!]` **Three capabilities cannot be verified from a standard-user run** — Administrator
+  Privilege, Firewall Management, Software Installation. The tab reads them *Needs admin* and
+  offers **Restart as Administrator** (Windows' own UAC prompt); whether this installation should
+  run elevated at all is the operator's decision, still open as `docs/REVIEW-2026-11-01.md`
+  §4.5/§4.6 left it. Nothing is wrong until it is answered.
+- `[!]` **Remote Access reads *Not available* until a delivery tunnel is configured** — correctly:
+  there is nothing to accept deliveries over. The row links to *Settings → API keys*, where the
+  tunnel is set.
+
 **2026-10-20 — TG Lab reviewed end to end, then P0 and P1 built the same day.** Read the routes, `tglab_prepare`,
 `exit_bridge`, `softwares`, the OTP reader and `TgLabPage.tsx` against this machine's own state
 (two per-account profiles exist; the bundle is Portable 7.3.1, the Desktop installer, a 79 MB APK and

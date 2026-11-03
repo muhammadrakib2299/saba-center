@@ -1170,6 +1170,10 @@ export const api = {
       "/system/permissions/elevate",
       { method: "POST" },
     ),
+  /** Exercise every granted capability once and return the full view with `last_verification`
+   *  filled in. Touches the disk and the network, so it runs only when asked — never on a GET. */
+  verifyDevicePermissions: () =>
+    request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" }),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
   networkInfo: () => request<NetworkInfo>("/system/network/info"),
@@ -1274,6 +1278,34 @@ export type CapabilityState = {
   detail: string;
 };
 
+/** What one capability's on-demand verification found. `state` is the single value the UI shows:
+ *  `verified` (granted and the real exercise worked) · `needs_elevation` (granted, failed, and a
+ *  restart as Administrator would plausibly fix it) · `unavailable` (granted, exercised, and this
+ *  machine cannot back it yet — `detail` says why) · `not_granted` (never exercised). */
+export type CapabilityVerification = {
+  state: "verified" | "needs_elevation" | "unavailable" | "not_granted";
+  granted: boolean;
+  ok: boolean;
+  detail: string;
+  needs_elevation: boolean;
+  checked_at: string;
+};
+
+/** One whole run of POST /system/permissions/verify, keyed by capability name in `results`. */
+export type DeviceVerification = {
+  checked_at: string;
+  granted_count: number;
+  verified_ok: number;
+  /** Granted, exercised, and this machine cannot back it yet. */
+  unavailable: string[];
+  /** Granted and failing, but a restart as Administrator would plausibly fix it. */
+  needs_elevation: string[];
+  all_verified: boolean;
+  /** Elevation at the time of the check — an elevated restart since makes this result stale. */
+  is_admin: boolean;
+  results: Record<string, CapabilityVerification>;
+};
+
 export type DevicePermissionsResponse = {
   completed: boolean;
   all_access: boolean;
@@ -1293,6 +1325,9 @@ export type DevicePermissionsResponse = {
   needs_elevation?: string[];
   /** Whether relaunching as Administrator is possible and would change anything (Windows, not already admin). */
   can_elevate?: boolean;
+  /** The last on-demand verification, when one has been stored. `null` until a check has run —
+   *  and always `null` on a machine with no saved grant, where nothing is persisted. */
+  last_verification?: DeviceVerification | null;
 };
 
 export type TgLabPrepared = {

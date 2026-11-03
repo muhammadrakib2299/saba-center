@@ -777,15 +777,17 @@ def _v_registry_read() -> tuple[bool, str]:
         return False, f"could not read the registry: {e}"
 
 
-def _v_software_install() -> tuple[bool, str]:
+def _v_software_install() -> tuple[bool, str, bool]:
     # Admin-gated and never run here: only confirm the installer is present and the rights held.
+    # The third value is whether elevation is the *only* thing in the way: a missing winget is
+    # not fixed by restarting as Administrator, and must not be reported as if it were.
     if sys.platform != "win32":
-        return False, "not on Windows"
+        return False, "not on Windows", False
     if not shutil.which("winget"):
-        return False, "winget was not found on PATH"
+        return False, "winget was not found on PATH", False
     if not _is_admin():
-        return False, "winget is present, but installing a tool needs Administrator"
-    return True, "winget is available and this app is elevated"
+        return False, "winget is present, but installing a tool needs Administrator", True
+    return True, "winget is available and this app is elevated", False
 
 
 def _v_env_vars() -> tuple[bool, str]:
@@ -924,15 +926,16 @@ def _v_network_diagnostics() -> tuple[bool, str]:
     )
 
 
-def _v_firewall() -> tuple[bool, str]:
+def _v_firewall() -> tuple[bool, str, bool]:
     # Admin-gated and never changed here: only confirm the tool is present and the rights held.
+    # The third value is whether elevation is the only thing in the way (see _v_software_install).
     if sys.platform != "win32":
-        return False, "not on Windows"
+        return False, "not on Windows", False
     if not shutil.which("netsh"):
-        return False, "netsh was not found"
+        return False, "netsh was not found", False
     if not _is_admin():
-        return False, "netsh is present, but changing the firewall needs Administrator"
-    return True, "netsh is available and this app is elevated"
+        return False, "netsh is present, but changing the firewall needs Administrator", True
+    return True, "netsh is available and this app is elevated", False
 
 
 def _v_api_access() -> tuple[bool, str]:
@@ -1055,7 +1058,11 @@ def verify_capabilities(granted: set[str] | None = None) -> dict[str, Any]:
     * **ok** — granted *and* the real exercise succeeded.
     * **needs_elevation** — granted, the exercise could not succeed, and a "Restart as
       Administrator" would plausibly fix it (an admin-only capability on a Windows standard-user
-      account). This is what the UI turns into the elevation prompt.
+      account). This is what the UI turns into the elevation prompt, so a verifier that can tell
+      the rights apart from the tool says which: ``_v_firewall`` and ``_v_software_install``
+      return a third value, and *netsh was not found* is **not** offered a restart that would
+      not help. Without that third value the failure of an admin-gated capability is taken to be
+      the missing rights.
     * ungranted capabilities are not exercised (``ok=False``, detail "not granted").
 
     ``state`` folds those into the one value the UI shows: ``verified``, ``needs_elevation``,
@@ -1077,12 +1084,20 @@ def verify_capabilities(granted: set[str] | None = None) -> dict[str, Any]:
             ok, detail = False, "not granted"
         else:
             verifier = _VERIFIERS.get(name)
+            # A verifier returns (ok, detail), or (ok, detail, elevation_is_the_only_blocker)
+            # when it can tell the difference — the admin-gated ones can: *netsh is present but
+            # needs Administrator* is fixed by a restart, *netsh was not found* is not.
+            hint: bool | None = None
             try:
-                ok, detail = verifier() if verifier else (True, "no check needed")
+                ok, detail, *rest = verifier() if verifier else (True, "no check needed")
+                hint = bool(rest[0]) if rest else None
             except Exception as e:  # a probe must never crash the whole run
                 ok, detail = False, f"check failed: {e}"
             if not ok and name in ADMIN_CAPABILITY_NAMES and elevation_helps:
-                needs_elevation = True
+                # No hint: the failure of an admin-gated capability is taken to be the missing
+                # rights, which is what it almost always is. A hint overrides that, so the
+                # screen never offers a restart that would change nothing.
+                needs_elevation = True if hint is None else hint
         if not is_granted:
             state = "not_granted"
         elif ok:

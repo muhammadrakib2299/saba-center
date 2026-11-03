@@ -716,7 +716,7 @@ export function SalesPage() {
       {/* Natural flow, so the page scrolls instead of cramming the stats,
           the charts and the table into one viewport. */}
       <PageFill flush className="scroll-area flex-1">
-        <div className="border-b border-border/70 bg-surface/40 p-2 sm:p-2.5 md:p-3 shrink-0">
+        <div className="border-b border-border/70 bg-surface p-2 sm:p-2.5 md:p-3 shrink-0">
           <Grid cols={4}>
             <Stat
               label="Sales"

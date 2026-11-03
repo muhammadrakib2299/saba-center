@@ -1444,7 +1444,7 @@ function FilterControl<T>({
               key={key}
               className={cx(
                 "flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-sunken transition-colors",
-                on && "bg-accent-soft/40 font-medium",
+                on && "bg-accent-soft font-medium",
               )}
             >
               <Checkbox

@@ -7,7 +7,6 @@ src/features/account/ScreenLock.tsx
 src/features/account/TwoFactor.tsx
 src/features/activity/ActivityPage.tsx
 src/features/activity/AuditReportsTab.tsx
-src/features/buyers/BuyersPage.tsx
 src/features/imports/Exits.tsx
 src/features/imports/HealthScan.tsx
 src/features/imports/ImportReportModal.tsx

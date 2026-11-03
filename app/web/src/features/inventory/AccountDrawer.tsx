@@ -752,7 +752,7 @@ function ConversationScanSection({
         <>
           <div className="grid grid-cols-4 gap-2 py-1.5">
             {tiles.map((tile) => (
-              <div key={tile.label} className="rounded-md border border-line px-2 py-1.5">
+              <div key={tile.label} className="rounded-control border border-line px-2 py-1.5">
                 <p className="text-xs font-medium text-faint">{tile.label}</p>
                 <p className="font-mono text-lg font-medium tabular-nums text-ink">
                   {tile.value ?? 0}
@@ -1598,7 +1598,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                     <Pill value={`DC ${data.session.dc_id ?? "—"}`} kind="plain" size="sm" tone="info" />
                     {data.session.server_address && (
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-xs text-ink bg-sunken/60 px-2 py-0.5 rounded border border-line">
+                        <span className="font-mono text-xs text-ink bg-sunken px-2 py-0.5 rounded border border-line">
                           {data.session.server_address}:{data.session.port}
                         </span>
                         <CopyButton
@@ -1649,7 +1649,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                       .map(([name, count]) => (
                         <span
                           key={name}
-                          className="text-2xs font-mono bg-sunken/60 border border-line px-1.5 py-0.5 rounded text-faint"
+                          className="text-2xs font-mono bg-sunken border border-line px-1.5 py-0.5 rounded text-faint"
                         >
                           {name}: <strong className="text-ink font-semibold">{count}</strong>
                         </span>
@@ -1663,7 +1663,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
           <Section title="On disk" hint="Physical vault directory and integrity checksums on disk.">
             <Row label="Folder">
               <div className="flex items-center gap-2 max-w-full">
-                <span className="break-all font-mono text-xs text-ink select-all bg-sunken/40 border border-line px-2 py-1 rounded">
+                <span className="break-all font-mono text-xs text-ink select-all bg-sunken border border-line px-2 py-1 rounded">
                   {data.directory}
                 </span>
                 <CopyButton value={data.directory} label="Copy folder path" size="sm" />
@@ -1680,7 +1680,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                   </div>
                   {data.sidecar.sha256 && (
                     <div className="flex items-center gap-2 max-w-full">
-                      <span className="font-mono text-2xs text-muted select-all break-all bg-sunken/60 border border-line px-2 py-0.5 rounded">
+                      <span className="font-mono text-2xs text-muted select-all break-all bg-sunken border border-line px-2 py-0.5 rounded">
                         SHA-256: {data.sidecar.sha256}
                       </span>
                       <CopyButton value={data.sidecar.sha256} label="Copy full SHA-256" size="sm" />
@@ -1702,7 +1702,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                   </div>
                   {data.session.sha256 && (
                     <div className="flex items-center gap-2 max-w-full">
-                      <span className="font-mono text-2xs text-muted select-all break-all bg-sunken/60 border border-line px-2 py-0.5 rounded">
+                      <span className="font-mono text-2xs text-muted select-all break-all bg-sunken border border-line px-2 py-0.5 rounded">
                         SHA-256: {data.session.sha256}
                       </span>
                       <CopyButton value={data.session.sha256} label="Copy full SHA-256" size="sm" />

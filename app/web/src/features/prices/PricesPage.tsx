@@ -510,7 +510,7 @@ export function PricesPage() {
 
         {/* Why the numbers above are what they are: what moved, and what one country has
             done. A fixed band, so the matrix keeps every pixel the window can spare. */}
-        <div className="shrink-0 border-t border-line bg-surface/50 p-2 sm:p-2.5">
+        <div className="shrink-0 border-t border-line bg-surface p-2 sm:p-2.5">
           <PricePulse
             countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
             country={chartIso}

@@ -32,8 +32,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { BrandMark } from "../../components/brand";
 import {
-  BrandMark,
   Button,
   Checkbox,
   Field,

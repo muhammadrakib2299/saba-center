@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Session } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { BrandMark, Button, SkeletonText, cx } from "../../components/ui";
+import { BrandMark } from "../../components/brand";
+import { Button, SkeletonText, cx } from "../../components/ui";
 import { ALL_CAPABILITIES, DEFAULT_SELECTED_PERMISSIONS } from "./permissionsData";
 
 export interface FirstRunPermissionsScreenProps {

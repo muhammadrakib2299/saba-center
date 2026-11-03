@@ -23,7 +23,6 @@ import { AreaLine, Donut, HBars, Sparkline } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { AnimatedNumber } from "../../components/motion";
 import {
   AVAILABILITY_LABEL,
   Age,
@@ -51,6 +50,11 @@ import {
   useOnboarding,
 } from "../onboarding/GettingStarted";
 import { Tooltip } from "../../components/tooltip";
+
+/** A server figure as the screen spells it; not known yet is a dash, not zero. */
+function figure(value: number | null | undefined, format: (value: number) => string): string {
+  return typeof value === "number" && Number.isFinite(value) ? format(value) : "—";
+}
 
 const DAY_MS = 86_400_000;
 
@@ -242,7 +246,7 @@ export function DashboardPage() {
               <Grid cols={5}>
                 <Stat
                   label="Sellable now"
-                  value={<AnimatedNumber value={stats.data?.by_availability.sellable ?? 0} />}
+                  value={String(stats.data?.by_availability.sellable ?? 0)}
                   tone="good"
                   icon={<Icon.Inventory size={13} {...ICON} />}
                   breakdown={[
@@ -260,7 +264,7 @@ export function DashboardPage() {
                 />
                 <Stat
                   label="Stock is worth"
-                  value={<AnimatedNumber value={overview.data?.expected_total_cents} format={money} />}
+                  value={figure(overview.data?.expected_total_cents, money)}
                   tone="accent"
                   icon={<Icon.Money size={13} {...ICON} />}
                   sub="each country routed to whoever pays most"
@@ -269,7 +273,7 @@ export function DashboardPage() {
                 />
                 <Stat
                   label="Received today"
-                  value={<AnimatedNumber value={dashboard.data?.verified_today_cents} format={money} />}
+                  value={figure(dashboard.data?.verified_today_cents, money)}
                   tone="good"
                   icon={<Icon.Up size={13} {...ICON} />}
                   delta={weekDelta}
@@ -318,14 +322,9 @@ export function DashboardPage() {
                 />
                 <Stat
                   label="Needs attention"
-                  value={
-                    <AnimatedNumber
-                      value={
-                        (dashboard.data?.needs_attention ?? 0) +
-                        (dashboard.data?.unreviewed_unknowns ?? 0)
-                      }
-                    />
-                  }
+                  value={String(
+                    (dashboard.data?.needs_attention ?? 0) + (dashboard.data?.unreviewed_unknowns ?? 0),
+                  )}
                   tone={
                     (dashboard.data?.needs_attention ?? 0) > 0
                       ? "bad"

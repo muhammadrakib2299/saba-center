@@ -54,8 +54,8 @@ import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import { RunConsole } from "./RunConsole";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
+import { BrandMark } from "../../components/brand";
 import {
-  BrandMark,
   Button,
   ConfirmDialog,
   Field,
@@ -694,10 +694,7 @@ export function SellSelectionModal({
           {/* Saba Center Mascot with Real-Time Interactive Cursor Tracking */}
           <div className="relative z-10 mb-5 animate-in zoom-in-95 duration-300">
             <div className="relative flex items-center justify-center">
-              <BrandMark
-                size={112}
-                className="filter drop-shadow-[0_0_35px_rgba(0,229,255,0.5)]"
-              />
+              <BrandMark size={112} />
             </div>
           </div>
 

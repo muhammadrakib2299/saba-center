@@ -738,10 +738,24 @@
   .rise {
     animation: rise 240ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
   }
-  .rise-1 { animation-delay: 30ms; }
-  .rise-2 { animation-delay: 60ms; }
-  .rise-3 { animation-delay: 90ms; }
-  .rise-4 { animation-delay: 120ms; }
+
+  /* Motion reports a change. Three speeds, one curve; `transform` and `opacity` carry the
+     movement, colours only cross-fade. The reduced-motion rule in the base layer cuts them. */
+  .motion-fast,
+  .motion-base,
+  .motion-slow {
+    transition-property: transform, opacity, background-color, border-color, color;
+    transition-timing-function: var(--ease-out);
+  }
+  .motion-fast {
+    transition-duration: 120ms;
+  }
+  .motion-base {
+    transition-duration: 160ms;
+  }
+  .motion-slow {
+    transition-duration: 220ms;
+  }
 
   @keyframes slide-in-right {
     from {
@@ -981,143 +995,7 @@
   }
 
   /* ------------------------------------------------------- the run console (§270)
-     A run drawn as a conversation on a phone, at the operator's request ("make it like a mobile
-     device … add cartoon type vibes with animations"). The frame is near-black in both themes,
-     as a phone is; the screen inside it is the app's own paper, so it follows the theme. Every
-     animation here is one the reduced-motion rule in the base layer cuts to nothing. */
-  .phone {
-    position: relative;
-    width: 300px;
-    height: min(540px, calc(88vh - 210px));
-    min-height: 400px;
-    padding: 9px;
-    border-radius: 42px;
-    background: linear-gradient(150deg, #27302b 0%, #0b0f0d 55%, #050706 100%);
-    box-shadow:
-      0 22px 48px rgba(0, 0, 0, 0.38),
-      0 2px 6px rgba(0, 0, 0, 0.3),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  }
-  .phone-screen {
-    position: relative;
-    display: flex;
-    height: 100%;
-    flex-direction: column;
-    overflow: hidden;
-    border-radius: 34px;
-    background: var(--c-app);
-  }
-  .phone-island {
-    position: absolute;
-    top: 9px;
-    left: 50%;
-    z-index: 3;
-    width: 86px;
-    height: 24px;
-    transform: translateX(-50%);
-    border-radius: 999px;
-    background: #040605;
-  }
-  .phone-status {
-    display: flex;
-    height: 40px;
-    flex-shrink: 0;
-    align-items: flex-end;
-    justify-content: space-between;
-    padding: 0 24px 5px;
-    color: var(--c-ink);
-    font-size: var(--text-2xs);
-    font-weight: 700;
-  }
-  .phone-signal {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: 1.5px;
-    height: 9px;
-  }
-  .phone-signal i {
-    display: block;
-    width: 2.5px;
-    border-radius: 1px;
-    background: currentColor;
-  }
-  .phone-signal i:nth-child(1) { height: 3px; }
-  .phone-signal i:nth-child(2) { height: 5px; }
-  .phone-signal i:nth-child(3) { height: 7px; }
-  .phone-signal i:nth-child(4) { height: 9px; }
-  .phone-battery {
-    position: relative;
-    display: inline-block;
-    width: 19px;
-    height: 9px;
-    padding: 1px;
-    border: 1px solid currentColor;
-    border-radius: 3px;
-  }
-  .phone-battery::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    right: -3px;
-    width: 1.5px;
-    height: 3px;
-    border-radius: 0 1px 1px 0;
-    background: currentColor;
-  }
-  .phone-battery i {
-    display: block;
-    width: 78%;
-    height: 100%;
-    border-radius: 1.5px;
-    background: var(--c-good);
-  }
-  .phone-head {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 12px 8px 8px;
-    border-bottom: 1px solid var(--c-line);
-    background: var(--c-surface);
-  }
-  .phone-avatar {
-    display: grid;
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    place-items: center;
-    border-radius: 999px;
-    background: linear-gradient(135deg, var(--c-accent), var(--c-good));
-    font-size: 16px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  }
-  .phone-chat {
-    display: flex;
-    min-height: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 6px;
-    overflow-y: auto;
-    padding: 12px 10px 14px;
-    background-color: var(--c-sunken);
-    background-image: radial-gradient(
-      color-mix(in srgb, var(--c-line-strong) 55%, transparent) 1px,
-      transparent 1.2px
-    );
-    background-size: 16px 16px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--c-line-strong) transparent;
-  }
-  .phone-input {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px 16px;
-    border-top: 1px solid var(--c-line);
-    background: var(--c-surface);
-  }
-
+     The console's chat classes; Task 14 of the 2026-11-04 redesign replaces them. */
   .chat-bubble {
     position: relative;
     max-width: 84%;
@@ -1387,169 +1265,3 @@
     opacity: 0.45;
   }
 }
-
-/* ----------------------------------------------------------------- Robot Sentinel Surveillance Animations */
-@keyframes saba-float {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-1.5px);
-  }
-}
-
-@keyframes saba-beacon {
-  0%, 100% {
-    opacity: 0.8;
-    transform: scale(0.95);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.3);
-    filter: drop-shadow(0 0 4px #00e5ff);
-  }
-}
-
-@keyframes saba-signalWave {
-  0% {
-    r: 3px;
-    opacity: 0.9;
-    stroke-width: 1.2px;
-  }
-  100% {
-    r: 8.5px;
-    opacity: 0;
-    stroke-width: 0.4px;
-  }
-}
-
-@keyframes saba-pupilActivityMonitor {
-  0%, 10% {
-    transform: translate(0px, 0px) scale(1);
-  }
-  13%, 26% {
-    transform: translate(-2.3px, -0.4px) scale(0.96);
-  }
-  29%, 40% {
-    transform: translate(-1.8px, 1.8px) scale(1);
-  }
-  43%, 58% {
-    transform: translate(2.3px, -0.3px) scale(0.96);
-  }
-  61%, 73% {
-    transform: translate(0px, 2.2px) scale(1.08);
-  }
-  76%, 86% {
-    transform: translate(1.8px, -1.8px) scale(0.96);
-  }
-  89%, 94% {
-    transform: translate(0px, 0px) scale(1.15);
-  }
-  96% {
-    transform: translate(0px, 0px) scale(1, 0.1);
-  }
-  98%, 100% {
-    transform: translate(0px, 0px) scale(1);
-  }
-}
-
-@keyframes saba-eyesBlink {
-  0%, 93%, 97%, 100% {
-    transform: scaleY(1);
-  }
-  95% {
-    transform: scaleY(0.1);
-  }
-}
-
-@keyframes saba-reticleLeft {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes saba-reticleRight {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(-360deg);
-  }
-}
-
-@keyframes saba-lensGlow {
-  0%, 100% {
-    filter: drop-shadow(0 0 1px rgba(0, 229, 255, 0.35));
-  }
-  50% {
-    filter: drop-shadow(0 0 3px rgba(0, 229, 255, 0.75));
-  }
-}
-
-@keyframes saba-scanBeam {
-  0%, 22% {
-    transform: translateY(18px);
-    opacity: 0;
-  }
-  26% {
-    opacity: 0.95;
-  }
-  65% {
-    opacity: 0.95;
-  }
-  70%, 100% {
-    transform: translateY(46px);
-    opacity: 0;
-  }
-}
-
-@keyframes saba-frameGlow {
-  0%, 100% {
-    stroke-opacity: 0.85;
-  }
-  50% {
-    stroke-opacity: 1;
-    filter: drop-shadow(0 0 3.5px rgba(0, 229, 255, 0.45));
-  }
-}
-
-.anim-body {
-  animation: saba-float 3.5s ease-in-out infinite;
-  transform-origin: 32px 32px;
-}
-.anim-beacon {
-  animation: saba-beacon 2s ease-in-out infinite;
-  transform-origin: 32px 7px;
-}
-.anim-wave {
-  animation: saba-signalWave 2s cubic-bezier(0.1, 0.4, 0.7, 1) infinite;
-  transform-origin: 32px 7px;
-}
-.anim-eyes-blink {
-  animation: saba-eyesBlink 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  transform-origin: 32px 32px;
-}
-.anim-pupil {
-  animation: saba-pupilActivityMonitor 6s cubic-bezier(0.3, 0, 0.1, 1) infinite;
-}
-.anim-reticle-left {
-  animation: saba-reticleLeft 12s linear infinite;
-  transform-origin: 26px 32px;
-}
-.anim-reticle-right {
-  animation: saba-reticleRight 12s linear infinite;
-  transform-origin: 38px 32px;
-}
-.anim-socket {
-  animation: saba-lensGlow 3s ease-in-out infinite;
-}
-.anim-beam {
-  animation: saba-scanBeam 4s ease-in-out infinite;
-}
-.anim-frame {
-  animation: saba-frameGlow 4s ease-in-out infinite;
-}
-

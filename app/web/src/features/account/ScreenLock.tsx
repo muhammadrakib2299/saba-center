@@ -27,8 +27,8 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
+import { BrandMark } from "../../components/brand";
 import {
-  BrandMark,
   Button,
   Field,
   Kbd,

@@ -2,7 +2,6 @@
 # a file removes its line, and the gate fails on a listed file that is clean or gone.
 src/App.tsx
 src/components/AppFooter.tsx
-src/components/CyberCursor.tsx
 src/components/PriceChart.tsx
 src/components/boundary.tsx
 src/components/charts.tsx

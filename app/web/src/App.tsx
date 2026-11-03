@@ -35,9 +35,9 @@ import { NotificationBell } from "./components/notifications";
 import { ThemeProvider, useTheme } from "./components/theme";
 import { ToastProvider, useToast } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
+import { BrandMark } from "./components/brand";
 import {
   Banner,
-  BrandMark,
   Button,
   markScreenOpened,
   ConfirmDialog,

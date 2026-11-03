@@ -507,18 +507,10 @@ export function ChangeExitDialog({
       body={
         <div className="space-y-3">
           {!canSubmit && (
-            <Callout tone="warn">
-              Inventory data is loading, stale, or inconsistent. Refresh and wait for the current
-              rows and counts before applying this change.
-            </Callout>
+            <Callout tone="warn">Wait for the inventory to settle first</Callout>
           )}
           {many && mode !== "provider" && (
-            <Callout tone="warn">
-              All {phones.length} would then dial through{" "}
-              <span className="font-medium">one address</span>. Telegram sees them arrive
-              together, which is the thing a per-account exit exists to avoid — right for a
-              gateway a provider has just handed over, wrong as a way round a pool that is down.
-            </Callout>
+            <Callout tone="warn">All {phones.length} would share one address</Callout>
           )}
           <Segmented
             ariaLabel="Where the exit comes from"
@@ -590,10 +582,7 @@ export function ChangeExitDialog({
                 />
               </Field>
               {pressedEmpty && (
-                <p className="text-sm text-bad">
-                  Type a line first. To stop dialling through anything, use <em>Clear it</em> in the
-                  account&apos;s own Actions tab — an empty box is not a request to remove the exit.
-                </p>
+                <p className="text-sm text-bad">Type a line first</p>
               )}
               <Field label="Transport">
                 <select
@@ -606,12 +595,7 @@ export function ChangeExitDialog({
                   <option value="socks4">socks4</option>
                 </select>
               </Field>
-              <p className="text-sm text-faint">
-                <span className="font-mono">host:port</span> or{" "}
-                <span className="font-mono">host:port:username:password</span>. Saving queues a
-                verification through it — a proved sign-in is the only thing that says an exit works
-                for this account, and the row&apos;s <em>Ready</em> column will say so either way.
-              </p>
+              <p className="font-mono text-sm text-faint">host:port or host:port:user:pass</p>
             </>
           )}
         </div>
@@ -774,12 +758,7 @@ function ProviderExitPicker({
             : "Pick which proxy account the exits come from."}
         </p>
       )}
-      <p className="text-sm text-faint">
-        Each account gets its <span className="font-medium">own</span> exit in its own country — a
-        fresh sticky IP, tested through to Telegram before it is used — and is then verified
-        through it. One that no fresh exit answers for keeps the exit it has, and its row says why.
-        It runs in the background, a few accounts at a time.
-      </p>
+      <p className="text-sm text-faint">Each gets its own exit in its own country, tested first</p>
     </>
   );
 }
@@ -826,10 +805,7 @@ function SavedExitPicker({
         </select>
       </Field>
       {pressedEmpty && <p className="text-sm text-bad">Pick one of the saved proxies first.</p>}
-      <p className="text-sm text-faint">
-        Each was tested when it was saved. Saving queues a verification through it all the same —
-        a proved sign-in is the only thing that says an exit works for this account.
-      </p>
+      <p className="text-sm text-faint">Verified through it after saving</p>
     </>
   );
 }
@@ -906,10 +882,7 @@ export function ClearAllDialog({
       body={
         <div className="space-y-2">
           {!canSubmit && (
-            <Callout tone="warn">
-              Inventory data is loading, stale, or inconsistent. Refresh and wait for the current
-              rows and counts before clearing these accounts.
-            </Callout>
+            <Callout tone="warn">Wait for the inventory to settle first</Callout>
           )}
           <p>
             This makes{" "}
@@ -929,20 +902,8 @@ export function ClearAllDialog({
             <li>drafts and block list cleared</li>
             <li>every other device signed out</li>
           </ul>
-          <p>
-            <span className="font-medium">Kept:</span> the first name (Telegram refuses an empty
-            one) and 2FA (removing a cloud password needs the password).
-          </p>
-          <p className="text-bad">
-            Irreversible, and not only here — the data is deleted at Telegram, not in this app.
-            The credential is not touched: this is not a sign-out.
-          </p>
-          {many && (
-            <p className="text-muted">
-              A sold account, or one being offered to a buyer right now, is refused by name and
-              the rest still go.
-            </p>
-          )}
+          <p className="text-muted">Kept: the first name and 2FA</p>
+          <p className="text-bad">Irreversible at Telegram. Not a sign-out.</p>
         </div>
       }
     />

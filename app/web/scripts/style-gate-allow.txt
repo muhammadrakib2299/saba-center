@@ -18,8 +18,6 @@ src/features/imports/ImportsPage.tsx
 src/features/imports/IncomingDeliveriesCard.tsx
 src/features/imports/PreviewReview.tsx
 src/features/imports/vocabulary.tsx
-src/features/inventory/RunConsole.tsx
-src/features/inventory/RunsPage.tsx
 src/features/onboarding/GettingStarted.tsx
 src/features/people/UsersPage.tsx
 src/features/prices/BuyerPriceList.tsx
@@ -37,4 +35,3 @@ src/features/settings/Lanes.tsx
 src/features/settings/SiteSettings.tsx
 src/features/setup/FirstRunPermissionsScreen.tsx
 src/features/tglab/TgLabPage.tsx
-src/styles.css

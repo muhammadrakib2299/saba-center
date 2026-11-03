@@ -24628,3 +24628,30 @@ Then the thing itself, in the demo instance on port 8766. `POST /api/v1/system/p
 **Note on the environment, not the code.** The fresh clone's `.venv` had been built on Python 3.15 while the project pins 3.12 (`.python-version`; CI's matrix is 3.12 and 3.14). On 3.15 two pins have no wheel and no MSVC on this machine to build one: `pyyaml` — a `uvicorn[standard]` extra that nothing in the app imports — and `cryptg`, the optional AES speedup Telethon falls back from to pure Python. The suite above ran with those two absent and every other pin exact. Nothing in the tree was changed to accommodate it, and on 3.12 a plain `pip install -r requirements.txt` installs all of it.
 
 **Left for the operator, and why.** Three capabilities cannot be verified from a standard-user run — Administrator Privilege, Firewall Management, Software Installation. The tab reads them *Needs admin* and offers the restart; whether this installation should run elevated at all is the decision `docs/REVIEW-2026-11-01.md` §4.5/§4.6 left open, and nothing is wrong until it is answered. Remote Access reads *Not available* until a delivery tunnel is configured, which is correct — there is nothing to accept deliveries over.
+
+
+---
+
+## Session 2026-11-04 (cont.): three real imports, watched live
+
+**Asked:** *"i started import workflows track them and find the gaps, bugs, errors, and think for batter and faster, scable, lightwight, fututurestick workflows"*, then *"also explore the inventory workflows then apply with your recomendations"*. Three folders were imported during the session and tracked as they ran.
+
+**What ran.**
+
+| batch | source | pairs | outcome |
+|---|---|---|---|
+| 1 | `…\10300252\New folder (2)\sessions\active` | 7 | 1 admitted (2FA-locked) · 6 dead · **0 sellable** |
+| 2 | `F:\SABA MoBeLa V0.1\sessions\active` | 8 | 6 sellable · 1 dead · 1 refused at the door |
+| 3 | `F:\SABA MoBeLa V0.1\sessions\2fa` | 377 | 310 wall sessions · 64 dead · 3 unreachable · **0 sellable** |
+
+Batch 1 was seven previously-sold numbers — every one raised `import.sold_before`, and six had been handed over and revoked (`AUTH_KEY_UNREGISTERED`). Batch 2's single refusal was `5351749766.json`, *"sidecar has no api_id, api_hash; the account could never be dialled"* — correctly set aside as `bad_sidecar`. Batch 3 also set aside 118 `*.code_hash` files as `legacy_marker` (*"state encoded in a file extension is evidence, not state"*), which are not pairs and were rightly not counted as such.
+
+**Found — and it was in the queue, not on any screen.** Batch 3's verify lane would not drain. The 295 tasks left were not verifications: they were **conversation scans, every one against a `twofa_wall=1` account**. `worker.py`'s post-verify hook queued a scan whenever `report.liveness == "alive"`, and `OUTCOME_MAP` sends `NEEDS_2FA` to `(ALIVE, LOCKED_2FA)` — correctly, since the number is alive and only the password is missing. But a wall session's sign-in *stopped at* the password, so `GetDialogsRequest` cannot complete; it answers *"Two-steps verification is enabled and a password is required"* every time, by construction. The liveness test could not separate *signed in with two-step enabled* (scans fine, verifies `ALIVE`) from *never finished signing in* (`NEEDS_2FA`). **292 scans, 876 attempts, 0 possible successes** — all in the width-4 verify lane that every genuine proof of stock shares, so work that could not succeed was throttling work that could.
+
+**Built.** The hook now excludes `NEEDS_2FA` and nothing else; a proved sign-in is still scanned and the two previously-excluded outcomes stay excluded, all three pinned by `tests/test_a_session_stopped_at_the_password_is_not_asked_for_its_chats.py`, watched red first. `bugs.md` carries the entry with the measured evidence.
+
+**Verified.** Gate green: secret scan clean · `ruff check` and `ruff format --check` clean (215 files) · **464 passed, 1 skipped** · `node --test` 16/16 · `tsc -b` clean · `vite build` clean. The 292 doomed scans were *not* cancelled: by the time the fix was committed they had already exhausted their 876 attempts, which is the figure this measures. The queue is idle.
+
+**Four hypotheses that were already closed**, each checked because it looked like the same class of fault: the hourly reset sweep already excludes wall sessions (commented that leaving them in *"would buy one refused call per account per hour"*); a dead session is already terminal, not retried; the Imports history row already derives its outcome live from the accounts rather than the import's own counters; and `refuse_dial` already refuses to move a live account to a new exit, from the 2026-10-20 loss. Worth recording as the finding it is — after the 2026-11-03 alignment pass the cheap gaps are gone, and a defect worth having now has to come from watching the thing run.
+
+**Left for the operator.** The 310 wall sessions are unrecoverable — no reset can be asked for one, so they will sit in `locked_2fa` indefinitely. Inventory's *Never Signed In (Wall)* filter gathers them and a bulk fate clears them in one pass (500 per call); which fate they deserve is a commercial decision about stock and was deliberately not taken here. Still open from the earlier analysis: `open_quarantine` counts refused *files* while the operator reads it as refused *numbers*, and the verify fan-out is one task row per account — 377 rows for batch 3, which is bearable now and is the thing to revisit before a five-figure import.

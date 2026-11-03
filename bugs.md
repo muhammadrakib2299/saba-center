@@ -1005,6 +1005,43 @@ gone*; only a connect-time refusal on a revoked key is unproven, and that needs 
 The PID lock released while lane threads still run (§5.5) needs a Windows runtime check before
 it is changed.
 
+## 2026-11-04 — found by watching a real import, not by reading code
+
+The operator imported three folders in one sitting and asked for the workflow to be tracked
+live. The first two behaved. The third — `F:\SABA MoBeLa V0.1\sessions\2fa`, 377 pairs, 310
+of them sessions the registrator had saved at the cloud-password wall and never signed in
+(§240) — did not, and the evidence was in the queue rather than in any screen.
+
+- **High — a session stopped *at* the password was asked to list its chats, 876 times.**
+  `worker.py`'s post-verify hook queued a conversation scan on `report.liveness == "alive"`.
+  `OUTCOME_MAP` sends `NEEDS_2FA` to `(ALIVE, LOCKED_2FA)`, and rightly so: the *number* is
+  alive, only the password is missing. But a wall session's sign-in **stopped** at the
+  password, so `GetDialogsRequest` cannot complete — it answers *"Two-steps verification is
+  enabled and a password is required"*, by construction, for ever. The liveness test could
+  not tell *signed in, has two-step* (scans fine, verifies `ALIVE`) from *never finished
+  signing in* (`NEEDS_2FA`). The handler's own comment had reasoned the case through and
+  landed on the first, noting that "an imported session, already signed in, never produces
+  it" — true until 310 wall sessions arrived at once.
+  *Evidence:* 292 scans queued, every one against a `twofa_wall=1` account; all 292 ended
+  `DEAD` having spent **876 attempts** between them (`max_attempts=3` apiece, exhausted),
+  288 of them recording that same sentence in `last_error`. Each attempt is a real dial
+  through a paid exit, and all of them ran in the **verify** lane — the width-4 lane every
+  genuine proof of stock also has to pass through, so work that could not succeed was
+  throttling work that could. The batch yielded **0 sellable**.
+  *Fixed:* the hook excludes `NEEDS_2FA` and nothing else — a proved sign-in is still
+  scanned, dead and unreachable are still skipped, all three pinned by
+  `tests/test_a_session_stopped_at_the_password_is_not_asked_for_its_chats.py`, watched red
+  first. The 292 already queued were not cancelled: they had exhausted themselves before the
+  fix was committed, which is the cost this measures.
+
+**Four things that were already right**, checked because they looked like the same class of
+fault and were not. Recorded so the next reader does not spend the time twice: the hourly
+reset sweep already excludes wall sessions (`twofa_wall.is_(False)`, commented that leaving
+them in "would buy one refused call per account per hour"); a dead session is already
+terminal and not retried (`attempts: 1` of 3); the Imports history row already derives its
+outcome live from the accounts rather than from the import's own counters; and `refuse_dial`
+already refuses to move a live account to a new exit, from the 2026-10-20 loss.
+
 ## 2026-11-03 — the whole-app alignment pass: frontend ↔ backend, every workflow, both sides
 
 Found by reading every screen's calls against the routes, request models and response models

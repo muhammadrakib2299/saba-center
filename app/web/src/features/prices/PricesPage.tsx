@@ -312,7 +312,6 @@ export function PricesPage() {
         ) : (
           <span className="text-faint">no usable price</span>
         ),
-      hideBelow: "lg",
     },
     {
       key: "trend",
@@ -325,7 +324,6 @@ export function PricesPage() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "lg",
     },
     {
       key: "spread",
@@ -348,7 +346,6 @@ export function PricesPage() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "md",
     },
   ];
 

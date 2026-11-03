@@ -181,7 +181,6 @@ export function LoginEventsTable({
         ) : (
           <Pill value="live" kind="plain" tone="accent" size="sm" />
         ),
-      hideBelow: "lg",
     },
   ];
 

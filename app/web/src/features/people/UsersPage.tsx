@@ -129,7 +129,6 @@ function PeopleTab() {
       width: "200px",
       value: (row) => row.email,
       render: (row) => <span className="truncate text-muted">{row.email}</span>,
-      hideBelow: "lg",
     },
     {
       key: "role",
@@ -166,7 +165,6 @@ function PeopleTab() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "md",
     },
     {
       key: "last",
@@ -202,7 +200,6 @@ function PeopleTab() {
           )}
         </span>
       ),
-      hideBelow: "xl",
     },
     {
       key: "team",
@@ -216,7 +213,6 @@ function PeopleTab() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "xl",
     },
   ];
 
@@ -381,7 +377,7 @@ function UserDrawer({
       subtitle={row ? row.full_name || row.email : undefined}
       icon={<Icon.Account size={16} {...ICON} />}
       onClose={onClose}
-      width="max-w-2xl"
+      width="md"
     >
       {user.isLoading || !row ? (
         <SkeletonText lines={8} />

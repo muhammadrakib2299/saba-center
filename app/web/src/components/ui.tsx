@@ -37,6 +37,7 @@ import { createPortal } from "react-dom";
 
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
+import { OverlayStack } from "./overlayStack";
 import { Flag } from "./flag";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
@@ -2173,7 +2174,17 @@ export function Toggle({
  * discarding whatever was in it — a fetched login code, a half-typed note. A layer only
  * closes when it is the one on top.
  */
-const overlayStack: Array<() => void> = [];
+const overlays = new OverlayStack();
+
+/* One Escape listener for every overlay, installed when this module loads — before any page's
+   own window listener — so the key closes the top layer and goes no further. A key that did not
+   close anything (nothing open) passes through untouched. */
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (overlays.closeTop()) event.stopImmediatePropagation();
+  });
+}
 
 function useDismissable(
   open: boolean,
@@ -2195,21 +2206,11 @@ function useDismissable(
         (box.current?.contains(target) ?? false) || (also?.current?.contains(target) ?? false);
       if (!inside) outside();
     };
-    const layer = () => close();
-    overlayStack.push(layer);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (overlayStack[overlayStack.length - 1] !== layer) return;
-      event.stopPropagation();
-      close();
-    };
+    const release = overlays.push(() => close());
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-      const at = overlayStack.lastIndexOf(layer);
-      if (at !== -1) overlayStack.splice(at, 1);
+      release();
     };
   }, [open, close, box, also, outside]);
 }
@@ -2562,7 +2563,7 @@ export function MenuDivider() {
  *  has to ask globally whether it is still the thing being typed at.
  */
 export function anOverlayIsOpen(): boolean {
-  return overlayStack.length > 0;
+  return overlays.size > 0;
 }
 
 //: Everything a person can reach with Tab. Used to keep focus inside an open overlay.
@@ -2600,7 +2601,7 @@ function useDismiss(onClose: () => void) {
   useEffect(() => {
     const node = box.current;
     const layer = () => closeRef.current();
-    overlayStack.push(layer);
+    const release = overlays.push(layer);
 
     const inside = () =>
       Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
@@ -2617,13 +2618,8 @@ function useDismiss(onClose: () => void) {
     }
 
     const onKey = (event: KeyboardEvent) => {
-      if (overlayStack[overlayStack.length - 1] !== layer) return; // not the top layer
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        closeRef.current();
-        return;
-      }
-      if (event.key !== "Tab") return;
+      // Escape is the shared listener's; this one keeps Tab inside the top layer only.
+      if (event.key !== "Tab" || !overlays.isTop(layer)) return;
       const items = inside();
       if (items.length === 0) {
         event.preventDefault();
@@ -2641,8 +2637,7 @@ function useDismiss(onClose: () => void) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      const at = overlayStack.lastIndexOf(layer);
-      if (at !== -1) overlayStack.splice(at, 1);
+      release();
       // Only when the overlay is really leaving. React's development mode rehearses every
       // effect — cleanup, then set-up again — with the overlay still on screen and its field
       // still focused; handing focus back then would move it out of the field for good. A real
@@ -2687,26 +2682,24 @@ export function Modal({
   head?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "full";
+  width?: "sm" | "md" | "lg" | "xl" | "full";
   icon?: ReactNode;
   bodyClassName?: string;
   tone?: "danger";
 }) {
   const box = useDismiss(onClose);
+  // 480 / 640 / 800 / 960 / 96 vw. Below that width a dialog is simply the window's width.
   const max = {
-    sm: "max-w-sm",
-    md: "max-w-lg",
-    lg: "max-w-2xl",
-    xl: "max-w-4xl",
-    "2xl": "max-w-5xl",
-    "3xl": "max-w-6xl",
+    sm: "max-w-[480px]",
+    md: "max-w-[640px]",
+    lg: "max-w-[800px]",
+    xl: "max-w-[960px]",
     full: "max-w-[96vw]",
   }[width];
 
   return createPortal(
     <div
-      className="scrim-in fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
-      style={{ background: "var(--scrim)" }}
+      className="scrim-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -2717,18 +2710,16 @@ export function Modal({
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         className={cx(
-          "float dialog-in flex w-full flex-col overflow-hidden mx-auto transition-all duration-200",
-          isFullscreen
-            ? "fixed inset-1 sm:inset-4 z-50 h-[calc(100vh-8px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-float sm:rounded-float shadow-2xl"
-            : cx("max-h-[96vh] sm:max-h-[90vh] md:max-h-[88vh]", max),
+          "float dialog-in mx-auto flex w-full flex-col overflow-hidden",
+          isFullscreen ? "fixed inset-4 z-50 max-h-none max-w-none" : cx("max-h-[90vh]", max),
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-2 sm:gap-4 border-b border-line px-3 py-2.5 sm:px-4 sm:py-3.5">
-          <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+        <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2">
+          <div className="flex min-w-0 items-center gap-3">
             {icon && (
               <span
                 className={cx(
-                  "mt-0.5 flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-control",
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-control [&_svg]:size-4",
                   tone === "danger" ? "bg-bad-soft text-bad" : "bg-accent-soft text-accent",
                 )}
               >
@@ -2736,49 +2727,35 @@ export function Modal({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm sm:text-md font-semibold leading-tight text-ink line-clamp-1 sm:line-clamp-none">{title}</h2>
-              {subtitle && (
-                <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm leading-snug text-muted line-clamp-1 sm:line-clamp-none">{subtitle}</p>
-              )}
+              <h2 className="truncate text-md font-semibold text-ink">{title}</h2>
+              {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
             </div>
           </div>
-          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <span className="-mr-1 flex shrink-0 items-center gap-0.5">
             {onMinimize && (
-              <IconButton
-                label="Minimize"
-                title="Minimize dialog"
-                onClick={onMinimize}
-              >
-                <Icon.Minus size={14} {...ICON} />
+              <IconButton label="Minimize" onClick={onMinimize}>
+                <Icon.Minus {...ICON} />
               </IconButton>
             )}
             {onFullscreen && (
-              <IconButton
-                label={isFullscreen ? "Exit Fullscreen" : "Fullscreen View"}
-                title={isFullscreen ? "Exit Fullscreen" : "Fullscreen View"}
-                onClick={onFullscreen}
-              >
-                {isFullscreen ? (
-                  <Icon.ExitFullscreen size={13} {...ICON} />
-                ) : (
-                  <Icon.Fullscreen size={13} {...ICON} />
-                )}
+              <IconButton label={isFullscreen ? "Exit full screen" : "Full screen"} onClick={onFullscreen}>
+                {isFullscreen ? <Icon.ExitFullscreen {...ICON} /> : <Icon.Fullscreen {...ICON} />}
               </IconButton>
             )}
             <IconButton label="Close" onClick={onClose}>
-              <Icon.X size={14} {...ICON} />
+              <Icon.X {...ICON} />
             </IconButton>
           </span>
         </div>
 
-        {head && <div className="shrink-0 border-b border-line px-3 py-1.5 sm:px-4 sm:py-2">{head}</div>}
+        {head && <div className="shrink-0 border-b border-line px-4 py-2">{head}</div>}        {head && <div className="shrink-0 border-b border-line px-3 py-1.5 sm:px-4 sm:py-2">{head}</div>}
 
-        <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "px-3 py-2.5 sm:px-4 sm:py-3.5")}>
+        <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "p-4")}>
           {children}
         </div>
 
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-3 py-2 sm:px-4 sm:py-2.5 flex-wrap">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
             {footer}
           </div>
         )}
@@ -2794,18 +2771,22 @@ export function Drawer({
   onClose,
   children,
   footer,
-  width = "max-w-xl",
+  width = "md",
   icon,
   header,
   bodyRef,
   bodyClassName,
+  tabs,
+  tab,
+  onTab,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  width?: string;
+  /** 480 / 640 / 800. Below that width a drawer is the window's width. */
+  width?: "sm" | "md" | "lg";
   icon?: ReactNode;
   /** Controls drawn beside the close button. */
   header?: ReactNode;
@@ -2813,14 +2794,15 @@ export function Drawer({
    *  bottom and keeps its place while older messages load in above. */
   bodyRef?: React.Ref<HTMLDivElement>;
   bodyClassName?: string;
+  /** A sticky tab strip under the header. The caller owns which tab is open. */
+  tabs?: { value: string; label: string; count?: number }[];
+  tab?: string;
+  onTab?: (next: string) => void;
 }) {
   const box = useDismiss(onClose);
+  const max = { sm: "max-w-[480px]", md: "max-w-[640px]", lg: "max-w-[800px]" }[width];
   return createPortal(
-    <div
-      className="scrim-in fixed inset-0 z-40 flex justify-end"
-      style={{ background: "var(--scrim)" }}
-      onClick={onClose}
-    >
+    <div className="scrim-in fixed inset-0 z-40 flex justify-end bg-scrim" onClick={onClose}>
       <aside
         ref={box}
         role="dialog"
@@ -2828,35 +2810,37 @@ export function Drawer({
         aria-label={typeof title === "string" ? title : undefined}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className={cx(
-          "drawer-in flex h-full w-full max-w-full sm:max-w-xl flex-col border-l border-line bg-surface shadow-2xl",
-          width,
-        )}
+        className={cx("drawer-in flex h-full w-full flex-col border-l border-line bg-surface shadow-float", max)}
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2">
+          <div className="flex min-w-0 items-center gap-3">
             {icon && (
-              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent [&_svg]:size-4">
                 {icon}
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="truncate text-md font-semibold leading-tight text-ink">{title}</h2>
-              {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}
+              <h2 className="truncate text-md font-semibold text-ink">{title}</h2>
+              {subtitle && <div className="text-sm text-muted">{subtitle}</div>}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {header}
             <IconButton label="Close" onClick={onClose} className="-mr-1">
-              <Icon.X size={14} {...ICON} />
+              <Icon.X {...ICON} />
             </IconButton>
           </div>
         </div>
+        {tabs && tab !== undefined && onTab && (
+          <div className="sticky top-0 z-[1] shrink-0 bg-surface px-2">
+            <Tabs tabs={tabs} value={tab} onChange={onTab} />
+          </div>
+        )}
         <div ref={bodyRef} className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "p-4")}>
           {children}
         </div>
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
             {footer}
           </div>
         )}

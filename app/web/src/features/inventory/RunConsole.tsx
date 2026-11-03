@@ -418,7 +418,7 @@ export function RunConsole({
 
   return (
     <Modal
-      width={isFullscreen ? "full" : "3xl"}
+      width={isFullscreen ? "full" : "xl"}
       isFullscreen={isFullscreen}
       onFullscreen={() => setIsFullscreen((prev) => !prev)}
       title={run ? `Automated Selling Workflow · ${run.display_name ?? run.buyer}` : "Automated Selling Workflow"}

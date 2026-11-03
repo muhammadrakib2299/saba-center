@@ -250,7 +250,6 @@ export function ImportHistory({
       width: "82px",
       align: "right",
       sortable: true,
-      hideBelow: "xl",
       value: (row) => row.found_pairs,
       total: (all) => all.reduce((sum, row) => sum + row.found_pairs, 0),
     },
@@ -262,7 +261,6 @@ export function ImportHistory({
       width: "88px",
       align: "right",
       sortable: true,
-      hideBelow: "lg",
       value: (row) => row.admitted,
       render: (row) => (
         <span className={row.admitted ? "font-semibold text-good" : "text-faint"}>{row.admitted}</span>
@@ -287,7 +285,6 @@ export function ImportHistory({
       width: "72px",
       align: "right",
       sortable: true,
-      hideBelow: "lg",
       value: (row) => row.refused,
       render: (row) => (
         <span className={row.refused ? "font-semibold text-warn" : "text-faint"}>{row.refused}</span>
@@ -300,7 +297,6 @@ export function ImportHistory({
       width: "78px",
       align: "right",
       sortable: true,
-      hideBelow: "md",
       // Sorted on the elapsed milliseconds, not on the rendered "1m 52s" — which sorts
       // lexically and puts 9 s after 1m.
       value: (row) =>

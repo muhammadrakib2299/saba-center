@@ -335,7 +335,6 @@ export function ActivityPage() {
           </span>
         </Tooltip>
       ),
-      hideBelow: "md",
     },
     ...(anyRun
       ? [
@@ -351,7 +350,6 @@ export function ActivityPage() {
               ) : (
                 <span className="text-faint">—</span>
               ),
-            hideBelow: "lg" as const,
           },
         ]
       : []),
@@ -621,7 +619,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         </>
       }
       onClose={onClose}
-      width="max-w-lg"
+      width="sm"
     >
       <div className="space-y-4">
         <div className="flex items-center gap-2">

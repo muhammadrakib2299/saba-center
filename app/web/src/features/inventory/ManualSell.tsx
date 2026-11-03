@@ -423,7 +423,7 @@ export function ManualSellDrawer({
       }
       icon={<Icon.SellByHand size={16} {...ICON} />}
       onClose={close}
-      width="max-w-xl"
+      width="md"
       footer={
         <>
           {/* The left of the footer is a sentence, not a button. The ✕ above, Esc and the

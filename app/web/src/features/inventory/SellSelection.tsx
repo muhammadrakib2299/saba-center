@@ -673,7 +673,7 @@ export function SellSelectionModal({
   if (waitingForRun) {
     return (
       <Modal
-        width={isFullscreen ? "full" : "3xl"}
+        width={isFullscreen ? "full" : "xl"}
         isFullscreen={isFullscreen}
         onFullscreen={() => setIsFullscreen((prev) => !prev)}
         onMinimize={() => {
@@ -782,7 +782,7 @@ export function SellSelectionModal({
   return (
     <>
       <Modal
-        width={isFullscreen ? "full" : "3xl"}
+        width={isFullscreen ? "full" : "xl"}
         isFullscreen={isFullscreen}
         onFullscreen={() => setIsFullscreen((prev) => !prev)}
         onMinimize={() => setIsMinimized(true)}

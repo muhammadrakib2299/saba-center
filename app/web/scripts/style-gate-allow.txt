@@ -20,7 +20,6 @@ src/features/imports/PreviewReview.tsx
 src/features/imports/vocabulary.tsx
 src/features/inventory/RunConsole.tsx
 src/features/inventory/RunsPage.tsx
-src/features/inventory/SellSelection.tsx
 src/features/onboarding/GettingStarted.tsx
 src/features/people/UsersPage.tsx
 src/features/prices/BuyerPriceList.tsx

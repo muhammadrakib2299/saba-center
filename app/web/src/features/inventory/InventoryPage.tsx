@@ -2527,25 +2527,31 @@ export function InventoryPage() {
                     onClick={() => bulk.mutate({ action: "reset_2fa", phones: [...chosen] })}
                     loading={bulk.isPending}
                     disabled={!inventorySnapshot.canBulkAct}
-                    title="Queue 7-day Telegram cloud password reset for selected accounts"
+                    title="Telegram's 7-day cloud-password reset for the ticked accounts"
                   >
-                    <Icon.Refresh size={12} {...ICON} />
-                    7-Day 2FA Reset
+                    <Icon.Refresh {...ICON} />
+                    Reset 2FA (7 days)
                   </Button>
                 )}
-                {activeDisposition.includes("frozen") && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => bulk.mutate({ action: "recover_frozen", phones: [...chosen] })}
-                    loading={bulk.isPending}
-                    disabled={!inventorySnapshot.canBulkAct}
-                    title="Queue a guarded session recheck; frozen disposition remains unchanged"
-                  >
-                    <Icon.Verify size={12} {...ICON} />
-                    Recheck Frozen
-                  </Button>
-                )}
+                {activeDisposition.includes("frozen") && (() => {
+                  const frozen = rows.filter((row) => chosen.has(row.phone) && row.disposition === "frozen");
+                  return (
+                    <Button
+                      size="sm"
+                      onClick={() => bulk.mutate({ action: "recover_frozen", phones: frozen.map((row) => row.phone) })}
+                      loading={bulk.isPending}
+                      disabled={!inventorySnapshot.canBulkAct || frozen.length === 0}
+                      title={
+                        frozen.length
+                          ? "Rechecks the session; the account stays set aside until you release it"
+                          : "None of the ticked accounts is frozen"
+                      }
+                    >
+                      <Icon.Verify {...ICON} />
+                      Recheck session
+                    </Button>
+                  );
+                })()}
                 <Dropdown
                   width={230}
                   align="right"
@@ -2561,7 +2567,7 @@ export function InventoryPage() {
                       disabled={!inventorySnapshot.canBulkAct}
                       title={inventorySnapshot.canBulkAct ? undefined : SNAPSHOT_PAUSED}
                     >
-                      <Icon.More size={12} {...ICON} />
+                      <Icon.More {...ICON} />
                       More
                     </Button>
                   )}
@@ -2572,18 +2578,12 @@ export function InventoryPage() {
                       close();
                       bulk.mutate({ action, phones });
                     };
-                    /* Which of the ticked rows each action can actually reach. A sold account
-                       is nobody's to dial, clear or sign out; an `offered` one is mid-sentence
-                       with a buyer; and *Sign other devices out* has nothing to do on an
-                       account with no other device, or one Telegram is still making us wait a
-                       day for. Asked here so an item that would be all refusals is offered
-                       greyed out with the reason on it, rather than run and reported back as a
-                       row of skips. */
+                    /* Which of the ticked rows each action can actually reach, so an item that
+                       would be all refusals is offered greyed out with the reason on it. */
                     const picked = rows.filter((row) => chosen.has(row.phone));
                     const dialable = picked.filter(canDial);
                     const clearable = picked.filter(canClearAll);
                     const withDevices = picked.filter(canEndSessions);
-                    const byHand = picked.filter(canSellByHand);
                     const unfinished = picked.filter(
                       (row) => row.sold_offer_id !== null && !row.sold_signed_out,
                     );
@@ -2591,12 +2591,12 @@ export function InventoryPage() {
                       <div className="py-1">
                         <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
                         <MenuItem
-                          icon={<Icon.Refresh size={13} {...ICON} />}
+                          icon={<Icon.Refresh {...ICON} />}
                           disabled={!dialable.length}
                           title={
                             dialable.length
-                              ? `A new exit IP in each account's own country, then a re-verify — ${plural(dialable.length, "account")}.`
-                              : "None of these can take a new exit — sold, mid-offer, or no API credentials to dial with."
+                              ? "A new exit in each account's own country, then a re-verify"
+                              : "None of these can take a new exit"
                           }
                           onClick={() => {
                             close();
@@ -2608,17 +2608,13 @@ export function InventoryPage() {
                         >
                           Try a fresh exit
                         </MenuItem>
-                        {/* The registrator console's own *Sign out other devices*, over the
-                            selection. It is the session we do **not** own that stops a buyer
-                            paying, and it is done before the hand-over rather than after
-                            (**D57**) — which is precisely the moment a whole batch is ticked. */}
                         <MenuItem
-                          icon={<Icon.LogOut size={13} {...ICON} />}
+                          icon={<Icon.LogOut {...ICON} />}
                           disabled={!withDevices.length}
                           title={
                             withDevices.length
-                              ? `Every other device signed out of ${plural(withDevices.length, "account")}. Ours keeps working.`
-                              : "None of these can do it now — no other device to sign out, Telegram still holding the day it makes a new session wait, filed as frozen, or no API credentials to dial with."
+                              ? "Every other device signed out; ours keeps working"
+                              : "None of these has another device to sign out now"
                           }
                           onClick={() => {
                             close();
@@ -2630,15 +2626,10 @@ export function InventoryPage() {
                         >
                           Sign other devices out
                         </MenuItem>
-                        {/* One typed line for all of them. *Try a fresh exit* above composes a
-                            new kookeey session per account and is the right answer nine times
-                            in ten; this is the answer when the pool itself is down and a
-                            provider has just handed over a host and a port. The dialog says
-                            what sharing one address costs before it saves. */}
                         <MenuItem
-                          icon={<Icon.Link size={13} {...ICON} />}
+                          icon={<Icon.Link {...ICON} />}
                           disabled={!dialable.length}
-                          title="Give every ticked account its own exit from a connected proxy account (NodeMaven, Kookeey), in its own country — or point them all at one saved proxy or typed line."
+                          title="Each its own exit from a connected proxy account, or one typed line for all"
                           onClick={() => {
                             close();
                             setChangingExit(dialable.map((row) => row.phone));
@@ -2648,19 +2639,16 @@ export function InventoryPage() {
                         </MenuItem>
 
                         <MenuDivider />
-                        <MenuLabel>Clear them</MenuLabel>
-                        {/* Destructive **at Telegram** and not here — every account is wiped
-                            back to what a fresh signup looks like, stays signed in, and is as
-                            sellable afterwards as before. The dialog asks for the word typed
-                            out, over one account and over twelve. */}
+                        {/* Destructive at Telegram, not here: the account stays signed in and
+                            as sellable as before. The dialog asks for the word typed out. */}
                         <MenuItem
-                          icon={<Icon.Alert size={13} {...ICON} />}
+                          icon={<Icon.Alert {...ICON} />}
                           tone="danger"
                           disabled={!clearable.length}
                           title={
                             clearable.length
-                              ? "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. They stay signed in."
-                              : "None of the ticked accounts can be cleared — sold, being offered to a buyer, filed as frozen, or no API credentials to dial with."
+                              ? "Photos, name, contacts, chats and other devices — at Telegram"
+                              : "None of the ticked accounts can be cleared"
                           }
                           onClick={() => {
                             close();
@@ -2671,39 +2659,24 @@ export function InventoryPage() {
                         </MenuItem>
 
                         <MenuDivider />
-                        <MenuLabel>Move them</MenuLabel>
                         <MenuItem
-                          icon={<Icon.Pin size={13} {...ICON} />}
-                          title="Out of every run until released. Nothing is destroyed."
+                          icon={<Icon.Pin {...ICON} />}
+                          title="Out of every run until released"
                           onClick={run("hold")}
                         >
                           Hold back
                         </MenuItem>
                         <MenuItem
-                          icon={<Icon.Play size={13} {...ICON} />}
-                          title="Back into the pool. A verified account becomes sellable again."
+                          icon={<Icon.Play {...ICON} />}
+                          title="Back into the pool"
                           onClick={run("release")}
                         >
                           Put back to sellable
                         </MenuItem>
-                        <MenuItem
-                          icon={<Icon.Refresh size={13} {...ICON} />}
-                          title="Queue 7-day Telegram cloud password reset. Accounts wait in 2FA Waiting and return to Active Stock upon expiry."
-                          onClick={run("reset_2fa")}
-                        >
-                          Trigger 7-Day 2FA Reset
-                        </MenuItem>
-                        <MenuItem
-                          icon={<Icon.Verify size={13} {...ICON} />}
-                          title="Queue a guarded session recheck; frozen disposition remains unchanged."
-                          onClick={run("recover_frozen")}
-                        >
-                          Recheck frozen session
-                        </MenuItem>
                         {FATE_OPTIONS.map((fate) => (
                           <MenuItem
                             key={fate.key}
-                            icon={<Icon.Alert size={13} {...ICON} />}
+                            icon={<Icon.Alert {...ICON} />}
                             title={fate.blurb}
                             onClick={run(fate.key)}
                           >
@@ -2711,46 +2684,22 @@ export function InventoryPage() {
                           </MenuItem>
                         ))}
 
-                        {/* *Sign out* — the console's fourth button, and the one place this
-                            menu cannot simply copy it.
-                            There, sign-out is a bare `log_out` that files the pair under
-                            `sold` with no price and no buyer. Here a credential is destroyed
-                            by exactly one thing — settlement, for an account a confirmation
-                            token names, after the sale row is written (**B7**, **I3**) — so
-                            there are two honest bulk forms of it and no third. On stock that
-                            has not sold, it opens the sale these numbers would be sold
-                            through. On sales whose sign-out never completed, it re-runs that
-                            one door, which is the only case where a batch really does revoke
-                            credentials — hence the phrase typed out on its confirmation. */}
-                        {(byHand.length > 0 || unfinished.length > 0) && (
+                        {/* The one bulk sign-out: sales whose sign-out never completed. It is the
+                            only case where a batch revokes credentials — hence the typed phrase. */}
+                        {unfinished.length > 0 && (
                           <>
                             <MenuDivider />
-                            <MenuLabel>Finish the sale</MenuLabel>
-                            {byHand.length > 0 && (
-                              <MenuItem
-                                icon={<Icon.Lock size={13} {...ICON} />}
-                                title="A sign-out here is the sale: record what the buyer paid, and settlement archives and revokes each session."
-                                onClick={() => {
-                                  close();
-                                  setSellingBatch(byHand.map((row) => row.phone));
-                                }}
-                              >
-                                Sign out (record the sale)
-                              </MenuItem>
-                            )}
-                            {unfinished.length > 0 && (
-                              <MenuItem
-                                icon={<Icon.Lock size={13} {...ICON} />}
-                                tone="danger"
-                                title="Sign these sold accounts out and delete their credentials — the step each of those sales never completed. It cannot be undone."
-                                onClick={() => {
-                                  close();
-                                  setSigningOutMany(unfinished);
-                                }}
-                              >
-                                Sign out {plural(unfinished.length, "sold account")}
-                              </MenuItem>
-                            )}
+                            <MenuItem
+                              icon={<Icon.Lock {...ICON} />}
+                              tone="danger"
+                              title="Signs these sold accounts out and deletes their credentials"
+                              onClick={() => {
+                                close();
+                                setSigningOutMany(unfinished);
+                              }}
+                            >
+                              Sign out {plural(unfinished.length, "sold account")}
+                            </MenuItem>
                           </>
                         )}
                       </div>
@@ -2791,51 +2740,18 @@ export function InventoryPage() {
                   )}
                 >
                   {(close) => (
-                    /* Grouped, and in the drawer's own words.
-                     *
-                     * It was a flat list of eleven items with one divider: *Open details* next
-                     * to *Move to Deleted*, six near-identical fates at the bottom, and nothing
-                     * saying that it holds four different kinds of decision. The headings are
-                     * those four questions — sell it, check it, move it, finish the sale — and
-                     * the fates are the **drawer's five**, imported rather than re-listed, so
-                     * one account offers the same choices wherever the operator reaches it.
-                     * (Six became five when Frozen/Banned and Dead/Deleted were merged at the
-                     * operator's request; this menu had never caught up.)
-                     *
-                     * **Four items came back off it on the operator's instruction**, and each
-                     * one has a nearer door than this menu:
-                     *
-                     *   *Open details* — the row itself opens the drawer, on any cell.
-                     *   *Sell by hand* — the button to the left of this `…`, always visible.
-                     *   *Verify now* — the selection bar's *Verify*, over the ticked rows.
-                     *   *Try a fresh exit* — the header button does every unreachable account
-                     *   at once, and the selection bar's ⋯ does the ticked ones.
-                     *
-                     * What is left is what this menu is *for*: the things that are only about
-                     * this one number, and cannot be got at from anywhere else on the page. */
+                    /* What is only about this one number. The row opens the drawer, the icon to
+                       the left sells it by hand (and fetches the login code), and the selection
+                       bar verifies and tries fresh exits — none of that is repeated here. */
                     <div className="py-1">
-                      <MenuLabel>Sell it</MenuLabel>
                       <MenuItem
-                        icon={<Icon.Otp size={13} {...ICON} />}
-                        disabled={!canSellByHand(row)}
-                        onClick={() => {
-                          close();
-                          setSelling(row);
-                        }}
-                      >
-                        Get the login code
-                      </MenuItem>
-
-                      <MenuDivider />
-                      <MenuLabel>Check it</MenuLabel>
-                      <MenuItem
-                        icon={<Icon.LogOut size={13} {...ICON} />}
+                        icon={<Icon.LogOut {...ICON} />}
                         disabled={!canEndSessions(row)}
                         title={
                           refusedBecause(row) ??
                           (row.sessions_endable_at
-                            ? `Telegram lets this session sign the others out from ${new Date(row.sessions_endable_at).toLocaleString()}`
-                            : "Sign every other device out of this account, from its own connection. Done before a hand-over anyway (D57).")
+                            ? `Possible from ${new Date(row.sessions_endable_at).toLocaleString()}`
+                            : "Every other device signed out; ours keeps working")
                         }
                         onClick={() => {
                           close();
@@ -2844,21 +2760,15 @@ export function InventoryPage() {
                       >
                         Sign other devices out
                       </MenuItem>
-                      {/* The operator's own line, as opposed to a fresh one from the pool.
-                          *Try a fresh exit* — the header button, and the selection bar's ⋯ —
-                          composes a new kookeey session in the account's own country and is the
-                          right answer nine times in ten; this is the answer when the pool itself
-                          is down and a provider has just handed over a host and a port. Same
-                          dialog as the drawer's Actions tab. */}
                       <MenuItem
-                        icon={<Icon.Link size={13} {...ICON} />}
+                        icon={<Icon.Link {...ICON} />}
                         disabled={!canDial(row)}
                         title={
                           !row.dialable
-                            ? "No API credentials in its sidecar — no exit makes this account dialable."
+                            ? "No API credentials in its sidecar"
                             : row.availability === "offered"
-                              ? "This account is being offered to a buyer right now; its exit stays until the offer ends."
-                              : "A fresh exit of its own from a connected proxy account, in its own country — or a saved proxy, or a line typed in."
+                              ? "Being offered to a buyer right now"
+                              : "Its own exit from a connected proxy account, or a typed line"
                         }
                         onClick={() => {
                           close();
@@ -2869,22 +2779,17 @@ export function InventoryPage() {
                       </MenuItem>
 
                       <MenuDivider />
-                      <MenuLabel>Clear it</MenuLabel>
-                      {/* Destructive **at Telegram** and not here, which is the whole distinction
-                          this item has to carry: the account is wiped back to what a fresh signup
-                          looks like and stays signed in, as sellable as it was. It is the step the
-                          operator used to leave the app to do. */}
+                      {/* Destructive at Telegram, not here: it stays signed in and sellable. */}
                       <MenuItem
-                        icon={<Icon.Alert size={13} {...ICON} />}
+                        icon={<Icon.Alert {...ICON} />}
                         tone="danger"
                         disabled={!canClearAll(row)}
                         title={
                           row.availability === "sold"
-                            ? "A sold account is not ours to clear."
+                            ? "A sold account is not ours to clear"
                             : row.availability === "offered"
-                              ? "This account is being offered to a buyer right now."
-                              : (refusedBecause(row) ??
-                                "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in.")
+                              ? "Being offered to a buyer right now"
+                              : (refusedBecause(row) ?? "Photos, name, contacts, chats and other devices — at Telegram")
                         }
                         onClick={() => {
                           close();
@@ -2895,10 +2800,9 @@ export function InventoryPage() {
                       </MenuItem>
 
                       <MenuDivider />
-                      <MenuLabel>Move it</MenuLabel>
                       {row.availability === "held" || row.availability === "quarantined" ? (
                         <MenuItem
-                          icon={<Icon.Play size={13} {...ICON} />}
+                          icon={<Icon.Play {...ICON} />}
                           onClick={() => {
                             close();
                             bulk.mutate({ action: "release", phones: [row.phone] });
@@ -2908,7 +2812,7 @@ export function InventoryPage() {
                         </MenuItem>
                       ) : (
                         <MenuItem
-                          icon={<Icon.Pin size={13} {...ICON} />}
+                          icon={<Icon.Pin {...ICON} />}
                           disabled={row.availability === "sold"}
                           onClick={() => {
                             close();
@@ -2918,16 +2822,12 @@ export function InventoryPage() {
                           Hold back
                         </MenuItem>
                       )}
-                      {/* Didn't sell? Record why — same fates as the sell-by-hand drawer.
-                          A reversible re-label: it sets the account aside with a disposition
-                          and makes no Telegram call, so Release above puts it back. Shown only
-                          on rows that could still be sold, so a set-aside row is not offered
-                          its own fate again. */}
+                      {/* Didn't sell? The drawer's five fates, on rows that could still sell. */}
                       {canSellByHand(row) &&
                         FATE_OPTIONS.map((fate) => (
                           <MenuItem
                             key={fate.key}
-                            icon={<Icon.Alert size={13} {...ICON} />}
+                            icon={<Icon.Alert {...ICON} />}
                             title={fate.blurb}
                             onClick={() => {
                               close();
@@ -2938,48 +2838,15 @@ export function InventoryPage() {
                           </MenuItem>
                         ))}
 
-                      {/* The one item here that destroys something, so it is last, on its own,
-                          and only on a row that needs it.
-
-                          A sale whose credential is still signed in is unfinished business:
-                          TG GET will not credit while our own session is live, which is what
-                          the Sold tab has been calling *blocked* with nothing on the row to
-                          act on. This is not a new door — it re-runs the settlement that did
-                          not complete, through the same confirm token, the same archive and
-                          the same safety window. There is no way here to sign out an account
-                          that was never sold, and there should not be. */}
-                      {/* *Sign out*, on a row that has not sold yet.
-                          The other console signs out and files the pair under `sold` with no
-                          price and no buyer. Here the sign-out **is** the sale's last step and
-                          runs through settlement — sale row first, archive hash-verified, then
-                          the one `log_out` call site, only for the account a confirm token names
-                          (**B7**, **I3**). So the item is honest about where it goes: it opens
-                          the hand-sale, which is that sequence with a price on it. */}
-                      {canSellByHand(row) && (
-                        <>
-                          <MenuDivider />
-                          <MenuLabel>Finish the sale</MenuLabel>
-                          <MenuItem
-                            icon={<Icon.Lock size={13} {...ICON} />}
-                            title="A sign-out here is the sale: record what the buyer paid, and settlement archives and revokes the session."
-                            onClick={() => {
-                              close();
-                              setSelling(row);
-                            }}
-                          >
-                            Sign out (record the sale)
-                          </MenuItem>
-                        </>
-                      )}
-
+                      {/* A sale whose sign-out never completed: re-runs that settlement step,
+                          through the same confirm token, archive and safety window. */}
                       {row.sold_offer_id !== null && !row.sold_signed_out && (
                         <>
                           <MenuDivider />
-                          <MenuLabel>Finish the sale</MenuLabel>
                           <MenuItem
-                            icon={<Icon.Lock size={13} {...ICON} />}
+                            icon={<Icon.Lock {...ICON} />}
                             tone="danger"
-                            title="Sign the account out and delete the credential — the step this sale never completed. It cannot be undone."
+                            title="Signs the account out and deletes the credential"
                             onClick={() => {
                               close();
                               setSigningOut(row);

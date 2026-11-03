@@ -60,12 +60,12 @@ missing tokens are added, and three utilities get names. Primitives are not expo
 | `muted` | `#4B5563` | secondary text |
 | `faint` | `#646D7A` | meta, placeholders (≥ 4.5:1 on every surface, verified in Phase 0) |
 | `accent` / `-hover` / `-soft` / `-line` / `-ink` | `#2563EB` / `#1D4ED8` / `#EAF0FE` / `#BCD0FB` / `#FFFFFF` | the one interactive colour |
-| `good` / `-soft` / `-line` / `-ink` | `#15803D` / `#EAF7EF` / `#A7DDB9` / `#FFFFFF` | sold, verified, alive |
-| `warn` / `-soft` / `-line` / `-ink` | `#B45309` / `#FEF5E7` / `#F2CF93` / `#FFFFFF` | pending, stale, held |
-| `bad` / `-soft` / `-line` / `-ink` | `#DC2626` / `#FDF0F0` / `#F4B4B4` / `#FFFFFF` | failed, dead, destructive |
+| `good` / `-soft` / `-line` / `-ink` | `#157E3C` / `#EAF7EF` / `#A7DDB9` / `#FFFFFF` | sold, verified, alive |
+| `warn` / `-soft` / `-line` / `-ink` | `#B25209` / `#FEF5E7` / `#F2CF93` / `#FFFFFF` | pending, stale, held |
+| `bad` / `-soft` / `-line` / `-ink` | `#D52222` / `#FDF0F0` / `#F4B4B4` / `#FFFFFF` | failed, dead, destructive |
 | `info` / `-soft` / `-line` | `#6D28D9` / `#F3EEFF` / `#CDB8F5` | sold-and-closed, offered |
 | `neutral` / `-soft` | `#5B6472` / `#EEF0F3` | stamps with no verdict |
-| `rail` / `rail-raised` / `rail-line` / `rail-ink` / `rail-muted` / `rail-accent` | `#EEF0F4` / `#E4E7EC` / `#D9DDE4` / `#111827` / `#5B6472` / `#2563EB` | the sidebar — same neutral family as the page, one step darker, with a border |
+| `rail` / `rail-raised` / `rail-line` / `rail-ink` / `rail-muted` / `rail-accent` | `#EEF0F4` / `#E4E7EC` / `#D9DDE4` / `#111827` / `#5B6472` / `#1D4ED8` | the sidebar — same neutral family as the page, one step darker, with a border |
 | `scrim` | `rgba(17,24,39,0.45)` | the only translucent fill |
 
 ### 2.2 Colour — dark

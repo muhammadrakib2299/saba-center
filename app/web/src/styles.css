@@ -21,28 +21,22 @@
 /* ===========================================================================
    Design tokens.
 
-   Every colour is a flat, opaque value — no translucency and no gradients. A
+   Every colour is a flat, opaque value: no translucency and no gradients. A
    pill over a hovered row must be the same colour as the same pill over a
-   white card, or the eye reads two states where there is one.
+   panel, or the eye reads two states where there is one. The scrim behind a
+   dialog is the one translucent fill.
 
    Theming works through two layers: `@theme` binds Tailwind's utility names to
    CSS variables, and those variables are redefined per theme. So `bg-surface`
    is one class that follows light, dark and system without a single `dark:`
    variant anywhere in the markup.
 
-   The palette is ledger paper. The pale green of accounting stock was not a
-   fashion: it was engineered so that columns of figures could be read for hours
-   under artificial light, which is exactly what this screen is for. By day the
-   paper is that green; by night — where the operator actually works — the same
-   green goes to ink-black, and the figures sit on it the way a green-screen
-   terminal's did. The interactive colour is the one colour a ledger has that
-   is not a verdict: blue ink. Green, amber and red stay what they have always
-   meant here — sold, pending, failed — and violet marks a sale posted and closed.
-
-   Two families of surface: the **canvas** (app, surface, raised, sunken) where
-   the work happens, and the **rail** (sidebar) — the binding — which is darker
-   in both themes so the navigation reads as the frame and the content as the
-   page. The open page's tab is cut from the page itself (`.tab`, in the shell).
+   The palette is a cool neutral with one accent, the same family under both
+   themes: dark is light with its lightness turned over, not a second design.
+   Blue is the only interactive colour. Green, amber and red keep their
+   meanings (sold, pending, failed) and violet marks a sale posted and closed.
+   The rail (sidebar) is the page's own neutral one step darker, edged with a
+   hairline, so the navigation reads as the frame and the content as the page.
    =========================================================================== */
 
 @theme {
@@ -66,19 +60,19 @@
 
   --color-good: var(--c-good);
   --color-good-soft: var(--c-good-soft);
+  --color-good-line: var(--c-good-line);
   --color-good-ink: var(--c-good-ink);
   --color-warn: var(--c-warn);
   --color-warn-soft: var(--c-warn-soft);
+  --color-warn-line: var(--c-warn-line);
   --color-warn-ink: var(--c-warn-ink);
   --color-bad: var(--c-bad);
   --color-bad-soft: var(--c-bad-soft);
   --color-bad-ink: var(--c-bad-ink);
-  /* A bad-toned border: the same mix the clock's cells use. `border-bad-line` was written in
-     four places with no colour behind it — Tailwind makes no rule for a name it does not know,
-     so each border fell back to the text colour, an ink outline since 2026-08-26 (§271). */
-  --color-bad-line: color-mix(in srgb, var(--c-bad) 40%, transparent);
+  --color-bad-line: var(--c-bad-line);
   --color-info: var(--c-info);
   --color-info-soft: var(--c-info-soft);
+  --color-info-line: var(--c-info-line);
   --color-neutral: var(--c-neutral);
   --color-neutral-soft: var(--c-neutral-soft);
 
@@ -126,7 +120,11 @@
   --color-sidebar-line: var(--c-rail-line);
 
   --radius-control: 6px;
-  --radius-panel: 10px;
+  --radius-panel: 8px;
+  --radius-float: 12px;
+
+  /* One curve for every transition: fast out, soft landing. */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
   /* The type scale (§250): eleven steps, in pixels, named. Every size in the app is one of them;
      nothing is set smaller than 10px.
@@ -170,161 +168,169 @@
     "IBM Plex Mono", "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
 }
 
-/* Text contrast, measured 2026-09-18 (§249): every text token on every canvas surface (app,
-   surface, raised, sunken), each tone on its own tint, each filled ink on its fill and the rail's
-   inks on the rail — 52 pairs a theme, every one at least 4.5:1 (WCAG AA) in both themes. The
-   weakest, so a change here can be checked against them: faint on app 4.63:1 (light), faint on
-   raised 4.63:1 (dark), bad on bad-soft 4.55:1 (light). `--c-faint` measured 2.9–3.4:1 by day and
-   3.8–4.4:1 by night before, over 395 uses; `--c-muted` went one step deeper with it (6.0 → 7.0:1
-   on a panel) so the three inks stay three distinct steps. Text is never dimmed with opacity —
-   that takes it off this table. */
+/* Text contrast (WCAG AA): every text token on every canvas surface (app, surface, raised,
+   sunken), each tone on its own tint, each filled ink on its fill and the rail's inks on the rail.
+   52 pairs a theme, each at least 4.5:1, checked by `scripts/check-contrast.mjs` on every
+   `npm test`. Text is never dimmed with opacity: that takes it off this table. */
 
-/* --- light: modern high-clarity studio palette (solid non-white executive desktop palette) --- */
+/* --- light ------------------------------------------------------------------ */
 :root,
 :root[data-theme="light"] {
-  --c-app: #e6ebf2;
-  --c-surface: #edf2f8;
-  --c-raised: #f7f9fc;
-  --c-sunken: #d8e2ed;
-  --c-line: #cbd5e2;
-  --c-line-strong: #a8b8cc;
+  --c-app: #F5F6F8;
+  --c-surface: #FFFFFF;
+  --c-raised: #FFFFFF;
+  --c-sunken: #F0F2F5;
+  --c-line: #E3E6EB;
+  --c-line-strong: #C9CFD8;
 
-  --c-ink: #0a0f1d;
-  --c-muted: #334155;
-  --c-faint: #64748b;
-  --c-inverse: #ffffff;
+  --c-ink: #111827;
+  --c-muted: #4B5563;
+  --c-faint: #646D7A;
+  --c-inverse: #FFFFFF;
 
-  --c-accent: #0284c7;
-  --c-accent-hover: #0369a1;
-  --c-accent-soft: #e0f2fe;
-  --c-accent-line: #bae6fd;
-  --c-accent-ink: #ffffff;
+  --c-accent: #2563EB;
+  --c-accent-hover: #1D4ED8;
+  --c-accent-soft: #EAF0FE;
+  --c-accent-line: #BCD0FB;
+  --c-accent-ink: #FFFFFF;
 
-  --c-good: #059669;
-  --c-good-soft: #ecfdf5;
-  --c-good-ink: #ffffff;
-  --c-warn: #d97706;
-  --c-warn-soft: #fffbeb;
-  --c-warn-ink: #ffffff;
-  --c-bad: #e11d48;
-  --c-bad-soft: #fff1f2;
-  --c-bad-ink: #ffffff;
-  --c-info: #4f46e5;
-  --c-info-soft: #eef2ff;
-  --c-neutral: #56657a;
-  --c-neutral-soft: #e2e8f0;
+  --c-good: #157E3C;
+  --c-good-soft: #EAF7EF;
+  --c-good-line: #A7DDB9;
+  --c-good-ink: #FFFFFF;
+  --c-warn: #B25209;
+  --c-warn-soft: #FEF5E7;
+  --c-warn-line: #F2CF93;
+  --c-warn-ink: #FFFFFF;
+  --c-bad: #D52222;
+  --c-bad-soft: #FDF0F0;
+  --c-bad-line: #F4B4B4;
+  --c-bad-ink: #FFFFFF;
+  --c-info: #6D28D9;
+  --c-info-soft: #F3EEFF;
+  --c-info-line: #CDB8F5;
+  --c-neutral: #5B6472;
+  --c-neutral-soft: #EEF0F3;
 
-  /* Executive solid slate-navy docked rail in light theme */
-  --c-rail: #192231;
-  --c-rail-raised: #232f42;
-  --c-rail-line: #2d3b52;
-  --c-rail-ink: #f8fafc;
-  --c-rail-muted: #94a3b8;
-  --c-rail-accent: #38bdf8;
+  --c-rail: #EEF0F4;
+  --c-rail-raised: #E4E7EC;
+  --c-rail-line: #D9DDE4;
+  --c-rail-ink: #111827;
+  --c-rail-muted: #5B6472;
+  --c-rail-accent: #1D4ED8;
 
-  --shadow-panel: 0 1px 3px 0 rgba(15, 23, 42, 0.08), 0 1px 2px -1px rgba(15, 23, 42, 0.05);
-  --shadow-pop: 0 10px 25px -4px rgba(15, 23, 42, 0.12), 0 4px 6px -2px rgba(15, 23, 42, 0.06);
-  --shadow-float: 0 20px 40px -8px rgba(15, 23, 42, 0.18), 0 8px 16px -4px rgba(15, 23, 42, 0.10);
-  --scrim: rgba(15, 23, 42, 0.65);
+  --shadow-panel: none;
+  --shadow-pop: 0 4px 12px rgba(17, 24, 39, 0.08), 0 1px 3px rgba(17, 24, 39, 0.06);
+  --shadow-float: 0 16px 40px rgba(17, 24, 39, 0.14), 0 2px 8px rgba(17, 24, 39, 0.06);
+  --scrim: rgba(17, 24, 39, 0.45);
 
   color-scheme: light;
 }
 
-/* --- dark: the same sheet at night ------------------------------------------ */
+/* --- dark: the same family with its lightness turned over ------------------- */
 :root[data-theme="dark"] {
-  --c-app: #0e1511;
-  --c-surface: #141c17;
-  --c-raised: #1b251f;
-  --c-sunken: #111814;
-  --c-line: #253129;
-  --c-line-strong: #37473c;
+  --c-app: #0B0D11;
+  --c-surface: #12151B;
+  --c-raised: #181C24;
+  --c-sunken: #0E1116;
+  --c-line: #232833;
+  --c-line-strong: #343B48;
 
-  --c-ink: #e4ebe3;
-  --c-muted: #9daea2;
-  --c-faint: #7f8f83;
-  --c-inverse: #0e1511;
+  --c-ink: #E6E8EC;
+  --c-muted: #A4ABB7;
+  --c-faint: #8A92A0;
+  --c-inverse: #0B0D11;
 
-  --c-accent: #86acf2;
-  --c-accent-hover: #a3c0f7;
-  --c-accent-soft: #1b2b45;
-  --c-accent-line: #34507f;
-  --c-accent-ink: #0e1511;
+  --c-accent: #7AA2FF;
+  --c-accent-hover: #96B5FF;
+  --c-accent-soft: #172238;
+  --c-accent-line: #2A3D66;
+  --c-accent-ink: #0B0D11;
 
-  --c-good: #5ccb7e;
-  --c-good-soft: #15321f;
-  --c-good-ink: #0e1511;
-  --c-warn: #e9b949;
-  --c-warn-soft: #34290d;
-  --c-warn-ink: #0e1511;
-  --c-bad: #f27c84;
-  --c-bad-soft: #3b171b;
-  --c-bad-ink: #0e1511;
-  --c-info: #b7a6f6;
-  --c-info-soft: #262040;
-  --c-neutral: #9daea2;
-  --c-neutral-soft: #1c2620;
+  --c-good: #4ADE80;
+  --c-good-soft: #10291A;
+  --c-good-line: #1E5A33;
+  --c-good-ink: #0B0D11;
+  --c-warn: #F5B544;
+  --c-warn-soft: #2E2410;
+  --c-warn-line: #6B4F12;
+  --c-warn-ink: #0B0D11;
+  --c-bad: #F87171;
+  --c-bad-soft: #331B1B;
+  --c-bad-line: #6E2A2A;
+  --c-bad-ink: #0B0D11;
+  --c-info: #C4B5FD;
+  --c-info-soft: #241B3A;
+  --c-info-line: #4A3A78;
+  --c-neutral: #A4ABB7;
+  --c-neutral-soft: #1A1F28;
 
-  --c-rail: #090e0b;
-  --c-rail-raised: #111814;
-  --c-rail-line: #1e2822;
-  --c-rail-ink: #e4ebe3;
-  --c-rail-muted: #7e9084;
-  --c-rail-accent: #a3c0f7;
+  --c-rail: #0A0C10;
+  --c-rail-raised: #141821;
+  --c-rail-line: #1E232D;
+  --c-rail-ink: #E6E8EC;
+  --c-rail-muted: #8A92A0;
+  --c-rail-accent: #7AA2FF;
 
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --scrim: rgba(3, 6, 4, 0.66);
+  --shadow-panel: none;
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-float: 0 20px 48px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --scrim: rgba(0, 0, 0, 0.6);
 
   color-scheme: dark;
 }
 
-/* "System" is the absence of a choice — the media query decides. */
+/* "System" is the absence of a choice: the media query decides. It repeats the dark block
+   token for token, which `npm test` checks. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --c-app: #0e1511;
-    --c-surface: #141c17;
-    --c-raised: #1b251f;
-    --c-sunken: #111814;
-    --c-line: #253129;
-    --c-line-strong: #37473c;
+    --c-app: #0B0D11;
+    --c-surface: #12151B;
+    --c-raised: #181C24;
+    --c-sunken: #0E1116;
+    --c-line: #232833;
+    --c-line-strong: #343B48;
 
-    --c-ink: #e4ebe3;
-    --c-muted: #9daea2;
-    --c-faint: #7f8f83;
-    --c-inverse: #0e1511;
+    --c-ink: #E6E8EC;
+    --c-muted: #A4ABB7;
+    --c-faint: #8A92A0;
+    --c-inverse: #0B0D11;
 
-    --c-accent: #86acf2;
-    --c-accent-hover: #a3c0f7;
-    --c-accent-soft: #1b2b45;
-    --c-accent-line: #34507f;
-    --c-accent-ink: #0e1511;
+    --c-accent: #7AA2FF;
+    --c-accent-hover: #96B5FF;
+    --c-accent-soft: #172238;
+    --c-accent-line: #2A3D66;
+    --c-accent-ink: #0B0D11;
 
-    --c-good: #5ccb7e;
-    --c-good-soft: #15321f;
-    --c-good-ink: #0e1511;
-    --c-warn: #e9b949;
-    --c-warn-soft: #34290d;
-    --c-warn-ink: #0e1511;
-    --c-bad: #f27c84;
-    --c-bad-soft: #3b171b;
-    --c-bad-ink: #0e1511;
-    --c-info: #b7a6f6;
-    --c-info-soft: #262040;
-    --c-neutral: #9daea2;
-    --c-neutral-soft: #1c2620;
+    --c-good: #4ADE80;
+    --c-good-soft: #10291A;
+    --c-good-line: #1E5A33;
+    --c-good-ink: #0B0D11;
+    --c-warn: #F5B544;
+    --c-warn-soft: #2E2410;
+    --c-warn-line: #6B4F12;
+    --c-warn-ink: #0B0D11;
+    --c-bad: #F87171;
+    --c-bad-soft: #331B1B;
+    --c-bad-line: #6E2A2A;
+    --c-bad-ink: #0B0D11;
+    --c-info: #C4B5FD;
+    --c-info-soft: #241B3A;
+    --c-info-line: #4A3A78;
+    --c-neutral: #A4ABB7;
+    --c-neutral-soft: #1A1F28;
 
-    --c-rail: #090e0b;
-    --c-rail-raised: #111814;
-    --c-rail-line: #1e2822;
-    --c-rail-ink: #e4ebe3;
-    --c-rail-muted: #7e9084;
-    --c-rail-accent: #a3c0f7;
+    --c-rail: #0A0C10;
+    --c-rail-raised: #141821;
+    --c-rail-line: #1E232D;
+    --c-rail-ink: #E6E8EC;
+    --c-rail-muted: #8A92A0;
+    --c-rail-accent: #7AA2FF;
 
-    --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    --scrim: rgba(3, 6, 4, 0.66);
+    --shadow-panel: none;
+    --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --shadow-float: 0 20px 48px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --scrim: rgba(0, 0, 0, 0.6);
 
     color-scheme: dark;
   }
@@ -414,7 +420,7 @@
   .float {
     background-color: var(--c-raised);
     border: 1px solid var(--c-line-strong);
-    border-radius: 12px;
+    border-radius: var(--radius-float);
     box-shadow: var(--shadow-float);
   }
 

@@ -165,7 +165,7 @@ and hex literals are forbidden in `src/**` and enforced by a grep in `check.py`.
 |---|---|
 | `Button` | variants `primary` · `secondary` (renamed from `default`) · `ghost` · `danger` · `link`; sizes 28/32/36; no shadows; icon-leading spacing fixed at 6 px; `loading` keeps width |
 | `IconButton` | 32/28; `tone` prop stays; tooltip mandatory |
-| `Panel` | new `flush` prop (no radius, border or shadow) replacing the hand-written `rounded-none border-0 shadow-none` in five files; header 36 px; `hint` becomes a tooltip on the title, never inline text |
+| `Panel` | new `flush` prop (no radius, border or shadow) replacing the hand-written `rounded-none border-0 shadow-none` in five files; header 36 px; `hint` becomes a tooltip on the title, never inline text; a new `meta` prop carries a short inline fact (a count, an age) |
 | `PageHeader` | `md` title; `lead`/`actions`/`tools` unchanged; `subtitle` removed (only the account breadcrumb used it, and that page gets its own header) |
 | `Stat` | caption sentence case `sm` medium muted; figure `2xl` mono; breakdown rows `xs`; `active` state is an accent left bar |
 | `Pill` | stamp unchanged (mono upper case, 4 px radius); gains `tone="neutral"` default without ring; `size="sm"` 18 px |
@@ -180,7 +180,7 @@ and hex literals are forbidden in `src/**` and enforced by a grep in `check.py`.
 | `ConfirmDialog` | unchanged behaviour; typed phrase only for Clear all data and the bulk sign-out |
 | `EmptyState` | icon, one title, one line, one action |
 | `DataTable` | toolbar 44 px; `filterPanel` **defaults off** (column menus remain); header menu = filter + hide; selection bar restyled as a `raised` floating bar; totals row and footer unchanged; skeleton rows on the real grid unchanged; horizontal scroll never drops columns; `PageStepper` beside View |
-| Removed | `Footer` (ui.tsx), `BrandMark`'s SVG robot with gradients and tracking (replaced by a static flat mark component), `rise` entrance classes, `.phone-*`, `.journey-*`, `.confetti-*`, `.cheer`, `.code-dots`, all `saba-*` keyframes |
+| Removed | `Footer` (ui.tsx), `BrandMark`'s SVG robot with gradients and tracking (replaced by a static flat mark component), `Panel`'s `rise` prop (the arrival animation for a new item in a live list stays, because it reports a change), `.phone-*`, `.journey-*`, `.confetti-*`, `.cheer`, `.code-dots`, all `saba-*` keyframes |
 
 Duplicated helpers consolidated into `components/`: byte formatter, duration formatter, provider
 badge, state tone and role label maps, copy button, horizontal stepper.
@@ -244,7 +244,7 @@ Each entry: layout, what goes, what merges, what stays. Anything not named stays
   Body = two columns: the account list (rows: flag · number · stage word · verdict stamp) and the
   conversation panel for the selected account: plain chat bubbles on `sunken`, ours on the right in
   `accent-soft`, the buyer's on the left in `surface`, app notes centred in `xs`; the login code
-  stays masked. Facts under the chat as four `Row`s. Footer: Start another · Close · Stop after
+  stays masked; the short reading of a line is drawn without the emoji the reader adds. Facts under the chat as four `Row`s. Footer: Start another · Close · Stop after
   this account · Emergency stop. No phone frame, no plane, no confetti, no stickers.
 - **Runs board**: cards restyled; the `3xl` dead breakpoint removed; past cards lose the Stop
   button they could never draw.
@@ -373,9 +373,10 @@ second row rather than overflow. Fixed-height panels on Prices and Sales drop th
 
 - `tsc -b --noEmit`, `vite build`, `node --test` stay green at every phase.
 - `check-contrast.mjs` passes 52 pairs per theme.
-- A grep gate (added to `check.py`) fails on `#[0-9a-fA-F]{6}`, `gradient`, Tailwind palette names,
-  `text-[`, `rounded-[` and `animate-pulse` under `app/web/src`, with an allow-list for the two
-  SVG files.
+- A grep gate (`app/web/scripts/style-gate.mjs`, run from `check.py`) fails on `#[0-9a-fA-F]{6}`,
+  `gradient`, Tailwind palette names, `text-[`, `rounded-[`, `animate-pulse`, `uppercase`,
+  `h-screen` and native `title=` under `app/web/src`. Its allow-list starts with every file that
+  fails today and must be empty when the work is done.
 - Every page is screenshotted on the demo instance (`scripts/serve_demo.py --seed`, port 8766) in
   both themes at 1024, 1440 and 1920 before a phase is called done, and the images are compared
   by eye against this spec.

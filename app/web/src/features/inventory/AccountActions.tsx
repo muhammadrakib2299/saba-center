@@ -46,6 +46,7 @@ import {
   problemOf,
   selectClass,
   timeLabel,
+  Pill,
 } from "../../components/ui";
 import type { useLoginCode } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
@@ -93,7 +94,7 @@ export function ActionRow({
   const noCredentials = !account.dialable;
   const refused =
     account.disposition === "frozen"
-      ? "Filed as frozen — Telegram refuses this on a frozen account. Put it back to sellable first if the freeze has lifted."
+      ? "Telegram refuses this on a frozen account"
       : noCredentials
         ? "No API credentials in its sidecar — nothing can dial this account."
         : null;
@@ -109,8 +110,8 @@ export function ActionRow({
           disabled={reader.phase === "waiting" || noCredentials}
           title={
             noCredentials
-              ? "No API credentials in its sidecar — nothing can dial this account to read a code."
-              : "Telegram sends a code once the buyer starts the sign-in. Reading early finds nothing."
+              ? "No API credentials in its sidecar"
+              : "Telegram sends the code once the buyer starts signing in"
           }
         >
           <Icon.Otp size={12} {...ICON} />
@@ -129,10 +130,10 @@ export function ActionRow({
         disabled={sold || offered || noCredentials}
         title={
           noCredentials
-            ? "No API credentials in its sidecar — no exit makes this account dialable."
+            ? "No API credentials in its sidecar"
             : offered
-              ? "This account is being offered to a buyer right now; its exit stays until the offer ends."
-              : "Point this account at a different exit line. It is verified through it afterwards."
+              ? "Being offered to a buyer right now"
+              : "A different exit, verified through afterwards"
         }
       >
         <Icon.Refresh size={12} {...ICON} />
@@ -148,7 +149,7 @@ export function ActionRow({
             refused ??
             (account.sessions_endable_at
               ? `Telegram allows it from ${dayLabel(account.sessions_endable_at)} ${timeLabel(account.sessions_endable_at)} — the hourly sweep does it then, on its own.`
-              : "Sign every other device out, from this account's own connection. The sweep does this on its next pass; this is sooner.")
+              : "Every other device signed out; ours keeps working")
           }
         >
           <Icon.LogOut size={12} {...ICON} />
@@ -164,8 +165,8 @@ export function ActionRow({
           title={
             refused ??
             (walled
-              ? "Saved at the password wall before sign-in; Telegram requires an authorized session to request a reset."
-              : "Telegram initiates a 7-day cooldown before clearing the cloud password. The hourly sweep verifies and clears it upon completion.")
+              ? "Saved at the password wall; a reset needs a signed-in session"
+              : "Telegram waits seven days, then the hourly sweep clears the password")
           }
         >
           <Icon.Refresh size={12} {...ICON} />
@@ -174,8 +175,8 @@ export function ActionRow({
       )}
       {resetQueued && !sold && (
         <span
-          className="inline-flex items-center gap-1 rounded-[6px] border border-warn-line bg-warn-soft px-2 py-1 text-xs font-medium text-warn"
-          title="7-day Telegram cloud password cooldown is in progress"
+          className="inline-flex items-center gap-1 rounded-control border border-warn-line bg-warn-soft px-2 py-1 text-xs font-medium text-warn"
+          title="The 7-day reset is running"
         >
           <Icon.Clock size={12} {...ICON} />
           7-Day Reset In Progress
@@ -194,7 +195,7 @@ export function ActionRow({
               : account.clearing
                 ? "A clear is already queued for this account."
                 : (refused ??
-                  "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in; this is not a sign-out.")
+                  "Photos, name, contacts, chats and other devices — at Telegram")
         }
       >
         <Icon.Alert size={12} {...ICON} />
@@ -261,19 +262,8 @@ export function ExitRow({
             <span className="font-mono text-sm">
               {account.proxy.kind} {account.proxy.host}:{account.proxy.port}
             </span>
-            {provider && provider !== "none" && (
-              <span
-                className={cx(
-                  "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-                  provider === "nodemaven"
-                    ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
-                    : provider === "kookeey"
-                      ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
-                      : "bg-sunken text-muted border border-line",
-                )}
-              >
-                {provider}
-              </span>
+            {(provider === "nodemaven" || provider === "kookeey") && (
+              <Pill value={provider} kind="plain" size="sm" tone="neutral" />
             )}
             <span
               className={cx("text-xs", account.proxy.health === "ok" ? "text-good" : "text-warn")}
@@ -749,7 +739,7 @@ function ProviderExitPicker({
               disabled={!row.usable}
               onClick={() => onPick(row.key)}
               className={cx(
-                "press flex w-full flex-col gap-0.5 rounded-[10px] border px-3 py-2 text-left transition-colors",
+                "press flex w-full flex-col gap-0.5 rounded-panel border px-3 py-2 text-left transition-colors",
                 selected
                   ? "border-accent-line bg-accent-soft"
                   : "border-line bg-surface hover:border-line-strong hover:bg-sunken",

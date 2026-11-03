@@ -62,6 +62,7 @@ import {
   dayLabel,
   money,
   problemOf,
+  textareaClass,
   timeLabel,
 } from "../../components/ui";
 import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
@@ -121,9 +122,7 @@ export function AccountDrawer({
     data?.dialogs?.total ??
     0;
 
-  /* View mode: "all" displays all sections continuously with smooth jump navigation,
-     "tabbed" isolates to a single active section tab. */
-  const [viewMode, setViewMode] = useState<"all" | "tabbed">("all");
+  /* One tab at a time, held here rather than in the URL: the drawer opens on Overview. */
   const [activeTab, setActiveTab] = useState<DrawerTab>("overview");
   /* One reader for the action row's button and the panel under it (§238). Nothing dials
      until `request` is pressed, so holding it here for every tab costs nothing. */
@@ -161,10 +160,7 @@ export function AccountDrawer({
     mutationFn: () => api.resetCloudPassword(phone),
     onSuccess: () => {
       invalidateAccount();
-      toast.success(
-        "7-Day 2FA Reset Requested",
-        "Telegram enforces a 7-day waiting period. Our hourly background sweep will finalize reset.",
-      );
+      toast.success("2FA reset requested", "Telegram waits seven days; the hourly sweep finishes it.");
     },
     onError: (error) => toast.error("Couldn't request reset", problemOf(error)?.detail),
   });
@@ -187,7 +183,7 @@ export function AccountDrawer({
         toast.error("Not rechecked", result.skipped[0]?.reason ?? "The server skipped it.");
         return;
       }
-      toast.success("Frozen Session Recheck Queued", "Verification is queued. The frozen status remains until Telegram restriction is confirmed lifted and the account is explicitly released.");
+      toast.success("Recheck queued", "It stays frozen until you release it.");
     },
     onError: (error) => toast.error("Could not recover account", problemOf(error)?.detail),
   });
@@ -224,6 +220,7 @@ export function AccountDrawer({
 
   return (
     <Drawer
+      width="md"
       title={<span className="font-mono">+{phone}</span>}
       /* The account, once (§238). Who it is — the face, the name, the handle, the id — and
          what it is — the state pills and the country — share the header above the tabs. It
@@ -251,8 +248,19 @@ export function AccountDrawer({
       }
       icon={data ? <Avatar account={data} phone={phone} size={32} /> : <Icon.Phone size={16} {...ICON} />}
       onClose={onClose}
-      // The tab strip sticks to the top of the body, so the padding moves inside it.
-      bodyClassName="p-0"
+      tabs={
+        data
+          ? [
+              { value: "overview", label: "Overview" },
+              { value: "session", label: "Session" },
+              { value: "chats", label: "Chats", count: chatsCount },
+              { value: "activity", label: "Activity", count: data.events.length },
+              { value: "notes", label: "Note" },
+            ]
+          : undefined
+      }
+      tab={activeTab}
+      onTab={(next) => setActiveTab(next as DrawerTab)}
       header={
         <>
           {!inTgLab && (
@@ -273,17 +281,6 @@ export function AccountDrawer({
       footer={
         data && (
           <>
-            {data.disposition === "frozen" && (
-              <Button
-                variant="primary"
-                onClick={() => recoverFrozen.mutate()}
-                loading={recoverFrozen.isPending}
-                title="Queue a guarded session recheck; this does not clear the frozen disposition"
-              >
-                <Icon.Verify size={12} {...ICON} />
-                Recheck Session
-              </Button>
-            )}
             <Button
               onClick={() => verify.mutate()}
               loading={verify.isPending}
@@ -291,7 +288,7 @@ export function AccountDrawer({
               title={
                 data.dialable
                   ? undefined
-                  : "No API credentials in its sidecar — nothing can dial this account, so there is nothing to verify with."
+                  : "No API credentials in its sidecar, so nothing can dial it"
               }
             >
               <Icon.Verify size={12} {...ICON} />
@@ -302,7 +299,7 @@ export function AccountDrawer({
                 variant="primary"
                 disabled={!sellable}
                 onClick={() => onSell(data)}
-                title="The sale: copy the number, read the login code, record what the buyer paid. The sign-out runs through settlement, never on its own."
+                title="Copy the number, read the login code, record what the buyer paid"
               >
                 <Icon.SellByHand size={12} {...ICON} />
                 Sell by hand
@@ -324,79 +321,6 @@ export function AccountDrawer({
       )}
 
       {data && (
-        <>
-          {/* Sticky Navigation Bar */}
-          <div className="sticky top-0 z-10 border-b border-line bg-surface/95 px-3 py-1.5 backdrop-blur-sm flex items-center justify-between gap-2 shadow-xs">
-            <div className="flex items-center gap-1 overflow-x-auto text-xs">
-              {(
-                [
-                  { value: "overview", label: "Overview", icon: <Icon.Check size={12} {...ICON} /> },
-                  { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
-                  {
-                    value: "chats",
-                    label: "Chats",
-                    icon: <Icon.MessageSquare size={12} {...ICON} />,
-                    count: chatsCount,
-                  },
-                  {
-                    value: "activity",
-                    label: "Activity",
-                    icon: <Icon.Clock size={12} {...ICON} />,
-                    count: data.events.length,
-                  },
-                  {
-                    value: "notes",
-                    label: "Note",
-                    icon: <Icon.Guide size={12} {...ICON} />,
-                    count: data.notes ? 1 : undefined,
-                  },
-                ] as { value: DrawerTab; label: string; icon: React.ReactNode; count?: number }[]
-              ).map((item) => {
-                const isSelected = activeTab === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.value);
-                      if (viewMode === "all") {
-                        document.getElementById(`section-${item.value}`)?.scrollIntoView({ behavior: "smooth" });
-                      }
-                    }}
-                    className={cx(
-                      "flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-medium transition-colors shrink-0",
-                      isSelected
-                        ? "bg-accent/10 text-accent font-semibold"
-                        : "text-muted hover:text-ink hover:bg-sunken",
-                    )}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                    {item.count !== undefined && (
-                      <span className="ml-0.5 rounded-full bg-sunken px-1.5 py-0.2 text-2xs text-muted">
-                        {item.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => setViewMode((m) => (m === "all" ? "tabbed" : "all"))}
-              className="flex items-center gap-1 shrink-0 rounded-[6px] border border-line bg-surface px-2.5 py-1 text-2xs font-medium text-muted hover:text-ink hover:bg-sunken transition-colors shadow-2xs"
-              title={viewMode === "all" ? "Switch to single tab mode" : "Switch to continuous scroll showing all sections"}
-            >
-              <Icon.Layers size={11} {...ICON} />
-              <span>{viewMode === "all" ? "All in One" : "Single Tab"}</span>
-            </button>
-          </div>
-          {viewMode === "all" && (
-            <div className="flex items-center gap-1.5 border-b border-line/60 bg-sunken/40 px-3 py-1 text-2xs font-medium text-muted">
-              <span className="text-faint uppercase tracking-wider shrink-0 text-3xs">Continuous Scroll:</span>
-              <span className="truncate text-faint">Viewing complete profile. Click tabs above to jump directly to any section.</span>
-            </div>
-          )}
         <div className="space-y-5 p-4">
           {data.held_reason && (
             <Callout tone="warn" compact>
@@ -404,89 +328,16 @@ export function AccountDrawer({
             </Callout>
           )}
 
-          {/* Active 2FA 7-Day Reset Countdown Banner */}
-          {data.waiting_kind === "twofa_reset" && (
-            <div className="rounded-[8px] border border-warn-line bg-warn-soft px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Icon.Clock size={13} {...ICON} className="shrink-0 text-warn" />
-                <div className="flex flex-wrap items-baseline gap-1.5 min-w-0 text-xs">
-                  <span className="font-semibold text-warn">7-Day 2FA Reset In Progress:</span>
-                  <span className="text-2xs text-muted">
-                    Completes: <strong className="font-mono text-ink">{data.waiting_until ? `${dayLabel(data.waiting_until)} at ${timeLabel(data.waiting_until)}` : "in 7 days"}</strong>. Hourly sweep will wipe password.
-                  </span>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => cancelReset.mutate()}
-                loading={cancelReset.isPending}
-                className="shrink-0 h-6 text-2xs px-2"
-              >
-                Cancel Reset
-              </Button>
-            </div>
-          )}
+          <StatusLine
+            account={data}
+            onCancelReset={() => cancelReset.mutate()}
+            cancelling={cancelReset.isPending}
+            onRecheck={() => recoverFrozen.mutate()}
+            rechecking={recoverFrozen.isPending}
+          />
 
-          {/* Frozen Account Recovery Banner */}
-          {data.disposition === "frozen" && (
-            <div className="rounded-[8px] border border-info/40 bg-info/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Icon.Frozen size={13} {...ICON} className="shrink-0 text-info" />
-                <div className="flex flex-wrap items-baseline gap-1.5 min-w-0 text-xs">
-                  <span className="font-semibold text-info">Frozen Disposition Flagged:</span>
-                  <span className="text-2xs text-muted">
-                    Liveness: <strong className="font-mono text-ink">{data.liveness}</strong>. A recheck will not clear this tag; release only after confirming the restriction is lifted in Telegram.
-                  </span>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => recoverFrozen.mutate()}
-                loading={recoverFrozen.isPending}
-                className="shrink-0 h-6 text-2xs px-2"
-              >
-                <Icon.Verify size={10} {...ICON} />
-                Recheck Session
-              </Button>
-            </div>
-          )}
-
-          {/* Locked 2FA / Password-Wall Start Reset Banner */}
-          {/* Only where the server would accept the reset: an account in 2FA Waiting (or one
-              saved at the wall, where the button explains why it cannot). Sold, set-aside and
-              sellable rows used to get the same banner and a refusal on the click. */}
-          {data.waiting_kind !== "twofa_reset" &&
-            data.availability !== "sold" &&
-            (data.twofa_wall || (data.availability === "locked_2fa" && data.twofa_present && !data.twofa_password_stored)) && (
-            <div className="rounded-[8px] border border-warn/35 bg-warn/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <Icon.Lock size={13} {...ICON} className="shrink-0 text-warn" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-warn text-xs">Password-Wall / 2FA Locked</span>
-                  </div>
-                  <p className="text-2xs text-muted mt-0.5">
-                    {data.twofa_wall ? "This session was saved at the password wall before sign-in. Telegram requires an authorized session to request a reset, so this account cannot use that workflow." : <>This signed-in session may request the 7-day cloud-password reset via <code className="font-mono text-3xs bg-surface px-1 py-0.2 rounded border border-line/60">account.resetPassword</code>.</>}
-                  </p>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => resetPassword.mutate()}
-                loading={resetPassword.isPending}
-                disabled={data.twofa_wall}
-                className="shrink-0 h-6 text-2xs px-2"
-              >
-                <Icon.Refresh size={10} {...ICON} />
-                {data.twofa_wall ? "Reset Unavailable" : "Start 7-Day 2FA Reset"}
-              </Button>
-            </div>
-          )}
-
-          {(viewMode === "all" || activeTab === "overview") && (
-            <div id="section-overview" className="space-y-5">
+          {activeTab === "overview" && (
+            <div className="space-y-5">
               <ReadinessSection phone={phone} />
 
               {/* The acts, on the tab the drawer opens to (§238). */}
@@ -556,10 +407,7 @@ export function AccountDrawer({
                     data.twofa_password_stored ? (
                       "set · password stored"
                     ) : (
-                      <span className="text-warn">
-                        set · no password stored
-                        {data.availability === "locked_2fa" ? " — 7-day reset available above" : ""}
-                      </span>
+                      <span className="text-warn">set · no password stored</span>
                     )
                   ) : data.twofa_wall ? (
                     <span className="text-warn">
@@ -586,14 +434,14 @@ export function AccountDrawer({
             </div>
           )}
 
-          {(viewMode === "all" || activeTab === "chats") && (
-            <div id="section-chats" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+          {activeTab === "chats" && (
+            <div className="space-y-5">
               <ConversationScanSection phone={phone} account={data} />
             </div>
           )}
 
-          {(viewMode === "all" || activeTab === "session") && (
-            <div id="section-session" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+          {activeTab === "session" && (
+            <div className="space-y-5">
               <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
                 <Row label="api_id">{data.api_id ?? "—"}</Row>
                 <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
@@ -621,17 +469,13 @@ export function AccountDrawer({
               <FilesSection phone={phone} only="session" />
 
               {/* Where it came from: kept after "On disk" and before "Activity" */}
-              <div id="section-provenance" className="space-y-5 border-t border-line/60 pt-5">
-                <Section
-                  title="Where it came from"
-                  icon={<Icon.Upload size={13} {...ICON} />}
-                  hint="Original registration provider, import batch provenance, and sidecar metadata."
-                >
+              <div className="space-y-5">
+                <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
                   <Row label="Imported">
                     <div className="flex items-center gap-2">
                       <RelativeTime value={data.imported_at} />
                       {data.import_id && (
-                        <span className="font-mono text-2xs bg-sunken px-1.5 py-0.5 rounded border border-line text-muted">
+                        <span className="rounded-sm border border-line bg-sunken px-1.5 py-0.5 font-mono text-2xs text-muted">
                           #{data.import_id}
                         </span>
                       )}
@@ -646,7 +490,7 @@ export function AccountDrawer({
                     <div className="flex items-center gap-2">
                       <span>{data.country_source}</span>
                       {data.sidecar_country && (
-                        <span className="text-2xs text-faint bg-sunken/60 px-1.5 py-0.5 rounded border border-line">
+                        <span className="rounded-sm border border-line bg-sunken px-1.5 py-0.5 text-2xs text-faint">
                           sidecar said “{data.sidecar_country}”
                         </span>
                       )}
@@ -660,8 +504,8 @@ export function AccountDrawer({
             </div>
           )}
 
-          {(viewMode === "all" || activeTab === "activity") && (
-            <div id="section-activity" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+          {activeTab === "activity" && (
+            <div className="space-y-5">
               <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
                 {data.events.length === 0 ? (
                   <p className="py-2 text-base text-faint">No events yet.</p>
@@ -692,13 +536,12 @@ export function AccountDrawer({
             </div>
           )}
 
-          {(viewMode === "all" || activeTab === "notes") && (
-            <div id="section-notes" className={cx("space-y-5", viewMode === "all" && "border-t border-line/60 pt-5")}>
+          {activeTab === "notes" && (
+            <div className="space-y-5">
               <NoteSection phone={phone} note={data.notes ?? null} />
             </div>
           )}
         </div>
-        </>
       )}
     </Drawer>
   );
@@ -757,7 +600,7 @@ function Avatar({
 }) {
   const [broken, setBroken] = useState(false);
   const name = identityName(account);
-  const box = size === 32 ? "h-8 w-8 rounded-[7px] text-sm" : "h-14 w-14 rounded-full text-lg";
+  const box = size === 32 ? "h-8 w-8 rounded-control text-sm" : "h-14 w-14 rounded-full text-lg";
   // What the avatar cannot show is on its hover: whether anybody has looked, and when.
   const status = !account.photo_at
     ? "Never looked inside — verify to fetch the photo and the chat counts"
@@ -910,7 +753,7 @@ function ConversationScanSection({
           <div className="grid grid-cols-4 gap-2 py-1.5">
             {tiles.map((tile) => (
               <div key={tile.label} className="rounded-md border border-line px-2 py-1.5">
-                <p className="text-xs uppercase tracking-[0.04em] text-faint">{tile.label}</p>
+                <p className="text-xs font-medium text-faint">{tile.label}</p>
                 <p className="font-mono text-lg font-medium tabular-nums text-ink">
                   {tile.value ?? 0}
                 </p>
@@ -1060,7 +903,7 @@ function ConversationRows({
   }
   return (
     <div className="py-1">
-      <p className="mb-1 text-xs uppercase tracking-[0.05em] text-faint">
+      <p className="mb-1 text-xs font-medium text-faint">
         {conversations.length} conversations
       </p>
       <ul className="divide-y divide-line border-t border-line">
@@ -1158,6 +1001,65 @@ function SecretRow({
   );
 }
 
+/**
+ * The one line under the header that says what is in the way, with its one button: a 2FA reset
+ * running (Cancel), a frozen account (Recheck), or a session saved at the password wall (no
+ * button — no reset is possible from it). Nothing is drawn when none applies.
+ */
+function StatusLine({
+  account,
+  onCancelReset,
+  cancelling,
+  onRecheck,
+  rechecking,
+}: {
+  account: AccountDetail;
+  onCancelReset: () => void;
+  cancelling: boolean;
+  onRecheck: () => void;
+  rechecking: boolean;
+}) {
+  const line =
+    account.waiting_kind === "twofa_reset"
+      ? {
+          tone: "warn" as const,
+          icon: <Icon.Clock {...ICON} />,
+          text: `2FA reset running · completes ${
+            account.waiting_until ? `${dayLabel(account.waiting_until)} ${timeLabel(account.waiting_until)}` : "in 7 days"
+          }`,
+          action: (
+            <Button size="sm" onClick={onCancelReset} loading={cancelling}>
+              Cancel
+            </Button>
+          ),
+        }
+      : account.disposition === "frozen"
+        ? {
+            tone: "info" as const,
+            icon: <Icon.Frozen {...ICON} />,
+            text: "Frozen · recheck before releasing",
+            action: (
+              <Button size="sm" onClick={onRecheck} loading={rechecking}>
+                Recheck
+              </Button>
+            ),
+          }
+        : account.twofa_wall && account.availability !== "sold"
+          ? {
+              tone: "warn" as const,
+              icon: <Icon.Lock {...ICON} />,
+              text: "Saved at the password wall · cannot reset",
+              action: undefined,
+            }
+          : null;
+  if (!line) return null;
+  return (
+    <Callout tone={line.tone} icon={line.icon} action={line.action} compact className="items-center">
+      {line.text}
+    </Callout>
+  );
+}
+
 /** What the operator wants to remember about this number.
  *
  *  The drawer is where an account is actually studied — seven readiness checks, the exit, the
@@ -1205,14 +1107,12 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
     setEditing(false);
   };
 
-  const rawText = note ?? draft ?? "";
-  const lines = rawText.split("\n").filter((l) => l.trim().length > 0);
+  const text = note ?? "";
 
   return (
     <Section
-      title="Note & Historical Logs"
+      title="Note"
       icon={<Icon.Guide size={13} {...ICON} />}
-      hint="Operator notes, import provenance history, and account event log entries."
       actions={
         editing ? (
           <div className="flex items-center gap-1.5">
@@ -1220,97 +1120,41 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
               Cancel
             </Button>
             <Button size="sm" variant="primary" onClick={commit} loading={save.isPending}>
-              <Icon.Check size={11} {...ICON} />
-              Save Note
+              Save
             </Button>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5">
-            {rawText.trim() && (
-              <CopyButton value={rawText} label="Copy full note" size="sm" />
-            )}
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-              <Icon.Pencil size={11} {...ICON} />
-              {rawText.trim() ? "Edit Note" : "Add Note"}
-            </Button>
+          <div className="flex items-center gap-0.5">
+            {text.trim() && <CopyButton value={text} label="Copy the note" size="sm" />}
+            <IconButton size="sm" label={text.trim() ? "Edit the note" : "Add a note"} onClick={() => setEditing(true)}>
+              <Icon.Pencil {...ICON} />
+            </IconButton>
           </div>
         )
       }
     >
-      {editing ? (
-        <div className="space-y-2">
-          <textarea
-            value={draft}
-            rows={Math.max(6, draft.split("\n").length + 2)}
-            placeholder="Write reminders, historical details, or operational instructions for this account..."
-            aria-label={`Note for ${phone}`}
-            autoFocus
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                commit();
-              }
-              if (event.key === "Escape") {
-                cancel();
-              }
-            }}
-            className={cx(
-              "w-full min-h-[140px] resize-y rounded-[8px] border border-accent-line/70 bg-surface p-3 text-xs leading-relaxed text-ink font-mono",
-              "placeholder:text-faint focus:border-accent-line focus:ring-1 focus:ring-accent-line focus:outline-none shadow-xs",
-              save.isPending && "opacity-60",
-            )}
-          />
-          <div className="flex items-center justify-between text-2xs text-faint px-0.5">
-            <span>Ctrl+Enter to save · Esc to cancel</span>
-            <span>{draft.length} characters</span>
-          </div>
-        </div>
-      ) : lines.length > 0 ? (
-        <div className="rounded-[8px] border border-line bg-surface/80 p-3.5 space-y-2 shadow-2xs">
-          <div className="space-y-2">
-            {lines.map((line, idx) => {
-              const isDateOrImport = /^(20\d\d-\d\d-\d\d|re-imported|import:)/i.test(line.trim());
-              const isDeadOrError = /(telegram answered dead|holds no authorisation|password wall|wall_only)/i.test(line.trim());
-              return (
-                <div
-                  key={idx}
-                  className={cx(
-                    "rounded-[6px] p-2.5 text-xs font-mono leading-relaxed select-text",
-                    isDeadOrError
-                      ? "border border-warn/30 bg-warn/10 text-warn"
-                      : isDateOrImport
-                        ? "border border-line bg-sunken/60 text-ink"
-                        : "border border-line/50 bg-sunken/30 text-ink/90",
-                  )}
-                >
-                  <p className="whitespace-pre-wrap break-words">{line}</p>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex items-center justify-between border-t border-line/60 pt-2 text-2xs text-faint">
-            <span className="flex items-center gap-1">
-              <Icon.Check size={11} className="text-good" />
-              Full view on record · Permanent account log
-            </span>
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="hover:text-ink hover:underline cursor-pointer"
-            >
-              Click to edit
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div
-          onClick={() => setEditing(true)}
-          className="rounded-[8px] border border-dashed border-line bg-surface/50 p-4 text-center cursor-pointer hover:border-line hover:bg-surface transition-colors"
-        >
-          <p className="text-xs text-faint">No note on record. Click to add account instructions or notes.</p>
-        </div>
-      )}
+      <textarea
+        value={editing ? draft : text}
+        readOnly={!editing}
+        rows={Math.max(4, (editing ? draft : text).split("\n").length + 1)}
+        placeholder={editing ? "What to remember about this number" : "No note yet"}
+        aria-label={`Note for ${phone}`}
+        autoFocus={editing}
+        onChange={(event) => setDraft(event.target.value)}
+        onDoubleClick={() => !editing && setEditing(true)}
+        onKeyDown={(event) => {
+          if (!editing) return;
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            commit();
+          }
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            cancel();
+          }
+        }}
+        className={cx(textareaClass, "font-mono text-sm", !editing && "bg-sunken", save.isPending && "opacity-60")}
+      />
     </Section>
   );
 }
@@ -1340,7 +1184,7 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
       {reader.phase === "found" && reader.code ? (
         <div
           className={cx(
-            "rounded-[7px] border px-3 py-2.5",
+            "rounded-control border px-3 py-2.5",
             reader.codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
           )}
         >
@@ -1372,7 +1216,7 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
           </p>
         </div>
       ) : reader.phase === "waiting" ? (
-        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
+        <div className="flex items-center gap-2.5 rounded-control border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
             Listening for the code…{" "}
@@ -1405,13 +1249,14 @@ function Section({
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
-          {icon}
-          {title}
-        </h3>
+        <Tooltip tip={hint}>
+          <h3 className="flex items-center gap-1.5 text-sm font-medium text-muted [&_svg]:size-3.5">
+            {icon}
+            {title}
+          </h3>
+        </Tooltip>
         {actions}
       </div>
-      {hint && <p className="mb-2 text-2xs text-faint leading-normal">{hint}</p>}
       <dl>{children}</dl>
     </section>
   );
@@ -1667,7 +1512,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="mb-1.5 flex w-full items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.05em] text-faint hover:text-ink"
+        className="mb-1.5 flex w-full items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
       >
         <Icon.File size={13} {...ICON} />
         {label}
@@ -1720,7 +1565,7 @@ function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "sessi
                     {/* Named for what it is: the rows above became columns, these never did.
                         Shown because the operator's own notes live down here — not because
                         the app intends to start reading them. */}
-                    <p className="mt-2.5 border-t border-line pt-2 text-xs uppercase tracking-[0.05em] text-faint">
+                    <p className="mt-2.5 border-t border-line pt-2 text-xs font-medium text-faint">
                       carried, but never read by the app
                     </p>
                     {Object.entries(data.sidecar.extra).map(([key, value]) => (

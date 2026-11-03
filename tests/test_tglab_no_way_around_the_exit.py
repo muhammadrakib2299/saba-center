@@ -30,7 +30,11 @@ PHONE = "5215512340001"
 
 
 def test_no_route_opens_a_telegram_that_skips_the_exit():
-    paths = {getattr(route, "path", "") for route in create_app().routes}
+    # The OpenAPI document, not ``app.routes``: since FastAPI 0.162 an included router sits
+    # under the app as one nested object with no ``path`` of its own, so a flat walk of
+    # ``app.routes`` saw five paths and none of the API's. Every route this test names is in
+    # the schema, and the document is what the app itself publishes at /api/openapi.json.
+    paths = set(create_app().openapi()["paths"])
 
     assert "/api/v1/tglab/prepare/portable" in paths, "the way that goes through the exit stays"
     assert "/api/v1/tglab/prepare/android" in paths

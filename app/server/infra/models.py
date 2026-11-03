@@ -18,6 +18,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -635,7 +636,10 @@ class Buyer(Base):
     live_runs_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     """Earned by a reviewed dry run, never defaulted (**C1**)."""
 
-    sold_rate: Mapped[float | None] = mapped_column()
+    # ``Float`` by name: ``f53706c77f04`` created the column as FLOAT, and SQLAlchemy 2.1 maps a
+    # bare ``float`` annotation to ``Double`` (2.0 mapped it to ``Float``), which read as drift the
+    # moment the pins moved. The type the migration wrote is the type the model declares.
+    sold_rate: Mapped[float | None] = mapped_column(Float)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)

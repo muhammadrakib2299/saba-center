@@ -396,11 +396,11 @@ export function ManualSellDrawer({
   const whyDisabled = blocked
     ? (shown?.blockers[0] ?? null)
     : !buyer
-      ? "Choose the buyer you are selling in."
+      ? "Choose the buyer"
       : priceCents <= 0
-        ? "Type what the buyer paid, in step 3."
+        ? "Type what the buyer paid, in step 3"
         : willSignOut && shown && !shown.can_sign_out_now
-          ? (shown.sign_out_blockers[0] ?? "This account cannot be signed out right now.")
+          ? (shown.sign_out_blockers[0] ?? "This account cannot be signed out right now")
           : null;
 
   return (
@@ -481,7 +481,7 @@ export function ManualSellDrawer({
           {/* The one thing the operator came here for. It is the biggest thing in the drawer
               on purpose, and the copy is a full-size button rather than the small one it
               shared with four others. */}
-          <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line-strong bg-sunken px-3 py-3">
+          <div className="flex items-center justify-between gap-3 rounded-control border border-line-strong bg-sunken px-3 py-3">
             <span className="font-mono text-xl font-semibold tracking-wide text-ink">+{account.phone}</span>
             <span onClickCapture={() => handedOver.mutate()}>
               <CopyButton value={`+${account.phone}`} size="md">
@@ -534,11 +534,11 @@ export function ManualSellDrawer({
             hint={
               shown?.suggested_price_cents !== null && shown?.suggested_price_cents !== undefined ? (
                 <>
-                  Listed at {money(shown.suggested_price_cents)}
+                  Listed {money(shown.suggested_price_cents)}
                   {shown.price_age_seconds !== null && (
                     <>
-                      {" "}
-                      (<Age seconds={shown.price_age_seconds} /> old)
+                      {" · "}
+                      <Age seconds={shown.price_age_seconds} /> ago
                     </>
                   )}
                 </>
@@ -571,25 +571,23 @@ export function ManualSellDrawer({
             </Field>
           </div>
 
-          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-control border border-line bg-sunken px-3 py-2.5">
             <input
               type="checkbox"
               className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-bad)]"
               checked={willSignOut}
               onChange={(event) => setSignOut(event.target.checked)}
             />
-            <span className="text-sm leading-relaxed text-muted">
-              <span className="font-medium text-ink">Sign this account out</span>
-              {shown?.requires_sign_out ? (
-                <>
-                  {" "}
-                  — <span className="text-bad">{shown.display_name} requires it</span> · deletes the
-                  session, permanent.
-                </>
-              ) : (
-                <> — optional for {shown?.display_name ?? "this buyer"} · deletes the session, permanent.</>
-              )}
-            </span>
+            <Tooltip tip="Deletes the session for good">
+              <span className="text-sm text-muted">
+                <span className="font-medium text-ink">Sign this account out</span>
+                {shown?.requires_sign_out ? (
+                  <span className="text-bad"> · required by {shown.display_name}</span>
+                ) : (
+                  " · optional"
+                )}
+              </span>
+            </Tooltip>
           </label>
         </StepCard>
 
@@ -673,7 +671,6 @@ function DealStrip({
     return (
       <Field
         label="Sell it to"
-        hint="Which bot or app you are selling in. The entry method differs per buyer."
       >
         <select
           className={selectClass}
@@ -704,7 +701,7 @@ function DealStrip({
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 rounded-[9px] border border-line bg-sunken px-3 py-2">
+      <div className="flex items-center justify-between gap-3 rounded-panel border border-line bg-sunken px-3 py-2">
         <span className="flex min-w-0 items-center gap-2">
           <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
           <span className="truncate text-base font-medium text-ink">{name}</span>
@@ -841,7 +838,7 @@ function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: stri
   const failed = checks.filter((check) => !check.ok);
   const passed = checks.filter((check) => check.ok);
   return (
-    <section className="rounded-[9px] border border-line bg-warn-soft p-3.5">
+    <section className="rounded-panel border border-line bg-warn-soft p-3.5">
       {/* The reason, in the heading.
           This said "This account cannot be sold right now" and put the *why* in a list below
           it. The heading is the part that gets read, and it was the one part carrying no
@@ -1080,9 +1077,7 @@ function CodeStep({
            better can still press it — because the earlier lesson here is that friction without
            matching risk buys nothing (the typed-phrase gate, §4.2). */
         <>
-          <p className="text-sm text-muted">
-            Telegram sends the code once the buyer starts login. Reading early finds nothing.
-          </p>
+          <p className="text-sm text-muted">Telegram sends the code once the buyer starts signing in</p>
           <p className="flex items-center gap-1.5 text-sm text-muted">
             <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
             Watching {buyerName}&apos;s chat…
@@ -1103,7 +1098,7 @@ function CodeStep({
       )}
 
       {phase === "waiting" && (
-        <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
+        <div className="flex items-center gap-2.5 rounded-control border border-accent-line bg-accent-soft px-3 py-2.5 text-sm text-accent">
           <Icon.Spinner size={14} {...ICON} className="animate-spin" />
           <span>
             Listening for the code… <span className="font-mono tabular-nums">{waitedSeconds}s</span>
@@ -1115,7 +1110,7 @@ function CodeStep({
       {phase === "found" && (
         <div
           className={cx(
-            "rounded-[7px] border px-3 py-3",
+            "rounded-control border px-3 py-3",
             codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
           )}
         >
@@ -1206,7 +1201,7 @@ function StepCard({
     <section
       id={id}
       className={cx(
-        "rounded-[9px] border bg-surface p-3.5",
+        "rounded-panel border bg-surface p-3.5",
         // The step whose turn it is, said with a ring rather than only a border colour: at one
         // pixel of a near-neutral line, "which step am I on" was invisible on this monitor.
         active ? "border-accent-line ring-1 ring-accent-line" : "border-line",
@@ -1316,7 +1311,7 @@ function FateGrid({
 }) {
   return (
     <>
-      <p className="mt-3 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
+      <p className="mt-3 text-xs font-medium text-faint">
         {heading}
       </p>
       <div className="mt-1.5 grid grid-cols-2 gap-2">
@@ -1327,7 +1322,7 @@ function FateGrid({
             disabled={disabled}
             onClick={() => onPick(opt.key)}
             className={cx(
-              "press flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
+              "press flex flex-col items-start gap-0.5 rounded-control border px-3 py-2 text-left transition disabled:opacity-60",
               suggested === opt.key
                 ? "border-line-strong bg-warn-soft"
                 : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
@@ -1387,7 +1382,7 @@ function FateSection({
   });
 
   return (
-    <section className="rounded-[9px] border border-line bg-surface">
+    <section className="rounded-panel border border-line bg-surface">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -1396,17 +1391,13 @@ function FateSection({
           "press flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-sunken",
           // Open, the bottom corners meet the divider below; rounding them there leaves a
           // sliver of surface showing through the hover fill.
-          open ? "rounded-t-[9px]" : "rounded-[9px]",
+          open ? "rounded-t-panel" : "rounded-panel",
         )}
       >
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         <span className="min-w-0 flex-1">
           <span className="block text-base font-medium text-ink">
-            Didn&apos;t sell? Set what happened to it
-          </span>
-          <span className="block text-xs text-muted">
-            Frozen, dead, waiting… — moves it out of Sellable. Nothing is dialled, and you can
-            put it back.
+            Didn&apos;t sell? Record what happened
           </span>
         </span>
         {open ? (
@@ -1422,12 +1413,6 @@ function FateSection({
               and step 3 is what writes them to the books. This used to be a whole green button
               here that scrolled back up to that field — a second door to a primary button that
               never leaves the screen. A sentence does the same job. */}
-          <p className="mt-2.5 text-sm text-muted">
-            If it <span className="font-medium text-ink">sold</span>, use{" "}
-            <span className="font-medium text-ink">Record sale</span> below instead — the price
-            is what books it.
-            {note.trim() && " Your note in step 3 is kept with whichever you pick here."}
-          </p>
           <FateGrid
             heading="it will not be sold"
             options={FATE_OPTIONS.filter((opt) => opt.gone)}
@@ -1483,7 +1468,7 @@ function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
   }
 
   return (
-    <div className="mt-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
+    <div className="mt-2.5 rounded-control border border-line bg-sunken px-3 py-2.5">
       <p className="text-sm font-medium text-ink">This account has a cloud password</p>
       {value === null ? (
         <div className="mt-1.5 flex items-center gap-2">

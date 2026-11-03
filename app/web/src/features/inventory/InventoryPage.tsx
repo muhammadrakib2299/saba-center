@@ -89,6 +89,7 @@ import {
   inventorySnapshotState,
   runIfInventoryActionable,
 } from "./inventorySnapshot.js";
+import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveStock, tabFromParams } from "./inventoryTabs";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -113,24 +114,16 @@ function soldTone(row: AccountSummary): "good" | "bad" | "warn" | "info" {
   if (!row.sold_at) return "info";
   return row.sold_verified_at ? "good" : row.sold_rejected_at ? "bad" : "warn";
 }
-/** The fates a hand-sale that did not sell can record. Each is a `quarantined` account with
- *  a `disposition`, so its tab filters on `disposition`, not `availability`. */
-const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplicate"] as const;
-/** The fates that get a tab of their own.
- *
- *  `waiting` is missing on purpose, and is still very much a fate: it rides in the **2FA
- *  Waiting** tab instead, beside the `locked_2fa` accounts it is the way out of (**D59**).
- *  It stays in `FATES` above because that list is what `setAsideGeneric` subtracts to find
- *  quarantine with no fate at all — drop it there and every waiting account would be counted
- *  a second time under *Set aside*. */
-const FATE_TABS = FATES.filter((fate) => fate !== "waiting");
+/** The fates with a tab of their own. Frozen and banned share one (*Frozen & banned*), and
+ *  `waiting` rides in *2FA Waiting* beside the `locked_2fa` accounts it is the way out of. */
+const FATE_TABS = ["dead", "deleted", "duplicate"] as const;
 /** What a tab's count is drawn in (§269): the colour of the Status stamp on the rows it counts,
  *  from the one map the stamps are drawn from. The counts had a map of their own, and on five
  *  tabs a count and its stamps disagreed — *Deleted* red over grey stamps, *Set aside* grey
  *  over red, *Held* and *Offered* violet over amber and blue, *2FA Waiting* amber over grey (§271). */
 const stampTone = (state: string): SegmentTone => AVAILABILITY_TONE[state] ?? "neutral";
 /** The one tab that is neither an availability nor a disposition but an `or` over both. */
-const TWOFA_WAITING = "twofa_waiting";
+const TWOFA_WAITING = TAB_TWOFA_WAITING;
 const FATE_LABEL: Record<string, string> = {
   banned: "Banned",
   frozen: "Frozen",
@@ -510,19 +503,16 @@ export function InventoryPage() {
   const defaulted = useRef(false);
   useEffect(() => {
     if (defaulted.current) return;
-    if (params.getAll("availability").length > 0) {
-      defaulted.current = true; // an explicit filter — leave it alone
+    if (tabFromParams(params) !== "") {
+      defaulted.current = true; // a link that names a tab — leave it alone
       return;
     }
     if (!stats.data) return; // wait for the counts before choosing
     defaulted.current = true;
-    if (params.get("ready") === "true") return; // a deep link to Ready
+    // Land on what can be sold; with nothing sellable, All is the first view.
+    if (!opensOnActiveStock(params, stats.data.by_availability?.["sellable"] ?? 0)) return;
     const next = new URLSearchParams(params);
-    // Land on what can be sold. Anything an import took in but Telegram has not answered
-    // for yet is under "Awaiting proof", and everything is under All — nothing is hidden,
-    // it simply is not the first thing shown.
-    if ((stats.data.by_availability?.["sellable"] ?? 0) > 0) next.append("availability", "sellable");
-    else return;
+    next.append("availability", "sellable");
     setParams(next, { replace: true });
   }, [stats.data, params, setParams]);
 
@@ -752,40 +742,13 @@ export function InventoryPage() {
   // The Window column counts the buyer's clock down on its own now — one shared second, and
   // only the countdown cells re-render (`components/clock.tsx`), not this page.
   const activeDisposition = params.getAll("disposition");
-  const undispositioned = params.get("undispositioned") === "true";
   const readyOnly = params.get("ready") === "true";
   const twofaWaiting = params.get(TWOFA_WAITING) === "true";
 
   /** One tab, one URL state. `ready` and `availability` are different axes, so selecting
    *  either must clear the other — otherwise "Ready" would silently keep whatever
    *  availability was selected before it and show a subset nobody asked for. */
-  const setStateFilter = (value: string) => {
-    const next = new URLSearchParams(params);
-    next.delete("availability");
-    next.delete("disposition");
-    next.delete("undispositioned");
-    next.delete(TWOFA_WAITING);
-    next.delete("ready");
-    next.delete("page");
-    /* And the sort, so each tab opens on its own default.
-       Sold now orders by the sale date and the others by the import date, and a `?sort=` left
-       behind by a header clicked on the previous tab would quietly win over both — the Sold
-       tab would open on import order again with nothing on screen saying why. It also fixes
-       the older half of this: the tabs do not show the same columns, so *Worth*, sorted on
-       Sellable, followed the operator to Sold where there is no such column to sort by. */
-    next.delete("sort");
-    next.delete(CLIENT_SORT_KEY);
-    if (value === "ready") next.set("ready", "true");
-    else if (value === TWOFA_WAITING) next.set(TWOFA_WAITING, "true");
-    else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
-    else if (value === "quarantined") {
-      // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
-      // each have their own tab, so this narrows to the accounts with no disposition.
-      next.append("availability", "quarantined");
-      next.set("undispositioned", "true");
-    } else if (value && value !== "multi") next.append("availability", value);
-    setParams(next, { replace: true });
-  };
+  const setStateFilter = (value: string) => setParams(applyTab(params, value), { replace: true });
   /* ---- what can actually be sold ----------------------------------------------
      Which rows the server calls ready. Read by the banner below (ready stock and nothing
      connected to sell it) and by the selection bar's note — **not** by anything that ticks a
@@ -794,6 +757,13 @@ export function InventoryPage() {
      that the operator had that taken out on 2026-09-07, so the file told a reader the one
      thing about this page the operator had explicitly reversed. */
   const readyRows = rows.filter((row) => row.ready);
+  /** 2FA Waiting rows a reset can start on: locked, alive, not at the wall, none running. */
+  const resettable = rows.filter(
+    (row) =>
+      row.availability === "locked_2fa" && row.waiting_until === null && !row.twofa_wall && row.liveness === "alive",
+  );
+  /** The frozen rows of the Frozen & banned tab — the only ones a recheck is for. */
+  const frozenRows = rows.filter((row) => row.disposition === "frozen");
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
    *  and a run refuses at the last moment. The count comes from `seller_choices` server-side,
@@ -2126,19 +2096,7 @@ export function InventoryPage() {
      table (*Refused*) until **D69** folded that population into the **Dead** tab, and the shape
      is worth keeping — the bar is one thing, and the table under it may not always be. */
   const quickTabs = {
-            value: readyOnly
-              ? "ready"
-              : twofaWaiting
-                ? TWOFA_WAITING
-                : activeDisposition.length === 1
-                ? activeDisposition[0]
-                : undispositioned
-                  ? "quarantined"
-                  : activeAvailability.length === 1
-                    ? activeAvailability[0]
-                    : activeAvailability.length || activeDisposition.length
-                      ? "multi"
-                      : "",
+            value: tabFromParams(params),
             onChange: (value: string) => setStateFilter(value),
             /* Left to right, the life of a number: what we have, what went, what died —
                and *All* last, because it is the escape hatch rather than the question
@@ -2224,6 +2182,16 @@ export function InventoryPage() {
               // Each is a `quarantined` account carrying a `disposition`, so the tab filters
               // on that. Conditional like the niche states above: a bucket with nothing in
               // it is not a tab (§71). Ordered after Sold, as asked.
+              ...((dispo.frozen ?? 0) + (dispo.banned ?? 0) > 0
+                ? [
+                    {
+                      value: TAB_FROZEN_BANNED,
+                      label: "Frozen & banned",
+                      count: countForState((dispo.frozen ?? 0) + (dispo.banned ?? 0)),
+                      tone: stampTone("frozen"),
+                    },
+                  ]
+                : []),
               ...FATE_TABS.flatMap((fate) =>
                 (dispo[fate] ?? 0) > 0
                   ? [{ value: fate, label: FATE_LABEL[fate], count: countForState(dispo[fate]), tone: stampTone(fate) }]
@@ -2247,7 +2215,7 @@ export function InventoryPage() {
   return (
     <Page>
       <PageHeader
-        title={<h1 className="sr-only">Inventory</h1>}
+        title="Inventory"
         tourId="inventory-header"
         lead={
           <div className="flex items-center gap-2">
@@ -2255,7 +2223,7 @@ export function InventoryPage() {
               value={typedQuery}
               onChange={onTypeQuery}
               placeholder="Search number, name or username…"
-              className="w-[240px] sm:w-[320px]"
+              className="w-[200px] sm:w-[320px]"
               shortcut="/"
             />
             {running.length > 0 && (
@@ -2273,9 +2241,9 @@ export function InventoryPage() {
                   onClick={() =>
                     running.length === 1 ? openConsole(running[0].id) : navigate("/runs")
                   }
-                  className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-xs font-semibold text-accent hover:brightness-105 shadow-2xs"
+                  className="press inline-flex h-7 items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-xs font-semibold text-accent"
                 >
-                  <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
                   {running.length === 1 ? `Selling #${running[0].id}` : "Live runs"}
                   <span className="tabular-nums font-mono">
                     {running.length === 1
@@ -2341,10 +2309,7 @@ export function InventoryPage() {
           onDismiss={() => setWatchSince(null)}
         >
           Waiting for the worker to pick the run up
-          {(health.data?.pending_tasks ?? 0) > 1
-            ? ` — ${health.data?.pending_tasks} task(s) in the queue`
-            : ""}
-          . The console opens by itself the moment it starts.
+          {(health.data?.pending_tasks ?? 0) > 1 ? ` · ${health.data?.pending_tasks} tasks queued` : ""}
         </Banner>
       )}
 
@@ -2365,9 +2330,7 @@ export function InventoryPage() {
             </Button>
           }
         >
-          {readyRows.length} account{readyRows.length === 1 ? " is" : "s are"} ready to sell and
-          nothing is connected that could sell {readyRows.length === 1 ? "it" : "them"}. Connect
-          a Telegram account first — it is the one that talks to the buyer.
+          {readyRows.length} ready, nothing connected to sell {readyRows.length === 1 ? "it" : "them"}
         </Banner>
       )}
 
@@ -2376,81 +2339,46 @@ export function InventoryPage() {
           per account. The bell's notice opens it with `?review=unreachable`. */}
       <UnreachableReview />
 
-      {/* 7-Day 2FA Reset Workflow Banner */}
-      {twofaWaiting && (
+      {/* 2FA Waiting: the reset, for exactly the rows `cloud_password.reset_eligibility` accepts. */}
+      {twofaWaiting && resettable.length > 0 && (
         <Banner
           tone="warn"
-          icon={<Icon.Clock size={14} {...ICON} />}
+          icon={<Icon.Clock size={13} {...ICON} />}
           action={
             <Button
               size="sm"
               loading={bulk.isPending}
-              disabled={!inventorySnapshot.canBulkAct || rows.length === 0}
-              onClick={() => {
-                // Exactly the rows `cloud_password.reset_eligibility` accepts: in 2FA Waiting,
-                // alive, not at the wall, no reset already waiting. It used to fall back to
-                // every row on the page and announce "12 skipped" for all twelve.
-                const targetPhones = rows
-                  .filter(
-                    (r) =>
-                      r.availability === "locked_2fa" &&
-                      r.waiting_until === null &&
-                      !r.twofa_wall &&
-                      r.liveness === "alive",
-                  )
-                  .map((r) => r.phone);
-                if (targetPhones.length === 0) return;
-                bulk.mutate({ action: "reset_2fa", phones: targetPhones });
-              }}
-              title="Queue the 7-day Telegram cloud-password reset for every account on this page that can take one"
+              disabled={!inventorySnapshot.canBulkAct}
+              onClick={() => bulk.mutate({ action: "reset_2fa", phones: resettable.map((r) => r.phone) })}
+              title="Telegram's 7-day cloud-password reset; the hourly sweep promotes each one when its week is up"
             >
-              <Icon.Refresh size={12} {...ICON} />
-              Trigger 7-Day Reset (
-              {
-                rows.filter(
-                  (r) =>
-                    r.availability === "locked_2fa" &&
-                    r.waiting_until === null &&
-                    !r.twofa_wall &&
-                    r.liveness === "alive",
-                ).length
-              }
-              )
+              Reset 2FA
             </Button>
           }
         >
-          <div className="text-xs leading-relaxed">
-            <span className="font-semibold text-ink">Automated 7-Day 2FA Reset Workflow:</span>{" "}
-            Telegram requires a mandatory 7-day cooldown on password resets. Accounts with active timers automatically count down; once the 7 days expire, the hourly background sweep wipes the password, re-verifies session liveness, and promotes them to Active Stock.
-          </div>
+          {resettable.length} account{resettable.length === 1 ? "" : "s"} can start the 7-day reset
         </Banner>
       )}
 
-      {/* Frozen Account Recovery Workflow Banner */}
-      {activeDisposition.includes("frozen") && (
+      {/* Frozen & banned: a session recheck, which proves the session and not that a restriction
+          has lifted — so the account stays set aside until someone releases it. */}
+      {activeDisposition.includes("frozen") && frozenRows.length > 0 && (
         <Banner
           tone="info"
-          icon={<Icon.Frozen size={16} {...ICON} />}
+          icon={<Icon.Frozen size={13} {...ICON} />}
           action={
             <Button
               size="sm"
-              variant="primary"
               loading={bulk.isPending}
-              disabled={!inventorySnapshot.canBulkAct || rows.length === 0}
-              onClick={() => {
-                bulk.mutate({ action: "recover_frozen", phones: rows.map((r) => r.phone) });
-              }}
-              title="Queue a session recheck; the frozen tag remains until an operator confirms the restriction is lifted"
+              disabled={!inventorySnapshot.canBulkAct}
+              onClick={() => bulk.mutate({ action: "recover_frozen", phones: frozenRows.map((r) => r.phone) })}
+              title="Rechecks the session of each frozen account here; it stays set aside until you release it"
             >
-              <Icon.Verify size={12} {...ICON} />
-              Recheck Sessions ({rows.length})
+              Recheck
             </Button>
           }
         >
-          <div className="text-xs leading-relaxed">
-            <span className="font-semibold text-ink">Frozen Account Recheck:</span>{" "}
-            A successful MTProto session check does not prove Telegram has lifted a spam or method restriction. This action only rechecks the session and keeps the account quarantined; inspect the Telegram client and use Release only after the restriction is confirmed lifted.
-          </div>
+          Recheck the session before releasing
         </Banner>
       )}
 
@@ -3067,7 +2995,7 @@ export function InventoryPage() {
               </>
             )}
             actionsWidth="118px"
-            filterPanel={true}
+            filterPanel={false}
             loading={accounts.isLoading && !accounts.data}
             error={accounts.error && !accounts.data ? accounts.error : undefined}
             onRetry={refreshSnapshot}
@@ -3533,7 +3461,8 @@ const OUTCOME_TONE: Record<string, Tone> = {
 };
 
 function OutcomeMark({ value }: { value: string | null }) {
-  if (!value) return null;
+  // `registered` is every imported number's ordinary outcome; a stamp on every row says nothing.
+  if (!value || value === "registered") return null;
   return (
     <Pill
       value={value}
@@ -3596,21 +3525,10 @@ function HealthCell({ row }: { row: AccountSummary }) {
       <Tooltip tip={tip}>
         <span className="inline-flex items-center gap-1">
           <span
-            className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
+            className={cx("h-1.5 w-1.5 shrink-0 rounded-full", proxyTone)}
           />
-          {provider && provider !== "none" && (
-            <span
-              className={cx(
-                "rounded px-1 text-[9px] font-semibold uppercase tracking-wider",
-                provider === "nodemaven"
-                  ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
-                  : provider === "kookeey"
-                    ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
-                    : "bg-sunken text-muted border border-line",
-              )}
-            >
-              {provider}
-            </span>
+          {(provider === "nodemaven" || provider === "kookeey") && (
+            <Pill value={provider} kind="plain" size="sm" tone="neutral" />
           )}
         </span>
       </Tooltip>
@@ -3621,7 +3539,7 @@ function HealthCell({ row }: { row: AccountSummary }) {
           <>
             proved <RelativeTime value={row.last_verified_at} />
             {row.is_stale && (
-              <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-2xs font-semibold text-warn">stale</span>
+              <span className="ml-1.5 rounded-sm bg-warn-soft px-1 py-px text-2xs font-semibold text-warn">stale</span>
             )}
           </>
         ) : (

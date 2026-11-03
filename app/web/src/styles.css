@@ -435,7 +435,8 @@
 
   /* ------------------------------------------------------------------ rail
      The open page is an accent pill with a 2 px accent bar on its left edge. */
-  .nav-active::before {
+  .nav-active::before,
+  .stat-active::before {
     content: "";
     position: absolute;
     left: 0;

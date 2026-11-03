@@ -862,7 +862,7 @@ export function DataTable<T>({
                       key={`${span.label ?? "none"}-${index}`}
                       colSpan={span.count}
                       className={cx(
-                        "border-b border-line bg-surface px-3 py-1 text-center text-xs font-semibold uppercase tracking-[0.05em]",
+                        "border-b border-line bg-surface px-3 py-1 text-center text-xs font-medium",
                         span.label ? "text-faint" : "",
                       )}
                     >
@@ -1082,7 +1082,7 @@ export function DataTable<T>({
                 <tr key={`skeleton-${index}`} aria-hidden className={cx("border-b border-line", rowHeight)}>
                   {selectable && (
                     <td className="sticky left-0 z-[5] bg-surface px-3">
-                      <span className="inline-block h-3.5 w-3.5 rounded-[3px] align-middle shimmer" />
+                      <span className="inline-block h-3.5 w-3.5 rounded-sm align-middle shimmer" />
                     </td>
                   )}
                   {numbers && (
@@ -1224,7 +1224,7 @@ export function DataTable<T>({
                   {numbers && (
                     <td
                       style={{ left: selectable ? CHECK_W : 0 }}
-                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-2xs font-semibold uppercase tracking-wide text-faint"
+                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-xs font-semibold text-faint"
                     >
                       Σ
                     </td>
@@ -1351,7 +1351,7 @@ function HeaderMenu<T>({
       {canFilter && (
         <>
           <div className="flex items-center justify-between px-3 py-1">
-            <span className="text-2xs font-bold uppercase tracking-wider text-faint">
+            <span className="text-xs font-medium text-muted">
               Filter {activeCount > 0 ? `(${activeCount})` : ""}
             </span>
             {activeCount > 0 && (

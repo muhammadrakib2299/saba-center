@@ -1,16 +1,8 @@
 # Files that still break the style gate. The list only shrinks: a task that cleans or deletes
 # a file removes its line, and the gate fails on a listed file that is clean or gone.
 src/components/PriceChart.tsx
-src/components/boundary.tsx
 src/components/charts.tsx
-src/components/command.tsx
-src/components/flag.tsx
-src/components/table.tsx
-src/components/toast.tsx
-src/components/tour.tsx
-src/components/ui.tsx
 src/features/account/AccountPage.tsx
-src/features/account/Avatar.tsx
 src/features/account/DevicePermissionsTab.tsx
 src/features/account/Gate.tsx
 src/features/account/ScreenLock.tsx

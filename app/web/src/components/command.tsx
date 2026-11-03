@@ -143,7 +143,7 @@ export function CommandPalette({
             if (!items.length) return null;
             return (
               <div key={group} className="pb-1">
-                <p className="px-3.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-faint">
+                <p className="px-3.5 pb-1 pt-2 text-xs font-medium text-faint">
                   {group}
                 </p>
                 {items.map((command) => {
@@ -165,7 +165,7 @@ export function CommandPalette({
                     >
                       <span
                         className={cx(
-                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px]",
+                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-control",
                           active ? "bg-accent text-accent-ink" : "bg-sunken text-muted",
                         )}
                       >

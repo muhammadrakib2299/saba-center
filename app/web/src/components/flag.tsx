@@ -71,7 +71,7 @@ export function Flag({
       <Tooltip tip={title}>
         <span
           className={cx(
-            "inline-flex shrink-0 items-center overflow-hidden rounded-[3px] ring-1 ring-black/10",
+            "inline-flex shrink-0 items-center overflow-hidden rounded-sm ring-1 ring-line",
             className,
           )}
           style={{ width: size, height }}
@@ -87,12 +87,12 @@ export function Flag({
     <Tooltip tip={title}>
       <span
         className={cx(
-          "inline-flex shrink-0 items-center justify-center rounded-[3px] bg-neutral-soft font-mono text-2xs font-bold uppercase leading-none text-neutral",
+          "inline-flex shrink-0 items-center justify-center rounded-sm bg-neutral-soft font-mono text-2xs font-bold leading-none text-neutral",
           className,
         )}
         style={{ width: size, height }}
       >
-        {code || "??"}
+        {(code || "??").toUpperCase()}
       </span>
     </Tooltip>
   );

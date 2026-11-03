@@ -466,28 +466,27 @@ export function Stat({
     accent: "text-accent",
   }[tone];
 
-  /* A tile is a ledger entry: the caption is a column heading — the mono, upper case,
-     letterspaced — and the figure under it is set in the mono at display size, because
-     the figure is the whole point of the tile. The icon sits plain in the tone's ink;
-     it used to be boxed in a tinted square, which is a button that does nothing. */
+  /* A tile is a ledger entry: a sentence-case caption, and under it the figure in the mono
+     at display size, because the figure is the whole point of the tile. The icon sits plain
+     in the tone's ink. */
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="truncate pt-0.5 font-mono text-xs font-medium uppercase tracking-[0.08em] text-muted">
+        <span className="truncate text-sm font-medium text-muted">
           {label}
         </span>
         {icon && (
-          <span className={cx("shrink-0 pt-px", tone === "neutral" ? "text-faint" : toneText)}>
+          <span className={cx("shrink-0 pt-px [&_svg]:size-4", tone === "neutral" ? "text-faint" : toneText)}>
             {icon}
           </span>
         )}
       </div>
 
       {loading ? (
-        <div className="mt-2 h-6 w-20 rounded shimmer" />
+        <div className="mt-2 h-6 w-20 rounded-control shimmer" />
       ) : (
         <div className="mt-1.5 flex items-baseline gap-1.5">
-          <p className={cx("font-mono text-2xl sm:text-3xl font-medium leading-none tabular-nums", toneText)}>
+          <p className={cx("font-mono text-2xl font-medium leading-none tabular-nums", toneText)}>
             {value}
           </p>
           {delta && delta.value !== 0 && (
@@ -554,7 +553,7 @@ export function Stat({
      twenty pixels below the three carrying a breakdown, and the five figures in the
      Dashboard's headline row were on three different baselines. An explicit flex column
      is the one display in which a button lays its children out normally. */
-  const base = "panel flex flex-col p-2.5 sm:px-3.5 sm:py-3 text-left";
+  const base = "panel relative flex flex-col px-3 py-3 text-left";
   if (onClick) {
     const button = (
       <button
@@ -565,9 +564,7 @@ export function Stat({
         className={cx(
           base,
           "press",
-          active
-            ? "border-accent-line bg-accent-soft/40 shadow-[inset_0_-2px_0_var(--c-accent)]"
-            : "hover:border-line-strong hover:bg-sunken",
+          active ? "stat-active border-accent-line" : "hover:border-line-strong hover:bg-sunken",
         )}
       >
         {body}
@@ -681,14 +678,14 @@ export function Callout({
   return (
     <div
       className={cx(
-        "flex items-start gap-2.5 rounded-[7px]",
-        compact ? "px-2.5 py-2 text-sm" : "px-3 py-2.5 text-sm",
+        "flex items-start gap-2 rounded-control text-sm",
+        compact ? "px-2.5 py-1.5" : "px-3 py-2",
         styles,
         className,
       )}
     >
-      <span className="mt-px shrink-0">{glyph}</span>
-      <div className="min-w-0 flex-1 leading-relaxed">
+      <span className="mt-px shrink-0 [&_svg]:size-3.5">{glyph}</span>
+      <div className="min-w-0 flex-1 leading-snug">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className={cx(title ? "mt-0.5" : undefined, "break-words")}>{children}</div>}
       </div>
@@ -775,11 +772,11 @@ export function IdentityCell({
       {mark !== undefined && (
         <span
           className={cx(
-            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] font-mono text-2xs font-semibold uppercase",
+            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-control font-mono text-2xs font-semibold",
             TONES[tone],
           )}
         >
-          {mark}
+          {typeof mark === "string" ? mark.toUpperCase() : mark}
         </span>
       )}
       <span className="min-w-0">
@@ -893,12 +890,12 @@ export function CopyValue({ value, mono = true }: { value: string; mono?: boolea
 /** Status colour is a *pair*: a flat soft background and a strong foreground from the same
  *  family. Both opaque, so the pill reads the same wherever it lands. */
 const TONES = {
-  good: "bg-good-soft text-good ring-1 ring-good/20 shadow-2xs",
-  warn: "bg-warn-soft text-warn ring-1 ring-warn/25 shadow-2xs",
-  bad: "bg-bad-soft text-bad ring-1 ring-bad/20 shadow-2xs",
-  info: "bg-info-soft text-info ring-1 ring-info/20 shadow-2xs",
-  accent: "bg-accent-soft text-accent ring-1 ring-accent/20 shadow-2xs",
-  neutral: "bg-neutral-soft text-neutral ring-1 ring-neutral/20 shadow-2xs",
+  good: "bg-good-soft text-good",
+  warn: "bg-warn-soft text-warn",
+  bad: "bg-bad-soft text-bad",
+  info: "bg-info-soft text-info",
+  accent: "bg-accent-soft text-accent",
+  neutral: "bg-neutral-soft text-neutral",
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -1005,8 +1002,8 @@ export function Pill({
     <Tooltip tip={title}>
       <span
         className={cx(
-          "stamp inline-flex items-center gap-1.5 whitespace-nowrap leading-none",
-          size === "sm" ? "h-[17px] px-1.5 text-2xs" : "h-[20px] px-[7px] text-2xs",
+          "stamp inline-flex items-center gap-1.5 whitespace-nowrap text-2xs leading-none [&_svg]:size-3",
+          size === "sm" ? "h-[18px] px-1.5" : "h-5 px-[7px]",
           TONES[resolved],
         )}
       >
@@ -1412,12 +1409,12 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[10px] bg-sunken text-faint ring-1 ring-line">
+        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-panel border border-line bg-sunken text-faint [&_svg]:size-5">
           {icon}
         </span>
       )}
       <p className="text-base font-semibold text-ink">{title}</p>
-      {hint && <p className="max-w-sm text-sm leading-relaxed text-muted">{hint}</p>}
+      {hint && <p className="max-w-sm text-sm text-muted">{hint}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -1432,7 +1429,7 @@ export function problemOf(error: unknown): Problem | undefined {
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const problem = problemOf(error);
   return (
-    <div className="m-2 rounded-[7px] bg-bad-soft p-3">
+    <div className="m-2 rounded-control bg-bad-soft p-3">
       <div className="flex items-start gap-2">
         <Icon.Alert size={14} {...ICON} className="mt-0.5 shrink-0 text-bad" />
         <div className="min-w-0 flex-1">
@@ -1725,7 +1722,7 @@ function controls(element: ReactElement): boolean {
 /** An error is drawn on the box, not only in the sentence under it: `aria-invalid` (which
  *  `Field` sets) turns the border and the focus ring to the bad colour (§253). */
 export const inputClass =
-  "h-[30px] w-full rounded-[6px] border border-line-strong bg-surface px-2.5 text-base text-ink " +
+  "h-[30px] w-full rounded-control border border-line-strong bg-surface px-2.5 text-base text-ink " +
   "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
   "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 " +
   "aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:shadow-[0_0_0_3px_var(--c-bad-soft)]";
@@ -1909,7 +1906,7 @@ export function Segmented<T extends string>({
 
   /* **Which one is open, at a glance** (2026-09-18, §269, the operator on Inventory's tabs:
      *"right now confusing which tab I am, make it more modern UI and add little animation"*).
-     The open segment was `bg-surface` on `bg-sunken` — in the dark theme #141c17 on #111814,
+     The open segment was `bg-surface` on `bg-sunken` — in the old dark theme two near-blacks,
      a difference the eye cannot find. It is a solid accent pill now, and one pill: it is drawn
      once, under the buttons, and **slides** to the segment chosen, so the move itself says where
      you went. Measured off the open button after every render that could move it — a count
@@ -1951,14 +1948,15 @@ export function Segmented<T extends string>({
       ref={group}
       role="radiogroup"
       aria-label={ariaLabel}
-      className="relative inline-flex gap-[2px] rounded-[8px] border border-line-strong bg-sunken p-[2px]"
+      // Never wraps: below its own width the bar scrolls sideways, and the pill scrolls with it.
+      className="scroll-x relative inline-flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-panel border border-line-strong bg-sunken p-0.5"
     >
       {thumb && (
         <span
           aria-hidden
           className={cx(
-            "absolute top-[2px] bottom-[2px] rounded-[6px] bg-accent shadow-[0_1px_3px_rgba(0,0,0,0.25)]",
-            thumb.moved && "transition-[transform,width] duration-[260ms] ease-[cubic-bezier(0.3,1.25,0.4,1)]",
+            "absolute top-0.5 bottom-0.5 rounded-control bg-accent",
+            thumb.moved && "transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)]",
           )}
           style={{ left: 0, width: thumb.width, transform: `translateX(${thumb.left}px)` }}
         />
@@ -1979,8 +1977,8 @@ export function Segmented<T extends string>({
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKey(event, index)}
               className={cx(
-                "press relative z-[1] inline-flex items-center gap-1.5 rounded-[6px] font-medium transition-colors duration-200",
-                size === "sm" ? "h-[24px] px-2.5 text-sm" : "h-[26px] px-3 text-sm",
+                "press motion-fast relative z-[1] inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control text-sm font-medium",
+                size === "sm" ? "h-6 px-2.5" : "h-7 px-3",
                 active
                   ? cx("text-accent-ink", !thumb && "bg-accent")
                   : "text-muted hover:bg-surface hover:text-ink",
@@ -1990,10 +1988,8 @@ export function Segmented<T extends string>({
               {option.count !== undefined && (
                 <span
                   className={cx(
-                    "rounded-full px-1.5 text-2xs font-semibold tabular-nums transition-colors duration-200",
-                    active
-                      ? "bg-[color-mix(in_srgb,var(--c-accent-ink)_18%,transparent)] text-accent-ink"
-                      : toneClass(option.tone ?? "neutral"),
+                    "motion-fast rounded-full px-1.5 text-2xs font-semibold tabular-nums",
+                    active ? "bg-accent-ink text-accent" : toneClass(option.tone ?? "neutral"),
                   )}
                 >
                   {option.count ?? (
@@ -2058,7 +2054,7 @@ export function Checkbox({
   return (
     <label
       className={cx(
-        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[6px] border px-2 text-sm",
+        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-control border px-2 text-sm",
         checked
           ? "border-accent bg-accent-soft text-accent"
           : "border-line-strong bg-surface text-muted hover:text-ink",
@@ -2156,8 +2152,8 @@ export function Toggle({
 
       <span
         className={cx(
-          "pointer-events-none relative ml-[2px] rounded-full bg-raised shadow-[0_1px_2px_rgba(16,26,20,0.35)]",
-          "transition-transform duration-150 ease-out",
+          "pointer-events-none relative ml-[2px] rounded-full bg-raised",
+          "transition-transform duration-[160ms] ease-[cubic-bezier(0.2,0,0,1)]",
           knob,
           checked ? travel : "translate-x-0",
         )}
@@ -2540,7 +2536,7 @@ export function MenuItem({
 /** A heading over some items. Seen, not read: a menu holds items, and each item names itself. */
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p aria-hidden="true" className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-faint">
+    <p aria-hidden="true" className="px-2.5 pb-1 pt-2 text-xs font-medium text-faint">
       {children}
     </p>
   );
@@ -2723,7 +2719,7 @@ export function Modal({
         className={cx(
           "float dialog-in flex w-full flex-col overflow-hidden mx-auto transition-all duration-200",
           isFullscreen
-            ? "fixed inset-1 sm:inset-4 z-50 h-[calc(100vh-8px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-[14px] sm:rounded-[16px] shadow-2xl"
+            ? "fixed inset-1 sm:inset-4 z-50 h-[calc(100vh-8px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-float sm:rounded-float shadow-2xl"
             : cx("max-h-[96vh] sm:max-h-[90vh] md:max-h-[88vh]", max),
         )}
       >
@@ -2732,7 +2728,7 @@ export function Modal({
             {icon && (
               <span
                 className={cx(
-                  "mt-0.5 flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[7px]",
+                  "mt-0.5 flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-control",
                   tone === "danger" ? "bg-bad-soft text-bad" : "bg-accent-soft text-accent",
                 )}
               >
@@ -2840,7 +2836,7 @@ export function Drawer({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="flex min-w-0 items-start gap-3">
             {icon && (
-              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
+              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
                 {icon}
               </span>
             )}

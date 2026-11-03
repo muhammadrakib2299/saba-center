@@ -32,7 +32,7 @@ export function Avatar({
       <span
         aria-hidden="true"
         className={cx(
-          "flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-accent-soft font-mono font-semibold uppercase text-accent ring-1 ring-line",
+          "flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-accent-soft font-mono font-semibold text-accent ring-1 ring-line",
           className,
         )}
         style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.38)) }}
@@ -47,7 +47,7 @@ export function Avatar({
             onError={() => setFailed(true)}
           />
         ) : (
-          initialsOf(user)
+          initialsOf(user).toUpperCase()
         )}
       </span>
     </Tooltip>

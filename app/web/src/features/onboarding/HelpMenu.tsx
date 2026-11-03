@@ -26,11 +26,11 @@ import {
   MenuDivider,
   MenuItem,
   MenuLabel,
+  IconButton,
   Modal,
   Steps,
 } from "../../components/ui";
 import { MAIN_TOUR } from "./tourSteps";
-import { Tooltip } from "../../components/tooltip";
 
 const WELCOME_KEY = "tgsell.welcome.seen";
 
@@ -45,21 +45,9 @@ export function HelpMenu() {
       <Dropdown
         width={270}
         trigger={({ open, toggle }) => (
-          <Tooltip tip="Help" describes={false}>
-            <button
-              type="button"
-              onClick={toggle}
-              data-tour="help-menu"
-              aria-label="Help"
-              className={
-                "press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] px-2 text-sm font-medium " +
-                (open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink")
-              }
-            >
-              <Icon.Help size={15} {...ICON} />
-              Help
-            </button>
-          </Tooltip>
+          <IconButton label="Help" active={open} onClick={toggle} data-tour="help-menu">
+            <Icon.Help {...ICON} />
+          </IconButton>
         )}
       >
         {(close) => (
@@ -246,7 +234,7 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
       />
 
       <div className="mt-4 space-y-2">
-        <p className="text-sm font-semibold uppercase tracking-[0.06em] text-faint">
+        <p className="text-sm font-medium text-muted">
           Before the first live run
         </p>
         <Callout tone="warn" compact>
@@ -367,33 +355,29 @@ export function WelcomeDialog() {
         <WelcomeRow
           icon={<Icon.Phone size={15} {...ICON} />}
           title="First, connect two accounts"
-          body="On Connects, in the rail: your own Telegram account — prices and offers go through it — and the proxy account, which every imported account's exit is built from. Nothing sells until both are connected."
+          body="Your Telegram account and the proxy account, both on Connects."
         />
         <WelcomeRow
           icon={<Icon.Imports size={15} {...ICON} />}
           title="Import a folder, get an inventory"
-          body="Every .session + .json pair becomes an account with a country, a state and a health check. Duplicates are found before anything is copied."
+          body="Every .session + .json pair becomes an account with a country, a state and a health check."
         />
         <WelcomeRow
           icon={<Icon.Prices size={15} {...ICON} />}
           title="See what every buyer pays, per country"
-          body="Read through your own Telegram account — the buyers' channels every minute, their bots every hour. Each account is routed to the buyer that pays most."
+          body="Read through your own Telegram account, per buyer and per country."
         />
         <WelcomeRow
           icon={<Icon.Sell size={15} {...ICON} />}
           title="Sell live when you say so"
-          body="Tick the rows, press Sell, and tick the box that names the buyer and the count. A live run signs sold accounts out — which is what makes buyers pay — and only for a buyer you have allowed to sell live, on Buyers."
+          body="Tick the rows, press Sell, and tick the box that names the buyer and the count."
         />
         <WelcomeRow
           icon={<Icon.SellByHand size={15} {...ICON} />}
           title="Or sell one by hand"
-          body="Copy a number, paste it to the buyer, read the login code the app fetches for you, record the sale."
+          body="Copy a number, paste it to the buyer, read the login code, record the sale."
         />
       </div>
-      <p className="mt-4 text-sm text-muted">
-        The Dashboard keeps a six-step checklist until everything is in place to sell live. Help,
-        top right, has this tour and more.
-      </p>
     </Modal>
   );
 }
@@ -409,7 +393,7 @@ function WelcomeRow({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
+      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
         {icon}
       </span>
       <div>

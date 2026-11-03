@@ -93,6 +93,7 @@
   --color-popover: var(--c-raised);
   --color-popover-foreground: var(--c-ink);
   --color-overlay: var(--scrim);
+  --color-scrim: var(--scrim);
   --color-border: var(--c-line);
   --color-border-strong: var(--c-line-strong);
   --color-input: var(--c-line);
@@ -166,6 +167,14 @@
     system-ui, sans-serif;
   --font-mono:
     "IBM Plex Mono", "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+}
+
+/* Elevation by name. The values are per theme (see the token blocks below); panels have none. */
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+@utility shadow-float {
+  box-shadow: var(--shadow-float);
 }
 
 /* Text contrast (WCAG AA): every text token on every canvas surface (app, surface, raised,
@@ -425,34 +434,16 @@
   }
 
   /* ------------------------------------------------------------------ rail
-     The rail is the ledger's binding and the open page has a tab cut from the page
-     itself: the same paper as the surface, joined to the page across the rail's edge,
-     square on the side that meets the page and rounded on the side that does not. The
-     edge line is drawn under the tabs so the open one can cover it, which is what makes
-     it read as attached rather than laid on top. */
-  .rail-edge {
-    position: relative;
-  }
-  .rail-edge::after {
+     The open page is an accent pill with a 2 px accent bar on its left edge. */
+  .nav-active::before {
     content: "";
     position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    width: 1px;
-    background: var(--c-rail-line);
-    z-index: 1;
-    pointer-events: none;
-  }
-  .tab {
-    position: relative;
-    z-index: 2;
-    background-color: var(--c-surface);
-    color: var(--c-ink);
-    border: 1px solid var(--c-line);
-    border-right: 0;
-    border-radius: 7px 0 0 7px;
-    box-shadow: -1px 1px 3px rgba(0, 0, 0, 0.04);
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--c-accent);
   }
 
   /* --------------------------------------------------------------- stamps
@@ -876,19 +867,6 @@
   }
 
   /* The unread dot on the bell. One pulse ring, not a beacon. */
-  @keyframes ping-ring {
-    0% { transform: scale(1); opacity: 0.55; }
-    75%, 100% { transform: scale(2.1); opacity: 0; }
-  }
-  .ping-ring::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 999px;
-    background: currentColor;
-    animation: ping-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-  }
-
   /* ---------------------------------------------------------------- clocks
      A countdown the operator asked to watch tick (2026-09-18): each pair of digits in a cell of
      its own, like a watch face, and a digit that changes rolls over — the old one drops out of

@@ -84,17 +84,12 @@ export const HeaderToolsContext = createContext<HeaderTools>({});
  */
 export function PageHeader({
   title,
-  subtitle,
   lead,
   actions,
   tools,
   tourId,
 }: {
   title?: ReactNode;
-  /** Only the connected-account page uses this now, for a breadcrumb. It is deliberately not
-   *  a place for a summary line: eight of those read as second titles and were removed on
-   *  2026-09-02 (§1.4). */
-  subtitle?: ReactNode;
   /** The page's own left-hand content, beside its title.
    *
    *  Reserved for state you must be able to reach *from anywhere on the page* rather than an
@@ -108,45 +103,38 @@ export function PageHeader({
   const global = useContext(HeaderToolsContext);
   return (
     <header className="shrink-0 border-b border-line bg-surface select-none" data-tour={tourId}>
-      <div className="flex min-h-[50px] sm:min-h-[52px] flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           {global.mobileNav && (
-            <button
-              type="button"
+            <IconButton
+              label="Open navigation"
               onClick={global.mobileNav.toggle}
-              className="press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px] text-muted hover:bg-sunken hover:text-ink md:hidden"
-              aria-label="Toggle navigation menu"
+              aria-expanded={global.mobileNav.open}
+              className="shrink-0 lg:hidden"
             >
-              <Icon.Menu size={18} {...ICON} />
-            </button>
+              <Icon.Menu {...ICON} />
+            </IconButton>
           )}
           {typeof title === "string" ? (
-            <h1 className="shrink-0 text-sm sm:text-base font-semibold tracking-[-0.01em] text-ink">
-              {title}
-            </h1>
+            <h1 className="shrink-0 text-md font-semibold text-ink">{title}</h1>
           ) : (
             title
-          )}
-          {subtitle && (
-            <div className="min-w-0">
-              <p className="truncate text-xs sm:text-base leading-tight text-muted">{subtitle}</p>
-            </div>
           )}
           {lead}
           {global.lead}
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 flex-wrap justify-end">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {actions}
           {global.trail && (
             <>
-              {actions && <span className="mx-1 sm:mx-1.5 h-4 sm:h-5 w-px bg-line" />}
+              {actions && <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-line" />}
               {global.trail}
             </>
           )}
         </div>
       </div>
       {tools && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken/80 px-3 sm:px-4 py-1.5 overflow-x-auto scroll-x">
+        <div className="scroll-x flex items-center gap-1.5 overflow-x-auto border-t border-line bg-sunken px-4 py-1.5">
           {tools}
         </div>
       )}
@@ -184,18 +172,6 @@ export function PageFill({
     >
       {children}
     </div>
-  );
-}
-
-/** The status strip at the bottom of the window. Always visible, never scrolls. */
-export function Footer({ left, right }: { left?: ReactNode; right?: ReactNode }) {
-  return (
-    <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-3 sm:px-4 text-xs text-muted select-none">
-      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
-        {left}
-      </div>
-      <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">{right}</div>
-    </footer>
   );
 }
 
@@ -1645,6 +1621,7 @@ export function IconButton({
         aria-label={label}
         className={cx(
           "press inline-flex items-center justify-center rounded-[6px]",
+          size === "sm" ? "[&_svg]:size-3.5" : "[&_svg]:size-4",
           size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
           active ? "bg-accent-soft text-accent" : toned,
           "disabled:cursor-not-allowed disabled:opacity-45",

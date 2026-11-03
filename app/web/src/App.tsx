@@ -44,7 +44,6 @@ import {
   Dropdown,
   HeaderToolsContext,
   IconButton,
-  Kbd,
   MenuDivider,
   MenuItem,
   MenuLabel,
@@ -60,7 +59,7 @@ import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
-import { AppFooter } from "./components/AppFooter";
+import { StatusStrip } from "./components/StatusStrip";
 
 /* Each page is its own chunk, fetched on first visit (F2 of the 2026-11-03 workflow
    roadmap). The shell — rail, banner, palette, footer — loads alone; a page's 300 kB of
@@ -173,7 +172,7 @@ export function App() {
  * is no room, and honoured again as soon as there is.
  */
 function useCramped(): boolean {
-  const query = "(max-width: 1023px)";
+  const query = "(max-width: 1279px)";
   const [cramped, setCramped] = useState(
     () => typeof matchMedia === "function" && matchMedia(query).matches,
   );
@@ -296,8 +295,15 @@ function Shell() {
     }
   }, [user?.must_change_password, location.pathname, navigate]);
 
-  // Prompt user with confirmation modal when attempting to close tab/window via browser cross icon (X)
+  // The close guard belongs to the app window only. In Chromium's app mode (`--app`, no
+  // toolbar) closing the window is closing the app, and the prompt guards the stop. In a
+  // browser tab a reload is a reload: prompting there stopped every refresh and every
+  // headless check on a dialog.
   useEffect(() => {
+    const appWindow =
+      (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
+      window.toolbar?.visible === false;
+    if (!appWindow) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -475,14 +481,8 @@ function Shell() {
     [navigate, tour, theme, setTheme, nav, user, can, signOut, lockNow],
   );
 
-  /* The search box is drawn on the Dashboard and nowhere else.
-     It leads the header, on the left beside the page title, because it is how you *leave* a
-     page — but on a page you are working in, a box that only opens the palette is a control
-     the rail already offers and Ctrl+K opens from anywhere. Drawn on nine headers it was
-     nine copies of the same affordance; drawn on the one screen you arrive at, it is a
-     starting point. The shortcut is unchanged and still works on every page. */
-  const onDashboard = location.pathname === "/dashboard" || location.pathname === "/";
-
+  // The search is an icon on every page (Ctrl K opens it from anywhere); the trail is the
+  // state of the machine, in one order: the guard, search, help, the bell, the stop.
   const tools = useMemo(
     () => ({
       mobileNav: {
@@ -490,35 +490,19 @@ function Shell() {
         toggle: () => setMobileNavOpen((prev) => !prev),
         close: () => setMobileNavOpen(false),
       },
-      lead: onDashboard ? (
-        <Tooltip tip="Search or jump anywhere (Ctrl+K)">
-          <button
-            type="button"
-            onClick={() => setPalette(true)}
-            data-tour="search"
-            className="press inline-flex h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-sm text-muted hover:bg-sunken hover:text-ink"
-          >
-            <Icon.Search size={13} {...ICON} />
-            <span className="w-[140px] sm:w-[200px] text-left truncate">Search or jump…</span>
-            <Kbd>Ctrl K</Kbd>
-          </button>
-        </Tooltip>
-      ) : null,
-      // The right is the state of the machine, worst-first: the guard, then help, then the
-      // bell.
       trail: (
         <>
           <SafeModeIndicator />
+          <IconButton label="Search or jump anywhere (Ctrl K)" onClick={() => setPalette(true)} data-tour="search">
+            <Icon.Search {...ICON} />
+          </IconButton>
           <HelpMenu />
           <NotificationBell />
           <DesktopWindowControls />
-          {/* The theme and the lock used to sit here as well as nowhere else. They are
-              machine-level controls, not page tools, so they now live once — at the foot of
-              the rail, beside the frame they belong to. */}
         </>
       ),
     }),
-    [onDashboard],
+    [mobileNavOpen],
   );
 
   return (
@@ -590,7 +574,7 @@ function Shell() {
             </Suspense>
             </ErrorBoundary>
           </main>
-          <AppFooter />
+          <StatusStrip />
         </div>
       </div>
 
@@ -660,8 +644,7 @@ function SystemBanner() {
             </Button>
           }
         >
-          You are in with the vault key alone. Create the owner account so that sign-ins name a
-          person — the vault key keeps unlocking the vault.
+          Signed in with the vault key only. Create the owner account.
         </Banner>
         {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
       </>
@@ -674,8 +657,8 @@ function SystemBanner() {
     return (
       <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
         {data.worker_stall_reason
-          ? `The worker is not taking work: ${data.worker_stall_reason} Nothing queued will run until it does.`
-          : "The worker is not running. Nothing scheduled will happen — no price refresh, no verification sweep, no backup."}
+          ? `The worker is not taking work: ${data.worker_stall_reason}`
+          : "The worker is not running — nothing scheduled will happen."}
       </Banner>
     );
   }
@@ -683,8 +666,7 @@ function SystemBanner() {
   if (data.telegram_fake) {
     return (
       <Banner tone="info" icon={<Icon.Lab size={13} {...ICON} />}>
-        Development instance: every Telegram call goes to an in-memory fake. Nothing here talks
-        to a real account or a real buyer.
+        Development instance — Telegram is simulated.
       </Banner>
     );
   }
@@ -731,7 +713,7 @@ function SafeModeIndicator() {
         aria-label={label}
         data-tour="safe-mode"
         className={cx(
-          "press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px]",
+          "press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control",
           on
             ? "text-good hover:bg-good-soft"
             : "border border-warn bg-warn-soft text-warn",
@@ -770,36 +752,27 @@ function DesktopWindowControls() {
       })
       .catch((error) => {
         setStopState("idle");
-        toast.error("Could not stop TG Sell Automations", problemOf(error)?.detail);
+        toast.error("Could not stop TG Sell", problemOf(error)?.detail);
       });
   }, [toast]);
 
   return (
     <>
-      <div className="flex items-center ml-1 pl-1.5 border-l border-line/60">
-        {/* Project Close / Stop Button */}
-        <Tooltip tip="Stop TG Sell Automations (✕)">
-          <button
-            type="button"
-            onClick={() => setConfirmExit(true)}
-            className="press inline-flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-bad-soft hover:text-bad transition-colors"
-            aria-label="Stop TG Sell Automations"
-          >
-            <Icon.Close size={14} {...ICON} />
-          </button>
-        </Tooltip>
-      </div>
+      <span aria-hidden="true" className="mx-1 h-5 w-px bg-line" />
+      <IconButton label="Stop TG Sell" tone="danger" onClick={() => setConfirmExit(true)}>
+        <Icon.Close {...ICON} />
+      </IconButton>
 
       {confirmExit && (
         <ConfirmDialog
-          title="Stop TG Sell Automations?"
+          title="Stop TG Sell?"
           tone="danger"
           icon={<Icon.Power size={16} {...ICON} />}
           body={
             <>
-              Are you sure you want to stop TG Sell Automations?
+              Stops the worker, the Telegram sessions and the server.
               <span className="mt-2 block text-muted">
-                This will cleanly stop all background workers, Telegram session monitors, and the server process. You can restart the project anytime by running <code className="font-mono text-ink">start.bat</code>.
+                Start it again with <code className="font-mono text-ink">start.bat</code>.
               </span>
             </>
           }
@@ -811,20 +784,15 @@ function DesktopWindowControls() {
       )}
 
       {stopState !== "idle" && (
-        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-black/90 backdrop-blur-md text-ink animate-in fade-in duration-200">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-bad-soft text-bad mb-3 shadow-lg shadow-bad/10 animate-pulse">
-            <Icon.Power size={26} {...ICON} />
+        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-app text-ink">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-float bg-bad-soft text-bad">
+            <Icon.Power size={24} {...ICON} />
           </div>
-          <h2 className="text-xl font-semibold tracking-tight text-ink">
-            {stopState === "stopped" ? "TG Sell Automations Stopped" : "Stopping TG Sell Automations…"}
+          <h2 className="text-lg font-semibold text-ink">
+            {stopState === "stopped" ? "TG Sell stopped" : "Stopping TG Sell…"}
           </h2>
           <p className="mt-1.5 text-sm text-muted">
-            {stopState === "stopped"
-              ? "Server process, background tasks, and Telegram sessions are shutting down."
-              : "Asking the server to stop."}
-          </p>
-          <p className="mt-4 text-xs font-mono text-muted/70 bg-sunken px-3 py-1.5 rounded-md border border-line">
-            Run <span className="text-brand">start.bat</span> anytime to start the project again.
+            {stopState === "stopped" ? "Run start.bat to start it again." : "Asking the server to stop."}
           </p>
         </div>
       )}
@@ -891,82 +859,54 @@ function Sidebar({
 
   return (
     <>
-      {/* Mobile backdrop scrim */}
+      {/* Below 1024 the rail is a drawer over the page, behind a scrim. */}
       {mobileOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs transition-opacity md:hidden"
-          onClick={onCloseMobile}
-          aria-hidden="true"
-        />
+        <div className="fixed inset-0 z-40 bg-scrim lg:hidden" onClick={onCloseMobile} aria-hidden="true" />
       )}
       <nav
         data-tour="nav"
-        // The rail's edge is drawn by `.rail-edge` rather than a border, so the open page's
-        // tab can lie over it and read as attached to the page (styles.css).
+        aria-label="Main"
         className={cx(
-          "rail-edge flex shrink-0 flex-col bg-rail text-rail-ink transition-all duration-200 z-50 select-none",
-          /* On mobile: off-canvas drawer that slides out */
-          "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-[240px] max-md:shadow-2xl",
-          mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full",
-          /* On md+: desktop sidebar */
-          "md:static md:translate-x-0",
-          collapsed ? "md:w-[60px]" : "md:w-[216px]",
+          "z-50 flex shrink-0 select-none flex-col border-r border-rail-line bg-rail text-rail-ink",
+          "max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:w-[232px] max-lg:shadow-float max-lg:motion-base",
+          mobileOpen ? "max-lg:translate-x-0" : "max-lg:-translate-x-full",
+          "lg:static lg:translate-x-0",
+          collapsed ? "lg:w-14" : "lg:w-[232px]",
         )}
       >
-        {/* The brand block is the same height as a page's topbar, so the two form one seamless band. */}
+        {/* The brand block is the top bar's height, so the two make one band. */}
         <div
           className={cx(
-            "flex h-[50px] sm:h-[52px] shrink-0 items-center border-b border-rail-line select-none",
-            collapsed
-              ? "justify-between md:justify-center px-3.5 md:px-2"
-              : "justify-between pl-3.5 pr-2",
+            "flex h-12 shrink-0 select-none items-center border-b border-rail-line",
+            collapsed ? "justify-between px-3 lg:justify-center lg:px-0" : "justify-between pl-4 pr-2",
           )}
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <BrandMark />
+            <BrandMark size={22} />
             {(!collapsed || mobileOpen) && (
-              <div className="min-w-0">
-                <p className="truncate text-base font-semibold leading-tight text-rail-ink">TG Sell</p>
-                <p className="truncate font-mono text-2xs uppercase leading-tight tracking-[0.1em] text-rail-muted">
-                  Automations
-                </p>
-              </div>
+              <span className="truncate text-base font-semibold text-rail-ink">TG Sell</span>
             )}
           </div>
           {onCloseMobile && (
-            <button
-              type="button"
-              onClick={onCloseMobile}
-              className="press inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink md:hidden"
-              aria-label="Close navigation menu"
-            >
-              <Icon.X size={16} {...ICON} />
-            </button>
+            <IconButton label="Close navigation" size="sm" onClick={onCloseMobile} className="lg:hidden">
+              <Icon.X {...ICON} />
+            </IconButton>
           )}
         </div>
 
-        <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2.5 md:px-2" : "px-2.5")}>
-          {groups.map((group, index) => {
-            const showLabel = Boolean(group.label && group.label.toLowerCase() !== "trade");
-            return (
-              <div key={group.label || index} className={index > 0 ? "mt-4" : undefined}>
-                {showLabel ? (
-                  collapsed ? (
-                    <>
-                      <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted md:hidden">
-                        {group.label}
-                      </p>
-                      {index > 0 && <div className="mx-2 mb-2 hidden md:block border-t border-rail-line" />}
-                    </>
-                  ) : (
-                    <p className="mb-1 px-2.5 text-2xs font-semibold uppercase tracking-[0.08em] text-rail-muted">
-                      {group.label}
-                    </p>
-                  )
+        <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
+          {groups.map((group, index) => (
+            <div key={group.label || index} className={index > 0 ? "mt-4" : undefined}>
+              {group.label &&
+                (collapsed ? (
+                  <>
+                    <p className="mb-1 px-2.5 text-xs font-medium text-rail-muted lg:hidden">{group.label}</p>
+                    {index > 0 && <div className="mx-2 mb-2 hidden border-t border-rail-line lg:block" />}
+                  </>
                 ) : (
-                  collapsed && index > 0 ? <div className="mx-2 mb-2 hidden md:block border-t border-rail-line" /> : null
-                )}
-                <ul className="space-y-[2px]">
+                  <p className="mb-1 px-2.5 text-xs font-medium text-rail-muted">{group.label}</p>
+                ))}
+              <ul className="space-y-0.5">
                 {group.items.map((item) => (
                   <NavRow
                     key={item.to}
@@ -979,9 +919,8 @@ function Sidebar({
                 ))}
               </ul>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
 
         <RailFoot
           collapsed={collapsed}
@@ -1099,16 +1038,7 @@ function UserButton({
 }
 
 /**
- * The mark: a numero sign on the ink-blue tile.
- *
- * The stock this app keeps is phone numbers, and the books it keeps are numbered rows — № is
- * the one glyph that says both, and the buyers this operator deals with write it on their
- * own receipts. Set in the mono, like every other figure on the screen.
- */
-/**
- * One row of the rail. The open page's row is a tab cut from the page: the page's own
- * paper, joined to it across the rail's edge — the thumb index of a ledger, where the open
- * section is the one whose tab you can see the paper of.
+ * One row of the rail. The open page is an accent pill with a 2 px bar on its left edge.
  */
 function NavRow({
   item,
@@ -1124,9 +1054,7 @@ function NavRow({
   badgeTitle?: string;
   onNavigate?: () => void;
 }) {
-  // The list has 10px of padding on its right (8px collapsed); the tab extends through it
-  // to the rail's edge. That is inside the scroll region's padding box, so it is not clipped.
-  const reach = collapsed ? 8 : 10;
+  const count = badge > 99 ? "99+" : String(badge);
   return (
     <li>
       {/* Collapsed, the link is an icon: the label is its name, said by `aria-label`, and the
@@ -1137,69 +1065,35 @@ function NavRow({
           onClick={onNavigate}
           aria-label={collapsed ? item.label : undefined}
           data-tour={`nav-${item.to.slice(1)}`}
-          style={({ isActive }) =>
-            isActive ? { marginRight: -reach, paddingRight: collapsed ? reach : 10 } : undefined
-          }
           className={({ isActive }) =>
             cx(
-              "press relative flex h-[34px] items-center gap-2.5 text-base font-medium select-none",
-              collapsed ? "justify-start px-2.5 md:justify-center md:px-0" : "px-2.5",
+              "press motion-fast relative flex h-[34px] select-none items-center gap-2.5 rounded-control text-base font-medium [&_svg]:size-4",
+              collapsed ? "justify-start px-2.5 lg:justify-center lg:px-0" : "px-2.5",
               isActive
-                ? "tab"
-                : "rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
+                ? "nav-active bg-accent-soft text-accent"
+                : "text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
             )
           }
         >
-          {({ isActive }) => (
-            <>
-              <item.icon
-                size={16}
-                {...ICON}
-                className={cx("shrink-0", isActive ? "text-accent" : "")}
-              />
-              <span className={cx("truncate", collapsed ? "inline md:hidden" : "inline")}>
-                {item.label}
+          <item.icon {...ICON} className="shrink-0" />
+          <span className={cx("truncate", collapsed && "lg:hidden")}>{item.label}</span>
+          {badge > 0 && (
+            <Tooltip tip={badgeTitle || undefined}>
+              <span
+                className={cx(
+                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rail-raised px-1.5 font-mono text-xs text-rail-ink",
+                  collapsed && "lg:hidden",
+                )}
+              >
+                {count}
               </span>
-              {!collapsed && badge > 0 && (
-                <Tooltip tip={badgeTitle || undefined}>
-                  <span
-                    className={cx(
-                      "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-xs font-semibold tabular-nums",
-                      isActive
-                        ? "bg-sunken text-muted ring-1 ring-line"
-                        : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
-                    )}
-                  >
-                    {badge > 99 ? "99+" : badge}
-                  </span>
-                </Tooltip>
-              )}
-              {collapsed && badge > 0 && (
-                <>
-                  <Tooltip tip={badgeTitle || undefined}>
-                    <span
-                      className={cx(
-                        "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-xs font-semibold tabular-nums md:hidden",
-                        isActive
-                          ? "bg-sunken text-muted ring-1 ring-line"
-                          : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
-                      )}
-                    >
-                      {badge > 99 ? "99+" : badge}
-                    </span>
-                  </Tooltip>
-                  <Tooltip tip={badgeTitle || undefined}>
-                    <span
-                      className={cx(
-                        "absolute right-[7px] top-[6px] hidden md:block h-[7px] w-[7px] rounded-full bg-accent ring-2",
-                        isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
-                      )}
-                      aria-hidden="true"
-                    />
-                  </Tooltip>
-                </>
-              )}
-            </>
+            </Tooltip>
+          )}
+          {collapsed && badge > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute right-1.5 top-1.5 hidden h-1.5 w-1.5 rounded-full bg-accent lg:block"
+            />
           )}
         </NavLink>
       </Tooltip>

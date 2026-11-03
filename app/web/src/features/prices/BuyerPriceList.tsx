@@ -23,7 +23,6 @@ import { useMemo, useState } from "react";
 
 import { api, type BuyerSummary, type PriceRow } from "../../api/client";
 import { countryName } from "../../components/countries";
-import { Flag } from "../../components/flag";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -31,6 +30,7 @@ import {
   Age,
   Drawer,
   EmptyState,
+  Flag,
   Pill,
   RelativeTime,
   Segmented,
@@ -181,23 +181,9 @@ export function BuyerPriceList({
         </div>
 
         {(full > 0 || closed > 0) && (
-          <p className="rounded-[6px] border border-warn-soft bg-warn-soft px-2.5 py-1.5 text-sm text-warn">
-            {full > 0 && (
-              <>
-                {full} of these {full === 1 ? "is" : "are"} full — a published price this buyer is
-                not taking stock at today.
-              </>
-            )}
-            {/* The two are counted apart because only one of them lifts itself. The header
-                said "N of these are full" over rows the operator had struck through by hand,
-                which reads as the buyer's doing and points at *Refresh prices*. */}
-            {closed > 0 && (
-              <>
-                {full > 0 ? " " : ""}
-                You have closed {closed} of them yourself; nothing but you reopens those.
-              </>
-            )}{" "}
-            They are crossed out below and take no part in routing.
+          <p className="rounded-control border border-warn-soft bg-warn-soft px-2.5 py-1.5 text-sm text-warn">
+            {[full > 0 ? `${full} full` : "", closed > 0 ? `${closed} closed by you` : ""].filter(Boolean).join(" · ")}
+            {" — crossed out, not routed"}
           </p>
         )}
 
@@ -213,7 +199,7 @@ export function BuyerPriceList({
             compact
           />
         ) : (
-          <ul className="scroll-area min-h-0 flex-1 rounded-[6px] border border-line">
+          <ul className="scroll-area min-h-0 flex-1 rounded-control border border-line">
             {mine.map((row) => {
               const move = changes.get(row.country_iso);
               const isFull = row.capacity === "full";
@@ -321,11 +307,7 @@ export function BuyerPriceList({
           </ul>
         )}
 
-        <p className="shrink-0 text-xs leading-relaxed text-faint">
-          Read through your own Telegram account — bots hourly, price channels every 60 seconds.
-          A price that failed to parse never overwrites a good one, so a line the app could not
-          read leaves the last price it could standing (<strong>B29</strong>).
-        </p>
+        <p className="shrink-0 text-xs text-faint">Read through your Telegram account; an unreadable line keeps the last price</p>
       </div>
     </Drawer>
   );

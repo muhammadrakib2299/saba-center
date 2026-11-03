@@ -39,6 +39,7 @@ import {
   problemOf,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { bytes } from "../../components/format";
 
 const PAGE = 50;
 /** Each refetch is a live dial of the operator's account; see `livePolling`. */
@@ -100,14 +101,6 @@ function getSenderColor(name: string): string {
     hash |= 0;
   }
   return TG_SENDER_COLORS[Math.abs(hash) % TG_SENDER_COLORS.length];
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
 }
 
 export function ConversationDrawer({
@@ -698,7 +691,7 @@ export function ConversationDrawer({
                 )}
                 <div className="min-w-0">
                   <p className="truncate font-medium text-white">{selectedFile.name}</p>
-                  <p className="text-2xs text-white/60 font-mono">{formatBytes(selectedFile.size)}</p>
+                  <p className="text-2xs text-white/60 font-mono">{bytes(selectedFile.size)}</p>
                 </div>
               </div>
               <button

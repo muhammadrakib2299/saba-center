@@ -21,12 +21,7 @@ import {
   RelativeTime,
   plural,
 } from "../../components/ui";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { bytes } from "../../components/format";
 
 export function IncomingDeliveriesCard({
   onAccepted,
@@ -155,7 +150,7 @@ export function IncomingDeliveriesCard({
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1 rounded bg-sunken px-2 py-0.5 font-mono text-ink">
                 <Icon.File size={11} {...ICON} />
-                {delivery.filename} ({formatBytes(delivery.size_bytes)})
+                {delivery.filename} ({bytes(delivery.size_bytes)})
               </span>
               <span className="inline-flex items-center gap-1 rounded bg-sunken px-2 py-0.5 text-muted">
                 <strong>{delivery.pairs_count}</strong> account {plural(delivery.pairs_count, "pair")} ({delivery.file_count} files)
@@ -197,7 +192,7 @@ export function IncomingDeliveriesCard({
           tone="danger"
           body={
             <>
-              This will remove the uploaded archive <strong>{rejecting.filename}</strong> ({formatBytes(rejecting.size_bytes)}) with note &ldquo;{rejecting.note}&rdquo;.
+              This will remove the uploaded archive <strong>{rejecting.filename}</strong> ({bytes(rejecting.size_bytes)}) with note &ldquo;{rejecting.note}&rdquo;.
               <span className="mt-2 block text-muted">
                 The account files have not been extracted into the vault yet and will be discarded.
               </span>

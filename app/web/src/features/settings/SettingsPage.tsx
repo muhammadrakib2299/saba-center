@@ -45,6 +45,7 @@ import {
 import { ApiKeysTab } from "./ApiKeys";
 import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
+import { duration } from "../../components/format";
 
 type Tab = "site" | "lanes" | "keys" | "schedule";
 const TABS: Tab[] = ["site", "lanes", "keys", "schedule"];
@@ -229,7 +230,7 @@ function ScheduleTab({
       align: "right",
       sortable: true,
       value: (row) => row.every_seconds,
-      render: (row) => <span className="text-muted">{formatEvery(row.every_seconds)}</span>,
+      render: (row) => <span className="text-muted">{duration(row.every_seconds)}</span>,
     },
     {
       key: "last",
@@ -281,13 +282,6 @@ function ScheduleTab({
       />
     </Panel>
   );
-}
-
-function formatEvery(seconds: number): string {
-  if (seconds % 86400 === 0) return `${seconds / 86400}d`;
-  if (seconds % 3600 === 0) return `${seconds / 3600}h`;
-  if (seconds % 60 === 0) return `${seconds / 60}m`;
-  return `${seconds}s`;
 }
 
 /* ====================================================================== backup */

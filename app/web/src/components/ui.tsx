@@ -2975,23 +2975,7 @@ export function useWidth<T extends HTMLElement>() {
  *  arithmetic rather than an answer — nobody holds eighteen hours in their head as a
  *  four-digit number of minutes. Seconds below a minute, minutes below an hour, then hours,
  *  then days, and never a decimal point where a whole unit will do. */
-export function humanWindow(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) {
-    const minutes = Math.round(seconds / 60);
-    return `${minutes} min`;
-  }
-  if (seconds < 86_400) {
-    const hours = seconds / 3600;
-    const rounded = Math.round(hours * 10) / 10;
-    const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
-    return `${shown} ${rounded === 1 ? "hour" : "hours"}`;
-  }
-  const days = seconds / 86_400;
-  const rounded = Math.round(days * 10) / 10;
-  const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
-  return `${shown} ${rounded === 1 ? "day" : "days"}`;
-}
+export { duration as humanWindow } from "./format";
 
 /** Save a same-origin URL as a file, under the name the server gives it. An anchor rather
  *  than `window.open`: no blank tab left behind, and the session cookie travels with it. */

@@ -50,6 +50,7 @@ import {
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { bytes, duration } from "../../components/format";
 
 /* ============================================================== the page shell */
 
@@ -662,13 +663,6 @@ function PricesSection({
 }
 
 /* =============================================================== diagnostics */
-function bytes(value: number): string {
-  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`;
-  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MB`;
-  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-  return `${value} B`;
-}
-
 /** The facts behind "is this machine in a state worth trusting" (D61): the scheduler's
  *  heartbeat, the database and the disk, the schema, and the copies on disk. */
 function DiagnosticsSection() {
@@ -808,12 +802,7 @@ function SecuritySection({
 /* ==================================================================== backup */
 
 function everyWords(seconds: number): string {
-  if (seconds % 3600 === 0) {
-    const hours = seconds / 3600;
-    return hours === 1 ? "every hour" : hours === 24 ? "daily" : `every ${hours} hours`;
-  }
-  if (seconds % 60 === 0) return `every ${seconds / 60} minutes`;
-  return `every ${seconds} seconds`;
+  return seconds === 86_400 ? "daily" : `every ${duration(seconds)}`;
 }
 
 function BackupSection({

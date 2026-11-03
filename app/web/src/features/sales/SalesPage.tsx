@@ -38,6 +38,7 @@ import {
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { sliceKey, tableKey } from "./salesKeys";
 import { Composition, NextDue, Reasons, change, periodWords } from "./tiles";
 import {
   Button,
@@ -113,7 +114,6 @@ const STATUS_PARAM: Record<string, string | undefined> = {
   verified: "verified",
   waiting: "pending",
   refused: "rejected",
-  unstated: undefined,
 };
 
 /** The sale as both screens read it (D66). The net figure is what it earned (B19). */
@@ -146,9 +146,8 @@ export function SalesPage() {
      came up blank: the sales that name no amount are BOT - STAR's, read out of its chat, and
      they name no account either — so with the picker on the connected account (its own
      default) that slice is empty by construction. The operator asked for it fixed. */
-  const [show, setShow] = useState<"all" | "verified" | "waiting" | "refused" | "unstated">(
-    "all",
-  );
+  // The four tiles are the only slice control: pressing one filters, pressing it again clears.
+  const [show, setShow] = useState<"all" | "verified" | "waiting" | "refused">("all");
   /* Whose sales — the one scope this page has (§159).
 
      It had two: an account picker drawn only when more than one account was *connected*, and
@@ -228,7 +227,7 @@ export function SalesPage() {
   // of 905 sales drew 200 rows titled "200 sales" under a tile reading 905, with column
   // totals over the 200 and nothing on screen saying more existed.
   const sales = useInfiniteQuery({
-    queryKey: ["sales", days, account, show],
+    queryKey: tableKey(days, account, show),
     queryFn: ({ pageParam }) =>
       api.sales({
         from_: from,
@@ -236,7 +235,6 @@ export function SalesPage() {
         page_size: 200,
         seller,
         status: STATUS_PARAM[show],
-        priced: show === "unstated" ? "unstated" : undefined,
       }),
     initialPageParam: 1,
     getNextPageParam: (last) =>
@@ -332,18 +330,17 @@ export function SalesPage() {
     enabled: period !== null,
   });
   /* The sales still waiting, for the Waiting tile's clocks, and the refused ones for the
-     Refused tile's reasons. Each is the very query the table runs when that slice is open —
-     same key, same answer — so a tile's detail and the rows behind it cannot disagree, and
-     opening the slice after reading the tile costs nothing. Asked only when there is
+     Refused tile's reasons: the same request as the table's slice, under a key of its own
+     (`salesKeys.ts`) because the table is paged and this is one page. Asked only when there is
      something to ask about. */
   const waitingRows = useQuery({
-    queryKey: ["sales", days, account, "waiting"],
+    queryKey: sliceKey(days, account, "waiting"),
     queryFn: () =>
       api.sales({ from_: from, page_size: 200, seller, status: STATUS_PARAM.waiting }),
     enabled: (summary.data?.pending_count ?? 0) > 0,
   });
   const refusedRows = useQuery({
-    queryKey: ["sales", days, account, "refused"],
+    queryKey: sliceKey(days, account, "refused"),
     queryFn: () =>
       api.sales({ from_: from, page_size: 200, seller, status: STATUS_PARAM.refused }),
     enabled: (summary.data?.rejected_count ?? 0) > 0,
@@ -459,7 +456,7 @@ export function SalesPage() {
       key: "seller",
       header: "Account",
       title:
-        "Which of your own connected accounts sold this — the accounts on Connects. The picker above says it for the whole page; this says it per row, which is the only reading that works with All accounts chosen.",
+        "Which of your connected accounts sold this",
       width: "124px",
       sortable: true,
       filter: "select",
@@ -572,7 +569,7 @@ export function SalesPage() {
       key: "window",
       header: "Window",
       title:
-        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still waiting after it has run out is the one to chase. A verified or refused sale shows when it ended.",
+        "The buyer's verification window and how much of it has gone",
       // 124px: `overdue 6h 48m` is the longest thing this cell says, and the bar under it wants
       // the full width to be readable as a proportion.
       width: "124px",
@@ -592,7 +589,7 @@ export function SalesPage() {
       // leads now, with the provenance under it and the whole sentence on the hover.
       header: "Buyer said",
       title:
-        "The buyer's own words about this number — its confirmation, or its refusal once there is one — and how the sale reached the books.",
+        "What the buyer said about this number",
       width: "128px",
       sortable: true,
       // Sorted and filtered on the word, not the sentence: `Congrats` and
@@ -697,36 +694,6 @@ export function SalesPage() {
                 Each segment carries the span it means, for a hover. */}
             {/* The slice beside the account, on the left; the window alone on the right
                 (§169, the operator's layout): what these rows are, then over what period. */}
-            <span className="shrink-0">
-              <Segmented
-                value={show}
-                onChange={(value) => setShow(value as typeof show)}
-                ariaLabel="Show which sales"
-                options={[
-                  { value: "all", label: "All", title: "Every sale in this window" },
-                  {
-                    value: "verified",
-                    label: "Verified",
-                    title: "Sales the buyer has confirmed",
-                  },
-                  {
-                    value: "waiting",
-                    label: "Waiting",
-                    title: "Agreed, still inside the buyer's verification window",
-                  },
-                  {
-                    value: "refused",
-                    label: "Refused",
-                    title: "Sales the buyer refused after the hand-over — void, not waiting",
-                  },
-                  /* *Not stated* was a fifth chip here and a fifth tile below, and both
-                     came off on the operator's instruction (§218). The fact itself has not
-                     gone anywhere: the *Paid* column still prints **not stated** on the rows
-                     it belongs to, and `?status=unstated` still narrows to them — this is the
-                     two summaries of it, not the thing. */
-                ]}
-              />
-            </span>
             <span className="ml-auto shrink-0">
               <Segmented
                 value={range}
@@ -758,7 +725,7 @@ export function SalesPage() {
               loading={summary.isLoading}
               onClick={() => openSlice("all")}
               active={show === "all"}
-              hint="Every sale in this window — show them all below"
+              hint="Every sale in this window"
               delta={
                 before && s
                   ? change(
@@ -804,7 +771,7 @@ export function SalesPage() {
               loading={summary.isLoading}
               onClick={() => openSlice("verified")}
               active={show === "verified"}
-              hint="The sales the buyer has confirmed — show only those below"
+              hint="Confirmed by the buyer — press to filter"
               delta={
                 before
                   ? change(
@@ -852,7 +819,7 @@ export function SalesPage() {
               loading={summary.isLoading}
               onClick={() => openSlice("waiting")}
               active={show === "waiting"}
-              hint="Agreed, and still inside the buyer's window — show only those below"
+              hint="Inside the buyer's window — press to filter"
               sub={
                 s
                   ? s.pending_count === 0 && s.blocked_count === 0
@@ -886,7 +853,7 @@ export function SalesPage() {
               loading={summary.isLoading}
               onClick={() => openSlice("refused")}
               active={show === "refused"}
-              hint="Sales the buyer refused after the hand-over — show only those below"
+              hint="Refused after the hand-over — press to filter"
               sub={
                 !s
                   ? undefined
@@ -913,7 +880,7 @@ export function SalesPage() {
               error={summary.error}
               onRetry={() => summary.refetch()}
               skeleton={<SkeletonChart height={100} />}
-              className="min-h-[220px] lg:h-[244px]"
+              className="lg:h-[220px]"
               fill
               bodyClassName="p-3"
             >
@@ -934,7 +901,7 @@ export function SalesPage() {
                  the middle of a row, which reads as a rendering fault rather than as a list
                  that continues. Both panels are one band now, and the chart took the extra
                  height rather than leaving it empty. */
-              className="min-h-[220px] lg:h-[244px]"
+              className="lg:h-[220px]"
               fill
             >
               {(summary.data?.per_buyer.length ?? 0) === 0 ? (
@@ -1000,7 +967,7 @@ export function SalesPage() {
               viewport's leftover — five or six rows on a laptop; now it always shows a proper page
               of sales and scrolls internally for more, while the page itself scrolls to reach it.
               No panel header or footer note: the table names itself in its own toolbar. */}
-          <Panel bodyClassName="p-0" className="h-[620px] shrink-0">
+          <Panel bodyClassName="p-0" className="min-h-[480px] shrink-0 lg:h-[620px]">
             <DataTable
               id="sales"
               rows={rows}
@@ -1013,7 +980,7 @@ export function SalesPage() {
               // of the two is narrower and why — otherwise it reads as the ledger losing rows.
               title={`${rows.length}${totalRows > rows.length ? ` of ${totalRows}` : ""} sale${
                 totalRows === 1 ? "" : "s"
-              }${show === "all" ? "" : ` · ${show === "unstated" ? "not stated" : show}`}`}
+              }${show === "all" ? "" : ` · ${show}`}`}
               loading={sales.isLoading}
               error={sales.error}
               onRetry={() => sales.refetch()}
@@ -1103,7 +1070,7 @@ export function SalesPage() {
               empty={
                 <EmptyState
                   title="No sales in this range"
-                  hint="Widen the date range, or sell something."
+                  hint="Widen the date range"
                   icon={<Icon.Sales size={16} {...ICON} />}
                 />
               }
@@ -1188,8 +1155,8 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
     <Modal
       width="lg"
       title="Reconcile against a buyer"
-      subtitle="Paste what the bot said — one message per block, a blank line between. Nothing is sent to Telegram."
-      icon={<Icon.Refresh size={16} {...ICON} />}
+      subtitle="One message per block, a blank line between; nothing is sent"
+      icon={<Icon.ListChecks size={16} {...ICON} />}
       onClose={onClose}
       footer={
         <>
@@ -1252,7 +1219,7 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {found && (
-          <div className="rounded-[7px] border border-line bg-sunken p-3 text-sm leading-relaxed">
+          <div className="rounded-control border border-line bg-sunken p-3 text-sm leading-relaxed">
             <p className="text-ink">
               <strong>{found.events_parsed}</strong> of {found.messages_read} understood ·{" "}
               <strong>{found.sales_recorded}</strong> new sale

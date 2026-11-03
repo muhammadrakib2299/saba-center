@@ -23,7 +23,6 @@ src/features/profile/ConversationDrawer.tsx
 src/features/profile/ProfilePage.tsx
 src/features/profile/Proxies.tsx
 src/features/profile/ProxyModals.tsx
-src/features/sales/SalesPage.tsx
 src/features/settings/ApiKeys.tsx
 src/features/settings/Lanes.tsx
 src/features/settings/SiteSettings.tsx

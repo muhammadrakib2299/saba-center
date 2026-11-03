@@ -55,7 +55,7 @@ export function Composition({ parts }: { parts: Part[] }) {
       <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-muted">
         {parts.map((part) => (
           <span key={part.key} className="inline-flex items-center gap-1">
-            <span aria-hidden className={cx("h-[7px] w-[7px] rounded-full", TONE_BG[part.tone])} />
+            <span aria-hidden className={cx("h-1.5 w-1.5 rounded-full", TONE_BG[part.tone])} />
             <span className="font-mono tabular-nums text-ink">{part.count}</span>
             {part.label}
           </span>

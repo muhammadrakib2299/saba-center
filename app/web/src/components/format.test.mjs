@@ -16,3 +16,13 @@ test("duration", () => {
   assert.equal(duration(5400), "1.5 hours");
   assert.equal(duration(172800), "2 days");
 });
+
+test("shortReason keeps the fact and drops the advice and the name already on screen", async () => {
+  const { shortReason } = await import("./format.ts");
+  const buyer = "TG-LioN | API";
+  assert.equal(shortReason("live runs are off for TG-LioN | API — turn them on from the Buyers page", [buyer]), "Live runs are off");
+  assert.equal(shortReason("TG-LioN | API is full for KG", [buyer]), "Full for KG");
+  assert.equal(shortReason("No buyer pays for this country.", []), "No buyer pays for this country");
+  assert.equal(shortReason("Telegram refuses this on a frozen account; put it back first", []), "Telegram refuses this on a frozen account");
+  assert.equal(shortReason("", []), "");
+});

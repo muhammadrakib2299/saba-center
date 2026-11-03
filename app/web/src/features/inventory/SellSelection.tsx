@@ -46,9 +46,11 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
 import { api, ApiError, type RunPreview } from "../../api/client";
 import { countryName } from "../../components/countries";
+import { shortReason } from "../../components/format";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -95,6 +97,7 @@ export function SellSelectionModal({
   onStartAnother?: () => void;
 }) {
   const toast = useToast();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [activePhones, setActivePhones] = useState<string[]>(phones);
   useEffect(() => {
@@ -371,7 +374,10 @@ export function SellSelectionModal({
   }
 
   const blocker = blockers[0] ?? liveBlockers[0];
-  const warning = (data?.warnings ?? []).find((line) => !/skipped/i.test(line));
+  const warning = (data?.warnings ?? []).find((line) => !line.toLowerCase().includes("skipped"));
+  /** A server sentence cut to its fact; the buyer's name is already in the select above. */
+  const short = (sentence: string) => shortReason(sentence, [buyerName]);
+  const liveRunsOff = selectedBuyerObj?.live_runs_enabled === false;
   const moreBlockers = blockers.length + liveBlockers.length - 1;
   const title = `Sell ${count} account${count === 1 ? "" : "s"}`;
 
@@ -415,7 +421,9 @@ export function SellSelectionModal({
                   ? armed
                     ? undefined
                     : "Tick the box above to confirm"
-                  : (blocker ?? "Working out what can be sold")
+                  : blocker
+                    ? short(blocker)
+                    : "Working out what can be sold"
             }
             onClick={() => start.mutate()}
           >
@@ -515,7 +523,9 @@ export function SellSelectionModal({
               {skipped.map((entry) => (
                 <li key={entry.phone_masked} className="flex items-baseline justify-between gap-3 px-3 py-1 text-xs">
                   <span className="font-mono text-muted">{entry.phone_masked}</span>
-                  <span className="truncate text-faint">{entry.reason}</span>
+                  <Tooltip tip={entry.reason} whenClipped>
+                    <span className="truncate text-faint">{short(entry.reason)}</span>
+                  </Tooltip>
                 </li>
               ))}
             </ul>
@@ -551,13 +561,38 @@ export function SellSelectionModal({
         )}
 
         {blocker && (
-          <Callout tone="bad">
-            {blocker}
-            {moreBlockers > 0 ? ` (+${moreBlockers} more)` : ""}
-          </Callout>
+          <Tooltip tip={[...blockers, ...liveBlockers].join("\n")}>
+            <div>
+              <Callout
+                tone="bad"
+                action={
+                  liveRunsOff ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        onClose();
+                        navigate("/buyers");
+                      }}
+                    >
+                      Turn on
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {short(blocker)}
+                {moreBlockers > 0 ? ` · +${moreBlockers}` : ""}
+              </Callout>
+            </div>
+          </Tooltip>
         )}
         {/* A warning that only repeats the skipped list above is that list's to say. */}
-        {!blocker && warning && <Callout tone="warn">{warning}</Callout>}
+        {!blocker && warning && (
+          <Tooltip tip={warning}>
+            <div>
+              <Callout tone="warn">{short(warning)}</Callout>
+            </div>
+          </Tooltip>
+        )}
 
         {ready && (
           <label

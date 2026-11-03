@@ -25,3 +25,32 @@ export function duration(seconds: number): string {
   const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
   return `${shown} ${rounded === 1 ? one : many}`;
 }
+
+/** `text` without `name` at its start (and the verb after it) or after a preposition. */
+function withoutName(text: string, name: string): string {
+  const lower = text.toLowerCase();
+  const key = name.toLowerCase();
+  if (lower.startsWith(`${key} `)) {
+    const rest = text.slice(name.length + 1);
+    const verb = ["is ", "has ", "was "].find((word) => rest.toLowerCase().startsWith(word));
+    return verb ? rest.slice(verb.length) : rest;
+  }
+  for (const word of [" for ", " to ", " by ", " from "]) {
+    const at = lower.indexOf(`${word}${key}`);
+    if (at !== -1) return text.slice(0, at) + text.slice(at + word.length + name.length);
+  }
+  return text;
+}
+
+/**
+ * The fact in a server's sentence, without its advice: "live runs are off for TG-LioN | API —
+ * turn them on from the Buyers page" reads "Live runs are off" beside a buyer select that already
+ * names TG-LioN. Cut at the first dash or semicolon, drop the names the screen already shows
+ * (`drop`), no closing full stop, a capital first letter. The whole sentence belongs in a tooltip.
+ */
+export function shortReason(sentence: string, drop: string[] = []): string {
+  let text = sentence.split(/\s+[—–]\s+|;\s+/)[0].trim();
+  for (const name of drop.filter(Boolean)) text = withoutName(text, name);
+  text = text.replace(/[.\s]+$/, "");
+  return text ? text[0].toUpperCase() + text.slice(1) : text;
+}

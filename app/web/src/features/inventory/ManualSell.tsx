@@ -83,6 +83,7 @@ import {
 } from "../../components/ui";
 import { useLoginCode, type LoginCodeReader } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
+import { shortReason } from "../../components/format";
 
 export function ManualSellDrawer({
   account,
@@ -394,13 +395,13 @@ export function ManualSellDrawer({
    * no sentence anywhere on the screen. The footer had the room: it was spending it on a
    * second *Close*. */
   const whyDisabled = blocked
-    ? (shown?.blockers[0] ?? null)
+    ? (shown?.blockers[0] ? shortReason(shown.blockers[0], [shown.display_name ?? ""]) : null)
     : !buyer
       ? "Choose the buyer"
       : priceCents <= 0
         ? "Type what the buyer paid, in step 3"
         : willSignOut && shown && !shown.can_sign_out_now
-          ? (shown.sign_out_blockers[0] ?? "This account cannot be signed out right now")
+          ? (shown.sign_out_blockers[0] ? shortReason(shown.sign_out_blockers[0]) : "This account cannot be signed out right now")
           : null;
 
   return (

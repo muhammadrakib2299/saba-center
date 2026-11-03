@@ -342,7 +342,26 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     # *Signs in*, not *sellable*: a held number and one parked behind a cloud password are
     # alive, and a clear (§237) re-reads their chats the same as any other's. Only a dead or
     # unreachable account is not dialled a second time.
-    if payload.get("scan_conversations") and report.liveness == "alive":
+    #
+    # …and one whose sign-in **stopped at** the password, which is not the same thing. A
+    # number that is signed in and merely has two-step enabled lists its chats perfectly well,
+    # and that account verifies `ALIVE`; `NEEDS_2FA` is the *sign-in* shape (`OUTCOME_MAP`
+    # says so), and `GetDialogsRequest` on a session that never finished signing in answers
+    # "Two-steps verification is enabled and a password is required" — every time, by
+    # construction. The liveness test alone could not tell them apart, because the map sends
+    # `NEEDS_2FA` to `(ALIVE, LOCKED_2FA)`: the *number* is alive, only the session is
+    # unfinished.
+    #
+    # Import 3 on the operator's machine (2026-11-03) was 310 sessions the registrator saved
+    # at the cloud-password wall (§240): 292 scans queued, 164 failed on that one sentence
+    # before this guard existed, three attempts apiece — all of it in the **verify lane**,
+    # which is the width-4 lane every real proof of stock also has to pass through. Work that
+    # cannot succeed was crowding out work that can.
+    if (
+        payload.get("scan_conversations")
+        and report.liveness == "alive"
+        and report.outcome != "needs_2fa"
+    ):
         from .domain.errors import ConflictError
         from .services.conversations import create_scan
 

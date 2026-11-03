@@ -7,6 +7,25 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-04 — three imports watched live; one defect, found in the queue.** A 377-pair import
+of cloud-password-wall sessions queued 292 conversation scans that could not succeed — the
+post-verify hook read `liveness == "alive"` and could not tell *signed in with two-step* from
+*never finished signing in*. 876 attempts spent in the width-4 verify lane before they died.
+Fixed and closed in `SESSION.md` → *Session 2026-11-04 (cont.)*; the measured entry is in
+`bugs.md`. What that leaves:
+
+- `[!]` **310 unrecoverable wall sessions sit in `locked_2fa`.** No reset can be asked for one.
+  Inventory's *Never Signed In (Wall)* filter gathers them and one bulk fate clears them; which
+  fate they deserve is a commercial call about stock, not a cleanup, and was left to the operator.
+- `[ ]` **`open_quarantine` counts refused *files*, and is read as refused *numbers*.** Two real
+  and different sets. Name them apart, or report both.
+- `[ ]` **Verify fan-out is one task row per account** — 377 for that batch. Measured at
+  0.86 s/account wall-clock (lane width 4, ≈3.4 s per dial), so ~2.4 hours and 10,000 rows for a
+  10,000-account import. Chunk 25–50 per task before a five-figure import; not urgent below that.
+- `[ ]` **Triage known-sold numbers before dialling them.** A batch that is wholly `sold_before`
+  with completed hand-overs spends a paid dial per number to confirm the ledger.
+- `[ ]` **A deterministic refusal should not spend three attempts.**
+
 **2026-11-03 — Device access is verified for real, not asserted.** Granting *all access* used to
 store ticks and nothing more: 17 of the 25 capabilities carried a probe that answered *available*
 without trying anything. Each now has a verifier that exercises it once, `POST

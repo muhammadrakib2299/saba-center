@@ -767,3 +767,56 @@ wheel and no MSVC to build with — `pyyaml` (a `uvicorn[standard]` extra; nothi
 imports it) and `cryptg` (the optional AES speedup, Telethon falls back to pure Python). The
 suite above ran with those two absent and every other pin exact. Nothing in the tree was changed
 for it; on 3.12 the plain `pip install -r requirements.txt` installs all of it.
+
+*Closed 2026-11-04: the environment was rebuilt on **Python 3.14.10**. Python 3.12 would not
+install — this machine carries a corrupted CPython-3.12 registration (files long gone, Windows
+Installer still has it registered), so the installer tried to repair instead of install and
+died `1603`; the uninstall failed the same way. 3.14 is in CI's matrix, `cryptg` and `pyyaml`
+both ship wheels for it, and it is a separate bundle untouched by that corruption. Every pin now
+installs exactly; `preflight deps` exits 0; `start.bat` runs silent.*
+
+---
+
+# todo — Import and inventory workflows, watched live, 2026-11-04
+
+Asked: *"i started import workflows track them and find the gaps, bugs, errors, and think for batter and faster, scable, lightwight, fututurestick workflows"*, then *"also explore the inventory workflows then apply with your recomendations"*.
+
+## 25. What three real imports showed
+
+- `[x]` **Tracked all three live** — 7 pairs (0 sellable, all previously sold), 8 pairs (6 sellable),
+  and 377 pairs from `…\sessions\2fa` (310 cloud-password-wall sessions, 0 sellable).
+- `[x]` **Fixed: a session stopped *at* the password was asked to list its chats.** 292 scans,
+  **876 attempts**, none of which could ever succeed, all in the width-4 verify lane that real
+  proofs of stock share. `worker.py` now excludes `NEEDS_2FA` from the post-verify scan hook;
+  `tests/test_a_session_stopped_at_the_password_is_not_asked_for_its_chats.py` pins it and the
+  two outcomes that were already excluded. Full entry in `bugs.md` → *2026-11-04*.
+- `[x]` **Explored the inventory workflow** — `inventory.py` as the single state door,
+  `availability` × `disposition` × `liveness`, readiness computed per request, the D59 cloud-
+  password path, the D69 set-aside rule, and the fates. Four suspected faults turned out already
+  closed, each with a comment naming the incident that taught it; recorded in `bugs.md` so the
+  next reader does not spend the time again.
+
+**Open, in the order I would take them:**
+
+- `[!]` **The 310 wall sessions are unrecoverable and still sitting in `locked_2fa`.** No reset
+  can be asked for one. Inventory's *Never Signed In (Wall)* filter gathers them; one bulk fate
+  clears them (500 per call). **Which fate is a commercial decision about stock** — deliberately
+  not taken for the operator.
+- `[ ]` **`open_quarantine` answers a different question than it is read as.**
+  `open_quarantine_count` counts distinct numbers among *refused files* (`quarantine_items`);
+  an operator reads the word as *my quarantined numbers*, which is the account count. Both are
+  real and they are not the same set — after batch 3 the first was small and the second 70+.
+  Either name them apart (`quarantine_files` / `quarantine_accounts`) or report both.
+- `[ ]` **The verify fan-out is one task row per account.** Batch 3 queued 377. Bearable now;
+  measured throughput was **0.86 s/account wall-clock at lane width 4** (≈3.4 s per dial), so a
+  10,000-account import is ~2.4 hours of verification and 10,000 task rows. Chunking 25–50
+  accounts per task would cut the row and lease churn ~40× while keeping lane limits and
+  cancellability. Worth doing **before** a five-figure import, not now.
+- `[ ]` **Triage before dialling.** Batch 1 was the proof case: all seven were known
+  `sold_before` with completed hand-overs on the books, and seven live proxy dials confirmed
+  what the sale ledger already implied. At 1,000 re-imported numbers that is 1,000 paid dials
+  and 1,000 dead-session hits from one IP range. Sample first, then ask.
+- `[ ]` **A deterministic refusal should not spend a retry budget.** *"Two-steps verification is
+  enabled and a password is required"* is a verdict, not a transient, yet each scan spent all
+  three attempts on it. The queued-side fix above stops these being queued at all; the
+  complementary fix is for the failure to be classified terminal wherever it still arises.

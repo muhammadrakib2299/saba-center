@@ -53,7 +53,7 @@ import {
   downloadFile,
   money,
   problemOf,
-  selectClass,
+  selectSmClass,
   useTicker,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
@@ -1345,7 +1345,7 @@ function HistoryTab({
           <select
             value={buyer}
             onChange={(e) => { setBuyer(e.target.value); setPage(1); }}
-            className={cx(selectClass, "h-7 w-auto py-0 text-sm")}
+            className={selectSmClass}
           >
             <option value="">All buyers</option>
             {buyers.map((b) => (
@@ -1358,7 +1358,7 @@ function HistoryTab({
             <select
               value={kind}
               onChange={(e) => { setKind(e.target.value); setPage(1); }}
-              className={cx(selectClass, "h-7 w-auto py-0 text-sm")}
+              className={selectSmClass}
             >
               {KIND_OPTIONS.map((k) => (
                 <option key={k.value} value={k.value}>

@@ -1730,6 +1730,10 @@ export const inputClass =
 
 export const selectClass = cx(inputClass, "cursor-pointer pr-7");
 
+/** A toolbar select: the same box, 28 px high and as wide as its words. `selectClass` carries
+ *  `w-full`, and a second width class on top of it loses to stylesheet order, not intent. */
+export const selectSmClass = cx(inputClass.replace("h-[30px] w-full", "h-7 w-auto"), "cursor-pointer pr-7 text-sm");
+
 export const textareaClass = cx(inputClass, "h-auto min-h-[80px] resize-y py-2 leading-relaxed");
 
 /**

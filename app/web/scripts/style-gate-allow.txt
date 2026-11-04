@@ -5,11 +5,7 @@ src/features/account/DevicePermissionsTab.tsx
 src/features/account/Gate.tsx
 src/features/account/ScreenLock.tsx
 src/features/account/TwoFactor.tsx
-src/features/activity/ActivityPage.tsx
-src/features/activity/AuditReportsTab.tsx
 src/features/people/UsersPage.tsx
-src/features/profile/Proxies.tsx
-src/features/profile/ProxyModals.tsx
 src/features/settings/ApiKeys.tsx
 src/features/settings/Lanes.tsx
 src/features/settings/SiteSettings.tsx

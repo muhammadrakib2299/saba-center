@@ -26,12 +26,14 @@ import type { ProviderInput, ProxyProvider, ProxyRow, ProxyTest } from "../../ap
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
+import { Stepper } from "../../components/stepper";
 import {
   Button,
   Field,
   Loading,
   Modal,
   SecretInput,
+  Segmented,
   cx,
   inputClass,
   problemOf,
@@ -49,49 +51,10 @@ const REASON: Record<string, string> = {
   quota_exhausted: "Data quota exhausted or negative",
 };
 
-/** The connect flows' step strip — the marks and spacing of *Connect a Telegram account*. */
-export function StepStrip({ steps, index }: { steps: string[]; index: number }) {
-  return (
-    <ol className="mb-5 flex items-center gap-2">
-      {steps.map((label, position) => {
-        const done = position < index;
-        const active = position === index;
-        return (
-          <li key={label} className="flex flex-1 items-center gap-2">
-            <span
-              className={cx(
-                "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                done
-                  ? "bg-good text-good-ink"
-                  : active
-                    ? "bg-accent text-accent-ink"
-                    : "bg-sunken text-faint",
-              )}
-            >
-              {done ? <Icon.Check size={12} /> : position + 1}
-            </span>
-            <span
-              className={cx(
-                "text-sm font-medium",
-                active ? "text-ink" : done ? "text-muted" : "text-faint",
-              )}
-            >
-              {label}
-            </span>
-            {position < steps.length - 1 && (
-              <span className={cx("h-px flex-1", done ? "bg-good" : "bg-line")} />
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 function ErrorLine({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p className="mb-4 flex items-start gap-2 rounded-[6px] bg-bad-soft px-3 py-2 text-base text-bad">
+    <p className="mb-4 flex items-start gap-2 rounded-control bg-bad-soft px-3 py-2 text-base text-bad">
       <Icon.Alert size={14} className="mt-px shrink-0" />
       <span>{message}</span>
     </p>
@@ -99,27 +62,24 @@ function ErrorLine({ message }: { message: string | null }) {
 }
 
 /** What the far side answered, as the test step shows it. */
-function TestAnswer({ answer, through }: { answer: ProxyTest; through: string }) {
+function TestAnswer({ answer, through, vendor }: { answer: ProxyTest; through: string; vendor: string }) {
   if (answer.code === "quota_exhausted") {
     return (
-      <div className="flex items-start gap-3 rounded-[6px] bg-warn-soft px-3.5 py-3 text-warn">
+      <div className="flex items-start gap-3 rounded-control bg-warn-soft px-3.5 py-3 text-warn">
         <Icon.Alert size={16} className="mt-0.5 shrink-0 text-warn" />
         <div className="min-w-0">
-          <p className="text-base font-semibold">NodeMaven API Authenticated (Data Limit Reached)</p>
+          <p className="text-base font-semibold">{vendor} signed in, data quota used up</p>
           <p className="mt-0.5 text-sm">{answer.detail}</p>
-          <p className="mt-1 text-xs opacity-80">
-            Authentication is verified and valid. You can save and connect this provider now. Dials will activate once traffic is replenished on nodemaven.com.
-          </p>
         </div>
       </div>
     );
   }
 
   return answer.ok ? (
-    <div className="flex items-start gap-3 rounded-[6px] bg-good-soft px-3.5 py-3 text-good">
+    <div className="flex items-start gap-3 rounded-control bg-good-soft px-3.5 py-3 text-good">
       <Icon.Check size={16} className="mt-0.5 shrink-0" />
       <div className="min-w-0">
-        <p className="text-base font-semibold">NodeMaven gateway verified</p>
+        <p className="text-base font-semibold">{vendor} gateway answered</p>
         <p className="mt-0.5 truncate font-mono text-sm">
           {through} · {answer.ms} ms
         </p>
@@ -127,7 +87,7 @@ function TestAnswer({ answer, through }: { answer: ProxyTest; through: string })
       </div>
     </div>
   ) : (
-    <div className="flex items-start gap-3 rounded-[6px] bg-bad-soft px-3.5 py-3 text-bad">
+    <div className="flex items-start gap-3 rounded-control bg-bad-soft px-3.5 py-3 text-bad">
       <Icon.Alert size={16} className="mt-0.5 shrink-0" />
       <div className="min-w-0">
         <p className="text-base font-semibold">{REASON[answer.code] ?? "It did not get through"}</p>
@@ -149,7 +109,7 @@ function problem(err: unknown): string {
 
 type ProviderPhase = "account" | "tested" | "exits" | "done";
 
-const PROVIDER_STEPS = ["Account", "Test", "Exits", "Done"];
+const PROVIDER_STEPS = ["Account", "Test", "Exits", "Done"].map((label) => ({ label }));
 const PROVIDER_INDEX: Record<ProviderPhase, number> = { account: 0, tested: 1, exits: 2, done: 3 };
 
 /**
@@ -348,7 +308,7 @@ export function ConnectProviderModal({
         )
       }
     >
-      <StepStrip steps={PROVIDER_STEPS} index={PROVIDER_INDEX[phase]} />
+      <Stepper steps={PROVIDER_STEPS} current={PROVIDER_INDEX[phase]} className="mb-5" />
       <ErrorLine message={error} />
 
       {phase === "account" && (
@@ -359,40 +319,20 @@ export function ConnectProviderModal({
             if (ready && !test.isPending) test.mutate();
           }}
         >
-          {/* Provider Vendor Switcher Tabs */}
-          <div className="flex rounded-lg bg-sunken p-1 ring-1 ring-line">
-            <button
-              type="button"
-              onClick={() => setVendor("kookeey")}
-              className={cx(
-                "flex flex-1 items-center justify-center gap-2 rounded-md py-1.5 text-xs font-semibold transition-all",
-                vendor === "kookeey"
-                  ? "bg-surface text-ink shadow-xs ring-1 ring-line"
-                  : "text-muted hover:text-ink",
-              )}
-            >
-              <Icon.Globe size={13} {...ICON} />
-              Kookeey Residential
-            </button>
-            <button
-              type="button"
-              onClick={() => setVendor("nodemaven")}
-              className={cx(
-                "flex flex-1 items-center justify-center gap-2 rounded-md py-1.5 text-xs font-semibold transition-all",
-                vendor === "nodemaven"
-                  ? "bg-surface text-ink shadow-xs ring-1 ring-line"
-                  : "text-muted hover:text-ink",
-              )}
-            >
-              <Icon.Shield size={13} {...ICON} />
-              NodeMaven Residential
-            </button>
-          </div>
+          <Segmented
+            ariaLabel="Provider"
+            value={vendor}
+            onChange={setVendor}
+            options={[
+              { value: "kookeey", label: "Kookeey" },
+              { value: "nodemaven", label: "NodeMaven" },
+            ]}
+          />
 
           {vendor === "kookeey" ? (
             <>
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+              <div className="rounded-panel border border-line bg-surface p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
                   <Icon.Badge size={12} {...ICON} />
                   <span>Developer Account (kookeey.net)</span>
                 </div>
@@ -430,8 +370,8 @@ export function ConnectProviderModal({
                 </div>
               </div>
 
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+              <div className="rounded-panel border border-line bg-surface p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
                   <Icon.Globe size={12} {...ICON} />
                   <span>Proxy Credentials (Residential Security)</span>
                 </div>
@@ -468,8 +408,8 @@ export function ConnectProviderModal({
             </>
           ) : (
             <div className="space-y-3">
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+              <div className="rounded-panel border border-line bg-surface p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
                   <Icon.Badge size={12} {...ICON} />
                   <span>NodeMaven REST API Token</span>
                 </div>
@@ -489,8 +429,8 @@ export function ConnectProviderModal({
                 </Field>
               </div>
 
-              <div className="rounded-[8px] border border-line bg-surface/50 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-faint">
+              <div className="rounded-panel border border-line bg-surface p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
                   <Icon.Globe size={12} {...ICON} />
                   <span>Proxy Gateway Credentials & Port Protocol</span>
                 </div>
@@ -540,17 +480,17 @@ export function ConnectProviderModal({
                         setNmPort(1080);
                       }}
                       className={cx(
-                        "flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium border transition-all text-left",
+                        "flex items-center justify-between rounded-control px-3 py-2 text-xs font-medium border transition-all text-left",
                         nmScheme === "socks5"
-                          ? "border-primary bg-primary/10 text-ink shadow-xs"
-                          : "border-line bg-surface/50 text-muted hover:text-ink hover:border-line-strong",
+                          ? "border-accent bg-accent-soft text-ink"
+                          : "border-line bg-surface text-muted hover:text-ink hover:border-line-strong",
                       )}
                     >
                       <div>
                         <div className="font-semibold text-ink">SOCKS5 Protocol</div>
-                        <div className="text-[11px] text-faint">gate.nodemaven.com:1080</div>
+                        <div className="text-2xs text-faint">gate.nodemaven.com:1080</div>
                       </div>
-                      {nmScheme === "socks5" && <Icon.Check size={14} className="text-primary" />}
+                      {nmScheme === "socks5" && <Icon.Check size={14} className="text-accent" />}
                     </button>
 
                     <button
@@ -560,17 +500,17 @@ export function ConnectProviderModal({
                         setNmPort(8080);
                       }}
                       className={cx(
-                        "flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium border transition-all text-left",
+                        "flex items-center justify-between rounded-control px-3 py-2 text-xs font-medium border transition-all text-left",
                         nmScheme === "http"
-                          ? "border-primary bg-primary/10 text-ink shadow-xs"
-                          : "border-line bg-surface/50 text-muted hover:text-ink hover:border-line-strong",
+                          ? "border-accent bg-accent-soft text-ink"
+                          : "border-line bg-surface text-muted hover:text-ink hover:border-line-strong",
                       )}
                     >
                       <div>
                         <div className="font-semibold text-ink">HTTP Protocol</div>
-                        <div className="text-[11px] text-faint">gate.nodemaven.com:8080</div>
+                        <div className="text-2xs text-faint">gate.nodemaven.com:8080</div>
                       </div>
-                      {nmScheme === "http" && <Icon.Check size={14} className="text-primary" />}
+                      {nmScheme === "http" && <Icon.Check size={14} className="text-accent" />}
                     </button>
                   </div>
                 </div>
@@ -580,7 +520,7 @@ export function ConnectProviderModal({
         </form>
       )}
 
-      {phase === "tested" && answer && <TestAnswer answer={answer} through={through} />}
+      {phase === "tested" && answer && <TestAnswer answer={answer} through={through} vendor={vendor === "nodemaven" ? "NodeMaven" : "Kookeey"} />}
 
       {phase === "exits" && (
         <ExitCheck
@@ -655,7 +595,7 @@ function ProviderConnected({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[6px] bg-line ring-1 ring-line">
+      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-control bg-line ring-1 ring-line">
         <Figure label={`${vendorLabel} exits`} value={matched.length} />
         <Figure label="Answering" value={answering} tone={answering ? "good" : undefined} />
         <Figure
@@ -666,19 +606,11 @@ function ProviderConnected({
       </div>
 
       {matched.length === 0 ? (
-        <p className="text-sm text-muted">
-          No {vendorLabel} exit is in service yet. Imported accounts will use this identity from
-          their first dial.
-        </p>
-      ) : answering < matched.length ? (
-        <p className="text-sm text-muted">
-          An exit still failing was imported with an older identity, or its own line is wrong. The
-          Proxies list below says which, and why.
-        </p>
+        <p className="text-sm text-muted">No {vendorLabel} exit in service yet</p>
       ) : null}
 
       {queued !== null ? (
-        <p className="flex items-start gap-2 rounded-[6px] bg-good-soft px-3 py-2 text-sm text-good">
+        <p className="flex items-start gap-2 rounded-control bg-good-soft px-3 py-2 text-sm text-good">
           <Icon.Check size={13} className="mt-0.5 shrink-0" />
           <span>
             {queued} verification{queued === 1 ? "" : "s"} queued. Inventory shows each verdict as
@@ -686,7 +618,7 @@ function ProviderConnected({
           </span>
         </p>
       ) : waiting > 0 ? (
-        <div className="flex items-center gap-3 rounded-[6px] bg-sunken px-3.5 py-3">
+        <div className="flex items-center gap-3 rounded-control bg-sunken px-3.5 py-3">
           <Icon.Inventory size={15} className="shrink-0 text-faint" />
           <p className="min-w-0 flex-1 text-sm text-muted">
             <span className="font-medium text-ink">{waiting}</span> account
@@ -722,7 +654,7 @@ export function Figure({
       >
         {value}
       </p>
-      <p className="text-2xs uppercase tracking-[0.05em] text-faint">{label}</p>
+      <p className="text-2xs text-muted">{label}</p>
     </div>
   );
 }

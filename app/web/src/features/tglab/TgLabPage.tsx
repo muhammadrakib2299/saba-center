@@ -1277,7 +1277,7 @@ export function TgLabPage() {
                           {emulatorButtonLabel}
                         </Button>
                       )}
-                      <CopyButton value='adb install -r "tools/softwares/Telegram.apk"' label="Copy the sideload command" />
+                      <CopyButton value='adb install -r "tools/softwares/Telegram.apk"'>Copy the sideload command</CopyButton>
                     </div>
                     {(emulatorBusy || emulator?.state === "failed") && (
                       <p className={cx("font-mono text-xs", emulator?.state === "failed" ? "text-bad" : "text-muted")}>

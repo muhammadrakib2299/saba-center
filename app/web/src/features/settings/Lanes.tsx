@@ -33,16 +33,8 @@ import { api } from "../../api/client";
 import type { LaneRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import {
-  Banner,
-  ErrorState,
-  Loading,
-  Panel,
-  Pill,
-  Progress,
-  cx,
-  plural,
-} from "../../components/ui";
+import { DataTable, type Column } from "../../components/table";
+import { Banner, ErrorState, Loading, Panel, Pill, Progress, cx, plural } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 
 /** How full a lane is, as a tone. Full is not a warning — it is a lane doing its job. */
@@ -50,6 +42,97 @@ function toneOf(row: LaneRow): "accent" | "good" | "warn" {
   if (row.note) return "warn";
   return row.running > 0 ? "accent" : "good";
 }
+
+const COLUMNS: Column<LaneRow>[] = [
+  {
+    key: "lane",
+    header: "Lane",
+    grow: true,
+    value: (row) => row.label,
+    render: (row) => {
+      const kinds = Object.entries(row.running_kinds);
+      return (
+        <span className="block min-w-0">
+          <span className="flex items-center gap-1.5">
+            <Tooltip tip={row.description} focusable>
+              <span className="cursor-help font-medium text-ink">{row.label}</span>
+            </Tooltip>
+            {row.exclusive && (
+              <Pill kind="plain" value="alone" tone="neutral" size="sm" title="Waits for every other lane to empty, then runs alone" />
+            )}
+          </span>
+          {kinds.length > 0 && (
+            <span className="mt-0.5 block font-mono text-xs text-muted">
+              {kinds.map(([kind, count]) => `${kind}${count > 1 ? ` ×${count}` : ""}`).join(" · ")}
+            </span>
+          )}
+          {row.note && <span className="mt-0.5 block text-xs text-warn">{row.note}</span>}
+        </span>
+      );
+    },
+  },
+  {
+    key: "flight",
+    header: "In flight",
+    width: "140px",
+    value: (row) => row.running,
+    render: (row) => (
+      <span className="block">
+        <Progress value={row.running} max={Math.max(1, row.width)} tone={toneOf(row)} />
+        <span className="mt-1 block font-mono text-xs text-muted">
+          {row.running} / {row.width}
+        </span>
+      </span>
+    ),
+  },
+  {
+    key: "queued",
+    header: "Queued",
+    width: "72px",
+    align: "right",
+    value: (row) => row.queued,
+    render: (row) => <span className={cx("font-mono", row.queued > 0 ? "text-ink" : "text-faint")}>{row.queued}</span>,
+  },
+  {
+    key: "later",
+    header: "Later",
+    width: "64px",
+    align: "right",
+    value: (row) => row.scheduled_later,
+    render: (row) => <span className="font-mono text-faint">{row.scheduled_later || "—"}</span>,
+  },
+  {
+    key: "done",
+    header: "Done/h",
+    width: "72px",
+    align: "right",
+    value: (row) => row.done_last_hour,
+    render: (row) => (
+      <span className={cx("font-mono", row.done_last_hour > 0 ? "text-ink" : "text-faint")}>{row.done_last_hour}</span>
+    ),
+  },
+  {
+    key: "width",
+    header: "Width",
+    width: "72px",
+    align: "right",
+    value: (row) => row.width,
+    render: (row) => {
+      const narrowed = row.width < row.configured;
+      return (
+        <Tooltip tip={narrowed ? `Set to ${row.configured}, running at ${row.width}` : "Change it on Site Settings"}>
+          <Link
+            to={`/settings?tab=site#${row.setting}`}
+            className={cx("font-mono hover:underline", narrowed ? "text-warn" : "text-muted")}
+          >
+            {narrowed && <s className="mr-1 text-faint">{row.configured}</s>}
+            {row.width}
+          </Link>
+        </Tooltip>
+      );
+    },
+  },
+];
 
 export function LanesTab() {
   // Two and a half seconds, the same pace as the runs board: fast enough that starting a run
@@ -72,139 +155,41 @@ export function LanesTab() {
         // Without this line the panel below is a lie of omission: every lane reads idle,
         // every queue reads deep, and nothing distinguishes that from a quiet afternoon.
         <Banner tone="bad" icon={<Icon.Alert size={12} {...ICON} />}>
-          The worker is not running — nothing in any lane will start. Everything queued is
-          safe; a task is a database row and it is picked up when the worker comes back.
+          The worker is not running: nothing starts, and queued work waits safely
         </Banner>
       )}
 
       <Panel
         title="Lanes"
         icon={<Icon.Activity size={13} {...ICON} />}
-        hint="each kind of work has its own slots, so one never waits on another"
+        hint="Each kind of work has its own slots, so one never waits on another"
+        flush
         bodyClassName="p-0"
         footer={
           held > 0
-            ? `${held} ${plural(held, "lane")} narrower than configured — the reason is on the row.`
-            : `${busy} of ${data.lanes.length} lanes working${waiting ? `, ${waiting} ${plural(waiting, "task")} waiting for a slot` : ""}.`
+            ? `${plural(held, "lane")} narrower than set; the reason is on the row`
+            : `${busy} of ${data.lanes.length} working${waiting ? ` · ${waiting} waiting for a slot` : ""}`
         }
       >
-        <div className="overflow-x-auto scroll-x">
-          <table className="w-full min-w-[500px] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-line text-xs uppercase tracking-wide text-faint">
-                <th className="px-3 py-1.5 text-left font-medium">Lane</th>
-                <th className="w-[132px] px-2 py-1.5 text-left font-medium">In flight</th>
-                <th className="w-[64px] px-2 py-1.5 text-right font-medium">Queued</th>
-                <th className="w-[56px] px-2 py-1.5 text-right font-medium">Later</th>
-                <th className="w-[64px] px-2 py-1.5 text-right font-medium">Done/h</th>
-                <th className="w-[60px] px-3 py-1.5 text-right font-medium">Width</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.lanes.map((row) => (
-                <LaneLine key={row.name} row={row} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable id="lanes" rows={data.lanes} columns={COLUMNS} getKey={(row) => row.name} dense searchable={false} />
       </Panel>
 
-      <Panel
-        title="What the sell lane is really bounded by"
-        icon={<Icon.Users size={13} {...ICON} />}
-        hint="a run needs a connected account nobody else is holding"
-      >
+      <p className="text-sm text-muted">
         {data.sellers.connected === 0 ? (
-          <p className="text-sm text-muted">
-            No connected Telegram account.{" "}
+          <>
+            No connected Telegram account, so a run is refused by name.{" "}
             <Link className="text-accent hover:underline" to="/profile">
               Connect one
-            </Link>{" "}
-            — until then a run is claimed and refused by name rather than held, so it fails
-            with a sentence instead of a spinner.
-          </p>
+            </Link>
+          </>
         ) : (
-          <p className="text-sm text-muted">
-            <strong className="text-ink">{data.sellers.free}</strong> of{" "}
-            <strong className="text-ink">{data.sellers.connected}</strong>{" "}
-            {plural(data.sellers.connected, "connected account")} free to take a run
-            {data.sellers.busy > 0 ? `, ${data.sellers.busy} mid-run` : ""}. A wider sell lane
-            than this buys nothing: two runs through one account would interleave in the same
-            buyer chat.
-          </p>
+          <>
+            Sell lane: <span className="font-mono text-ink">{data.sellers.free}</span> free of{" "}
+            {plural(data.sellers.connected, "connected account")}
+            {data.sellers.busy > 0 ? `, ${data.sellers.busy} mid-run` : ""}
+          </>
         )}
-      </Panel>
+      </p>
     </div>
-  );
-}
-
-function LaneLine({ row }: { row: LaneRow }) {
-  const narrowed = row.width < row.configured;
-  const kinds = Object.entries(row.running_kinds);
-
-  return (
-    <tr className="border-b border-line/60 align-top last:border-0">
-      <td className="px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <span className="font-medium text-ink">{row.label}</span>
-          {row.exclusive && (
-            <Pill
-              kind="plain"
-              value="alone"
-              tone="neutral"
-              size="sm"
-              title="Waits for every other lane to empty, then runs alone"
-            />
-          )}
-        </div>
-        <div className="mt-0.5 text-xs leading-snug text-faint">{row.description}</div>
-        {kinds.length > 0 && (
-          <div className="mt-1 font-mono text-xs text-muted">
-            {kinds.map(([kind, count]) => `${kind}${count > 1 ? ` ×${count}` : ""}`).join(" · ")}
-          </div>
-        )}
-        {row.note && (
-          <div className="mt-1 text-xs leading-snug text-warn-ink">{row.note}</div>
-        )}
-      </td>
-
-      <td className="px-2 py-2">
-        <Progress value={row.running} max={Math.max(1, row.width)} tone={toneOf(row)} />
-        <div className="mt-1 font-mono text-xs text-muted">
-          {row.running} / {row.width}
-        </div>
-      </td>
-
-      <td className="px-2 py-2 text-right font-mono text-sm">
-        <span className={row.queued > 0 ? "text-ink" : "text-faint"}>{row.queued}</span>
-      </td>
-      <td className="px-2 py-2 text-right font-mono text-sm text-faint">
-        {row.scheduled_later || "—"}
-      </td>
-      <td className="px-2 py-2 text-right font-mono text-sm">
-        <span className={row.done_last_hour > 0 ? "text-ink" : "text-faint"}>
-          {row.done_last_hour}
-        </span>
-      </td>
-
-      <td className="px-3 py-2 text-right">
-        <Tooltip tip={
-            narrowed
-              ? `Set to ${row.configured}, running at ${row.width}`
-              : `Change this on Site Settings (${row.setting})`
-          }>
-          <Link
-            to={`/settings?tab=site#${row.setting}`}
-            className={cx(
-              "font-mono text-sm hover:underline",
-              narrowed ? "text-warn-ink" : "text-muted",
-            )}
-          >
-            {narrowed && <s className="mr-1 text-faint">{row.configured}</s>}
-            {row.width}
-          </Link>
-        </Tooltip>
-      </td>
-    </tr>
   );
 }

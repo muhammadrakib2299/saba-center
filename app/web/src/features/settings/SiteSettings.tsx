@@ -38,10 +38,10 @@ import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  Callout,
   ConfirmDialog,
   ErrorState,
   Panel,
-  Pill,
   RelativeTime,
   Row,
   SkeletonText,
@@ -51,6 +51,7 @@ import {
   problemOf,
 } from "../../components/ui";
 import { bytes, duration } from "../../components/format";
+import { Tooltip } from "../../components/tooltip";
 
 /* ============================================================== the page shell */
 
@@ -137,7 +138,7 @@ export function SiteSettingsTab({
   );
 }
 
-/** A section heading with its own rule, so three cards read as three subjects. */
+/** A section heading, `lg`, with what the section is for in a tooltip. */
 function SectionTitle({
   icon,
   title,
@@ -148,10 +149,11 @@ function SectionTitle({
   hint: string;
 }) {
   return (
-    <div className="mb-2.5 flex items-baseline gap-2">
-      <span className="translate-y-[2px] text-muted">{icon}</span>
-      <h2 className="text-base font-semibold tracking-tight text-ink">{title}</h2>
-      <span className="min-w-0 flex-1 truncate text-sm text-faint">{hint}</span>
+    <div className="mb-2 flex items-center gap-2">
+      <span className="text-muted">{icon}</span>
+      <Tooltip tip={hint.charAt(0).toUpperCase() + hint.slice(1)} focusable>
+        <h2 className="text-lg font-semibold text-ink">{title}</h2>
+      </Tooltip>
     </div>
   );
 }
@@ -206,21 +208,13 @@ function useSaveSetting() {
   return { mutation, flash };
 }
 
-/** "Saving" / "Saved" / where this value came from — one line under every control. */
-function SaveState({
-  setting,
-  saving,
-  saved,
-}: {
-  setting: SiteSetting;
-  saving: boolean;
-  saved: boolean;
-}) {
+/** "Saving" or "Saved", beside the control; nothing at rest. */
+function SaveState({ saving, saved }: { saving: boolean; saved: boolean }) {
   if (saving) {
     return (
       <span className="inline-flex items-center gap-1 text-xs text-muted">
         <Icon.Spinner size={10} {...ICON} className="animate-spin" />
-        Saving…
+        Saving
       </span>
     );
   }
@@ -232,30 +226,32 @@ function SaveState({
       </span>
     );
   }
+  return null;
+}
+
+/** The setting's name; hovering it says what it does, where the value came from, and its
+ *  environment variable. */
+function SettingName({ setting }: { setting: SiteSetting }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-faint">
-      <code className="rounded bg-sunken px-1 font-mono text-xs">{setting.env_var}</code>
-      {setting.source === "database" ? (
-        <>
-          <span aria-hidden="true">·</span>
-          <span>
-            set here{setting.updated_at ? " " : ""}
-            {setting.updated_at && <RelativeTime value={setting.updated_at} />}
+    <Tooltip
+      focusable
+      tip={
+        <span className="block max-w-xs">
+          <span className="block">{setting.description}</span>
+          <span className="mt-1 block font-mono text-faint">
+            {setting.env_var} · {setting.source === "database" ? "set here" : "from the environment"}
           </span>
-        </>
-      ) : (
-        <>
-          <span aria-hidden="true">·</span>
-          <span>from the environment</span>
-        </>
-      )}
-    </span>
+        </span>
+      }
+    >
+      <span className="min-w-0 flex-1 cursor-help truncate text-base text-ink">{setting.label}</span>
+    </Tooltip>
   );
 }
 
 /* ================================================================== controls */
 
-/** A switch setting: label, why it exists, and the switch. Confirms before removing a guard. */
+/** A switch setting on one row. Confirms before removing a guard. */
 function SettingSwitch({
   setting,
   loading,
@@ -263,13 +259,13 @@ function SettingSwitch({
 }: {
   setting: SiteSetting | undefined;
   loading?: boolean;
-  /** The safety guard gets the banner treatment; everything else is a quiet row. */
+  /** The safety guard gets the coloured row; everything else is a quiet one. */
   emphasis?: boolean;
 }) {
   const { mutation, flash } = useSaveSetting();
   const [confirming, setConfirming] = useState(false);
 
-  if (loading || !setting) return <SkeletonText lines={2} />;
+  if (loading || !setting) return <SkeletonText lines={1} />;
 
   const on = setting.value === true;
   const saving = mutation.isPending && mutation.variables?.key === setting.key;
@@ -278,68 +274,25 @@ function SettingSwitch({
     else mutation.mutate({ key: setting.key, value: next });
   };
 
-  const control = (
-    <Toggle
-      checked={on}
-      onChange={apply}
-      pending={saving}
-      label={setting.label}
-      size={emphasis ? "md" : "sm"}
-    />
-  );
-
   return (
     <>
-      {emphasis ? (
-        <div
-          className={cx(
-            "flex items-start gap-3 rounded-[7px] px-3.5 py-3 transition-colors",
-            on ? "bg-good-soft" : "bg-bad-soft",
-          )}
-        >
-          <span className={cx("mt-px shrink-0", on ? "text-good" : "text-bad")}>
-            {on ? <Icon.Secure size={17} {...ICON} /> : <Icon.Insecure size={17} {...ICON} />}
+      <div
+        className={cx(
+          "flex min-h-10 items-center gap-3",
+          emphasis && "rounded-control px-3",
+          emphasis && (on ? "bg-good-soft" : "bg-bad-soft"),
+        )}
+      >
+        {emphasis && (
+          <span className={cx("shrink-0", on ? "text-good" : "text-bad")}>
+            {on ? <Icon.Secure size={16} {...ICON} /> : <Icon.Insecure size={16} {...ICON} />}
           </span>
-          <div className="min-w-0 flex-1">
-            <p
-              className={cx(
-                "flex items-center gap-2 text-base font-semibold",
-                on ? "text-good" : "text-bad",
-              )}
-            >
-              {setting.label} is {on ? "ON" : "OFF"}
-              <Pill kind="plain" tone={on ? "good" : "bad"} value={on ? "Active" : "Inactive"} />
-            </p>
-            <p
-              className={cx(
-                "mt-1 text-sm leading-relaxed",
-                on ? "text-good" : "text-bad",
-              )}
-            >
-              {on
-                ? setting.description
-                : "The guard is off for everything, and every sale is irreversible. Turn it back on unless a run needs it down right now."}
-            </p>
-            <div className="mt-2">
-              <SaveState setting={setting} saving={saving} saved={flash === setting.key} />
-            </div>
-          </div>
-          <div className="shrink-0 pt-0.5">{control}</div>
-        </div>
-      ) : (
-        <div className="flex items-start gap-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <p className="text-base font-medium text-ink">{setting.label}</p>
-            <p className="mt-0.5 text-sm leading-relaxed text-muted">
-              {setting.description}
-            </p>
-            <div className="mt-1.5">
-              <SaveState setting={setting} saving={saving} saved={flash === setting.key} />
-            </div>
-          </div>
-          <div className="shrink-0 pt-0.5">{control}</div>
-        </div>
-      )}
+        )}
+        <SettingName setting={setting} />
+        {emphasis && !on && <span className="hidden text-sm text-bad sm:inline">every sale is irreversible</span>}
+        <SaveState saving={saving} saved={flash === setting.key} />
+        <Toggle checked={on} onChange={apply} pending={saving} label={setting.label} size="sm" />
+      </div>
 
       {confirming && (
         <ConfirmDialog
@@ -347,35 +300,15 @@ function SettingSwitch({
           tone="danger"
           icon={<Icon.Insecure size={16} {...ICON} />}
           body={
-            <>
-              {setting.key === "safe_mode" ? (
-                <>
-                  Nothing will stand between a mistake and an account being signed out. Selling
-                  does <strong>not</strong> need this off — a sale you confirm already opens the
-                  door for its own accounts, one at a time.
-                  <span className="mt-2 block text-muted">
-                    This is recorded in the audit log, and it stays off until you turn it back
-                    on here.
-                  </span>
-                </>
-              ) : (
-                <>
-                  {setting.description}
-                  <span className="mt-2 block text-muted">
-                    This is recorded in the audit log.
-                  </span>
-                </>
-              )}
-            </>
+            setting.key === "safe_mode"
+              ? "Nothing stands between a mistake and a signed-out account. Selling does not need it off. Recorded in the audit log."
+              : `${setting.description} Recorded in the audit log.`
           }
-          confirmLabel={`Turn it off`}
+          confirmLabel="Turn it off"
           cancelLabel="Keep it on"
           loading={saving}
           onConfirm={() => {
-            mutation.mutate(
-              { key: setting.key, value: false },
-              { onSettled: () => setConfirming(false) },
-            );
+            mutation.mutate({ key: setting.key, value: false }, { onSettled: () => setConfirming(false) });
           }}
           onCancel={() => setConfirming(false)}
         />
@@ -385,7 +318,7 @@ function SettingSwitch({
 }
 
 /**
- * A number setting. Typed, then saved — deliberately not on every keystroke.
+ * A number setting on one row. Typed, then saved — deliberately not on every keystroke.
  *
  * The bounds come from the server's own definition rather than being repeated here, so the
  * field cannot drift from what the API will accept. It still validates on the server; this
@@ -395,7 +328,7 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
   const { mutation, flash } = useSaveSetting();
   const [draft, setDraft] = useState<string | null>(null);
 
-  if (loading || !setting) return <SkeletonText lines={2} />;
+  if (loading || !setting) return <SkeletonText lines={1} />;
 
   const saving = mutation.isPending && mutation.variables?.key === setting.key;
   const shown = draft ?? String(setting.value);
@@ -409,29 +342,20 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
 
   const commit = () => {
     if (bad || !dirty) return;
-    mutation.mutate(
-      { key: setting.key, value: parsed },
-      { onSuccess: () => setDraft(null) },
-    );
+    mutation.mutate({ key: setting.key, value: parsed }, { onSuccess: () => setDraft(null) });
   };
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3 py-2.5">
-      <div className="min-w-0 flex-1">
-        <p className="text-base font-medium text-ink">{setting.label}</p>
-        <p className="mt-0.5 text-sm leading-relaxed text-muted">{setting.description}</p>
-        <div className="mt-1.5">
-          <SaveState setting={setting} saving={saving} saved={flash === setting.key} />
-        </div>
-      </div>
-
-      <form
-        className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto"
-        onSubmit={(event) => {
-          event.preventDefault();
-          commit();
-        }}
-      >
+    <form
+      className="flex min-h-10 items-center gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        commit();
+      }}
+    >
+      <SettingName setting={setting} />
+      <SaveState saving={saving} saved={flash === setting.key} />
+      <span className="flex shrink-0 items-center gap-1.5">
         <input
           type="number"
           inputMode="decimal"
@@ -446,30 +370,22 @@ function SettingNumber({ setting, loading }: { setting: SiteSetting | undefined;
           onBlur={() => {
             if (!dirty) setDraft(null);
           }}
-          className={cx(
-            inputClass,
-            "w-[74px] text-right font-mono tabular-nums",
-            bad && "border-bad text-bad",
-          )}
+          className={cx(NUMBER_BOX, bad && "border-bad text-bad")}
         />
-        {setting.unit && (
-          <span className="w-[52px] shrink-0 text-xs leading-tight text-faint">
-            {setting.unit}
-          </span>
+        {setting.unit && <span className="w-[52px] shrink-0 truncate text-xs text-faint">{setting.unit}</span>}
+        {dirty && (
+          <Button type="submit" size="sm" variant="primary" disabled={bad} loading={saving}>
+            Save
+          </Button>
         )}
-        <Button
-          type="submit"
-          size="sm"
-          variant={dirty && !bad ? "primary" : "ghost"}
-          disabled={!dirty || bad}
-          loading={saving}
-        >
-          Save
-        </Button>
-      </form>
-    </div>
+      </span>
+    </form>
   );
 }
+
+/** The number box: the input's look at a fixed 74 px. `inputClass` carries `w-full`, which a
+ *  second width class does not reliably beat. */
+const NUMBER_BOX = cx(inputClass.replace("h-[30px] w-full", "h-7 w-[74px]"), "text-right font-mono tabular-nums");
 
 /** Hairline between stacked setting rows. */
 function Divider() {
@@ -498,7 +414,7 @@ function SafetySection({
       />
       <Panel tourId="settings-safety">
         <SettingSwitch setting={setting} loading={loading} emphasis />
-        <div className="mt-1">
+        <div className="mt-2">
           <Divider />
           <SettingNumber setting={delay} loading={loading} />
           <Divider />
@@ -530,14 +446,10 @@ function SellingSection({
       />
       <Panel>
         <SettingSwitch setting={possession} loading={loading} />
-        <div className="mt-1">
-          <Divider />
-          <SettingSwitch setting={shared} loading={loading} />
-        </div>
-        <div className="mt-1">
-          <Divider />
-          <SettingSwitch setting={signOutDuringRuns} loading={loading} />
-        </div>
+        <Divider />
+        <SettingSwitch setting={shared} loading={loading} />
+        <Divider />
+        <SettingSwitch setting={signOutDuringRuns} loading={loading} />
       </Panel>
     </section>
   );
@@ -568,7 +480,7 @@ function WorkersSection({
         {keys.map((key, index) => {
           const setting = find(key);
           return (
-            <div key={key} id={key} className={index > 0 ? "mt-1" : undefined}>
+            <div key={key} id={key}>
               {index > 0 && <Divider />}
               {setting?.kind === "bool" ? (
                 <SettingSwitch setting={setting} loading={loading} />
@@ -578,12 +490,6 @@ function WorkersSection({
             </div>
           );
         })}
-        <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
-          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-          A width takes effect on the next claim; the thread pool is sized from these at
-          start-up, so a much wider lane is a restart. A Telegram flood wait halves the lane it
-          was met in and widens it back a slot at a time.
-        </p>
       </Panel>
     </section>
   );
@@ -610,12 +516,6 @@ function ImportRecoverySection({
         <SettingSwitch setting={clearCloudPasswords} loading={loading} />
         <Divider />
         <SettingSwitch setting={clearNewStock} loading={loading} />
-        <p className="mt-2.5 flex items-start gap-1.5 rounded-[6px] bg-sunken px-2.5 py-2 text-sm leading-relaxed text-muted">
-          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-          Every import from the Imports page still runs the complete server workflow: preview,
-          copy, verification, proxy checks, conversation classification, and a final report.
-          These settings only control the follow-up actions after an account is admitted.
-        </p>
       </Panel>
     </section>
   );
@@ -650,13 +550,6 @@ function PricesSection({
         <SettingNumber setting={record} loading={loading} />
         <Divider />
         <SettingNumber setting={drop} loading={loading} />
-        <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
-          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-          A channel post is live and a bot answer is the buyer's whole list, so the two paces
-          are different on purpose; the buyers' chats are the record that verifies a sale or
-          hands an account back. The live feed tells the browser the moment a read finds a
-          change; these set how often a read happens.
-        </p>
       </Panel>
     </section>
   );
@@ -680,7 +573,9 @@ function DiagnosticsSection() {
       />
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="This installation" icon={<Icon.Monitor size={13} {...ICON} />}>
-          {!data ? (
+          {health.error ? (
+            <ErrorState error={health.error} onRetry={() => health.refetch()} />
+          ) : !data ? (
             <SkeletonText lines={4} />
           ) : (
             <>
@@ -720,10 +615,12 @@ function DiagnosticsSection() {
           )}
         </Panel>
         <Panel title="Copies on disk" icon={<Icon.Download size={13} {...ICON} />}>
-          {!backups.data ? (
+          {backups.error ? (
+            <ErrorState error={backups.error} onRetry={() => backups.refetch()} />
+          ) : !backups.data ? (
             <SkeletonText lines={3} />
           ) : backups.data.length === 0 ? (
-            <p className="text-sm text-warn">No backup on this machine yet.</p>
+            <p className="text-sm text-warn">No backup on this machine yet</p>
           ) : (
             <ul className="space-y-1 text-sm">
               {backups.data.slice(0, 6).map((file) => (
@@ -739,13 +636,6 @@ function DiagnosticsSection() {
               )}
             </ul>
           )}
-          <p className="mt-2.5 text-sm leading-relaxed text-muted">
-            Restoring is a command, not a button — a restore over a live database is the one
-            move this page will not offer:{" "}
-            <code className="rounded bg-sunken px-1 font-mono text-xs">
-              tgsell backup --restore data/backups/&lt;file&gt; --to scratch/app.db
-            </code>
-          </p>
         </Panel>
       </div>
     </section>
@@ -784,15 +674,6 @@ function SecuritySection({
         </Panel>
         <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />}>
           <SettingNumber setting={ttl} loading={loading} />
-          <Divider />
-          <p className="mt-2.5 flex items-start gap-1.5 text-sm leading-relaxed text-muted">
-            <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
-            The vault key and the kookeey credentials are not settings and never appear on
-            this page. They live in <code className="rounded bg-sunken px-1 font-mono">.env</code>{" "}
-            and in this machine's keyring, where the app can read them and the browser cannot.
-            The vault locks with the last session, so the vault key is asked for again at the
-            next sign-in.
-          </p>
         </Panel>
       </div>
     </section>
@@ -845,7 +726,9 @@ function BackupSection({
 
         <Panel title="Run one now" icon={<Icon.Download size={13} {...ICON} />}>
           <Row label="Last backup">
-            {backupJob?.last_run ? (
+            {jobs.error ? (
+              <span className="text-bad">could not read the schedule</span>
+            ) : backupJob?.last_run ? (
               <RelativeTime value={backupJob.last_run} />
             ) : (
               <span className="text-warn">never on this machine</span>
@@ -862,19 +745,9 @@ function BackupSection({
               </span>
             )}
           </Row>
-          <p className="mt-2.5 text-sm leading-relaxed text-muted">
-            Writes an encrypted database snapshot and vault archive into{" "}
-            <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs">
-              data/backups
-            </code>
-            . It needs the vault unlocked — a backup taken while locked would be plaintext, so it
-            is skipped and reported instead.
-          </p>
-          <p className="mt-2 flex items-start gap-1.5 rounded-[6px] bg-warn-soft px-2.5 py-2 text-sm leading-relaxed text-warn">
-            <Icon.Alert size={12} {...ICON} className="mt-px shrink-0" />
-            The result is a full copy of every credential you hold. Encrypt it, or move it off
-            this machine.
-          </p>
+          <Callout tone="warn" compact className="mt-2">
+            A backup holds every credential: encrypt it or move it off this machine
+          </Callout>
           <Button variant="primary" className="mt-3" loading={backupPending} onClick={onBackup}>
             <Icon.Download size={12} {...ICON} />
             Back up now

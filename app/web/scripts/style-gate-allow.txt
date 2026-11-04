@@ -10,4 +10,3 @@ src/features/settings/ApiKeys.tsx
 src/features/settings/Lanes.tsx
 src/features/settings/SiteSettings.tsx
 src/features/setup/FirstRunPermissionsScreen.tsx
-src/features/tglab/TgLabPage.tsx

@@ -21,7 +21,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   useInfiniteQuery,
   useMutation,
@@ -44,14 +44,26 @@ import { AccountDrawer } from "../inventory/AccountDrawer";
 import { useLoginCode } from "../inventory/useLoginCode";
 import {
   Button,
+  Callout,
   CopyButton,
   CountryCell,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Loading,
   Page,
   PageHeader,
+  Panel,
   Pill,
+  SearchInput,
+  Segmented,
+  Toggle,
   cx,
+  inputClass,
   problemOf,
+  type Tone,
 } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
 
 export type ClientViewMode = "android" | "portable";
 type TglabStatusFilter = "all" | "frozen" | "banned" | "twofa";
@@ -113,55 +125,59 @@ function ago(seconds: number): string {
   return `${Math.round(seconds / 3600)}h`;
 }
 
+const LIGHT_TEXT: Record<Tone, string> = {
+  good: "text-good",
+  warn: "text-warn",
+  bad: "text-bad",
+  info: "text-info",
+  accent: "text-accent",
+  neutral: "text-muted",
+};
+const LIGHT_DOT: Record<Tone, string> = {
+  good: "bg-good",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  info: "bg-info",
+  accent: "bg-accent",
+  neutral: "bg-line-strong",
+};
+
 /** The bridge's own word on what it carries — the *connected through the exit* light. */
 function BridgeLight({ state, className }: { state?: TgLabBridgeState; className?: string }) {
-  let tone: "good" | "warn" | "bad" | "idle" = "idle";
-  let text = "Not open — Open starts this account's exit bridge";
+  let tone: Tone = "neutral";
+  let text = "Not open";
   if (state?.running) {
     if (state.active > 0) {
       tone = "good";
-      text = `Connected through the exit · ${state.active} connection${state.active === 1 ? "" : "s"}`;
+      text = `Connected through the exit · ${state.active}`;
     } else if (state.carried === 0 && state.refused > 0) {
       tone = "bad";
       text = `The exit refused: ${state.last_error ?? "no answer"}`;
     } else if (state.carried > 0) {
       tone = "warn";
-      text = `Not connected now — last activity ${ago(state.idle_s)} ago`;
+      text = `Idle for ${ago(state.idle_s)}`;
     } else {
       tone = "warn";
-      text = state.proxy_confirmed
-        ? "Waiting for Telegram to connect…"
-        : "Waiting for Telegram — enable the proxy it offered";
+      text = state.proxy_confirmed ? "Waiting for Telegram to connect" : "Waiting: enable the proxy it offered";
     }
   }
+  const detail = state?.running
+    ? `Port ${state.port} · ${state.carried} carried · ${state.refused} refused · ` +
+      `${Math.round((state.bytes_up + state.bytes_down) / 1024)} KB`
+    : "Open starts this account's exit bridge";
   return (
-    <div
-      className={cx(
-        "flex items-center gap-1.5 rounded-md border px-2 py-1 text-2xs font-semibold",
-        tone === "good" && "border-good/40 bg-good-soft/30 text-good",
-        tone === "warn" && "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
-        tone === "bad" && "border-bad/40 bg-bad-soft text-bad",
-        tone === "idle" && "border-line bg-surface/60 text-muted",
-        className,
-      )}
-      title={
-        state?.running
-          ? `Port ${state.port} · ${state.carried} carried · ${state.refused} refused · ` +
-            `${Math.round((state.bytes_up + state.bytes_down) / 1024)} KB`
-          : undefined
-      }
-    >
-      <span
+    <Tooltip tip={detail} focusable>
+      <div
         className={cx(
-          "h-1.5 w-1.5 shrink-0 rounded-full",
-          tone === "good" && "bg-good animate-pulse",
-          tone === "warn" && "bg-amber-500",
-          tone === "bad" && "bg-bad",
-          tone === "idle" && "bg-muted",
+          "flex items-center gap-1.5 rounded-control border border-line bg-surface px-2 py-1 text-xs",
+          LIGHT_TEXT[tone],
+          className,
         )}
-      />
-      <span className="truncate">{text}</span>
-    </div>
+      >
+        <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", LIGHT_DOT[tone])} />
+        <span className="truncate">{text}</span>
+      </div>
+    </Tooltip>
   );
 }
 
@@ -188,59 +204,14 @@ function playOtpChime() {
   }
 }
 
-/** Render inventory-aligned account status badge (Frozen / Banned / Active / Unknown) */
+/** The account's state as Inventory stamps it: frozen, banned, alive, or what liveness says. */
 function AccountStatusBadge({ account }: { account: AccountSummary | AccountDetail | null }) {
   if (!account) return null;
-
-  if (account.disposition === "frozen") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded bg-cyan-500/15 px-1.5 py-0.5 text-2xs font-bold text-cyan-600 dark:text-cyan-400 border border-cyan-500/30">
-        <Icon.Frozen size={10} {...ICON} />
-        <span>Frozen</span>
-      </span>
-    );
-  }
-
+  if (account.disposition === "frozen") return <Pill value="frozen" kind="plain" size="sm" tone="info" />;
   if (account.disposition === "banned" || account.liveness === "banned") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded bg-bad-soft px-1.5 py-0.5 text-2xs font-bold text-bad border border-bad/30">
-        <Icon.Blocked size={10} {...ICON} />
-        <span>Banned</span>
-      </span>
-    );
+    return <Pill value="banned" kind="plain" size="sm" tone="bad" />;
   }
-
-  if (account.liveness === "alive") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded bg-good-soft px-1.5 py-0.5 text-2xs font-bold text-good border border-good/30">
-        <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-        <span>Active</span>
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-2xs text-muted border border-line">
-      <span>{account.liveness || "Unknown"}</span>
-    </span>
-  );
-}
-
-/** Render 2FA status badge */
-function Account2faBadge({ present }: { present?: boolean }) {
-  if (present) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-2xs font-bold text-accent border border-accent/25">
-        <Icon.Lock size={10} {...ICON} />
-        <span>2FA Set</span>
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-2xs text-muted border border-line">
-      <span>No 2FA</span>
-    </span>
-  );
+  return <Pill value={account.liveness || "unknown"} kind="liveness" size="sm" />;
 }
 
 /** The result of preparing a real client: it's routed through the account's exit, with the
@@ -248,53 +219,43 @@ function Account2faBadge({ present }: { present?: boolean }) {
 function PreparedPanel({ prepared, onDone }: { prepared: TgLabPrepared; onDone: () => void }) {
   const a = prepared.account;
   return (
-    <div className="mt-4 rounded-xl border border-good/40 bg-good/5 p-4 text-left space-y-3">
-      <div className="flex items-center gap-2">
+    <div className="mt-4 space-y-3 rounded-panel border border-line bg-surface p-4 text-left">
+      <p className="flex items-center gap-2 text-sm font-semibold text-ink">
         <span className="h-2 w-2 rounded-full bg-good" />
-        <span className="text-sm font-bold text-ink">
-          Routed through this account's exit ({prepared.bridge.exit_kind.toUpperCase()})
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 text-xs">
+        Routed through this account's exit ({prepared.bridge.exit_kind.toUpperCase()})
+      </p>
+      <dl className="grid grid-cols-2 gap-2 text-sm">
         <div>
-          <div className="text-2xs uppercase tracking-wider text-muted">Sign in with</div>
-          <div className="font-mono font-bold text-ink">{a.phone}</div>
+          <dt className="text-xs text-muted">Sign in with</dt>
+          <dd className="font-mono text-ink">{a.phone}</dd>
         </div>
         <div>
-          <div className="text-2xs uppercase tracking-wider text-muted">Country</div>
-          <div className="text-ink">{a.country_name || a.country_iso || "International"}</div>
+          <dt className="text-xs text-muted">Country</dt>
+          <dd className="text-ink">{a.country_name || a.country_iso || "International"}</dd>
         </div>
         {a.device?.device && (
           <div className="col-span-2">
-            <div className="text-2xs uppercase tracking-wider text-muted">Registered device</div>
-            <div className="text-ink">{a.device.device}</div>
+            <dt className="text-xs text-muted">Registered device</dt>
+            <dd className="text-ink">{a.device.device}</dd>
           </div>
         )}
-      </div>
+      </dl>
       {prepared.apk && prepared.apk.action !== "none" && (
-        <div className="text-2xs text-muted">
-          Telegram {prepared.apk.version ?? ""} on the device:{" "}
-          <strong className="text-ink">
-            {prepared.apk.action === "kept"
-              ? "already installed — left alone"
-              : prepared.apk.action === "updated"
-                ? "updated from an older version"
-                : "installed"}
-          </strong>
-        </div>
+        <p className="text-xs text-muted">
+          Telegram {prepared.apk.version ?? ""}:{" "}
+          <span className="text-ink">
+            {prepared.apk.action === "kept" ? "already installed" : prepared.apk.action === "updated" ? "updated" : "installed"}
+          </span>
+        </p>
       )}
-      <ol className="list-decimal list-inside space-y-1 text-xs text-muted">
+      <ol className="list-inside list-decimal space-y-1 text-sm text-muted">
         {prepared.steps.map((step, i) => (
           <li key={i}>{step}</li>
         ))}
       </ol>
-      <button
-        type="button"
-        onClick={onDone}
-        className="press text-2xs font-semibold text-muted hover:text-bad"
-      >
-        Done — close this account's Telegram and its bridge
-      </button>
+      <Button size="sm" variant="ghost" className="text-bad hover:bg-bad-soft" onClick={onDone}>
+        Done: close its Telegram and bridge
+      </Button>
     </div>
   );
 }
@@ -343,16 +304,12 @@ export function TgLabPage() {
   // Inspector & 2FA State
   const [drawerPhone, setDrawerPhone] = useState<string | null>(null);
   const [revealed2fa, setRevealed2fa] = useState<{ phone: string; value: string } | null>(null);
-  const [copiedPhoneFeedback, setCopiedPhoneFeedback] = useState(false);
-  const [copiedCodeFeedback, setCopiedCodeFeedback] = useState(false);
-  const [copied2faFeedback, setCopied2faFeedback] = useState(false);
   const selected2faPassword =
     revealed2fa?.phone === selectedPhone ? revealed2fa.value : null;
   const selectAccount = useCallback((phone: string | null) => {
     selectedRef.current = phone;
     setSelectedPhone(phone);
     setRevealed2fa(null);
-    setCopied2faFeedback(false);
   }, []);
 
   const [adbAddress, setAdbAddress] = useState("127.0.0.1:5555");
@@ -363,7 +320,6 @@ export function TgLabPage() {
   useEffect(() => {
     setPrepared(null);
     setRevealed2fa(null);
-    setCopied2faFeedback(false);
   }, [selectedPhone]);
 
   // Debounce search query
@@ -426,9 +382,9 @@ export function TgLabPage() {
       setBatchConfirmArmed(false);
       setBatchSelectedPhones([]);
       queryClient.setQueryData(["twofa-recovery-batch", res.batch_id], res);
-      toast.success("Preview ready", `${res.eligible_count} eligible · ${res.already_active_count} already waiting · ${res.blocked_count} blocked.`);
+      toast.success("Preview ready", `${res.eligible_count} eligible · ${res.already_active_count} waiting · ${res.blocked_count} blocked`);
     },
-    onError: (err) => toast.error("Could not preview recovery", problemOf(err)?.detail ?? "The 2FA recovery preview failed."),
+    onError: (err) => toast.error("Could not preview", problemOf(err)?.detail),
   });
 
   const batchConfirmMutation = useMutation({
@@ -437,9 +393,9 @@ export function TgLabPage() {
       queryClient.setQueryData(["twofa-recovery-batch", res.batch_id], res);
       setBatchConfirmArmed(false);
       queryClient.invalidateQueries({ queryKey: ["tglab-accounts"] });
-      toast.success("Recovery batch queued", `${res.queued_count} tasks queued; blocked or stale rows were skipped safely.`);
+      toast.success("Resets queued", `${res.queued_count} queued`);
     },
-    onError: (err) => toast.error("Could not queue recovery", problemOf(err)?.detail ?? "The 2FA recovery batch was not queued."),
+    onError: (err) => toast.error("Could not queue", problemOf(err)?.detail),
   });
 
   // Selected account details
@@ -514,11 +470,11 @@ export function TgLabPage() {
       // The toast waits for the clipboard's answer: the server can refuse to write it.
       void copyInBackground(code).then((copied) => {
         if (typeIt) {
-          toast.success("Login code received", `Code ${code} — typing it into Telegram on ${androidSerial}.`);
+          toast.success(`Code ${code}`, `Typing it on ${androidSerial}`);
         } else if (copied) {
-          toast.success("Login code received", `Code ${code} is on the clipboard — paste it into Telegram.`);
+          toast.success(`Code ${code}`, "On the clipboard");
         } else {
-          toast.error("Login code received — type it in", `Code ${code}. The clipboard could not be written.`);
+          toast.error(`Code ${code}`, "Type it in: the clipboard refused it");
         }
       });
     }
@@ -531,15 +487,12 @@ export function TgLabPage() {
       if (!pageActiveRef.current || selectedRef.current !== phone) return;
       setRevealed2fa({ phone, value: res.value });
       void copyText(res.value).then((copied) =>
-        toast.success(
-          "2FA Cloud Password Revealed",
-          copied ? "Password copied to clipboard." : "Shown below — the clipboard could not be written.",
-        ),
+        toast.success(copied ? "2FA password copied" : "2FA password shown", copied ? undefined : "The clipboard refused it"),
       );
     },
     onError: (err, phone) => {
       if (!pageActiveRef.current || selectedRef.current !== phone) return;
-      toast.error("Could not reveal 2FA", problemOf(err)?.detail ?? "Failed to read 2FA password.");
+      toast.error("Could not reveal 2FA", problemOf(err)?.detail);
     },
   });
 
@@ -567,9 +520,7 @@ export function TgLabPage() {
         codeReader.requestFresh(OTP_LISTEN_S);
       }
       const copied = await v.copied;
-      const number = copied
-        ? "the number is on the clipboard"
-        : `type the number, +${v.phone} — the clipboard could not be written`;
+      const number = copied ? "number copied" : `type +${v.phone}`;
       toast.success(
         v.resendProxy
           ? "Proxy sent again"
@@ -579,14 +530,14 @@ export function TgLabPage() {
               ? "Telegram Portable reopened"
               : "Telegram Portable opened",
         res.signed_in_here
-          ? "Signed in here already — nothing to sign in."
+          ? "Signed in already"
           : res.proxy_handed
-            ? `Enable the proxy it offers, then sign in — ${number}.`
-            : `It has this account's proxy already — sign in; ${number}.`,
+            ? `Enable the proxy it offers, then sign in · ${number}`
+            : `Sign in · ${number}`,
       );
     },
     onError: (err) =>
-      toast.error("Could not open", problemOf(err)?.detail ?? "Failed to open Telegram."),
+      toast.error("Could not open", problemOf(err)?.detail),
   });
 
   const openAccount = (client: ClientViewMode, resendProxy = false) => {
@@ -601,10 +552,10 @@ export function TgLabPage() {
   const launchApkMutation = useMutation({
     mutationFn: () => api.tglabLaunchApk(),
     onSuccess: (res) => {
-      toast.success("Telegram.apk Located", res.message);
+      toast.success("APK shown", res.message);
     },
     onError: (err) => {
-      toast.error("APK Not Found", problemOf(err)?.detail ?? "Failed to locate APK.");
+      toast.error("APK not found", problemOf(err)?.detail);
     },
   });
 
@@ -613,10 +564,10 @@ export function TgLabPage() {
     mutationFn: (params?: { serial?: string; phone?: string }) =>
       api.tglabLaunchScrcpy(params),
     onSuccess: (res) => {
-      toast.success("Screen Mirror Started", res.message);
+      toast.success("Mirroring", res.message);
     },
     onError: (err) => {
-      toast.error("Mirror Failed", problemOf(err)?.detail ?? "Failed to start scrcpy.");
+      toast.error("Could not mirror", problemOf(err)?.detail);
     },
   });
 
@@ -626,14 +577,14 @@ export function TgLabPage() {
       api.tglabInstallApk(params),
     onSuccess: (res) => {
       if (res.ok) {
-        toast.success("APK Installed", res.message);
+        toast.success("APK installed", res.message);
       } else {
-        toast.error("Install Issue", res.message);
+        toast.error("Not installed", res.message);
       }
       queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
     },
     onError: (err) => {
-      toast.error("Install Failed", problemOf(err)?.detail ?? "Failed to install Telegram.apk.");
+      toast.error("Could not install", problemOf(err)?.detail);
     },
   });
 
@@ -641,11 +592,11 @@ export function TgLabPage() {
   const connectAdbMutation = useMutation({
     mutationFn: (address: string) => api.tglabConnectAdb({ address }),
     onSuccess: (res) => {
-      toast.success("ADB Connect", res.output || "Connected to device.");
+      toast.success("ADB connected", res.output || undefined);
       queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
     },
     onError: (err) => {
-      toast.error("Connect Failed", problemOf(err)?.detail ?? "Failed to connect ADB address.");
+      toast.error("Could not connect", problemOf(err)?.detail);
     },
   });
 
@@ -655,11 +606,11 @@ export function TgLabPage() {
       api.tglabInjectAdbText(payload),
     onSuccess: (res) => {
       // `ok` is adb's exit code: the request can come back fine with the text not taken.
-      if (res.ok) toast.success("Sent to Device", `Typed: "${res.text}" into active Android field.`);
-      else toast.error("Input Failed", res.message);
+      if (res.ok) toast.success("Typed", res.text);
+      else toast.error("Not typed", res.message);
     },
     onError: (err) => {
-      toast.error("Input Failed", problemOf(err)?.detail ?? "Failed to inject text into device.");
+      toast.error("Not typed", problemOf(err)?.detail);
     },
   });
   typeCodeRef.current = (code, serial) => injectTextMutation.mutate({ text: code, serial });
@@ -673,7 +624,7 @@ export function TgLabPage() {
       queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
     },
     onError: (err) =>
-      toast.error("Could not start it", problemOf(err)?.detail ?? "Failed to start the emulator."),
+      toast.error("Could not start it", problemOf(err)?.detail),
   });
 
   // *Download and install LDPlayer 9*: the server downloads LDPlayer's own installer and runs
@@ -685,7 +636,7 @@ export function TgLabPage() {
       queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
     },
     onError: (err) => {
-      toast.error("Setup Failed", problemOf(err)?.detail ?? "Failed to start emulator setup.");
+      toast.error("Could not set it up", problemOf(err)?.detail);
     },
   });
 
@@ -693,10 +644,10 @@ export function TgLabPage() {
   const openProfileFolderMutation = useMutation({
     mutationFn: (phone: string) => api.tglabOpenProfileFolder(phone),
     onSuccess: (res) => {
-      toast.success("Profile Folder Opened", res.message);
+      toast.success("Folder opened", res.message);
     },
     onError: (err) => {
-      toast.error("Error", problemOf(err)?.detail ?? "Failed to open folder.");
+      toast.error("Could not open the folder", problemOf(err)?.detail);
     },
   });
 
@@ -711,47 +662,9 @@ export function TgLabPage() {
       queryClient.invalidateQueries({ queryKey: ["tglab-client", phone] });
     },
     onError: (err) => {
-      toast.error(
-        "Could not close",
-        problemOf(err)?.detail ?? "Failed to close this account's Telegram.",
-      );
+      toast.error("Could not close", problemOf(err)?.detail);
     },
   });
-
-  // Quick Copy Phone Helper
-  const handleCopyPhone = useCallback(() => {
-    if (!selectedPhone) return;
-    const clean = selectedPhone.startsWith("+") ? selectedPhone : `+${selectedPhone}`;
-    void copyText(clean).then((copied) => {
-      if (!copied) return toast.error("Could not copy", `${clean} — the clipboard could not be written.`);
-      setCopiedPhoneFeedback(true);
-      setTimeout(() => setCopiedPhoneFeedback(false), 2000);
-      toast.success("Phone Number Copied", `${clean} ready to paste.`);
-    });
-  }, [selectedPhone, toast]);
-
-  // Quick Copy Code Helper
-  const handleCopyCode = useCallback(() => {
-    if (!codeReader.code) return;
-    const code = codeReader.code;
-    void copyText(code).then((copied) => {
-      if (!copied) return toast.error("Could not copy", `${code} — the clipboard could not be written.`);
-      setCopiedCodeFeedback(true);
-      setTimeout(() => setCopiedCodeFeedback(false), 2000);
-      toast.success("Login Code Copied", `${code} ready to paste.`);
-    });
-  }, [codeReader.code, toast]);
-
-  // Quick Copy 2FA Helper
-  const handleCopy2fa = useCallback(() => {
-    if (!selected2faPassword) return;
-    void copyText(selected2faPassword).then((copied) => {
-      if (!copied) return toast.error("Could not copy", "The clipboard could not be written.");
-      setCopied2faFeedback(true);
-      setTimeout(() => setCopied2faFeedback(false), 2000);
-      toast.success("2FA Password Copied", "Ready to paste.");
-    });
-  }, [selected2faPassword, toast]);
 
   // Current selected account summary
   const selectedAccount = useMemo(() => {
@@ -769,503 +682,345 @@ export function TgLabPage() {
   const portableWaiting =
     live?.portable.running && live.portable.active === 0 && live.portable.idle_s >= 10;
 
+  const banned = selectedAccount?.disposition === "banned" || selectedAccount?.liveness === "banned";
+  const restriction = !selectedAccount
+    ? null
+    : selectedAccount.disposition === "frozen"
+      ? "Frozen: inspect it in Telegram; a recheck does not clear it"
+      : banned
+        ? "Banned: only Telegram's official appeal clears it"
+        : selectedAccount.availability === "locked_2fa"
+          ? selectedAccount.twofa_wall
+            ? "2FA waiting: never signed in past the password, so no reset"
+            : selectedAccount.twofa_password_stored
+              ? "2FA waiting: a saved password can be revealed"
+              : "2FA waiting: select it under 2FA and preview a recovery"
+          : null;
+  const typeIn = (text: string | null | undefined) =>
+    text && injectTextMutation.mutate({ text, serial: androidSerial ?? undefined });
+  const devices = softwares?.android?.devices ?? [];
+
   return (
     <Page>
-      {/* Top Header Bar */}
       <PageHeader
         title="TG Lab"
         actions={
-          <div className="flex items-center gap-2">
-            {selectedPhone && (
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() => setDrawerPhone(selectedPhone)}
-                title="Open full account drawer"
-              >
-                <Icon.Scan size={12} {...ICON} />
-                <span>Account Inspector</span>
-              </Button>
-            )}
-            <Link
-              to="/inventory"
-              className="press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-sunken transition-all shadow-xs"
-            >
-              <Icon.Inventory size={12} {...ICON} />
-              <span>Inventory</span>
-            </Link>
-          </div>
+          selectedPhone ? (
+            <Button size="sm" onClick={() => setDrawerPhone(selectedPhone)}>
+              <Icon.Scan {...ICON} />
+              Account details
+            </Button>
+          ) : undefined
         }
       />
 
-      {/* Main Edge-to-Edge Split Stage */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden bg-app">
-        {/* ========================================================================= */}
-        {/* LEFT COLUMN (SIDEBAR): Search, Selected Account Card, & Accounts List     */}
-        {/* ========================================================================= */}
-        <div className="w-full lg:w-[325px] xl:w-[350px] shrink-0 border-r border-line bg-surface/95 flex flex-col min-h-0 overflow-hidden shadow-xs">
-          {/* 1. SEARCH BAR */}
-          <div className="p-3 border-b border-line bg-surface shrink-0">
-            <div className="relative">
-              <Icon.Search
-                size={13}
-                {...ICON}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <aside className="flex w-full shrink-0 flex-col border-b border-line bg-surface lg:min-h-0 lg:w-[340px] lg:border-b-0 lg:border-r">
+          <div className="space-y-2 border-b border-line p-3">
+            <SearchInput value={search} onChange={setSearch} placeholder="Phone, name, @username or country code" />
+            <div className="flex items-center gap-2">
+              <Segmented
+                size="sm"
+                ariaLabel="Status"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "frozen", label: "Frozen" },
+                  { value: "banned", label: "Banned" },
+                  { value: "twofa", label: "2FA" },
+                ]}
               />
-              <input
-                type="text"
-                placeholder="Search a phone, name, @username — or a country code (mx)"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full h-8 rounded-lg border border-line bg-sunken pl-8 pr-7 text-xs text-ink placeholder:text-muted focus:border-accent focus:bg-surface focus:outline-none transition-colors"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink text-xs"
-                  title="Clear search"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Filter accounts by status">
-              {([
-                ["all", "All"],
-                ["frozen", "Frozen"],
-                ["banned", "Banned"],
-                ["twofa", "2FA Waiting"],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={statusFilter === value}
-                  onClick={() => setStatusFilter(value)}
-                  className={cx(
-                    "press rounded-md border px-2 py-1 text-2xs font-semibold transition-colors",
-                    statusFilter === value
-                      ? "border-accent/50 bg-accent-soft text-accent"
-                      : "border-line bg-surface text-muted hover:bg-sunken hover:text-ink",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-              <span className="ml-auto self-center text-2xs tabular-nums text-muted" aria-live="polite">
-                {accountsTotal.toLocaleString()} {statusFilter === "all" ? "accounts" : "matches"}
+              <span className="ml-auto font-mono text-xs text-muted" aria-live="polite">
+                {accountsTotal.toLocaleString()}
               </span>
             </div>
           </div>
 
-          {/* 2. SELECTED ACCOUNT CARD (Empty initially, shows card when selected) */}
-          <div className="p-3 border-b border-line bg-surface/60 shrink-0">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-2xs font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
-                <span
-                  className={cx(
-                    "h-1.5 w-1.5 rounded-full",
-                    selectedPhone ? "bg-good animate-pulse" : "bg-muted",
-                  )}
-                />
-                <span>Target Account</span>
-              </span>
-
-              {/* Close Icon (✕) to remove / deselect account */}
-              {selectedPhone && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    selectAccount(null);
-                    setSelectedClient(null);
-                  }}
-                  className="press flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-bad-soft hover:text-bad transition-colors"
-                  title="Remove / Deselect account"
-                >
-                  <Icon.Close size={13} {...ICON} />
-                </button>
-              )}
-            </div>
-
-            {selectedPhone && selectedAccount ? (
-              /* Selected Account Card Body */
-              <div className="rounded-xl border border-line/80 bg-sunken/40 p-3 space-y-3 shadow-xs">
-                {/* Number + Copy Button + Country */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-ink truncate">
-                      <span>+{selectedPhone}</span>
-                      <button
-                        type="button"
-                        onClick={handleCopyPhone}
-                        className="press text-muted hover:text-accent p-0.5 rounded"
-                        title="Copy phone"
-                      >
-                        {copiedPhoneFeedback ? (
-                          <Icon.Check size={12} {...ICON} className="text-good" />
-                        ) : (
-                          <Icon.Copy size={12} {...ICON} />
-                        )}
-                      </button>
-                    </div>
-                    <p className="text-2xs text-muted truncate mt-0.5">
-                      {selectedAccount.first_name || "Telegram User"}
-                      {selectedAccount.username ? ` · @${selectedAccount.username}` : ""}
-                    </p>
-                  </div>
-
-                  {selectedAccount.country_iso && (
-                    <CountryCell
-                      iso={selectedAccount.country_iso}
-                      name={selectedAccount.country_name}
-                      compact
-                    />
-                  )}
-                </div>
-
-                {/* Status Badges: 2FA, Active / Frozen / Banned, Availability */}
-                <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-line/50">
-                  <Account2faBadge present={selectedAccount.twofa_present} />
-                  <AccountStatusBadge account={selectedAccount} />
-                  {selectedAccount.availability && (
-                    <Pill value={selectedAccount.availability} kind="availability" size="sm" />
-                  )}
-                </div>
-
-                {(selectedAccount.disposition === "frozen" ||
-                  selectedAccount.disposition === "banned" ||
-                  selectedAccount.liveness === "banned" ||
-                  selectedAccount.availability === "locked_2fa") && (
-                  <div
-                    className={cx(
-                      "rounded-lg border p-2.5 text-2xs leading-relaxed",
-                      selectedAccount.disposition === "banned" || selectedAccount.liveness === "banned"
-                        ? "border-bad/30 bg-bad-soft/40 text-ink"
-                        : "border-amber-500/30 bg-amber-500/5 text-ink",
-                    )}
-                  >
-                    <div className="font-bold">
-                      {selectedAccount.disposition === "frozen"
-                        ? "Frozen · inspect before release"
-                        : selectedAccount.disposition === "banned" || selectedAccount.liveness === "banned"
-                          ? "Banned · official appeal only"
-                          : "2FA Waiting · choose the matching recovery path"}
-                    </div>
-                    <p className="mt-1 text-muted">
-                      {selectedAccount.disposition === "frozen"
-                        ? "Open Telegram to inspect the restriction. A session recheck does not clear it; keep quarantined until Telegram confirms it is lifted."
-                        : selectedAccount.disposition === "banned" || selectedAccount.liveness === "banned"
-                          ? "Inspect the client response and use Telegram's official appeal process. TG Lab cannot bypass or clear a ban."
-                          : selectedAccount.twofa_wall
-                            ? "This session never signed in at the password wall. A cloud-password reset cannot be requested from it."
-                            : selectedAccount.twofa_password_stored
-                              ? "A saved cloud password is available to reveal after operator confirmation."
-                              : "If this is a verified, signed-in session with a missing password, select it under 2FA Waiting and use the guarded preview-and-confirm recovery workflow."}
-                    </p>
-                  </div>
-                )}
-
-                {/* Open — one click: the bridge, the client, the number, the code listener */}
-                <div className="space-y-2 pt-1 border-t border-line/50">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openAccount(preferredClient)}
-                      disabled={openMutation.isPending}
-                      className="press flex-1 flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-accent text-white text-xs font-bold shadow-xs hover:bg-accent/90 transition-all disabled:opacity-60"
-                      title="Start this account's exit bridge, open Telegram on it, copy the number and listen for the code"
-                    >
-                      {openMutation.isPending ? (
-                        <Icon.Spinner size={13} {...ICON} className="animate-spin" />
-                      ) : (
-                        <Icon.Play size={13} {...ICON} />
-                      )}
-                      <span>{preferredClient === "android" ? "Open on Android" : "Open in Portable"}</span>
-                    </button>
-                    <div className="flex h-9 overflow-hidden rounded-lg border border-line bg-surface">
-                      {(["portable", "android"] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() => choosePreferred(mode)}
-                          className={cx(
-                            "press flex w-9 items-center justify-center transition-colors",
-                            preferredClient === mode
-                              ? "bg-accent-soft text-accent"
-                              : "text-muted hover:bg-sunken hover:text-ink",
-                          )}
-                          title={mode === "android" ? "Open on Android" : "Open in Telegram Portable"}
-                        >
-                          {mode === "android" ? (
-                            <Icon.Mobile size={14} {...ICON} />
-                          ) : (
-                            <Icon.Zap size={14} {...ICON} />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <BridgeLight state={live?.[preferredClient]} />
-                  {live?.portable.signed_in_here && (
-                    <p className="flex items-center gap-1 text-2xs text-good">
-                      <Icon.Check size={11} {...ICON} />
-                      <span>Signed in in its Portable profile — Open reopens it, no sign-in.</span>
-                    </p>
-                  )}
-                </div>
-
-                {/* Bottom OTP & 2FA Display */}
-                <div className="pt-2 border-t border-line/60 space-y-2">
-                  {/* STATE A: OTP ARRIVED */}
-                  {codeReader.phase === "found" && codeReader.code ? (
-                    <div className="rounded-lg border border-good/50 bg-good-soft/25 p-2.5 text-center space-y-2">
-                      <div className="flex items-center justify-between text-2xs font-semibold text-good">
-                        <span className="flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full bg-good animate-ping" />
-                          <span>Telegram Login Code</span>
-                        </span>
-                        <span className="text-muted font-mono">{codeReader.codeAgeSeconds}s ago</span>
-                      </div>
-
-                      {/* 5-Digit Monospace Display */}
-                      <div className="flex items-center justify-center gap-1.5 my-1">
-                        {codeReader.code.split("").map((digit, i) => (
-                          <span
-                            key={i}
-                            className="flex h-9 w-8 items-center justify-center rounded-lg border border-good/60 bg-surface font-mono text-xl font-bold text-good shadow-sm"
-                          >
-                            {digit}
-                          </span>
-                        ))}
-                      </div>
-
-                      {/* Copy OTP Button */}
-                      <button
-                        type="button"
-                        onClick={handleCopyCode}
-                        className="press w-full flex items-center justify-center gap-1.5 rounded-lg bg-good h-8 text-xs font-bold text-white shadow-xs hover:bg-good/90 transition-all"
-                      >
-                        {copiedCodeFeedback ? (
-                          <Icon.Check size={13} {...ICON} />
-                        ) : (
-                          <Icon.Copy size={13} {...ICON} />
-                        )}
-                        <span>{copiedCodeFeedback ? "Copied to Clipboard!" : "Copy 5-Digit Code"}</span>
-                      </button>
-                    </div>
-                  ) : codeReader.phase === "waiting" ? (
-                    /* STATE B: LISTENING FOR OTP */
-                    <div className="rounded-lg border border-accent/40 bg-accent-soft/20 p-2.5 text-center space-y-1">
-                      <div className="flex items-center justify-center gap-1.5 text-accent text-xs font-semibold">
-                        <Icon.Spinner size={13} {...ICON} className="animate-spin" />
-                        <span>Listening to Channel 777000...</span>
-                      </div>
-                      <p className="text-2xs text-muted">
-                        Type the number into Telegram — it is on the clipboard. (
-                        {codeReader.waitedSeconds}s)
-                      </p>
-                    </div>
-                  ) : (
-                    /* STATE C: IDLE */
-                    <div className="rounded-lg border border-line bg-surface/50 p-2 space-y-1 text-2xs text-muted">
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-1">
-                          <Icon.Clock size={11} {...ICON} />
-                          <span>
-                            {codeReader.phase === "none" || codeReader.phase === "failed"
-                              ? "No code came"
-                              : "Not listening for a code"}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => codeReader.requestFresh(OTP_LISTEN_S)}
-                          className="press text-accent hover:underline font-semibold"
-                          title="Listen for a code that arrives from now on — Open does this by itself"
-                        >
-                          Listen for a code
-                        </button>
-                      </div>
-                      {(codeReader.phase === "none" || codeReader.phase === "failed") &&
-                        codeReader.note && <p className="text-muted">{codeReader.note}</p>}
-                    </div>
-                  )}
-
-                  {/* 2FA Cloud Password Bar */}
-                  {selectedAccount.twofa_present && (
-                    <div className="rounded-lg border border-line bg-surface/70 p-2 flex items-center justify-between gap-2 text-2xs">
-                      <span className="flex items-center gap-1 text-muted">
-                        <Icon.Lock size={10} {...ICON} className="text-accent" />
-                        <span>2FA Password:</span>
-                      </span>
-                      {selected2faPassword ? (
-                        <div className="flex items-center gap-1">
-                          <span className="font-mono font-bold text-good bg-sunken px-1.5 py-0.5 rounded border border-line">
-                            {selected2faPassword}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={handleCopy2fa}
-                            className="press text-muted hover:text-ink p-1"
-                            title="Copy 2FA"
-                          >
-                            {copied2faFeedback ? (
-                              <Icon.Check size={12} {...ICON} className="text-good" />
-                            ) : (
-                              <Icon.Copy size={12} {...ICON} />
-                            )}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => reveal2faMutation.mutate(selectedPhone)}
-                          disabled={reveal2faMutation.isPending}
-                          className="press text-accent hover:underline font-semibold"
-                        >
-                          {reveal2faMutation.isPending ? "Revealing..." : "Reveal Password"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              /* Empty state when no account is selected */
-              <div className="rounded-xl border border-dashed border-line bg-sunken/20 p-5 text-center space-y-2">
-                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-sunken text-muted">
-                  <Icon.Phone size={15} {...ICON} />
-                </div>
-                <p className="text-xs font-semibold text-ink">No Account Selected</p>
-                <p className="text-2xs text-muted">
-                  Search or click any number from the inventory list below to inspect and launch.
-                </p>
-              </div>
-            )}
-          </div>
-
-          {statusFilter === "twofa" && (
-            <section className="max-h-[300px] shrink-0 overflow-y-auto border-b border-line bg-surface p-3" aria-label="2FA batch recovery">
+          {selectedPhone && selectedAccount && (
+            <section className="space-y-3 border-b border-line p-3" aria-label="Selected account">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-bold text-ink">2FA recovery batch</h3>
-                  <p className="mt-0.5 text-2xs leading-relaxed text-muted">
-                    Select up to 500 accounts. Preview checks each account; only Telegram's official reset can be queued.
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1 font-mono text-md text-ink">
+                    +{selectedPhone}
+                    <CopyButton value={`+${selectedPhone}`} size="sm" write={copyText} />
+                  </p>
+                  <p className="truncate text-xs text-muted">
+                    {selectedAccount.first_name || "Telegram user"}
+                    {selectedAccount.username ? ` · @${selectedAccount.username}` : ""}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-md border border-line px-1.5 py-1 text-2xs tabular-nums text-muted">
-                  {batchSelectedPhones.length}/500 selected
+                <span className="flex shrink-0 items-center gap-1">
+                  {selectedAccount.country_iso && (
+                    <CountryCell iso={selectedAccount.country_iso} name={selectedAccount.country_name} compact />
+                  )}
+                  <IconButton
+                    size="sm"
+                    label="Deselect"
+                    onClick={() => {
+                      selectAccount(null);
+                      setSelectedClient(null);
+                    }}
+                  >
+                    <Icon.Close {...ICON} />
+                  </IconButton>
                 </span>
               </div>
 
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setBatchSelectedPhones((current) => Array.from(new Set([...current, ...accounts.map((account) => account.phone)])).slice(0, 500))}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Pill
+                  value={selectedAccount.twofa_present ? "2FA set" : "no 2FA"}
+                  kind="plain"
+                  size="sm"
+                  tone={selectedAccount.twofa_present ? "accent" : "neutral"}
+                />
+                <AccountStatusBadge account={selectedAccount} />
+                {selectedAccount.availability && (
+                  <Pill value={selectedAccount.availability} kind="availability" size="sm" />
+                )}
+              </div>
+
+              {restriction && (
+                <Callout tone={banned ? "bad" : "warn"} compact>
+                  {restriction}
+                </Callout>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="primary"
+                    className="flex-1"
+                    loading={openMutation.isPending}
+                    onClick={() => openAccount(preferredClient)}
+                    title="Starts its exit bridge, opens Telegram, copies the number and listens for the code"
+                  >
+                    <Icon.Play {...ICON} />
+                    {preferredClient === "android" ? "Open on Android" : "Open in Portable"}
+                  </Button>
+                  <Segmented
+                    size="sm"
+                    ariaLabel="Client"
+                    value={preferredClient}
+                    onChange={handleSelectClient}
+                    options={[
+                      { value: "portable", label: "Portable" },
+                      { value: "android", label: "Android" },
+                    ]}
+                  />
+                </div>
+                <BridgeLight state={live?.[preferredClient]} />
+                {live?.portable.signed_in_here && (
+                  <p className="flex items-center gap-1 text-xs text-good">
+                    <Icon.Check size={11} {...ICON} />
+                    Signed in in its Portable profile
+                  </p>
+                )}
+              </div>
+
+              {codeReader.phase === "found" && codeReader.code ? (
+                <div className="rounded-control border border-line bg-sunken p-2.5">
+                  <p className="flex items-center justify-between text-xs">
+                    <span className="text-good">Login code</span>
+                    <span className="font-mono text-muted">{codeReader.codeAgeSeconds}s ago</span>
+                  </p>
+                  <p className="mt-1 flex items-center justify-between gap-2">
+                    <span className="font-mono text-2xl tracking-widest text-good">{codeReader.code}</span>
+                    <CopyButton value={codeReader.code} label="Copy" size="sm" write={copyText} />
+                  </p>
+                </div>
+              ) : codeReader.phase === "waiting" ? (
+                <p className="flex items-center gap-1.5 text-sm text-accent">
+                  <Icon.Spinner size={13} {...ICON} className="animate-spin" />
+                  Listening for the code · {codeReader.waitedSeconds}s
+                </p>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-sm text-muted">
+                  {codeReader.note && (codeReader.phase === "none" || codeReader.phase === "failed") ? (
+                    <Tooltip tip={codeReader.note} focusable>
+                      <span>No code came</span>
+                    </Tooltip>
+                  ) : (
+                    <span>{codeReader.phase === "none" || codeReader.phase === "failed" ? "No code came" : "Not listening"}</span>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="link"
+                    onClick={() => codeReader.requestFresh(OTP_LISTEN_S)}
+                    title="Read a code that arrives from now on; Open does this itself"
+                  >
+                    Listen for a code
+                  </Button>
+                </div>
+              )}
+
+              {selectedAccount.twofa_present && (
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-muted">2FA password</span>
+                  {selected2faPassword ? (
+                    <span className="flex items-center gap-1">
+                      <span className="font-mono text-ink">{selected2faPassword}</span>
+                      <CopyButton value={selected2faPassword} size="sm" write={copyText} />
+                    </span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="link"
+                      loading={reveal2faMutation.isPending}
+                      onClick={() => reveal2faMutation.mutate(selectedPhone)}
+                    >
+                      Reveal
+                    </Button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {statusFilter === "twofa" && (
+            <section className="max-h-[300px] shrink-0 space-y-2 overflow-y-auto border-b border-line p-3" aria-label="2FA batch recovery">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-ink">2FA recovery batch</h3>
+                <span className="font-mono text-xs text-muted">{batchSelectedPhones.length}/500</span>
+              </div>
+              <p className="text-xs text-muted">Up to 500; preview checks each, and only Telegram's official reset is queued</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
                   disabled={!accounts.length}
-                  className="press rounded-md border border-line bg-sunken px-2 py-1.5 text-2xs font-semibold text-ink hover:bg-surface disabled:opacity-50"
+                  onClick={() =>
+                    setBatchSelectedPhones((current) =>
+                      Array.from(new Set([...current, ...accounts.map((account) => account.phone)])).slice(0, 500),
+                    )
+                  }
                 >
                   Select loaded
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBatchSelectedPhones([])}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={!batchSelectedPhones.length} onClick={() => setBatchSelectedPhones([])}>
+                  Clear
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
                   disabled={!batchSelectedPhones.length}
-                  className="press rounded-md border border-line px-2 py-1.5 text-2xs font-semibold text-muted hover:bg-sunken disabled:opacity-50"
-                >
-                  Clear selection
-                </button>
-                <button
-                  type="button"
+                  loading={batchPreviewMutation.isPending}
                   onClick={() => batchPreviewMutation.mutate(batchSelectedPhones)}
-                  disabled={!batchSelectedPhones.length || batchPreviewMutation.isPending}
-                  className="press rounded-md bg-accent px-2.5 py-1.5 text-2xs font-bold text-white hover:bg-accent/90 disabled:opacity-50"
                 >
-                  {batchPreviewMutation.isPending ? "Checking…" : "Preview selected"}
-                </button>
+                  Preview
+                </Button>
                 {batchId && (
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="ml-auto"
                     onClick={() => {
                       setBatchId(null);
                       store(TWOFA_BATCH_KEY, "");
                       setBatchConfirmArmed(false);
                     }}
-                    className="ml-auto rounded-md px-2 py-1.5 text-2xs text-muted hover:bg-sunken hover:text-ink"
                   >
-                    Hide batch
-                  </button>
+                    Hide
+                  </Button>
                 )}
               </div>
 
               {batchId && (
-                <div className="mt-2 rounded-lg border border-line bg-sunken/40 p-2.5">
+                <div className="space-y-2 rounded-control border border-line bg-sunken p-2.5">
                   {batchQuery.isLoading ? (
-                    <p className="text-2xs text-muted">Loading saved batch…</p>
+                    <p className="text-xs text-muted">Reading the saved batch…</p>
                   ) : batchQuery.isError ? (
-                    <div className="flex items-center justify-between gap-2 text-2xs text-muted">
-                      <span>Saved batch is unavailable. Start a new preview.</span>
-                      <button type="button" onClick={() => batchQuery.refetch()} className="text-accent hover:underline">Retry</button>
-                    </div>
+                    <p className="flex items-center justify-between gap-2 text-xs text-muted">
+                      <span>The saved batch is gone; preview again</span>
+                      <Button size="sm" variant="link" onClick={() => batchQuery.refetch()}>
+                        Retry
+                      </Button>
+                    </p>
                   ) : batch ? (
                     <>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-2xs font-bold text-ink">
-                          {batch.state === "preview" ? "Preview" : `Batch · ${batch.state.replace(/_/g, " ")}`}
+                      <p className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-ink">
+                          {batch.state === "preview" ? "Preview" : batch.state.replace(/_/g, " ")}
                           <span className="ml-1.5 font-normal text-muted">{batch.total} accounts</span>
-                        </p>
-                        <p className="text-2xs tabular-nums text-muted">
+                        </span>
+                        <span className="font-mono text-muted">
                           {batch.eligible_count} eligible · {batch.already_active_count} active · {batch.blocked_count} blocked
-                        </p>
-                      </div>
+                        </span>
+                      </p>
 
                       {batch.state === "preview" && (
-                        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2">
-                          <label className="flex items-start gap-2 text-2xs leading-relaxed text-ink">
+                        <div className="space-y-2 rounded-control border border-line bg-surface p-2">
+                          <label className="flex items-start gap-2 text-xs text-ink">
                             <input
                               type="checkbox"
                               checked={batchConfirmArmed}
                               onChange={(event) => setBatchConfirmArmed(event.target.checked)}
                               className="mt-0.5 accent-accent"
                             />
-                            <span>I am authorized to administer these accounts. Queue Telegram's official seven-day password-reset process only for the eligible rows shown.</span>
+                            <span>
+                              I am authorized to administer these accounts. Queue Telegram's official seven-day
+                              password-reset process only for the eligible rows shown.
+                            </span>
                           </label>
-                          <button
-                            type="button"
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            className="w-full"
+                            disabled={!batchConfirmArmed || batch.eligible_count === 0}
+                            loading={batchConfirmMutation.isPending}
                             onClick={() => batchConfirmMutation.mutate(batch.batch_id)}
-                            disabled={!batchConfirmArmed || batch.eligible_count === 0 || batchConfirmMutation.isPending}
-                            className="press mt-2 w-full rounded-md bg-amber-600 px-2.5 py-2 text-2xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
                           >
-                            {batchConfirmMutation.isPending ? "Queueing…" : `Confirm and queue ${batch.eligible_count} reset${batch.eligible_count === 1 ? "" : "s"}`}
-                          </button>
-                          <p className="mt-1 text-2xs text-muted">Preview expires at {new Date(batch.expires_at).toLocaleTimeString()}.</p>
+                            Queue {batch.eligible_count} reset{batch.eligible_count === 1 ? "" : "s"}
+                          </Button>
+                          <p className="text-xs text-muted">
+                            Expires {new Date(batch.expires_at).toLocaleTimeString()}
+                          </p>
                         </div>
                       )}
 
-                      {batch.state === "expired" && (
-                        <p className="mt-2 text-2xs font-semibold text-amber-700">Preview expired. Select the accounts again and create a fresh preview.</p>
-                      )}
+                      {batch.state === "expired" && <p className="text-xs text-warn">Expired; preview again</p>}
 
-                      {(batch.queued_count + batch.running_count + batch.completed_count + batch.waiting_count + batch.restricted_count + batch.failed_count + batch.skipped_count > 0) && (
-                        <p className="mt-2 text-2xs text-muted" aria-live="polite">
-                          {batch.queued_count} queued · {batch.running_count} running · {batch.completed_count} complete · {batch.waiting_count} waiting · {batch.restricted_count} restricted · {batch.failed_count} need review · {batch.skipped_count} safely skipped
+                      {batch.queued_count +
+                        batch.running_count +
+                        batch.completed_count +
+                        batch.waiting_count +
+                        batch.restricted_count +
+                        batch.failed_count +
+                        batch.skipped_count >
+                        0 && (
+                        <p className="font-mono text-xs text-muted" aria-live="polite">
+                          {batch.queued_count} queued · {batch.running_count} running · {batch.completed_count} done ·{" "}
+                          {batch.waiting_count} waiting · {batch.restricted_count} restricted · {batch.failed_count} to
+                          review · {batch.skipped_count} skipped
                         </p>
                       )}
 
-                      <div className="mt-2 space-y-1 border-t border-line/70 pt-2">
+                      <ul className="space-y-1 border-t border-line pt-2">
                         {batch.items.map((item, index) => (
-                          <div key={`${item.account_id ?? item.phone_masked}-${index}`} className="flex items-start justify-between gap-2 text-2xs">
+                          <li
+                            key={`${item.account_id ?? item.phone_masked}-${index}`}
+                            className="flex items-start justify-between gap-2 text-xs"
+                          >
                             <span className="font-mono text-muted">{item.phone_masked}</span>
                             <span className="text-right">
-                              <span className={cx("font-semibold", item.status === "blocked" || item.status === "failed" || item.status === "skipped" ? "text-bad" : item.status === "completed" ? "text-good" : "text-ink")}>
+                              <span
+                                className={cx(
+                                  item.status === "blocked" || item.status === "failed" || item.status === "skipped"
+                                    ? "text-bad"
+                                    : item.status === "completed"
+                                      ? "text-good"
+                                      : "text-ink",
+                                )}
+                              >
                                 {item.status.replace(/_/g, " ")}
                               </span>
-                              {item.waiting_until && <span className="ml-1 text-muted">until {new Date(item.waiting_until).toLocaleString()}</span>}
+                              {item.waiting_until && (
+                                <span className="ml-1 text-muted">until {new Date(item.waiting_until).toLocaleString()}</span>
+                              )}
                               {item.reason && <span className="ml-1 text-muted">· {item.reason}</span>}
                             </span>
-                          </div>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     </>
                   ) : null}
                 </div>
@@ -1273,42 +1028,36 @@ export function TgLabPage() {
             </section>
           )}
 
-          {/* 3. ACCOUNTS LIST (Showing accounts with phone, country & status) */}
-          <div className="flex-1 min-h-0 flex flex-col bg-surface/40">
-            <div className="px-3 py-2 border-b border-line bg-sunken/40 flex items-center justify-between text-2xs text-muted">
-              <span className="font-bold uppercase tracking-wider text-ink">
-                Accounts ({accountsTotal.toLocaleString()})
-              </span>
-              <span className="font-mono text-2xs">Click to target</span>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-line/30">
-              {accountsQuery.isLoading ? (
-                <div className="py-12 text-center text-xs text-muted">
-                  <Icon.Spinner size={18} {...ICON} className="animate-spin mx-auto mb-2 text-accent" />
-                  <span>Loading inventory accounts...</span>
-                </div>
-              ) : accounts.length === 0 ? (
-                <div className="py-12 text-center text-xs text-muted">
-                  {countryCode
-                    ? `No accounts in ${countryCode.toUpperCase()}`
-                    : "No accounts matching search"}
-                </div>
-              ) : (
-                accounts.map((acc) => {
+          <div className="max-h-[40vh] min-h-0 overflow-y-auto lg:max-h-none lg:flex-1">
+            {accountsQuery.isLoading ? (
+              <Loading label="Reading accounts" />
+            ) : accountsQuery.isError ? (
+              <ErrorState error={accountsQuery.error} onRetry={() => accountsQuery.refetch()} />
+            ) : accounts.length === 0 ? (
+              <EmptyState
+                compact
+                title={countryCode ? `No accounts in ${countryCode.toUpperCase()}` : "No account matches"}
+              />
+            ) : (
+              <ul className="divide-y divide-line">
+                {accounts.map((acc) => {
                   const isSelected = selectedPhone === acc.phone;
                   return (
-                    <div key={acc.phone} className="flex items-stretch">
+                    <li key={acc.phone} className="flex items-stretch">
                       {statusFilter === "twofa" && (
-                        <label className="flex shrink-0 items-center px-2" title="Select for a 2FA recovery preview">
+                        <label className="flex shrink-0 items-center px-2">
                           <input
                             type="checkbox"
-                            aria-label={`Select +${acc.phone} for 2FA recovery batch`}
+                            aria-label={`Select +${acc.phone} for the 2FA recovery batch`}
                             checked={batchSelectedPhones.includes(acc.phone)}
                             onChange={(event) => {
                               const checked = event.target.checked;
                               setBatchSelectedPhones((current) => {
-                                if (checked) return current.includes(acc.phone) || current.length >= 500 ? current : [...current, acc.phone];
+                                if (checked) {
+                                  return current.includes(acc.phone) || current.length >= 500
+                                    ? current
+                                    : [...current, acc.phone];
+                                }
                                 return current.filter((phone) => phone !== acc.phone);
                               });
                             }}
@@ -1318,641 +1067,315 @@ export function TgLabPage() {
                       )}
                       <button
                         type="button"
-                        onClick={() => {
-                          selectAccount(acc.phone);
-                          // Explicitly does NOT auto-select app or start workflows per requirement
-                        }}
+                        aria-current={isSelected || undefined}
+                        onClick={() => selectAccount(acc.phone)}
                         className={cx(
-                          "press flex-1 flex items-center justify-between p-3 text-left transition-colors border-l-2",
-                          isSelected
-                            ? "bg-accent-soft/40 border-accent"
-                            : "border-transparent hover:bg-sunken",
+                          "flex flex-1 items-center justify-between gap-2 border-l-2 px-3 py-2 text-left transition-colors",
+                          isSelected ? "border-accent bg-accent-soft" : "border-transparent hover:bg-sunken",
                         )}
                       >
-                        <div className="min-w-0 pr-2 space-y-0.5">
-                          <p className="font-mono text-xs font-bold text-ink truncate flex items-center gap-1.5">
-                            <span>+{acc.phone}</span>
-                            {isSelected && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                            )}
-                          </p>
-                          <p className="text-2xs text-muted truncate">
+                        <span className="min-w-0">
+                          <span className="block truncate font-mono text-sm text-ink">+{acc.phone}</span>
+                          <span className="block truncate text-xs text-muted">
                             {acc.first_name || acc.country_name || acc.country_iso || "Account"}
                             {acc.username ? ` · @${acc.username}` : ""}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-col items-end gap-1 shrink-0">
-                          {acc.country_iso && (
-                            <CountryCell iso={acc.country_iso} name={acc.country_name} compact />
-                          )}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          {acc.country_iso && <CountryCell iso={acc.country_iso} name={acc.country_name} compact />}
                           <AccountStatusBadge account={acc} />
-                        </div>
+                        </span>
                       </button>
-                    </div>
+                    </li>
                   );
-                })
-              )}
-              {accountsQuery.hasNextPage && (
-                <button
-                  type="button"
-                  onClick={() => accountsQuery.fetchNextPage()}
-                  disabled={accountsQuery.isFetchingNextPage}
-                  className="press w-full py-2.5 text-2xs font-semibold text-accent hover:bg-sunken"
-                >
-                  {accountsQuery.isFetchingNextPage
-                    ? "Loading…"
-                    : `Show more — ${accounts.length.toLocaleString()} of ${accountsTotal.toLocaleString()}`}
-                </button>
-              )}
-            </div>
+                })}
+              </ul>
+            )}
+            {accountsQuery.hasNextPage && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="w-full"
+                loading={accountsQuery.isFetchingNextPage}
+                onClick={() => accountsQuery.fetchNextPage()}
+              >
+                Show more · {accounts.length.toLocaleString()} of {accountsTotal.toLocaleString()}
+              </Button>
+            )}
           </div>
-        </div>
+        </aside>
 
-        {/* ========================================================================= */}
-        {/* RIGHT COLUMN: Realistic In-App Client Workflows (All inside this section) */}
-        {/* ========================================================================= */}
-        <div className="flex-1 min-h-0 flex flex-col bg-app overflow-y-auto p-4 lg:p-6 items-center justify-center">
+        <main className="flex shrink-0 flex-col items-center p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-6">
           {!selectedPhone ? (
-            /* Prompt: No Account Selected */
-            <div className="max-w-md text-center p-8 rounded-2xl border border-line bg-surface shadow-xs space-y-3">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-accent-soft text-accent">
-                <Icon.Phone size={24} {...ICON} />
-              </div>
-              <h2 className="text-base font-bold text-ink">Select an Account to Begin</h2>
-              <p className="text-xs text-muted">
-                Choose an account on the left, then <strong>Open</strong>: Telegram Portable or
-                Android starts behind that account's own exit, the number goes onto the clipboard,
-                and the login code is read as it arrives.
-              </p>
-            </div>
+            <EmptyState
+              title="Choose an account"
+              hint="Open starts Telegram behind its own exit, copies the number and reads the code"
+              icon={<Icon.Phone size={16} {...ICON} />}
+            />
           ) : !selectedClient ? (
-            /* Prompt: Account Selected, Choose App To Open Inside This Section */
-            <div className="max-w-2xl w-full text-center space-y-6">
-              <div className="space-y-1">
-                <h2 className="text-lg font-bold text-ink">
-                  Target Account: <span className="font-mono text-accent">+{selectedPhone}</span>
-                </h2>
-                <p className="text-xs text-muted">
-                  One click opens it behind this account's own exit — or use <strong>Open</strong>{" "}
-                  on the left.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
-                {/* 2. Telegram Android */}
-                <button
-                  type="button"
-                  onClick={() => openAccount("android")}
-                  disabled={openMutation.isPending}
-                  className="press p-4 rounded-xl border border-line bg-surface hover:border-accent hover:shadow-md transition-all group flex flex-col justify-between space-y-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-[#242F3D] text-[#50A7EA] flex items-center justify-center shadow-xs">
-                      <Icon.Mobile size={20} {...ICON} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-ink group-hover:text-accent transition-colors">
-                        Telegram Android
-                      </h4>
-                      <p className="text-2xs text-muted">An emulator or a device over ADB</p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted">
-                    The app on the device, its proxy switched to this account's exit; the APK only
-                    when it is missing or older.
-                  </p>
-                  <span className="text-2xs font-bold text-accent flex items-center gap-1">
-                    <span>Open on Android</span>
-                    <span>→</span>
-                  </span>
-                </button>
-
-                {/* 3. Telegram Portable */}
-                <button
-                  type="button"
-                  onClick={() => openAccount("portable")}
-                  disabled={openMutation.isPending}
-                  className="press p-4 rounded-xl border border-line bg-surface hover:border-accent hover:shadow-md transition-all group flex flex-col justify-between space-y-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-accent text-white flex items-center justify-center shadow-xs">
-                      <Icon.Zap size={20} {...ICON} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-ink group-hover:text-accent transition-colors">
-                        Telegram Portable
-                      </h4>
-                      <p className="text-2xs text-muted">Isolated Telegram.exe</p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted">
-                    Telegram Desktop in this account's own profile folder, connected only through
-                    its exit.
-                  </p>
-                  <span className="text-2xs font-bold text-accent flex items-center gap-1">
-                    <span>Open in Portable</span>
-                    <span>→</span>
-                  </span>
-                </button>
-
+            <div className="w-full max-w-2xl space-y-3">
+              <p className="text-base text-ink">
+                Open <span className="font-mono">+{selectedPhone}</span> in
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ["portable", <Icon.Zap key="p" size={16} {...ICON} />, "Telegram Portable", "Its own profile folder, only through its exit"],
+                    ["android", <Icon.Mobile key="a" size={16} {...ICON} />, "Telegram Android", "An emulator or a device over ADB, proxy set to its exit"],
+                  ] as const
+                ).map(([mode, glyph, name, line]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => openAccount(mode)}
+                    disabled={openMutation.isPending}
+                    className="flex flex-col gap-1.5 rounded-panel border border-line bg-surface p-4 text-left transition-colors hover:border-accent disabled:opacity-60"
+                  >
+                    <span className="flex items-center gap-2 text-md font-semibold text-ink">
+                      <span className="text-accent">{glyph}</span>
+                      {name}
+                    </span>
+                    <span className="text-sm text-muted">{line}</span>
+                  </button>
+                ))}
               </div>
             </div>
-          ) : (
-            /* =================================================================== */
-            /* ISOLATED IN-SECTION CLIENT PROFILE PAGES & REAL WORKFLOWS            */
-            /* =================================================================== */
-            <div className="w-full max-w-2xl flex flex-col items-center">
-              {/* Top Navigation & Client Switcher (NO popout buttons) */}
-              <div className="w-full flex items-center justify-between mb-4">
-                <div className="flex overflow-hidden rounded-lg border border-line bg-surface text-2xs font-semibold">
-                  {(["portable", "android"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => handleSelectClient(mode)}
-                      className={cx(
-                        "press px-3 py-1.5 transition-colors",
-                        selectedClient === mode
-                          ? "bg-accent-soft text-accent"
-                          : "text-muted hover:bg-sunken hover:text-ink",
-                      )}
-                    >
-                      {mode === "android" ? "Android" : "Portable"}
-                    </button>
-                  ))}
-                </div>
+          ) : selectedClient === "android" ? (
+            <Panel
+              className="w-full max-w-2xl"
+              title="Telegram Android"
+              icon={<Icon.Mobile {...ICON} />}
+              meta={devices.length ? `${devices.length} device${devices.length === 1 ? "" : "s"}` : "no device"}
+              actions={
+                <Button
+                  variant="primary"
+                  loading={openMutation.isPending}
+                  onClick={() => openAccount("android")}
+                  title="Sets up Telegram on the device behind this account's exit"
+                >
+                  <Icon.Play {...ICON} />
+                  Open through exit
+                </Button>
+              }
+              bodyClassName="space-y-4 p-4"
+            >
+              <p className="text-sm text-muted">
+                Its proxy is set to this account's exit on every open
+                {softwares?.android?.apk_version ? ` · Telegram ${softwares.android.apk_version}` : ""}
+              </p>
 
-                <span className="text-2xs font-mono text-muted bg-surface px-2.5 py-1 rounded-md border border-line">
-                  Target: <strong className="text-ink">+{selectedPhone}</strong>
-                </span>
-              </div>
-              <BridgeLight state={live?.[selectedClient]} className="mb-4 w-full max-w-xl" />
-
-              {/* ----------------------------------------------------------------- */}
-              {/* 2. TELEGRAM ANDROID — IN-SECTION ISOLATED MOBILE SCREEN           */}
-              {/* ----------------------------------------------------------------- */}
-              {/* ----------------------------------------------------------------- */}
-              {/* 2. TELEGRAM ANDROID — REAL APPLICATION WORKSTATION & RUNNER       */}
-              {/* ----------------------------------------------------------------- */}
-              {selectedClient === "android" && (
-                <div className="w-full max-w-2xl rounded-2xl border border-line bg-surface shadow-xl overflow-hidden flex flex-col">
-                  {/* Top Android Station Header */}
-                  <div className="px-5 py-3 border-b border-line bg-sunken/40 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-lg bg-[#242F3D] text-[#50A7EA] flex items-center justify-center font-bold shadow-xs">
-                        <Icon.Mobile size={18} {...ICON} />
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-ink flex items-center gap-2">
-                          <span>Telegram Android — Native Application Engine</span>
-                        </h3>
-                        <p className="text-2xs text-muted">
-                          Official package: <span className="font-mono text-ink">Telegram.apk</span> (tools/softwares)
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {softwares?.android?.devices && softwares.android.devices.length > 0 ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-good-soft text-good font-bold text-2xs border border-good/30">
-                          <span className="h-2 w-2 rounded-full bg-good animate-pulse" />
-                          <span>{softwares.android.devices.length} Device Online</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sunken text-muted font-medium text-2xs border border-line">
-                          <span className="h-2 w-2 rounded-full bg-amber-500" />
-                          <span>Awaiting Device / Emulator</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Body Workspace */}
-                  <div className="p-6 space-y-5">
-                    {/* Primary Launch Action Card */}
-                    <div className="rounded-xl border border-accent/30 bg-gradient-to-br from-accent-soft/20 via-surface to-sunken/40 p-5 space-y-4 shadow-xs">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <h4 className="text-base font-bold text-ink flex items-center gap-2">
-                            <span>Telegram on the device, through this account's exit</span>
-                          </h4>
-                          <p className="text-xs text-muted mt-0.5">
-                            The proxy is switched to this account's exit on every open — Android's
-                            Telegram keeps one for all its accounts. Telegram{" "}
-                            {softwares?.android?.apk_version ?? ""} is installed only when the
-                            device lacks it or has an older one.
-                          </p>
-                        </div>
-
-                        <div className="flex shrink-0 flex-col gap-2">
-                          <Button
-                            size="lg"
-                            variant="primary"
-                            onClick={() => openAccount("android")}
-                            disabled={openMutation.isPending || !selectedPhone}
-                            className="font-bold shadow-md"
-                            title="Set up Telegram on the emulator routed through this account's exit"
-                          >
-                            {openMutation.isPending ? (
-                              <Icon.Spinner size={16} {...ICON} className="animate-spin" />
-                            ) : (
-                              <Icon.Play size={16} {...ICON} />
-                            )}
-                            <span>Open through exit</span>
-                          </Button>
-                        </div>
-                      </div>
-
-                      {prepared?.client === "android" && selectedPhone === prepared.account.phone && (
-                        <PreparedPanel
-                          prepared={prepared}
-                          onDone={() => selectedPhone && closeMutation.mutate(selectedPhone)}
-                        />
-                      )}
-
-                      {/* Control Quick Actions */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-line/60">
-                        <button
-                          type="button"
-                          onClick={() => launchScrcpyMutation.mutate({ phone: selectedPhone ?? undefined })}
-                          disabled={launchScrcpyMutation.isPending}
-                          className="press flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-line bg-surface hover:bg-sunken text-xs font-semibold text-ink transition-colors"
-                        >
-                          <Icon.Desktop size={14} {...ICON} className="text-accent" />
-                          <span>Live Screen Mirror</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => installApkMutation.mutate()}
-                          disabled={installApkMutation.isPending}
-                          className="press flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-line bg-surface hover:bg-sunken text-xs font-semibold text-ink transition-colors"
-                        >
-                          <Icon.Download size={14} {...ICON} className="text-good" />
-                          <span>Sideload Telegram.apk</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => launchApkMutation.mutate()}
-                          className="press flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-line bg-surface hover:bg-sunken text-xs font-semibold text-ink transition-colors"
-                        >
-                          <Icon.Document size={14} {...ICON} className="text-amber-500" />
-                          <span>Show APK in Explorer</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Auto-Fill & Telemetry to Actual Android App */}
-                    <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
-                      <div className="flex items-center justify-between border-b border-line pb-2">
-                        <span className="text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                          <Icon.Zap size={14} {...ICON} className="text-accent" />
-                          <span>Direct Auto-Input to Android App</span>
-                        </span>
-                        <label className="flex items-center gap-1.5 text-2xs text-muted cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={autoType}
-                            onChange={(e) => {
-                              setAutoType(e.target.checked);
-                              store(AUTOTYPE_KEY, e.target.checked ? "1" : "0");
-                            }}
-                          />
-                          <span>Type the code into the app when it arrives</span>
-                        </label>
-                      </div>
-
-                      {/* Row 1: Target Phone Number */}
-                      <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-sunken/40 border border-line/60">
-                        <div className="min-w-0">
-                          <p className="text-2xs font-semibold text-muted uppercase">Target Phone Number</p>
-                          <p className="font-mono text-sm font-bold text-ink">+{selectedPhone}</p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={handleCopyPhone}
-                            className="press px-2.5 py-1.5 rounded-md border border-line bg-surface text-2xs font-semibold text-ink hover:bg-sunken transition-colors"
-                          >
-                            {copiedPhoneFeedback ? "Copied!" : "Copy"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              injectTextMutation.mutate({
-                                text: `+${selectedPhone}`,
-                                serial: androidSerial ?? undefined,
-                              })
-                            }
-                            disabled={injectTextMutation.isPending}
-                            className="press px-3 py-1.5 rounded-md bg-accent text-white text-2xs font-bold hover:bg-accent/90 transition-colors shadow-2xs"
-                          >
-                            Type in App
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Row 2: Live Telegram OTP (from MTProto Channel 777000) */}
-                      <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-sunken/40 border border-line/60">
-                        <div className="min-w-0">
-                          <p className="text-2xs font-semibold text-muted uppercase">MTProto Login OTP</p>
-                          {codeReader.code ? (
-                            <p className="font-mono text-base font-bold text-good">{codeReader.code}</p>
-                          ) : (
-                            <p className="text-2xs text-muted">
-                              {codeReader.phase === "waiting"
-                                ? "Listening for the code…"
-                                : "Open starts listening; or Listen for a code on the left"}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {codeReader.code && (
-                            <button
-                              type="button"
-                              onClick={handleCopyCode}
-                              className="press px-2.5 py-1.5 rounded-md border border-good/40 bg-good-soft text-good text-2xs font-semibold"
-                            >
-                              {copiedCodeFeedback ? "Copied!" : "Copy Code"}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              codeReader.code &&
-                              injectTextMutation.mutate({
-                                text: codeReader.code,
-                                serial: androidSerial ?? undefined,
-                              })
-                            }
-                            disabled={!codeReader.code || injectTextMutation.isPending}
-                            className="press px-3 py-1.5 rounded-md bg-good text-white text-2xs font-bold hover:bg-good/90 transition-colors shadow-2xs disabled:opacity-40"
-                          >
-                            Type OTP in App
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Row 3: 2FA Cloud Password (if present) */}
-                      {selectedAccount?.twofa_present && (
-                        <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-sunken/40 border border-line/60">
-                          <div className="min-w-0">
-                            <p className="text-2xs font-semibold text-muted uppercase">2FA Cloud Password</p>
-                            {selected2faPassword ? (
-                              <p className="font-mono text-sm font-bold text-accent">{selected2faPassword}</p>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => reveal2faMutation.mutate(selectedPhone)}
-                                disabled={reveal2faMutation.isPending}
-                                className="press text-accent hover:underline text-2xs font-semibold"
-                              >
-                                {reveal2faMutation.isPending ? "Revealing..." : "Reveal 2FA Password"}
-                              </button>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {selected2faPassword && (
-                              <button
-                                type="button"
-                                onClick={handleCopy2fa}
-                                className="press px-2.5 py-1.5 rounded-md border border-line bg-surface text-2xs font-semibold text-ink"
-                              >
-                                {copied2faFeedback ? "Copied!" : "Copy"}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                selected2faPassword &&
-                                injectTextMutation.mutate({
-                                  text: selected2faPassword,
-                                  serial: androidSerial ?? undefined,
-                                })
-                              }
-                              disabled={!selected2faPassword || injectTextMutation.isPending}
-                              className="press px-3 py-1.5 rounded-md bg-accent text-white text-2xs font-bold hover:bg-accent/90 transition-colors shadow-2xs disabled:opacity-40"
-                            >
-                              Type 2FA in App
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Hardware & Diagnostics Details */}
-                    <div className="rounded-xl border border-line bg-sunken/30 p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                          <Icon.Check size={14} {...ICON} className="text-good" />
-                          <span>ADB Bridge & Emulator Environment</span>
-                        </span>
-                        <span className="text-2xs font-mono text-muted">
-                          {softwares?.android?.adb_available ? "ADB ready" : "ADB not found"}
-                        </span>
-                      </div>
-
-                      {/* Connected Devices Display */}
-                      {softwares?.android?.devices && softwares.android.devices.length > 0 ? (
-                        <div className="space-y-1.5">
-                          {softwares.android.devices.map((dev) => (
-                            <div
-                              key={dev.serial}
-                              className="flex items-center justify-between p-2.5 rounded-lg border border-line bg-surface text-2xs"
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-good animate-pulse" />
-                                <span className="font-mono font-bold text-ink">{dev.serial}</span>
-                                {dev.model && <span className="text-muted font-sans">({dev.model})</span>}
-                              </div>
-                              <span className="font-semibold text-good uppercase">{dev.state}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="p-3 rounded-lg border border-dashed border-line bg-surface/50 text-2xs space-y-2 text-center">
-                          <p className="text-muted">
-                            No active Android device or emulator currently attached to ADB.
-                          </p>
-                          <div className="flex items-center justify-center gap-2 flex-wrap">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              onClick={() => startEmulatorMutation.mutate()}
-                              disabled={startEmulatorMutation.isPending}
-                            >
-                              <Icon.Play size={12} {...ICON} />
-                              <span>Start emulator</span>
-                            </Button>
-                            {emulator?.state !== "installed" && (
-                              <Button
-                                size="sm"
-                                variant="default"
-                                onClick={() => installEmulatorMutation.mutate()}
-                                disabled={installEmulatorMutation.isPending || emulatorBusy}
-                                title="Fetches LDPlayer's own installer, checks its signature and installs it silently — Windows asks once for its driver"
-                              >
-                                <Icon.Download size={12} {...ICON} />
-                                <span>{emulatorButtonLabel}</span>
-                              </Button>
-                            )}
-                            <CopyButton
-                              value='adb install -r "tools/softwares/Telegram.apk"'
-                              label="Copy Sideload Command"
-                            />
-                          </div>
-                          {(emulatorBusy || emulator?.state === "failed") && (
-                            <p className={cx("font-mono", emulator?.state === "failed" ? "text-bad" : "text-muted")}>
-                              {emulator?.state === "failed"
-                                ? `LDPlayer 9 was not set up: ${emulator.detail}`
-                                : emulator?.detail}
-                            </p>
-                          )}
-                          {emulator?.state === "installed" && (
-                            <p className="font-mono text-muted">LDPlayer 9 is installed at {emulator.detail} — start it.</p>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Quick Connect Wireless ADB */}
-                      <div className="pt-2 border-t border-line/60 flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={adbAddress}
-                          onChange={(e) => setAdbAddress(e.target.value)}
-                          placeholder="127.0.0.1:5555"
-                          className="h-8 flex-1 px-3 rounded-lg border border-line bg-surface text-xs font-mono text-ink focus:border-accent focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => connectAdbMutation.mutate(adbAddress)}
-                          disabled={connectAdbMutation.isPending}
-                          className="press px-3 h-8 rounded-lg border border-line bg-surface hover:bg-sunken text-xs font-semibold text-ink transition-colors shrink-0"
-                        >
-                          {connectAdbMutation.isPending ? "Connecting..." : "Connect ADB"}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+              {prepared?.client === "android" && selectedPhone === prepared.account.phone && (
+                <PreparedPanel prepared={prepared} onDone={() => closeMutation.mutate(selectedPhone)} />
               )}
 
-              {/* ----------------------------------------------------------------- */}
-              {/* 3. TELEGRAM PORTABLE — IN-SECTION WINDOW & DESKTOP CONTROLS       */}
-              {/* ----------------------------------------------------------------- */}
-              {selectedClient === "portable" && (
-                <div className="w-full max-w-xl rounded-xl border border-line bg-surface shadow-xl overflow-hidden">
-                  {/* Windows Native Title Bar */}
-                  <div className="px-3 py-1.5 border-b border-line bg-sunken/70 flex items-center justify-between text-2xs select-none">
-                    <div className="flex items-center gap-1.5 font-bold text-ink">
-                      <Icon.Zap size={12} {...ICON} className="text-[#2AABEE]" />
-                      <span>Telegram Desktop (Portable Standalone)</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-muted font-mono">
-                      {live?.portable.signed_in_here && (
-                        <span className="text-good font-semibold">Signed in here</span>
-                      )}
-                      {live?.portable.active ? (
-                        <span className="text-good font-semibold">Connected</span>
-                      ) : (
-                        softwares?.portable?.version ?? "v7.3.1"
-                      )}
-                    </div>
-                  </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  loading={launchScrcpyMutation.isPending}
+                  onClick={() => launchScrcpyMutation.mutate({ phone: selectedPhone })}
+                >
+                  <Icon.Desktop {...ICON} />
+                  Mirror the screen
+                </Button>
+                <Button size="sm" loading={installApkMutation.isPending} onClick={() => installApkMutation.mutate()}>
+                  <Icon.Download {...ICON} />
+                  Sideload Telegram.apk
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => launchApkMutation.mutate()}>
+                  <Icon.Document {...ICON} />
+                  Show the APK
+                </Button>
+              </div>
 
-                  {/* Desktop App Canvas */}
-                  <div className="p-8 text-center space-y-6">
-                    <div className="mx-auto flex h-18 w-18 items-center justify-center rounded-full bg-[#2AABEE] text-white shadow-md">
-                      <svg className="h-9 w-9 fill-current -translate-x-0.5" viewBox="0 0 24 24">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.07-.19-.08-.05-.19-.02-.27 0-.12.03-2.01 1.28-5.69 3.77-.54.37-1.03.55-1.47.54-.48-.01-1.4-.27-2.09-.49-.84-.27-1.51-.42-1.45-.88.03-.24.37-.49 1.02-.75 4-.1.74 6.67-2.9 8.01-3.48 3.82-1.65 4.61-1.93 5.13-1.94.11 0 .37.03.54.17.14.12.18.28.2.45-.02.09-.03.22-.05.42z" />
-                      </svg>
-                    </div>
-
-                    <div className="space-y-1">
-                      <h3 className="text-xl font-bold text-ink">Telegram Desktop</h3>
-                      <p className="text-xs text-muted max-w-sm mx-auto">
-                        Dedicated sandboxed data folder for +{selectedPhone}.
-                      </p>
-                    </div>
-
-                    {/* Native Execution Controls */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-md mx-auto pt-2">
-                      <button
-                        type="button"
-                        onClick={() => openAccount("portable")}
-                        disabled={openMutation.isPending || !selectedPhone}
-                        className="press flex flex-col items-center justify-center p-3.5 rounded-xl border border-accent bg-accent-soft/30 hover:bg-accent hover:text-white transition-all text-accent"
-                      >
-                        <Icon.Zap size={18} {...ICON} />
-                        <span className="text-xs font-bold mt-1.5">
-                          {openMutation.isPending ? "Opening…" : "Open through exit"}
+              <section className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-ink">Type into the app</h3>
+                  <label className="flex items-center gap-1.5 text-xs text-muted">
+                    <Toggle
+                      size="sm"
+                      checked={autoType}
+                      onChange={(next) => {
+                        setAutoType(next);
+                        store(AUTOTYPE_KEY, next ? "1" : "0");
+                      }}
+                      label="Type the code into the app when it arrives"
+                    />
+                    The code, as it arrives
+                  </label>
+                </div>
+                <ul className="divide-y divide-line rounded-control border border-line">
+                  {(
+                    [
+                      ["Number", `+${selectedPhone}`, `+${selectedPhone}`],
+                      [
+                        "Code",
+                        codeReader.code ?? (codeReader.phase === "waiting" ? "listening" : "none yet"),
+                        codeReader.code,
+                      ],
+                      ...(selectedAccount?.twofa_present
+                        ? [["2FA password", selected2faPassword ? "revealed" : "reveal it on the card", selected2faPassword] as const]
+                        : []),
+                    ] as const
+                  ).map(([name, shown, value]) => (
+                    <li key={name} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block text-xs text-muted">{name}</span>
+                        <span className={cx("block truncate text-sm", value ? "font-mono text-ink" : "text-faint")}>
+                          {shown}
                         </span>
-                        <span className="text-[10px] opacity-80">Own profile · proxied</span>
-                      </button>
+                      </span>
+                      <Button size="sm" disabled={!value} loading={injectTextMutation.isPending} onClick={() => typeIn(value)}>
+                        Type
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
 
-                      <button
-                        type="button"
-                        onClick={() => selectedPhone && openProfileFolderMutation.mutate(selectedPhone)}
-                        disabled={openProfileFolderMutation.isPending}
-                        className="press flex flex-col items-center justify-center p-3.5 rounded-xl border border-line bg-sunken/40 hover:bg-sunken transition-all text-ink"
+              <section className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-ink">ADB</h3>
+                  <span className="font-mono text-xs text-muted">
+                    {softwares?.android?.adb_available ? "ready" : "not found"}
+                  </span>
+                </div>
+                {devices.length > 0 ? (
+                  <ul className="divide-y divide-line rounded-control border border-line">
+                    {devices.map((dev) => (
+                      <li key={dev.serial} className="flex items-center justify-between px-3 py-2 text-sm">
+                        <span className="flex items-center gap-2">
+                          <span className="h-1.5 w-1.5 rounded-full bg-good" />
+                          <span className="font-mono text-ink">{dev.serial}</span>
+                          {dev.model && <span className="text-muted">{dev.model}</span>}
+                        </span>
+                        <span className="text-xs text-good">{dev.state}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="space-y-2 rounded-control border border-dashed border-line p-3">
+                    <p className="text-sm text-muted">No device or emulator attached</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={startEmulatorMutation.isPending}
+                        onClick={() => startEmulatorMutation.mutate()}
                       >
-                        <Icon.Document size={18} {...ICON} className="text-accent" />
-                        <span className="text-xs font-semibold mt-1.5">Profile Folder</span>
-                        <span className="text-[10px] text-muted">Inspect tdata</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => selectedPhone && closeMutation.mutate(selectedPhone)}
-                        disabled={closeMutation.isPending || !selectedPhone}
-                        className="press flex flex-col items-center justify-center p-3.5 rounded-xl border border-line bg-sunken/40 hover:bg-bad-soft/30 transition-all text-bad"
-                        title="End this account's Telegram and close its exit bridge — no other Telegram is touched"
-                      >
-                        <Icon.Close size={18} {...ICON} />
-                        <span className="text-xs font-semibold mt-1.5">Close</span>
-                        <span className="text-[10px] text-muted">This account only</span>
-                      </button>
-                    </div>
-
-                    {portableWaiting && (
-                      <div className="mx-auto max-w-md rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-left text-2xs text-ink space-y-2">
-                        <p>
-                          Telegram has not connected through the exit yet. If it is open and does
-                          not, its proxy may be switched off — hand it the proxy again.
-                        </p>
+                        <Icon.Play {...ICON} />
+                        Start the emulator
+                      </Button>
+                      {emulator?.state !== "installed" && (
                         <Button
                           size="sm"
-                          variant="default"
-                          onClick={() => openAccount("portable", true)}
-                          disabled={openMutation.isPending}
+                          disabled={emulatorBusy}
+                          loading={installEmulatorMutation.isPending}
+                          onClick={() => installEmulatorMutation.mutate()}
+                          title="Fetches LDPlayer's own installer, checks its signature and installs it silently; Windows asks once for its driver"
                         >
-                          <Icon.Refresh size={12} {...ICON} />
-                          <span>Send the proxy again</span>
+                          <Icon.Download {...ICON} />
+                          {emulatorButtonLabel}
                         </Button>
-                      </div>
+                      )}
+                      <CopyButton value='adb install -r "tools/softwares/Telegram.apk"'>Copy the sideload command</CopyButton>
+                    </div>
+                    {(emulatorBusy || emulator?.state === "failed") && (
+                      <p className={cx("font-mono text-xs", emulator?.state === "failed" ? "text-bad" : "text-muted")}>
+                        {emulator?.state === "failed" ? `LDPlayer 9 was not set up: ${emulator.detail}` : emulator?.detail}
+                      </p>
                     )}
-
-                    {prepared?.client === "portable" && selectedPhone === prepared.account.phone && (
-                      <PreparedPanel
-                        prepared={prepared}
-                        onDone={() => selectedPhone && closeMutation.mutate(selectedPhone)}
-                      />
+                    {emulator?.state === "installed" && (
+                      <p className="font-mono text-xs text-muted">LDPlayer 9 is at {emulator.detail}</p>
                     )}
                   </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label="ADB address"
+                    value={adbAddress}
+                    onChange={(e) => setAdbAddress(e.target.value)}
+                    placeholder="127.0.0.1:5555"
+                    className={cx(inputClass, "font-mono")}
+                  />
+                  <Button
+                    size="sm"
+                    className="shrink-0"
+                    loading={connectAdbMutation.isPending}
+                    onClick={() => connectAdbMutation.mutate(adbAddress)}
+                  >
+                    Connect
+                  </Button>
                 </div>
+              </section>
+            </Panel>
+          ) : (
+            <Panel
+              className="w-full max-w-2xl"
+              title="Telegram Portable"
+              icon={<Icon.Zap {...ICON} />}
+              meta={
+                live?.portable.signed_in_here
+                  ? "signed in here"
+                  : live?.portable.active
+                    ? "connected"
+                    : softwares?.portable?.version ?? undefined
+              }
+              actions={
+                <Button variant="primary" loading={openMutation.isPending} onClick={() => openAccount("portable")}>
+                  <Icon.Play {...ICON} />
+                  Open through exit
+                </Button>
+              }
+              bodyClassName="space-y-4 p-4"
+            >
+              <p className="text-sm text-muted">Its own profile folder for +{selectedPhone}, only through its exit</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  loading={openProfileFolderMutation.isPending}
+                  onClick={() => openProfileFolderMutation.mutate(selectedPhone)}
+                >
+                  <Icon.Document {...ICON} />
+                  Profile folder
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-bad hover:bg-bad-soft"
+                  loading={closeMutation.isPending}
+                  onClick={() => closeMutation.mutate(selectedPhone)}
+                  title="Ends this account's Telegram and its exit bridge; no other Telegram is touched"
+                >
+                  <Icon.Close {...ICON} />
+                  Close
+                </Button>
+              </div>
+
+              {portableWaiting && (
+                <Callout
+                  tone="warn"
+                  compact
+                  action={
+                    <Button size="sm" disabled={openMutation.isPending} onClick={() => openAccount("portable", true)}>
+                      <Icon.Refresh {...ICON} />
+                      Send the proxy again
+                    </Button>
+                  }
+                >
+                  Not connected through the exit yet; its proxy may be off
+                </Callout>
               )}
 
-            </div>
+              {prepared?.client === "portable" && selectedPhone === prepared.account.phone && (
+                <PreparedPanel prepared={prepared} onDone={() => closeMutation.mutate(selectedPhone)} />
+              )}
+            </Panel>
           )}
-        </div>
+        </main>
       </div>
 
-      {/* Account Drawer Inspector */}
-      {drawerPhone && (
-        <AccountDrawer phone={drawerPhone} onClose={() => setDrawerPhone(null)} />
-      )}
+      {drawerPhone && <AccountDrawer phone={drawerPhone} onClose={() => setDrawerPhone(null)} />}
     </Page>
   );
 }

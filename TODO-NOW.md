@@ -9,6 +9,20 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-11-04 — the UI redesign, on `dev`
+
+`[x]` **Asked.** One flat neutral design on every screen — no gradients, Frozen and Banned as one
+tab, the explanations and duplicate controls cut (`docs/superpowers/specs/2026-11-04-ui-redesign-design.md`).
+`[x]` **Built.** Tasks 1–29 of the plan (`docs/superpowers/plans/2026-11-04-ui-redesign.md`) on
+branch `ui-redesign`, fast-forwarded into `dev`. SESSION.md has the entry; decision **D96**.
+`[x]` **Verified.** typecheck, build, 94 node tests, style gate (allow-list empty), pytest 463
+passed / 2 skipped, demo instance in both themes.
+`[-]` **Task 30** (windowed tables) — optional, not built: it needs a new dependency.
+`[x]` **Pushed** `dev` as the owner. This PC's Git Credential Manager holds two accounts
+(`muhammadrakib2299`, `sabacenter`); push with `-c credential.username=muhammadrakib2299`.
+
+---
+
 ## 2026-11-02 — TG Lab lightweight toolchain, system browser reuse, and profile storage optimization
 
 `[x]` **Reported.** TG Lab used excessive disk space and bandwidth during project preparation (`start.bat` downloaded ~1,332 MB of tools on first start, including 809 MB LDPlayer 9 and 356 MB Chromium bundle, expanding to 6–12+ GB on disk; and `data/telegram_portable/<phone>` profiles grew indefinitely with media caches).

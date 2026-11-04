@@ -67,7 +67,7 @@ echo   [+] Starting a Cloudflare Quick Tunnel to port %PORT%  ^(%CLOUDFLARED%^)
 echo.
 echo   -------------------------------------------------------------------------
 echo   When it prints a https://....trycloudflare.com link, copy it. In the app:
-echo     Settings -^> API keys -^> Setup Public Tunnel -^> paste it -^> Save ^& Activate
+echo     Settings -^> API keys -^> Remote access -^> Set up a tunnel -^> paste it -^> Save
 echo   The app lets in only a tunnel it has saved. A quick tunnel gets a new link
 echo   every time it starts, so save the new one each time.
 echo   -------------------------------------------------------------------------
@@ -80,7 +80,7 @@ echo   [+] Starting an ngrok HTTP tunnel to port %PORT%  ^(%NGROK%^)
 echo.
 echo   -------------------------------------------------------------------------
 echo   The app sees a running ngrok by itself, and offers it rather than trusting it:
-echo     Settings -^> API keys -^> Use running ngrok
+echo     Settings -^> API keys -^> Set up a tunnel -^> Use the running ngrok
 echo   -------------------------------------------------------------------------
 echo.
 "%NGROK%" http %PORT%

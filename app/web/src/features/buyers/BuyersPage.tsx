@@ -6,7 +6,7 @@
  * and safe ledger-protected deletion.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -28,10 +28,13 @@ import {
   Callout,
   Checkbox,
   ConfirmDialog,
+  CopyButton,
+  Drawer,
   Dropdown,
   EmptyState,
   Field,
   Grid,
+  IconButton,
   Modal,
   Page,
   PageFill,
@@ -39,8 +42,9 @@ import {
   Panel,
   Pill,
   RelativeTime,
+  Segmented,
   SkeletonText,
-  Stat,
+  Toggle,
   cx,
   humanWindow,
   inputClass,
@@ -49,6 +53,7 @@ import {
   selectClass,
   useTicker,
 } from "../../components/ui";
+import { Stepper } from "../../components/stepper";
 import { Tooltip } from "../../components/tooltip";
 
 const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa", "country_full"];
@@ -101,10 +106,7 @@ export function BuyersPage() {
   );
 
   const all = buyers.data ?? [];
-  const live = all.filter((buyer) => buyer.live_runs_enabled).length;
   const reachable = all.filter((buyer) => buyer.sources.length > 0).length;
-  const shared = all.filter((buyer) => buyer.sources.length > 1).length;
-  const quoting = all.filter((buyer) => buyer.price_countries > 0).length;
 
   return (
     <Page>
@@ -118,7 +120,7 @@ export function BuyersPage() {
               data-tour="add-buyer-button"
             >
               <Icon.Plus size={13} {...ICON} />
-              Add Buyer
+              Add buyer
             </Button>
             <Button onClick={() => buyers.refetch()} loading={buyers.isFetching}>
               <Icon.Refresh size={12} {...ICON} />
@@ -128,7 +130,7 @@ export function BuyersPage() {
         }
         tools={
           accounts.length > 1 ? (
-            <span className="w-[190px] shrink-0">
+            <span className="w-[240px] shrink-0">
               <select
                 className={selectClass}
                 aria-label="Show buyers reachable through"
@@ -175,60 +177,29 @@ export function BuyersPage() {
               title={fromAccount ? "No buyer matches" : "No buyers configured"}
               hint={
                 fromAccount
-                  ? "No buyer is reachable through that account. Choose Any account to see them all."
-                  : "Add your first buyer bot with the '+ Add Buyer' button above."
+                  ? "None through that account — choose Any account"
+                  : "Add your first buyer bot"
               }
               icon={<Icon.Buyers size={22} {...ICON} />}
               action={
                 <Button variant="primary" onClick={() => setAddModalOpen(true)}>
                   <Icon.Plus size={13} {...ICON} />
-                  Add Buyer Profile
+                  Add buyer
                 </Button>
               }
             />
           </div>
         ) : (
           <div data-tour="buyers-grid" className="flex flex-col flex-1 min-h-0">
-            <div className="border-b border-border/70 bg-surface/40 p-2 sm:p-2.5 md:p-3 shrink-0">
-              <Grid cols={4}>
-                <Stat label="Total Buyers" value={all.length} icon={<Icon.Buyers size={14} {...ICON} />} />
-                <Stat
-                  label="Reachable Routes"
-                  value={`${reachable} of ${all.length}`}
-                  icon={<Icon.Link size={14} {...ICON} />}
-                  tone={reachable ? "good" : "warn"}
-                />
-                <Stat
-                  label="Quoting Active"
-                  value={quoting}
-                  icon={<Icon.Prices size={14} {...ICON} />}
-                  tone={quoting ? "accent" : "neutral"}
-                />
-                <Stat
-                  label="Live Selling Allowed"
-                  value={live}
-                  icon={<Icon.Sell size={14} {...ICON} />}
-                  tone={live ? "good" : "neutral"}
-                />
-              </Grid>
-            </div>
-
-            <div className="flex-1 p-2 sm:p-2.5 md:p-3 space-y-2.5 sm:space-y-3">
+            <div className="flex-1 space-y-3 p-4">
               {all.length > 0 && reachable === 0 && (
-                <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
-                  No connected account has been scanned yet, so nothing here is proven reachable.
-                  Connect a Telegram account, or run a sync on one, and its buyers appear below.
-                </Callout>
+                <Callout tone="warn">No connected account has been scanned yet — nothing is proven reachable</Callout>
               )}
 
               {pickedAccount === null && defaultAccount && rows.length < all.length && (
-                <p className="px-1 text-xs text-muted">
-                  Showing what{" "}
-                  <span className="font-medium text-ink">
-                    {defaultAccount.label || defaultAccount.phone_masked}
-                  </span>{" "}
-                  can reach — the connected account. {all.length - rows.length} other{" "}
-                  {all.length - rows.length === 1 ? "buyer is" : "buyers are"} hidden.{" "}
+                <p className="text-sm text-muted">
+                  Reachable through {defaultAccount.label || defaultAccount.phone_masked} ·{" "}
+                  {all.length - rows.length} hidden ·{" "}
                   <button
                     type="button"
                     className="font-medium text-accent hover:underline"
@@ -239,14 +210,8 @@ export function BuyersPage() {
                 </p>
               )}
 
-              {shared > 0 && (
-                <p className="px-1 text-xs text-faint">
-                  {shared} {shared === 1 ? "buyer is" : "buyers are"} reachable from more than one
-                  account — shown once, with every route listed on the card.
-                </p>
-              )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 3xl:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
                 {rows.map((buyer) => (
                   <BuyerCard
                     key={buyer.key}
@@ -341,16 +306,11 @@ function BuyerCard({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [copied, setCopied] = useState(false);
-
   const toggleActive = useMutation({
     mutationFn: () => api.patchBuyer(buyer.key, { active: !buyer.active }),
     onSuccess: (updated) => {
       invalidateBuyerEcosystem(queryClient);
-      toast.success(
-        updated.active ? "Buyer Activated" : "Buyer Deactivated",
-        `${updated.display_name} is now ${updated.active ? "active for operations" : "paused"}.`,
-      );
+      toast.success(updated.active ? "Buyer active" : "Buyer paused", updated.display_name);
     },
     onError: (err) => toast.error("Could not update status", problemOf(err)?.detail),
   });
@@ -377,194 +337,101 @@ function BuyerCard({
         fetched_at: buyer.their_balance_at,
       };
 
-  const copyHandle = () => {
-    navigator.clipboard.writeText(buyer.bot_handle);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const isConnected = buyer.sources.length > 0 && buyer.peer_id !== null;
   const isUnpinned = buyer.peer_id === null;
+  const facts = [
+    buyer.transport.replace(/_/g, " "),
+    buyer.verification_seconds ? `${humanWindow(buyer.verification_seconds)} window` : "no window",
+    buyer.requires_sign_out ? "sign-out required" : "",
+    buyer.requires_2fa_password ? "wants the 2FA password" : "",
+    book?.balance_cents != null ? `balance ${money(book.balance_cents)}` : "",
+  ].filter(Boolean);
+  const figures: [string, ReactNode, string][] = [
+    ["Sales", mine ? mine.revenue_display : buyer.revenue_display, `${mine ? mine.sales : buyer.sales_count} sales`],
+    ["Offers", String(mine ? mine.offers : buyer.offers_count), `${buyer.refused_count} refused`],
+    [
+      "Prices",
+      String(buyer.price_countries),
+      buyer.best_price_cents !== null ? `countries · up to ${money(buyer.best_price_cents)}` : "no quotes",
+    ],
+    ["24 h", String(buyer.lately_messages), buyer.lately_sold ? `messages · ${buyer.lately_sold} sold` : "messages"],
+  ];
 
   return (
     <Panel
       title={buyer.display_name}
-      hint={
-        <div className="flex items-center gap-1.5 mt-0.5">
-          <span className="font-mono text-xs text-muted truncate">{buyer.bot_handle}</span>
-          <button
-            type="button"
-            onClick={copyHandle}
-            className="text-faint hover:text-ink transition-colors"
-            title="Copy handle"
-          >
-            {copied ? (
-              <Icon.Check size={11} className="text-good" {...ICON} />
-            ) : (
-              <Icon.Copy size={11} {...ICON} />
-            )}
-          </button>
-        </div>
+      meta={
+        <span className="inline-flex items-center gap-1">
+          <span className="font-mono">{buyer.bot_handle}</span>
+          <CopyButton value={buyer.bot_handle} label="Copy the handle" size="sm" />
+        </span>
       }
-      icon={<Icon.Buyers size={14} {...ICON} />}
-      className={cx(
-        "transition-all duration-200 border border-line",
-        !buyer.active ? "bg-sunken/60 opacity-80" : "bg-surface hover:border-line-pop",
-      )}
+      icon={<Icon.Buyers {...ICON} />}
+      className={cx(!buyer.active && "bg-sunken")}
       actions={
-        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+        <span className="flex items-center gap-1.5">
+          {isConnected ? (
+            <Pill value="connected" kind="plain" tone="good" />
+          ) : isUnpinned ? (
+            <Pill value="unpinned" kind="plain" tone="warn" title="No pinned peer yet" />
+          ) : (
+            <Pill value="no route" kind="plain" tone="neutral" />
+          )}
           <button
             type="button"
             onClick={() => toggleActive.mutate()}
             disabled={toggleActive.isPending}
-            className="transition-transform active:scale-95"
-            title={`Click to ${buyer.active ? "deactivate" : "activate"}`}
+            aria-label={buyer.active ? "Pause this buyer" : "Activate this buyer"}
           >
             <Pill
-              value={buyer.active ? "Active" : "Paused"}
+              value={buyer.active ? "active" : "paused"}
               kind="plain"
               dot
               tone={buyer.active ? "good" : "neutral"}
+              title={buyer.active ? "Press to pause" : "Press to activate"}
             />
           </button>
-
-          <button
-            type="button"
-            onClick={onHealth}
-            className="transition-transform active:scale-95"
-            title="Click to run health & connectivity check"
-          >
-            {isConnected ? (
-              <Pill value="Connected" kind="plain" dot tone="good" />
-            ) : isUnpinned ? (
-              <Pill value="Unpinned Peer" kind="plain" dot tone="warn" />
-            ) : (
-              <Pill value="No Route" kind="plain" dot tone="neutral" />
-            )}
-          </button>
-
+        </span>
+      }
+      footer={
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="flex items-center gap-0.5">
+            <IconButton size="sm" label="Configure" onClick={onEdit}>
+              <Icon.SlidersHorizontal {...ICON} />
+            </IconButton>
+            <IconButton size="sm" label="Markers" onClick={onMarkers}>
+              <Icon.Filter {...ICON} />
+            </IconButton>
+            <IconButton size="sm" label="Details" onClick={onDetails}>
+              <Icon.Info {...ICON} />
+            </IconButton>
+            <IconButton size="sm" label="Health check" onClick={onHealth}>
+              <Icon.Activity {...ICON} />
+            </IconButton>
+          </span>
           <LiveRunsSwitch buyer={buyer} />
           <SettlementSwitch buyer={buyer} />
+          <IconButton size="sm" tone="danger" label="Delete or deactivate" onClick={onDelete} className="ml-auto">
+            <Icon.Delete {...ICON} />
+          </IconButton>
         </div>
       }
     >
-      <div className="flex flex-col gap-3">
-        {/* Metric dashboard cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-sunken/40 p-2.5 border border-line">
-          <div>
-            <div className="text-2xs text-faint uppercase tracking-wider font-medium">Sales</div>
-            <div className="mt-0.5 font-semibold text-sm text-ink tabular-nums">
-              {mine ? mine.revenue_display : buyer.revenue_display}
+      <div className="space-y-3">
+        <dl className="grid grid-cols-4 gap-3">
+          {figures.map(([name, value, sub]) => (
+            <div key={name} className="min-w-0">
+              <dt className="text-xs text-muted">{name}</dt>
+              <dd className="truncate font-mono text-lg text-ink">
+                <Tooltip tip={sub}>
+                  <span>{value}</span>
+                </Tooltip>
+              </dd>
             </div>
-            <div className="text-2xs text-muted">
-              {mine ? mine.sales : buyer.sales_count} sales
-            </div>
-          </div>
-
-          <div>
-            <div className="text-2xs text-faint uppercase tracking-wider font-medium">Offers</div>
-            <div className="mt-0.5 font-semibold text-sm text-ink tabular-nums">
-              {mine ? mine.offers : buyer.offers_count}
-            </div>
-            <div className="text-2xs text-muted">
-              {buyer.refused_count > 0 ? (
-                <span className="text-bad">{buyer.refused_count} refused</span>
-              ) : (
-                "0 refused"
-              )}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-2xs text-faint uppercase tracking-wider font-medium">Prices</div>
-            <div className="mt-0.5 font-semibold text-sm text-ink tabular-nums">
-              {buyer.price_countries} {buyer.price_countries === 1 ? "ctry" : "ctrs"}
-            </div>
-            <div className="text-2xs text-muted truncate">
-              {buyer.best_price_cents !== null ? `up to ${money(buyer.best_price_cents)}` : "no quotes"}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-2xs text-faint uppercase tracking-wider font-medium">24h Lately</div>
-            <div className="mt-0.5 font-semibold text-sm text-ink tabular-nums">
-              {buyer.lately_messages} msgs
-            </div>
-            <div className="text-2xs text-muted truncate">
-              {buyer.lately_sold > 0 ? (
-                <span className="text-good">{buyer.lately_sold} sold</span>
-              ) : buyer.last_message_at ? (
-                <RelativeTime value={buyer.last_message_at} />
-              ) : (
-                "quiet"
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Operational capabilities tags */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded bg-surface px-2 py-0.5 text-2xs font-medium text-muted ring-1 ring-line">
-            Transport: {buyer.transport.replace(/_/g, " ")}
-          </span>
-
-          <span className="rounded bg-surface px-2 py-0.5 text-2xs font-medium text-muted ring-1 ring-line">
-            Window: {buyer.verification_seconds ? humanWindow(buyer.verification_seconds) : "immediate"}
-          </span>
-
-          {buyer.requires_sign_out && (
-            <span className="rounded bg-warn-soft px-2 py-0.5 text-2xs font-medium text-warn ring-1 ring-warn-line">
-              Requires Sign-Out
-            </span>
-          )}
-
-          {buyer.requires_2fa_password && (
-            <span className="rounded bg-warn-soft px-2 py-0.5 text-2xs font-medium text-warn ring-1 ring-warn-line">
-              2FA Cloud Pwd Required
-            </span>
-          )}
-
-          {book?.balance_cents != null && (
-            <span className="rounded bg-good-soft px-2 py-0.5 text-2xs font-mono font-medium text-good ring-1 ring-good-line">
-              Their Balance: {money(book.balance_cents)}
-            </span>
-          )}
-        </div>
-
-        {/* Reachable seller routes */}
+          ))}
+        </dl>
+        <p className="truncate text-sm text-muted">{facts.join(" · ")}</p>
         <SourceStrip sources={buyer.sources} />
-
-        {/* Clean action toolbar */}
-        <div className="flex items-center justify-between pt-2.5 mt-1 border-t border-line">
-          <div className="flex items-center gap-1.5">
-            <Button size="sm" variant="ghost" onClick={onHealth} title="Diagnose MTProto connectivity">
-              <Icon.Activity size={12} {...ICON} />
-              Health
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onEdit} title="Edit buyer configuration">
-              <Icon.SlidersHorizontal size={12} {...ICON} />
-              Configure
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onMarkers} title="Test and inspect rules">
-              <Icon.Filter size={12} {...ICON} />
-              Markers
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onDetails} title="View technical prose & channels">
-              <Icon.Info size={12} {...ICON} />
-              Details
-            </Button>
-          </div>
-
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onDelete}
-            className="text-bad hover:bg-bad-soft hover:text-bad"
-            title="Delete or deactivate buyer"
-          >
-            <Icon.Delete size={13} {...ICON} />
-          </Button>
-        </div>
       </div>
     </Panel>
   );
@@ -607,7 +474,7 @@ function AddBuyerModal({
   const createMutation = useMutation({
     mutationFn: () => api.createBuyer(form),
     onSuccess: (created) => {
-      toast.success("Buyer Created", `Added ${created.display_name} (${created.bot_handle}).`);
+      toast.success("Buyer added", `Added ${created.display_name} (${created.bot_handle}).`);
       onCreated();
     },
     onError: (err) => {
@@ -679,7 +546,7 @@ function AddBuyerModal({
   const handleNext = () => {
     if (step === 2) {
       if (!form.key.trim() || !form.display_name.trim() || !form.bot_handle.trim()) {
-        toast.error("Missing Fields", "Key, Display Name, and Bot Handle are required.");
+        toast.error("Missing fields", "Key, display name and bot handle are required");
         return;
       }
       setStep(3);
@@ -691,16 +558,7 @@ function AddBuyerModal({
   return (
     <Modal
       width="lg"
-      title="Add New Buyer Profile"
-      subtitle={`Step ${step} of 4: ${
-        step === 1
-          ? "Select Integration Template"
-          : step === 2
-          ? "Identity & Telegram Configuration"
-          : step === 3
-          ? "Operational Policies & Verification"
-          : "Review & Deploy Profile"
-      }`}
+      title="Add buyer"
       icon={<Icon.Plus size={16} {...ICON} />}
       onClose={onClose}
       footer={
@@ -732,8 +590,7 @@ function AddBuyerModal({
                 onClick={() => createMutation.mutate()}
                 loading={createMutation.isPending}
               >
-                <Icon.Check size={13} {...ICON} />
-                Deploy Buyer Profile
+                Add buyer
               </Button>
             )}
           </div>
@@ -741,82 +598,72 @@ function AddBuyerModal({
       }
     >
       <div className="space-y-4">
+        <Stepper
+          steps={[{ label: "Template" }, { label: "Identity" }, { label: "Policies" }, { label: "Review" }]}
+          current={step - 1}
+        />
         {/* Step 1: Select Template */}
         {step === 1 && (
           <div className="space-y-3">
             <div>
-              <label className="text-xs font-semibold text-ink uppercase tracking-wider">
-                Quick Preset Templates
-              </label>
-              <p className="text-2xs text-muted mb-2">
-                One-click setup for common verified bot integrations.
-              </p>
+              <p className="mb-2 text-sm font-medium text-muted">Presets</p>
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => applyPreset("cheetah")}
-                  className="flex flex-col items-start p-2.5 rounded-lg border border-line bg-surface hover:border-accent hover:bg-accent-soft/20 text-left transition-all"
+                  className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
                 >
                   <span className="font-semibold text-xs text-ink">@TgCheetahAPI_bot</span>
                   <span className="text-2xs text-muted mt-0.5">Cheetah /sell Protocol</span>
-                  <span className="mt-2 text-2xs text-accent font-medium flex items-center gap-1">
-                    Apply Preset <Icon.ArrowRight size={10} {...ICON} />
-                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => applyPreset("elite")}
-                  className="flex flex-col items-start p-2.5 rounded-lg border border-line bg-surface hover:border-accent hover:bg-accent-soft/20 text-left transition-all"
+                  className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
                 >
                   <span className="font-semibold text-xs text-ink">@ELITETGBOT</span>
                   <span className="text-2xs text-muted mt-0.5">Direct Receiver Protocol</span>
-                  <span className="mt-2 text-2xs text-accent font-medium flex items-center gap-1">
-                    Apply Preset <Icon.ArrowRight size={10} {...ICON} />
-                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => applyPreset("super")}
-                  className="flex flex-col items-start p-2.5 rounded-lg border border-line bg-surface hover:border-accent hover:bg-accent-soft/20 text-left transition-all"
+                  className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
                 >
                   <span className="font-semibold text-xs text-ink">@SuperReceiverBot</span>
                   <span className="text-2xs text-muted mt-0.5">Direct Receiver Protocol</span>
-                  <span className="mt-2 text-2xs text-accent font-medium flex items-center gap-1">
-                    Apply Preset <Icon.ArrowRight size={10} {...ICON} />
-                  </span>
                 </button>
               </div>
             </div>
 
             <div className="pt-2 border-t border-line">
-              <label className="text-xs font-semibold text-ink uppercase tracking-wider">
-                All Integration Protocols
-              </label>
+              <p className="text-sm font-medium text-muted">Every protocol</p>
               <div className="grid gap-2 mt-2">
                 {templates.map((tmpl) => (
-                  <div
+                  <button
+                    type="button"
                     key={tmpl.key}
                     onClick={() => selectTemplate(tmpl)}
+                    aria-pressed={form.template_key === tmpl.key}
                     className={cx(
-                      "flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all",
+                      "press motion-fast flex w-full items-center justify-between rounded-control border p-3 text-left",
                       form.template_key === tmpl.key
-                        ? "border-accent bg-accent-soft/30 ring-1 ring-accent"
-                        : "border-line bg-surface hover:border-line-pop hover:bg-sunken/40",
+                        ? "border-accent bg-accent-soft"
+                        : "border-line bg-surface hover:border-line-strong hover:bg-sunken",
                     )}
                   >
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-sm text-ink">{tmpl.name}</span>
-                        <span className="text-2xs rounded bg-sunken px-1.5 py-0.2 text-muted">
+                        <span className="rounded-sm bg-sunken px-1.5 py-px text-2xs text-muted">
                           {tmpl.transport}
                         </span>
                       </div>
                       <p className="text-xs text-muted mt-0.5">{tmpl.description}</p>
                     </div>
                     <Icon.ChevronRight size={14} className="text-faint shrink-0" {...ICON} />
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -894,88 +741,56 @@ function AddBuyerModal({
         {step === 3 && (
           <div className="space-y-3.5">
             <Field label="Verification Window" hint="How long buyer has to credit the account">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, verification_seconds: null })}
-                  className={cx(
-                    "rounded px-2.5 py-1 text-xs font-medium border transition-colors",
-                    form.verification_seconds === null
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-line text-muted hover:text-ink",
-                  )}
-                >
-                  Immediate (0s)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, verification_seconds: 3600 })}
-                  className={cx(
-                    "rounded px-2.5 py-1 text-xs font-medium border transition-colors",
-                    form.verification_seconds === 3600
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-line text-muted hover:text-ink",
-                  )}
-                >
-                  1 Hour (3,600s)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, verification_seconds: 21600 })}
-                  className={cx(
-                    "rounded px-2.5 py-1 text-xs font-medium border transition-colors",
-                    form.verification_seconds === 21600
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-line text-muted hover:text-ink",
-                  )}
-                >
-                  6 Hours (21,600s)
-                </button>
-              </div>
+              <Segmented
+                size="sm"
+                ariaLabel="Verification window"
+                value={String(form.verification_seconds ?? 0)}
+                onChange={(next) => setForm({ ...form, verification_seconds: next === "0" ? null : Number(next) })}
+                options={[
+                  { value: "0", label: "Immediate" },
+                  { value: "3600", label: "1 hour" },
+                  { value: "21600", label: "6 hours" },
+                ]}
+              />
             </Field>
 
-            <div className="space-y-2 rounded-lg border border-line bg-sunken/40 p-3">
+            <div className="space-y-2 rounded-control border border-line bg-sunken p-3">
               <Checkbox
                 checked={Boolean(form.requires_sign_out)}
                 onChange={(checked) => setForm({ ...form, requires_sign_out: checked })}
-                label="Requires Telegram Session Sign-Out"
-                description="Enable if the bot explicitly requires logging out before crediting payment."
+                label="Requires a sign-out before it pays"
               />
 
               <Checkbox
                 checked={Boolean(form.requires_2fa_password)}
                 onChange={(checked) => setForm({ ...form, requires_2fa_password: checked })}
-                label="Requires 2FA Cloud Password"
-                description="Enable if the bot asks for a cloud password during account hand-over."
+                label="Asks for the 2FA password at hand-over"
               />
             </div>
 
-            <Field label="Integration Notes" hint="Optional technical context or guidelines">
+            <Field label="Notes">
               <textarea
                 className={cx(inputClass, "h-20 text-xs leading-relaxed resize-none")}
-                placeholder="Enter any specific notes regarding this buyer's payout or flow..."
+                placeholder="Anything about this buyer's payout or flow"
                 value={form.notes ?? ""}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
               />
             </Field>
 
-            <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
-              Safety Policy: Live selling (live_runs_enabled) and automated settlement are initially
-              disabled for newly added buyers. They must be explicitly reviewed before enabling live runs.
-            </Callout>
+            <Callout tone="info">Live runs and auto-settle start off; turn them on from the card</Callout>
           </div>
         )}
 
         {/* Step 4: Review & Deploy */}
         {step === 4 && (
           <div className="space-y-3">
-            <div className="rounded-lg border border-line bg-sunken/40 p-3.5 space-y-2.5">
+            <div className="space-y-2.5 rounded-control border border-line bg-sunken p-3.5">
               <div className="flex items-center justify-between pb-2 border-b border-line">
                 <div>
                   <h4 className="font-semibold text-sm text-ink">{form.display_name}</h4>
                   <span className="font-mono text-xs text-muted">{form.bot_handle}</span>
                 </div>
-                <Pill value="New Profile" kind="plain" tone="accent" />
+                <Pill value="new" kind="plain" tone="accent" />
               </div>
 
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
@@ -1015,10 +830,7 @@ function AddBuyerModal({
               )}
             </div>
 
-            <p className="text-xs text-muted leading-relaxed">
-              Upon deployment, default matching regex markers from the selected template will be
-              seeded automatically. You can test and refine markers at any time in the Markers drawer.
-            </p>
+            <p className="text-xs text-muted">The template's markers are added with it</p>
           </div>
         )}
       </div>
@@ -1062,7 +874,7 @@ function EditBuyerModal({
         notes: form.notes,
       }),
     onSuccess: () => {
-      toast.success("Profile Updated", `Saved changes to ${form.display_name}.`);
+      toast.success("Buyer saved", `Saved changes to ${form.display_name}.`);
       onSaved();
     },
     onError: (err) => toast.error("Could not update buyer", problemOf(err)?.detail),
@@ -1119,7 +931,7 @@ function EditBuyerModal({
           />
         </Field>
 
-        <div className="space-y-2 rounded-lg border border-line bg-sunken/40 p-3">
+        <div className="space-y-2 rounded-panel border border-line bg-sunken p-3">
           <Checkbox
             checked={form.requires_sign_out}
             onChange={(checked) => setForm({ ...form, requires_sign_out: checked })}
@@ -1190,7 +1002,7 @@ function HealthCheckModal({
               {/* Verdict banner */}
               <div
                 className={cx(
-                  "p-3 rounded-lg border flex items-start gap-2.5",
+                  "p-3 rounded-panel border flex items-start gap-2.5",
                   data.status === "healthy"
                     ? "bg-good-soft border-good-line text-good"
                     : data.status === "unpinned"
@@ -1211,8 +1023,8 @@ function HealthCheckModal({
 
               {/* Diagnostic detail tiles */}
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-lg border border-line bg-sunken/40 p-2.5">
-                  <span className="text-2xs text-faint uppercase font-medium">Pinned Peer ID</span>
+                <div className="rounded-panel border border-line bg-sunken p-2.5">
+                  <span className="text-xs text-muted">Pinned peer</span>
                   <div className="mt-1 font-mono font-semibold text-ink">
                     {data.peer_id ? `#${data.peer_id}` : "Not Pinned"}
                   </div>
@@ -1225,8 +1037,8 @@ function HealthCheckModal({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-line bg-sunken/40 p-2.5">
-                  <span className="text-2xs text-faint uppercase font-medium">Reachable Sellers</span>
+                <div className="rounded-panel border border-line bg-sunken p-2.5">
+                  <span className="text-xs text-muted">Reachable through</span>
                   <div className="mt-1 font-semibold text-ink">
                     {data.reachable_accounts_count} account(s)
                   </div>
@@ -1235,15 +1047,15 @@ function HealthCheckModal({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-line bg-sunken/40 p-2.5">
-                  <span className="text-2xs text-faint uppercase font-medium">Last Bot Message</span>
+                <div className="rounded-panel border border-line bg-sunken p-2.5">
+                  <span className="text-xs text-muted">Last bot message</span>
                   <div className="mt-1 font-semibold text-ink">
                     {data.last_message_at ? <RelativeTime value={data.last_message_at} /> : "None on record"}
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-line bg-sunken/40 p-2.5">
-                  <span className="text-2xs text-faint uppercase font-medium">Last Price Sync</span>
+                <div className="rounded-panel border border-line bg-sunken p-2.5">
+                  <span className="text-xs text-muted">Last price sync</span>
                   <div className="mt-1 font-semibold text-ink">
                     {data.last_price_update_at ? <RelativeTime value={data.last_price_update_at} /> : "None read yet"}
                   </div>
@@ -1251,8 +1063,8 @@ function HealthCheckModal({
               </div>
 
               {data.reachable_accounts.length > 0 && (
-                <div className="rounded-lg border border-line p-2.5">
-                  <span className="text-2xs font-semibold text-faint uppercase tracking-wider">
+                <div className="rounded-panel border border-line p-2.5">
+                  <span className="text-xs font-medium text-muted">
                     Reachable Through Connected Seller Phones
                   </span>
                   <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -1287,47 +1099,40 @@ function BuyerDetailsDrawer({
   onClose: () => void;
 }) {
   return (
-    <Modal
-      width="lg"
-      title={`Integration Details — ${buyer.display_name}`}
-      subtitle={`Technical specifications, dialogue protocol, and accounting breakdown.`}
-      icon={<Icon.Info size={16} {...ICON} />}
-      onClose={onClose}
-      footer={<Button onClick={onClose}>Close</Button>}
-    >
+    <Drawer width="md" title={buyer.display_name} subtitle="Details" icon={<Icon.Info {...ICON} />} onClose={onClose}>
       <div className="space-y-4">
         {/* Full Integration Prose Notes */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-faint mb-1.5">
-            Integration Prose Notes & Protocol Rules
+          <h4 className="mb-1.5 text-sm font-medium text-muted">
+            Notes
           </h4>
-          <div className="rounded-lg border border-line bg-sunken/50 p-3 max-h-48 overflow-y-auto">
+          <div className="rounded-panel border border-line bg-sunken p-3 max-h-48 overflow-y-auto">
             {buyer.notes ? (
               <p className="whitespace-pre-line text-xs leading-relaxed text-ink select-text">
                 {buyer.notes}
               </p>
             ) : (
-              <p className="text-xs text-faint">No integration notes recorded for this buyer.</p>
+              <p className="text-xs text-faint">No notes</p>
             )}
           </div>
         </div>
 
         {/* Pinned Peer Identity Management */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-faint mb-1.5">
+          <h4 className="mb-1.5 text-sm font-medium text-muted">
             Peer Identity Guard
           </h4>
-          <div className="rounded-lg border border-line p-3 bg-surface">
+          <div className="rounded-panel border border-line p-3 bg-surface">
             <PinnedPeer buyer={buyer} />
           </div>
         </div>
 
         {/* Command Dictionary */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-faint mb-1.5">
+          <h4 className="mb-1.5 text-sm font-medium text-muted">
             Registered Bot Commands
           </h4>
-          <div className="rounded-lg border border-line p-2.5 bg-sunken/30">
+          <div className="rounded-panel border border-line p-2.5 bg-sunken">
             {Object.keys(buyer.commands ?? {}).length > 0 ? (
               <div className="grid grid-cols-3 gap-2">
                 {Object.entries(buyer.commands).map(([action, cmd]) => (
@@ -1347,26 +1152,26 @@ function BuyerDetailsDrawer({
 
         {/* All-time Accounting Breakdown */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-faint mb-1.5">
+          <h4 className="mb-1.5 text-sm font-medium text-muted">
             Lifetime Accounting Ledger
           </h4>
           <div className="grid grid-cols-3 gap-2 text-xs">
-            <div className="rounded-lg border border-line p-2.5 bg-sunken/30">
+            <div className="rounded-panel border border-line p-2.5 bg-sunken">
               <span className="text-faint">Total Sales:</span>{" "}
               <span className="font-semibold text-ink tabular-nums">{buyer.sales_count}</span>
             </div>
-            <div className="rounded-lg border border-line p-2.5 bg-sunken/30">
+            <div className="rounded-panel border border-line p-2.5 bg-sunken">
               <span className="text-faint">Total Revenue:</span>{" "}
               <span className="font-semibold text-ink tabular-nums">{buyer.revenue_display}</span>
             </div>
-            <div className="rounded-lg border border-line p-2.5 bg-sunken/30">
+            <div className="rounded-panel border border-line p-2.5 bg-sunken">
               <span className="text-faint">By Current App:</span>{" "}
               <span className="font-semibold text-ink tabular-nums">{buyer.sales_count_here}</span>
             </div>
           </div>
         </div>
       </div>
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -1391,7 +1196,7 @@ function DeleteBuyerDialog({
   const deleteMutation = useMutation({
     mutationFn: () => api.deleteBuyer(buyer.key),
     onSuccess: () => {
-      toast.success("Buyer Removed", `Deleted ${buyer.display_name} configuration.`);
+      toast.success("Buyer deleted", `Deleted ${buyer.display_name} configuration.`);
       onDeleted();
     },
     onError: (err) => toast.error("Could not delete", problemOf(err)?.detail),
@@ -1401,7 +1206,7 @@ function DeleteBuyerDialog({
     mutationFn: () => api.patchBuyer(buyer.key, { active: false }),
     onSuccess: () => {
       invalidateBuyerEcosystem(queryClient);
-      toast.success("Buyer Deactivated", `${buyer.display_name} is now inactive.`);
+      toast.success("Buyer deactivated", `${buyer.display_name} is now inactive.`);
       onClose();
     },
     onError: (err) => toast.error("Could not deactivate", problemOf(err)?.detail),
@@ -1514,7 +1319,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       queryClient.invalidateQueries({ queryKey: ["buyers"] });
       toast.success(
         "Marker retired",
-        "It is kept, not deleted, so past verdicts stay traceable. Live runs are off until a dry run is reviewed.",
+        "Kept for past verdicts; live runs are off until a dry run is reviewed",
       );
     },
     onError: (error) => toast.error("Could not retire that", problemOf(error)?.detail),
@@ -1606,7 +1411,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       onClose={onClose}
       footer={<Button onClick={onClose}>Close</Button>}
     >
-      <div className="max-h-[240px] overflow-hidden rounded-[6px] border border-line">
+      <div className="max-h-[240px] overflow-hidden rounded-control border border-line">
         <DataTable
           rows={markers.data ?? []}
           columns={columns}
@@ -1626,7 +1431,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
         />
       </div>
 
-      <section className="mt-3 rounded-[6px] border border-line p-3">
+      <section className="mt-3 rounded-control border border-line p-3">
         <h3 className="text-base font-semibold text-ink">Add a marker</h3>
         <div className="mt-2 grid gap-2.5 sm:grid-cols-[144px_1fr_auto]">
           <Field label="Kind">
@@ -1724,10 +1529,8 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
     onSuccess: (updated) => {
       invalidateBuyerEcosystem(queryClient);
       toast.success(
-        updated.live_runs_enabled ? "Live selling turned ON" : "Live selling turned off",
-        updated.live_runs_enabled
-          ? `Runs to ${buyer.display_name} can now sell real accounts.`
-          : `${buyer.display_name} is back in dry-run mode.`,
+        updated.live_runs_enabled ? "Live runs on" : "Live runs off",
+        buyer.display_name,
       );
     },
     onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
@@ -1735,36 +1538,25 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
 
   return (
     <>
-      <Tooltip
-        tip={
-          buyer.active
-            ? buyer.live_runs_enabled
-              ? "Live selling is ON. Click to return to dry-run mode."
-              : "Dry runs only. Click to allow live selling."
-            : "An inactive buyer cannot be allowed to sell live."
-        }
-      >
-        <button
-          type="button"
-          disabled={set.isPending || !buyer.active}
-          onClick={() => (buyer.live_runs_enabled ? set.mutate(false) : setConfirming(true))}
-          className={cx(
-            "rounded-full px-2 py-0.5 text-xs font-medium ring-1 transition-colors",
-            buyer.live_runs_enabled
-              ? "bg-good-soft text-good ring-good-line"
-              : "bg-sunken text-muted ring-line",
-            !buyer.active && "cursor-not-allowed opacity-60",
-          )}
-        >
-          {buyer.live_runs_enabled ? "live runs" : "dry run only"}
-        </button>
-      </Tooltip>
+      <label className="flex items-center gap-1.5 text-sm text-muted">
+        <Toggle
+          size="sm"
+          checked={buyer.live_runs_enabled}
+          disabled={!buyer.active}
+          pending={set.isPending}
+          label="Live runs"
+          onChange={(next) => (next ? setConfirming(true) : set.mutate(false))}
+        />
+        <Tooltip tip={buyer.active ? "Runs to this buyer sell real accounts" : "Activate the buyer first"}>
+          <span>Live runs</span>
+        </Tooltip>
+      </label>
 
       {confirming && (
         <ConfirmDialog
           tone="danger"
           title={`Allow live runs to ${buyer.display_name}?`}
-          confirmLabel="Yes, turn live runs ON"
+          confirmLabel="Turn live runs on"
           cancelLabel="Cancel"
           loading={set.isPending}
           onCancel={() => setConfirming(false)}
@@ -1773,17 +1565,10 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
             set.mutate(true);
           }}
           body={
-            <div className="space-y-2 text-base leading-relaxed">
-              <p>
-                A live run sends real credentials to {buyer.display_name} and takes money for
-                them. Once an account is handed over,{" "}
-                <span className="text-bad">it cannot be recalled.</span>
-              </p>
-              <p className="text-muted">
-                Turn this on only after you have reviewed a dry run and checked that the buyer
-                answers as expected.
-              </p>
-            </div>
+            <p>
+              Runs send real accounts to {buyer.display_name}.{" "}
+              <span className="text-bad">A handed-over account cannot be recalled.</span>
+            </p>
           }
         />
       )}
@@ -1803,9 +1588,7 @@ function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
       invalidateBuyerEcosystem(queryClient);
       toast.success(
         updated.supports_automated_settlement ? "Settles automatically" : "Settles by hand",
-        updated.supports_automated_settlement
-          ? `A run to ${buyer.display_name} can write the sale and sign the account out on its own.`
-          : `${buyer.display_name} sales are completed by hand from Inventory.`,
+        buyer.display_name,
       );
     },
     onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
@@ -1813,38 +1596,25 @@ function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
 
   return (
     <>
-      <Tooltip
-        tip={
-          buyer.active
-            ? buyer.supports_automated_settlement
-              ? "A run settles this buyer's sales on its own. Click to hand settlement back."
-              : "Sales here are completed by hand. Click to let runs settle them."
-            : "An inactive buyer cannot settle automatically."
-        }
-      >
-        <button
-          type="button"
-          disabled={set.isPending || !buyer.active}
-          onClick={() =>
-            buyer.supports_automated_settlement ? set.mutate(false) : setConfirming(true)
-          }
-          className={cx(
-            "rounded-full px-2 py-0.5 text-xs font-medium ring-1 transition-colors",
-            buyer.supports_automated_settlement
-              ? "bg-warn-soft text-warn ring-warn-line"
-              : "bg-sunken text-muted ring-line",
-            !buyer.active && "cursor-not-allowed opacity-60",
-          )}
-        >
-          {buyer.supports_automated_settlement ? "auto-settle" : "settles by hand"}
-        </button>
-      </Tooltip>
+      <label className="flex items-center gap-1.5 text-sm text-muted">
+        <Toggle
+          size="sm"
+          checked={buyer.supports_automated_settlement}
+          disabled={!buyer.active}
+          pending={set.isPending}
+          label="Auto-settle"
+          onChange={(next) => (next ? setConfirming(true) : set.mutate(false))}
+        />
+        <Tooltip tip={buyer.active ? "A run writes the sale and signs the account out on its own" : "Activate the buyer first"}>
+          <span>Auto-settle</span>
+        </Tooltip>
+      </label>
 
       {confirming && (
         <ConfirmDialog
           tone="danger"
           title={`Let runs settle ${buyer.display_name} sales?`}
-          confirmLabel="Yes, allow automatic settlement"
+          confirmLabel="Allow it"
           cancelLabel="Cancel"
           loading={set.isPending}
           onCancel={() => setConfirming(false)}
@@ -1853,17 +1623,10 @@ function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
             set.mutate(true);
           }}
           body={
-            <div className="space-y-2 text-base leading-relaxed">
-              <p>
-                Until now a sale to {buyer.display_name} was finished by a person. With this on,
-                a run writes the sale and then{" "}
-                <span className="text-bad">signs our device out by itself, deleting the
-                session file permanently.</span>
-              </p>
-              <p className="text-muted">
-                Turn this on once you have watched one sale go through and seen what it answers.
-              </p>
-            </div>
+            <p>
+              A run writes the sale and{" "}
+              <span className="text-bad">signs the account out on its own, deleting the session.</span>
+            </p>
           }
         />
       )}
@@ -1941,7 +1704,7 @@ function PinnedPeer({ buyer }: { buyer: BuyerSummary }) {
 function SourceStrip({ sources }: { sources: BuyerSource[] }) {
   if (sources.length === 0) {
     return (
-      <p className="flex items-center gap-1.5 rounded-[6px] bg-sunken px-2.5 py-1 text-2xs text-muted">
+      <p className="flex items-center gap-1.5 rounded-control bg-sunken px-2.5 py-1 text-2xs text-muted">
         <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
         No connected account has opened this chat yet
       </p>
@@ -1962,7 +1725,7 @@ function SourceStrip({ sources }: { sources: BuyerSource[] }) {
             onClick={toggle}
             aria-expanded={open}
             className={cx(
-              "press flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1 text-left text-2xs ring-1 transition-colors",
+              "press flex w-full items-center gap-2 rounded-control px-2.5 py-1 text-left text-2xs ring-1 transition-colors",
               open
                 ? "bg-accent-soft ring-accent text-accent"
                 : "bg-surface ring-line text-muted hover:bg-sunken hover:text-ink",
@@ -1985,7 +1748,7 @@ function SourceStrip({ sources }: { sources: BuyerSource[] }) {
       >
         {() => (
           <div className="p-2 space-y-1 text-xs">
-            <span className="text-2xs font-semibold text-faint uppercase tracking-wider block px-1">
+            <span className="block px-1 text-xs font-medium text-muted">
               Active Connected Routes
             </span>
             {sources.map((s) => (
@@ -2014,16 +1777,10 @@ function SourceAvatar({ source, size = 16 }: { source: BuyerSource; size?: numbe
       />
     );
   }
-  const hue = [...source.phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
   return (
     <span
-      className="flex shrink-0 items-center justify-center rounded-full text-2xs font-semibold ring-1 ring-surface"
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: `hsl(${hue} 45% 86%)`,
-        color: `hsl(${hue} 55% 30%)`,
-      }}
+      className="flex shrink-0 items-center justify-center rounded-full bg-accent-soft text-2xs font-semibold text-accent ring-1 ring-surface"
+      style={{ width: size, height: size }}
     >
       {(source.label || source.phone_masked).trim().charAt(0).toUpperCase()}
     </span>

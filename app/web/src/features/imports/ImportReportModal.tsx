@@ -27,6 +27,7 @@ import { ICON } from "../../components/icons";
 import {
   Button,
   Callout,
+  EmptyState,
   Modal,
   Pill,
   Segmented,
@@ -35,6 +36,9 @@ import {
 import { HealthScan } from "./HealthScan";
 import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
+import { shortReason } from "../../components/format";
+import { DataTable } from "../../components/table";
+import { uniqueKeys } from "../../components/uniqueKeys";
 
 export function ImportReportModal({
   report,
@@ -102,6 +106,8 @@ export function ImportReportModal({
       }),
     [report.items, view, refusedBy],
   );
+  // Masked numbers repeat, and one number can leave two artefacts with one outcome.
+  const keyOf = useMemo(() => uniqueKeys(items, (item) => `${item.phone_masked}:${item.outcome}`), [items]);
 
   const tone = {
     good: "border-good-soft bg-good-soft text-good",
@@ -112,7 +118,7 @@ export function ImportReportModal({
 
   return (
     <Modal
-      width="xl"
+      width="lg"
       title={verdict.title}
       subtitle={
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -151,7 +157,7 @@ export function ImportReportModal({
       }
     >
       {/* --------------------------------------------------------- the verdict */}
-      <div className={cx("flex items-start gap-3 rounded-[8px] border px-3 py-2.5", tone)}>
+      <div className={cx("flex items-start gap-3 rounded-panel border px-3 py-2.5", tone)}>
         <span className="mt-px shrink-0">{verdict.icon}</span>
         <div className="min-w-0 flex-1">
           <p className="text-base font-semibold">{verdict.title}</p>
@@ -202,32 +208,29 @@ export function ImportReportModal({
       <div className="mt-3 space-y-2">
         {report.quarantined > 0 && (
           <p className="text-sm text-muted">
-            {report.quarantined} file{report.quarantined === 1 ? "" : "s"} could not be paired or read
-            while the folder was being copied and {report.quarantined === 1 ? "is" : "are"} held in
-            quarantine.
+            {report.quarantined} file{report.quarantined === 1 ? "" : "s"} could not be paired or read — held aside
           </p>
         )}
         {report.orphans_resolved > 0 && (
           <Callout tone="good" compact>
-            {report.orphans_resolved} orphan{report.orphans_resolved === 1 ? "" : "s"} completed by
-            this import — a half-pair that had been waiting found its other half.
+            {report.orphans_resolved} waiting half-pair{report.orphans_resolved === 1 ? "" : "s"} completed
           </Callout>
         )}
         {report.warnings.map((warning) => (
           <Callout key={warning} tone="warn" compact>
-            {warning}
+            {shortReason(warning)}
           </Callout>
         ))}
         {!report.reconciles && (
           <Callout tone="bad" compact>
-            Counts do not reconcile. This is a bug — please report it.
+            Counts do not reconcile: a bug to report
           </Callout>
         )}
       </div>
 
       {Object.keys(report.by_country).length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-semibold uppercase tracking-[0.05em] text-faint">
+          <span className="text-xs font-medium text-muted">
             Countries taken in
           </span>
           {Object.entries(report.by_country).map(([iso, count]) => (
@@ -252,6 +255,8 @@ export function ImportReportModal({
         <div className="mt-4">
           <HealthScan
             scan={data}
+            error={scan.error}
+            onRetry={() => scan.refetch()}
             fallbackTotal={report.imported}
             onRescan={onRescan}
             rescanPending={rescanPending}
@@ -271,20 +276,14 @@ export function ImportReportModal({
       {/* ------------------------------------------------------------ per file */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-semibold uppercase tracking-[0.05em] text-faint">
-            Every file, as it arrived
-          </p>
+          <p className="text-sm font-medium text-muted">Every file, as it arrived</p>
           {/* The list is written while the folder is being read. A session Telegram refuses is
               quarantined minutes later by the health scan and never changes its line here —
               which is why this used to show "Quarantined 0" beneath a tile reading 57. */}
           <p className="mt-0.5 text-xs text-muted">
-            Every artefact in the folder, what the copy did with it, and what Telegram said
-            when it was dialled.
             {(data?.rejected ?? 0) > 0 && (
               <>
-                {" "}
-                {data?.rejected} {data?.rejected === 1 ? "was" : "were"} refused{" "}
-                <em>afterwards</em> — marked below, and on{" "}
+                {data?.rejected} refused afterwards ·{" "}
                 <button
                   type="button"
                   className="text-accent hover:underline"
@@ -324,70 +323,71 @@ export function ImportReportModal({
       </div>
 
       {report.items.length === 0 ? (
-        <p className="mt-2 rounded-[6px] border border-line bg-sunken px-2.5 py-2 text-sm text-muted">
-          No per-file detail was recorded for this import.
+        <p className="mt-2 rounded-control border border-line bg-sunken px-2.5 py-2 text-sm text-muted">
+          No per-file detail for this import
         </p>
       ) : (
-        <div className="scroll-area mt-2 max-h-60 rounded-[6px] border border-line">
-          <table className="w-full border-collapse">
-            <thead className="thead sticky top-0 z-10">
-              <tr>
-                <th className="border-b border-line px-3 py-1.5 text-left">Number</th>
-                <th className="w-[124px] border-b border-line px-3 py-1.5 text-left">Outcome</th>
-                <th className="border-b border-line px-3 py-1.5 text-left">Note</th>
-                <th className="w-[150px] border-b border-line px-3 py-1.5 text-left">Country</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item, index) => (
-                <tr key={index} className="row-hover border-b border-line last:border-0">
-                  <td className="px-3 py-1 font-mono text-xs">{item.phone_masked}</td>
-                  <td className="px-3 py-1">
-                    {refusedBy.get(item.phone_masked) ? (
-                      <Pill
-                        size="sm"
-                        kind="plain"
-                        value="refused"
-                        tone="bad"
-                        title="Taken in by the copy, then refused by Telegram when it was dialled."
-                      />
-                    ) : (
-                      <Pill
-                        size="sm"
-                        kind="plain"
-                        value={OUTCOME_LABEL[item.outcome] ?? item.outcome}
-                        tone={OUTCOME_TONE[item.outcome] ?? "neutral"}
-                      />
-                    )}
-                  </td>
-                  {/* Telegram's own words where it refused; the import's line otherwise. A note
-                      is one line per thing that happened (§198), and since §240 the first line
-                      may be the import's own — so the breaks are kept, not collapsed into one
-                      run-on sentence. */}
-                  <td className="whitespace-pre-line px-3 py-1 text-xs text-muted">
-                    {refusedBy.get(item.phone_masked)?.notes ?? item.detail}
-                  </td>
-                  <td className="px-3 py-1 text-xs text-muted">
-                    {item.country_iso ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Flag iso={item.country_iso} size={14} />
-                        {countryName(item.country_iso)}
-                      </span>
-                    ) : (
-                      ""
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {items.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-3 py-4 text-center text-sm text-faint">
-                    Nothing in this group.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+        <div className="mt-2 h-[300px] overflow-hidden rounded-control border border-line">
+          <DataTable
+            id="import-report-files"
+            rows={items}
+            getKey={keyOf}
+            searchable={false}
+            empty={<EmptyState compact title="Nothing in this group" />}
+            columns={[
+              {
+                key: "number",
+                header: "Number",
+                width: "150px",
+                value: (item) => item.phone_masked,
+                render: (item) => <span className="font-mono text-xs">{item.phone_masked}</span>,
+              },
+              {
+                key: "outcome",
+                header: "Outcome",
+                width: "124px",
+                value: (item) => (refusedBy.get(item.phone_masked) ? "refused" : item.outcome),
+                render: (item) =>
+                  refusedBy.get(item.phone_masked) ? (
+                    <Pill size="sm" kind="plain" value="refused" tone="bad" title="Taken in, then refused by Telegram" />
+                  ) : (
+                    <Pill
+                      size="sm"
+                      kind="plain"
+                      value={OUTCOME_LABEL[item.outcome] ?? item.outcome}
+                      tone={OUTCOME_TONE[item.outcome] ?? "neutral"}
+                    />
+                  ),
+              },
+              {
+                key: "note",
+                header: "Note",
+                grow: true,
+                value: (item) => refusedBy.get(item.phone_masked)?.notes ?? item.detail ?? "",
+                render: (item) => {
+                  const note = refusedBy.get(item.phone_masked)?.notes ?? item.detail ?? "";
+                  return (
+                    <Tooltip tip={note} whenClipped>
+                      <span className="block truncate text-xs text-muted">{shortReason(note)}</span>
+                    </Tooltip>
+                  );
+                },
+              },
+              {
+                key: "country",
+                header: "Country",
+                width: "150px",
+                value: (item) => (item.country_iso ? countryName(item.country_iso) : ""),
+                render: (item) =>
+                  item.country_iso ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                      <Flag iso={item.country_iso} size={14} />
+                      {countryName(item.country_iso)}
+                    </span>
+                  ) : null,
+              },
+            ]}
+          />
         </div>
       )}
     </Modal>

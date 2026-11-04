@@ -9,10 +9,15 @@
 
 import type { ReactNode } from "react";
 
-import type { ImportReport, ImportScan, ImportSummary, QuarantineItem } from "../../api/client";
+import type { ImportReport, ImportScan, ImportSummary } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { cx, problemOf, type Tone } from "../../components/ui";
+import {
+  Stat,
+  cx,
+  problemOf,
+  type Tone,
+} from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
 
 /* ============================================================ error messages */
@@ -155,86 +160,6 @@ export const VERDICT_COLOR: Record<string, string> = {
 
 /* ============================================================== quarantine */
 
-/** `QuarantineReason` in the operator's words, with what it means for them. */
-export const REASON_LABEL: Record<string, string> = {
-  dead_session: "refused by Telegram",
-  banned_account: "banned by Telegram",
-  orphan_session: "no .json",
-  orphan_sidecar: "no .session",
-  bad_sidecar: "unreadable .json",
-  bad_session: "unreadable .session",
-  legacy_marker: "legacy marker",
-  collision: "name collision",
-};
-
-export const REASON_TONE: Record<string, Tone> = {
-  dead_session: "bad",
-  banned_account: "bad",
-  orphan_session: "warn",
-  orphan_sidecar: "warn",
-  bad_sidecar: "warn",
-  bad_session: "warn",
-  legacy_marker: "neutral",
-  collision: "warn",
-};
-
-/** One quarantined **number**, with every file held for it. */
-export type QuarantineGroup = {
-  key: string;
-  phoneMasked: string | null;
-  reason: string;
-  note: string | null;
-  createdAt: string;
-  importId: number | null;
-  files: string[];
-  ids: number[];
-};
-
-/**
- * Files → numbers.
- *
- * A refused pair puts **two** rows in quarantine — the session and its sidecar — so 58 dead
- * numbers arrive as 116 rows, and a table of 116 reads as twice the problem there is.
- *
- * The grouping key is the filename stem, not `phone_masked`. A mask is lossy and three pairs
- * in the live data collide on it (`963995271718` and `963991941718` both mask to
- * `96399…718`), so the page's own badge said **55** while the sidebar and `/health` said
- * **58** about exactly the same rows. The filename carries the number in full and is already
- * on the wire; it is used as a key and never shown in place of the mask.
- *
- * A row with no number of its own — a legacy marker, an unreadable sidecar — is its own
- * group, because there is nothing to gather it with.
- */
-export function groupQuarantine(rows: QuarantineItem[]): QuarantineGroup[] {
-  const stem = (filename: string) => filename.replace(/\.[^.]+$/, "");
-  const groups = new Map<string, QuarantineGroup>();
-  for (const row of rows) {
-    const key = row.phone_masked ? `n:${stem(row.filename)}` : `f:${row.id}`;
-    const group = groups.get(key);
-    if (group) {
-      group.files.push(row.filename);
-      group.ids.push(row.id);
-      // The pair is one event; the earliest row is when it happened.
-      if (row.created_at < group.createdAt) group.createdAt = row.created_at;
-      group.note ??= row.note;
-    } else {
-      groups.set(key, {
-        key,
-        phoneMasked: row.phone_masked,
-        reason: row.reason,
-        note: row.note,
-        createdAt: row.created_at,
-        importId: row.import_id,
-        files: [row.filename],
-        ids: [row.id],
-      });
-    }
-  }
-  return [...groups.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-/* ================================================================= history */
-
 /**
  * An import run's status as a person reads it.
  *
@@ -320,7 +245,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "neutral" as const,
       icon: <Icon.Ok size={18} {...ICON} />,
       title: progress ? `Stopped after ${progress.done} of ${progress.of} pairs` : "Stopped",
-      body: "You stopped this import at a pair boundary. Everything copied before that is in the vault and listed below; the rest was never read. The source folder is untouched and can be imported again at any time.",
+      body: "What was copied is in the vault and listed below; the folder is untouched and can be imported again",
     };
   }
   if (report?.status === "failed") {
@@ -328,7 +253,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "bad" as const,
       icon: <Icon.Critical size={18} {...ICON} />,
       title: "Import failed",
-      body: report.error || "The run stopped part way. Anything already copied was kept.",
+      body: report.error || "It stopped part way; what was copied is kept",
     };
   }
   // Since §262 `admitted` and `rejected` are counted off the rows, by the History table's
@@ -365,7 +290,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "neutral" as const,
       icon: <Icon.Ok size={18} {...ICON} />,
       title: "Nothing new arrived",
-      body: "Every item was already held or could not be paired. That is a normal result for a folder you have imported before.",
+      body: "Every item was already held or could not be paired, as for a folder imported before",
     };
   }
   if (custody > 0 && admitted === 0) {
@@ -442,38 +367,7 @@ export function Tile({
   onClick?: () => void;
   title?: string;
 }) {
-  const color = {
-    ink: "text-ink",
-    good: "text-good",
-    warn: "text-warn",
-    bad: "text-bad",
-    accent: "text-accent",
-    neutral: "text-muted",
-    faint: "text-faint",
-  }[tone];
-  const body = (
-    <>
-      <p className="truncate font-mono text-xs font-medium uppercase tracking-[0.08em] text-muted">
-        {label}
-      </p>
-      <p className={cx("mt-1 font-mono text-2xl font-medium leading-none tabular-nums", color)}>
-        {value}
-      </p>
-      {sub && <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted">{sub}</p>}
-    </>
-  );
-  const base = "rounded-[7px] border border-line bg-sunken px-3 py-2 text-left";
-  return onClick ? (
-    <Tooltip tip={title}>
-      <button type="button" onClick={onClick} className={cx(base, "press hover:border-line-strong hover:bg-surface")}>
-        {body}
-      </button>
-    </Tooltip>
-  ) : (
-    <Tooltip tip={title}>
-      <div className={base}>
-        {body}
-      </div>
-    </Tooltip>
-  );
+  // The import's figures are the app's own tiles (`Stat`), not a second look-alike.
+  const statTone = tone === "ink" || tone === "faint" ? "neutral" : tone;
+  return <Stat label={label} value={value} sub={sub} tone={statTone} onClick={onClick} hint={title} />;
 }

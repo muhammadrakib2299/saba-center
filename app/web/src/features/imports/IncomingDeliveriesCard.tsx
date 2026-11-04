@@ -17,16 +17,12 @@ import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  Callout,
   ConfirmDialog,
   RelativeTime,
   plural,
 } from "../../components/ui";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { bytes } from "../../components/format";
 
 export function IncomingDeliveriesCard({
   onAccepted,
@@ -54,10 +50,7 @@ export function IncomingDeliveriesCard({
       queryClient.invalidateQueries({ queryKey: ["incoming-deliveries"] });
       queryClient.invalidateQueries({ queryKey: ["active-imports"] });
       queryClient.invalidateQueries({ queryKey: ["imports"] });
-      toast.success(
-        "Delivery accepted!",
-        "Archive extracted into deliveries/ and verification task queued.",
-      );
+      toast.success("Delivery accepted", "Unpacked and queued for import");
       if (onAccepted && data.task_id) {
         onAccepted(data.task_id, data.source_path);
       }
@@ -73,7 +66,7 @@ export function IncomingDeliveriesCard({
     onSuccess: () => {
       setRejecting(null);
       queryClient.invalidateQueries({ queryKey: ["incoming-deliveries"] });
-      toast.success("Delivery dismissed", "The incoming file archive has been removed.");
+      toast.success("Delivery dismissed");
     },
     onError: (err: any) => {
       toast.error("Could not dismiss delivery", err?.message);
@@ -81,26 +74,28 @@ export function IncomingDeliveriesCard({
   });
 
   const pending = deliveries.data?.filter((d) => d.status === "pending") ?? [];
+  if (deliveries.isError)
+    return (
+      <Callout
+        tone="bad"
+        action={
+          <Button size="sm" onClick={() => deliveries.refetch()}>
+            Retry
+          </Button>
+        }
+      >
+        Incoming deliveries could not be read
+      </Callout>
+    );
   if (pending.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-[10px] border border-accent/40 bg-accent/5 p-3 shadow-sm transition-all">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-accent/20 pb-2.5">
-        <div className="flex items-center gap-2">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
-          </span>
-          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-accent">
-            <Icon.Wifi size={13} {...ICON} />
-            Incoming WiFi {plural(pending.length, "Delivery", "Deliveries")} Awaiting Acceptance
-          </span>
-          <span className="rounded-full bg-accent/20 px-2 py-0.5 text-2xs font-bold text-accent">
-            {pending.length} new
-          </span>
-        </div>
-        <span className="text-xs text-muted">
-          Sent by friend/partner over local network · Review before taking custody
+    <div className="flex flex-col gap-2.5 rounded-panel border border-accent-line bg-accent-soft p-3 shadow-sm transition-all">
+      <div className="flex items-center gap-2 border-b border-accent-line pb-2.5">
+        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
+        <Icon.Wifi size={14} {...ICON} className="text-accent" />
+        <span className="text-sm font-medium text-ink">
+          {plural(pending.length, "delivery", "deliveries")} waiting to be accepted
         </span>
       </div>
 
@@ -108,12 +103,11 @@ export function IncomingDeliveriesCard({
         {pending.map((delivery) => (
           <div
             key={delivery.id}
-            className="flex flex-col gap-2.5 rounded-[8px] border border-line bg-surface p-3 transition-colors hover:border-line-focus"
+            className="flex flex-col gap-2.5 rounded-panel border border-line bg-surface p-3"
           >
             {/* Top row: note quote & time */}
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2">
-                <span className="mt-0.5 text-accent">💬</span>
                 <div>
                   <p className="font-semibold text-ink text-sm leading-snug">
                     &ldquo;{delivery.note}&rdquo;
@@ -133,19 +127,16 @@ export function IncomingDeliveriesCard({
                   variant="primary"
                   loading={accept.isPending && accept.variables === delivery.id}
                   onClick={() => accept.mutate(delivery.id)}
-                  className="bg-good hover:bg-good/90 text-white border-0 shadow-sm"
                 >
-                  <Icon.Check size={12} {...ICON} />
-                  Accept &amp; Import
+                  <Icon.Check {...ICON} />
+                  Accept
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={() => setRejecting(delivery)}
-                  className="text-faint hover:text-bad hover:bg-bad/10"
-                  title="Dismiss and delete archive"
+                  title="Deletes the uploaded archive"
                 >
-                  <Icon.Delete size={12} {...ICON} />
                   Dismiss
                 </Button>
               </div>
@@ -153,15 +144,15 @@ export function IncomingDeliveriesCard({
 
             {/* Middle row: File specifications & counts */}
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1 rounded bg-sunken px-2 py-0.5 font-mono text-ink">
+              <span className="inline-flex items-center gap-1 rounded-sm bg-sunken px-2 py-0.5 font-mono text-ink">
                 <Icon.File size={11} {...ICON} />
-                {delivery.filename} ({formatBytes(delivery.size_bytes)})
+                {delivery.filename} ({bytes(delivery.size_bytes)})
               </span>
-              <span className="inline-flex items-center gap-1 rounded bg-sunken px-2 py-0.5 text-muted">
+              <span className="inline-flex items-center gap-1 rounded-sm bg-sunken px-2 py-0.5 text-muted">
                 <strong>{delivery.pairs_count}</strong> account {plural(delivery.pairs_count, "pair")} ({delivery.file_count} files)
               </span>
               {delivery.sessions_count > 0 && (
-                <span className="rounded bg-accent/10 px-1.5 py-0.5 text-accent font-medium text-2xs">
+                <span className="rounded-sm bg-accent-soft px-1.5 py-0.5 text-accent font-medium text-2xs">
                   {delivery.sessions_count} sessions
                 </span>
               )}
@@ -170,11 +161,11 @@ export function IncomingDeliveriesCard({
             {/* Preview files pills */}
             {delivery.preview_items && delivery.preview_items.length > 0 && (
               <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                <span className="text-2xs text-faint uppercase font-medium">Contents:</span>
+                <span className="text-xs text-muted">Contents</span>
                 {delivery.preview_items.map((item, idx) => (
                   <span
                     key={idx}
-                    className="rounded border border-line/60 bg-sunken/40 px-1.5 py-0.5 font-mono text-2xs text-muted"
+                    className="rounded-sm border border-line bg-sunken px-1.5 py-0.5 font-mono text-2xs text-muted"
                   >
                     {item}
                   </span>
@@ -197,13 +188,10 @@ export function IncomingDeliveriesCard({
           tone="danger"
           body={
             <>
-              This will remove the uploaded archive <strong>{rejecting.filename}</strong> ({formatBytes(rejecting.size_bytes)}) with note &ldquo;{rejecting.note}&rdquo;.
-              <span className="mt-2 block text-muted">
-                The account files have not been extracted into the vault yet and will be discarded.
-              </span>
+              Deletes <strong>{rejecting.filename}</strong> ({bytes(rejecting.size_bytes)}); nothing was imported from it.
             </>
           }
-          confirmLabel="Dismiss & Delete"
+          confirmLabel="Dismiss"
           loading={reject.isPending}
           onConfirm={() => reject.mutate(rejecting.id)}
           onCancel={() => setRejecting(null)}

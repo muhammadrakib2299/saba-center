@@ -61,6 +61,7 @@ import { ConnectAccountModal } from "./ConnectAccount";
 import { ProxyTab, useDeadExits } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
+import { shortReason } from "../../components/format";
 
 const STATE_TONE: Record<SellerState, Tone> = {
   connected: "good",
@@ -144,7 +145,7 @@ export function ProfilePage() {
       queryClient.invalidateQueries({ queryKey: ["sellers"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setDisconnecting(null);
-      toast.success("Forgotten locally", `${phone} is no longer used. Telegram was not signed out.`);
+      toast.success("Forgotten locally", `${phone} is no longer used; Telegram was not signed out`);
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
   });
@@ -161,7 +162,7 @@ export function ProfilePage() {
       setDeleting(null);
       toast.success(
         "Account deleted",
-        `${phone} and everything recorded through it are gone from this app. Telegram was not signed out.`,
+        `${phone} and its records are gone from this app; Telegram was not signed out`,
       );
     },
     onError: (error) => toast.error("Could not delete", problemOf(error)?.detail),
@@ -222,7 +223,7 @@ export function ProfilePage() {
 
       <PageFill flush className="flex flex-col">
         {/* Pinned Tab Bar - always visible, never scrolls out of view */}
-        <div className="shrink-0 border-b border-line bg-surface/80 px-3 sm:px-4 backdrop-blur-xs">
+        <div className="shrink-0 border-b border-line bg-surface px-3 sm:px-4">
           <Tabs
             value={tab}
             onChange={setTab}
@@ -273,7 +274,7 @@ export function ProfilePage() {
                   <div className="panel p-2">
                     <EmptyState
                       title="No account is connected"
-                      hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start — nothing else works until you do."
+                      hint="Prices and offers go through your own Telegram account; nothing works until one is connected"
                       icon={<Icon.Phone size={16} {...ICON} />}
                       action={
                         <Button size="sm" variant="primary" onClick={() => setConnecting({})}>
@@ -436,10 +437,7 @@ function AccountCard({
       // The buyer cards read their books through an account, and the sell dialog resolves one;
       // both follow the default, so both are stale the moment it moves.
       queryClient.invalidateQueries({ queryKey: ["buyers"] });
-      toast.success(
-        "Default account",
-        `${updated.label || updated.phone_masked} is what the app uses when nothing else is named — prices, buyer books, and a run started without picking one.`,
-      );
+      toast.success("Default account", updated.label || updated.phone_masked);
     },
     onError: (error) => toast.error("Could not set the default", problemOf(error)?.detail),
   });
@@ -451,309 +449,218 @@ function AccountCard({
   const history = useMutation({
     mutationFn: () => api.startSellerHistorySync(seller.phone),
     onSuccess: () =>
-      toast.success(
-        "Importing buyer history",
-        "Reading what the buyers said to this account — 90 days the first time, only what is new after.",
-      ),
+      toast.success("Importing buyer history", "90 days the first time, then only what is new"),
     onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
   });
 
   const needsReconnect = seller.state === "needs_reconnect";
   const busy = seller.state === "cooldown";
-  const onRecord = seller.history_messages + seller.history_posts;
+  const balances = (seller.buyer_balances ?? []).map((b) => `${b.buyer_name} ${money(b.balance_cents)}`).join("\n");
+  const counts: [string, number][] = [
+    ["Chats", seller.conversations],
+    ["Bots", seller.bots],
+    ["Groups", seller.groups],
+    ["Channels", seller.channels],
+  ];
 
   return (
     <section className="panel flex min-w-0 flex-col overflow-hidden">
-      <div className="flex items-start justify-between gap-3 p-3.5">
-        <div className="flex items-start gap-3 min-w-0 flex-1">
-          <SellerAvatar seller={seller} />
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <p className="truncate text-base font-semibold text-ink">
-                {seller.label || seller.phone_masked}
-              </p>
-              <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
-            </div>
-            <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-muted">
-              {seller.username ? <span>@{seller.username}</span> : <span className="text-faint">no username</span>}
-              <span className="text-faint">·</span>
-              <span className="font-mono text-faint">{seller.phone_masked}</span>
-              {seller.telegram_user_id ? (
-                <>
-                  <span className="text-faint">·</span>
-                  <span className="font-mono text-faint">id {seller.telegram_user_id}</span>
-                </>
-              ) : null}
-            </p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1">
-              <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted ring-1 ring-line">
-                <Icon.Prices size={10} {...ICON} />
-                {ROLE_LABEL[seller.role]}
-              </span>
-              {/* Only worth a badge where there is more than one account: on a single-account
-                  machine every run already speaks through it, and the word would be noise. */}
-              {multiple && seller.is_default && (
-                <Tooltip tip="Prices, buyer books and any run started without picking an account go through this one." focusable>
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good ring-1 ring-good/25"
-                  >
-                    <Icon.Check size={10} {...ICON} />
-                    default
-                  </span>
-                </Tooltip>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Current Balance Display */}
-        <div className="flex flex-col items-end shrink-0 pl-1">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Current Balance</span>
-          <Tooltip
-            tip={
-              seller.buyer_balances && seller.buyer_balances.length > 0 ? (
-                <div className="space-y-1 p-0.5 text-xs">
-                  <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
-                    Buyer Balances
-                  </p>
-                  {seller.buyer_balances.map((b) => (
-                    <div key={b.buyer_key} className="flex justify-between gap-4 font-mono">
-                      <span className="text-white/80">{b.buyer_name}:</span>
-                      <span className="font-bold text-good">+{money(b.balance_cents)}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                "Live balance credited by buyer bots for this connected Telegram session"
-              )
-            }
-          >
-            <div className="mt-0.5 flex items-center gap-1 rounded-md border border-good/25 bg-good/10 px-2.5 py-1 shadow-2xs cursor-help">
-              <Icon.Money size={13} {...ICON} className="text-good shrink-0" />
-              <span className="font-mono text-sm font-bold text-good">
-                {money(seller.total_balance_cents ?? 0)}
-              </span>
-            </div>
-          </Tooltip>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-4 gap-px border-y border-line bg-line">
-        <Figure label="Chats" value={seller.conversations} />
-        <Figure label="Bots" value={seller.bots} />
-        <Figure label="Groups" value={seller.groups} />
-        <Figure label="Channels" value={seller.channels} />
-      </div>
-
-      {/* The question this page exists to answer, on the card itself: which buyers this
-          account can reach, and whether their price feeds are being read through it. */}
-      <div className="flex items-start gap-2 border-b border-line px-3.5 py-2 text-sm">
-        <Icon.Buyers size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
-        {seller.buyers_reached.length ? (
-          <div className="flex min-w-0 flex-wrap gap-1">
-            {seller.buyers_reached.map((buyer) => (
-              <ReachChip key={buyer.key} buyer={buyer} />
-            ))}
-          </div>
-        ) : (
-          <span className="text-faint">
-            {seller.authorized
-              ? "No buyer found in its chats yet — scan its conversations."
-              : "Reconnect it to see which buyers it reaches."}
-          </span>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-sm text-muted">
-        <Icon.History size={13} {...ICON} className="shrink-0 text-faint" />
-        {onRecord > 0 ? (
-          <span className="min-w-0 truncate">
-            <span className="font-medium text-ink">{seller.history_messages.toLocaleString()}</span>{" "}
-            buyer messages ·{" "}
-            <span className="font-medium text-ink">{seller.history_posts.toLocaleString()}</span>{" "}
-            channel posts on record
-            {seller.history_synced_at && (
-              <>
-                {" · synced "}
-                <RelativeTime value={seller.history_synced_at} />
-              </>
+      <div className="flex items-start gap-3 p-3">
+        <SellerAvatar seller={seller} size={36} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-base font-semibold text-ink">{seller.label || seller.phone_masked}</p>
+            <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
+            {multiple && seller.is_default && (
+              <Pill size="sm" kind="plain" tone="good" value="default" title="Used when no account is named" />
             )}
-          </span>
+          </div>
+          <p className="truncate text-sm text-muted">
+            {[
+              seller.username ? `@${seller.username}` : "no username",
+              seller.phone_masked,
+              seller.telegram_user_id ? `id ${seller.telegram_user_id}` : "",
+              ROLE_LABEL[seller.role],
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        <Tooltip tip={balances || "Balance the buyers credited to this account"}>
+          <span className="shrink-0 font-mono text-lg text-good">{money(seller.total_balance_cents ?? 0)}</span>
+        </Tooltip>
+      </div>
+
+      <dl className="grid grid-cols-4 gap-3 border-y border-line px-3 py-2">
+        {counts.map(([name, value]) => (
+          <div key={name}>
+            <dt className="text-xs text-muted">{name}</dt>
+            <dd className="font-mono text-lg text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="flex flex-wrap items-center gap-1 px-3 py-2">
+        {seller.buyers_reached.length ? (
+          seller.buyers_reached.map((buyer) => <ReachChip key={buyer.key} buyer={buyer} />)
         ) : (
-          <span className="text-faint">No buyer history on record yet.</span>
-        )}
-        {seller.authorized && (
-          <button
-            type="button"
-            className="ml-auto shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
-            disabled={history.isPending}
-            onClick={() => history.mutate()}
-          >
-            {onRecord > 0 ? "Update" : "Import 90 days"}
-          </button>
+          <span className="text-sm text-faint">{seller.authorized ? "No buyer found yet — scan its chats" : "Reconnect to see its buyers"}</span>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 px-3.5 py-2 text-sm text-muted">
-        <span className={cx("h-[7px] w-[7px] shrink-0 rounded-full", HEALTH_DOT[seller.sync_health])} />
+      <p className="flex items-center gap-1.5 px-3 pb-2 text-sm text-muted">
+        <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", HEALTH_DOT[seller.sync_health])} />
         {seller.last_check_at ? (
           <>
-            Checked <RelativeTime value={seller.last_check_at} />
+            checked <RelativeTime value={seller.last_check_at} />
             {seller.state === "connected" && seller.next_sync_at && (
               <>
-                <span className="text-faint">· next</span>{" "}
+                {" · next "}
                 <RelativeTime value={seller.next_sync_at} />
               </>
             )}
           </>
         ) : (
-          "Not health-checked yet"
+          "not checked yet"
         )}
-      </div>
+      </p>
 
       {seller.last_error && (seller.state === "error" || seller.state === "needs_reconnect") && (
-        <p className="mx-3.5 mb-2 flex items-start gap-1.5 rounded-[6px] bg-bad-soft px-2.5 py-1.5 text-xs leading-relaxed text-bad">
-          <Icon.Alert size={12} className="mt-px shrink-0" />
-          <span className="min-w-0">{seller.last_error}</span>
-        </p>
+        <Tooltip tip={seller.last_error}>
+          <p className="mx-3 mb-2 truncate rounded-control bg-bad-soft px-2.5 py-1.5 text-xs text-bad">
+            {shortReason(seller.last_error)}
+          </p>
+        </Tooltip>
       )}
 
-      <div className="mt-auto flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2">
-        <Tooltip tip="View account details and conversations">
-          <IconButton label="View details" onClick={onView} size="sm">
-            <Icon.OpenExternal size={14} {...ICON} />
-          </IconButton>
-        </Tooltip>
-
+      <div className="mt-auto flex items-center gap-0.5 border-t border-line bg-sunken px-2 py-1.5">
+        <IconButton label="Open" onClick={onView} size="sm">
+          <Icon.OpenExternal {...ICON} />
+        </IconButton>
         {needsReconnect ? (
-          <Tooltip tip="Reconnect account">
-            <IconButton label="Reconnect" tone="bad" onClick={onReconnect} size="sm">
-              <Icon.Refresh size={14} {...ICON} />
-            </IconButton>
-          </Tooltip>
+          <IconButton label="Reconnect" tone="bad" onClick={onReconnect} size="sm">
+            <Icon.Refresh {...ICON} />
+          </IconButton>
         ) : (
-          <Tooltip tip={busy ? "Rate-limited by Telegram" : "Sync account now"}>
-            <IconButton
-              label="Sync"
-              disabled={busy || sync.isPending}
-              onClick={() => sync.mutate()}
-              size="sm"
-              className={sync.isPending ? "animate-spin" : undefined}
-            >
-              <Icon.Refresh size={14} {...ICON} />
-            </IconButton>
-          </Tooltip>
+          <IconButton
+            label={busy ? "Telegram is rate-limiting this account" : "Sync now"}
+            disabled={busy || sync.isPending}
+            onClick={() => sync.mutate()}
+            size="sm"
+          >
+            <Icon.Refresh {...ICON} />
+          </IconButton>
         )}
-
-        <Tooltip tip="Bots & channels">
-          <IconButton
-            label="Bots & channels"
-            disabled={!seller.authorized}
-            onClick={onBrowse}
-            size="sm"
-          >
-            <Icon.Link size={14} {...ICON} />
-          </IconButton>
-        </Tooltip>
-
-        <Tooltip tip="Scan conversations">
-          <IconButton
-            label="Scan conversations"
-            disabled={!seller.authorized || scan.isPending}
-            onClick={() => scan.mutate()}
-            size="sm"
-          >
-            <Icon.Scan size={14} {...ICON} />
-          </IconButton>
-        </Tooltip>
-
-        <div className="ml-auto flex items-center gap-1">
-          <Tooltip tip="Delete account">
-            <IconButton
-              label="Delete"
-              tone="danger"
-              onClick={onDelete}
-              size="sm"
-            >
-              <Icon.Delete size={14} {...ICON} />
-            </IconButton>
-          </Tooltip>
+        <IconButton label="Buyers and channels" disabled={!seller.authorized} onClick={onBrowse} size="sm">
+          <Icon.Link {...ICON} />
+        </IconButton>
+        <IconButton
+          label="Scan conversations"
+          disabled={!seller.authorized || scan.isPending}
+          onClick={() => scan.mutate()}
+          size="sm"
+        >
+          <Icon.Scan {...ICON} />
+        </IconButton>
+        <span className="ml-auto">
           <Dropdown
             width={240}
             trigger={({ open, toggle }) => (
-              <IconButton label="More actions" active={open} onClick={toggle} size="sm">
-                <Icon.More size={15} {...ICON} />
+              <IconButton label="More" active={open} onClick={toggle} size="sm">
+                <Icon.More {...ICON} />
               </IconButton>
             )}
           >
             {(close) => (
               <div className="py-1">
-                {/* Only where there is a choice to make. On a one-account machine every run
-                    already speaks through that account, and an item that cannot change
-                    anything is furniture. */}
                 {multiple && (
                   <MenuItem
-                    icon={<Icon.Check size={13} {...ICON} />}
+                    icon={<Icon.Check {...ICON} />}
                     disabled={seller.is_default || !seller.authorized || makeDefault.isPending}
-                    onClick={() => { close(); makeDefault.mutate(); }}
+                    onClick={() => {
+                      close();
+                      makeDefault.mutate();
+                    }}
                   >
                     {seller.is_default ? "Already the default" : "Make default"}
                   </MenuItem>
                 )}
-                <MenuItem icon={<Icon.Guide size={13} {...ICON} />} onClick={() => { close(); onEdit(); }}>
+                <MenuItem
+                  icon={<Icon.Guide {...ICON} />}
+                  onClick={() => {
+                    close();
+                    onEdit();
+                  }}
+                >
                   Rename or set role
                 </MenuItem>
                 <MenuItem
-                  icon={seller.active ? <Icon.Clock size={13} {...ICON} /> : <Icon.Play size={13} {...ICON} />}
+                  icon={seller.active ? <Icon.Clock {...ICON} /> : <Icon.Play {...ICON} />}
                   disabled={!seller.authorized || pause.isPending}
-                  onClick={() => { close(); pause.mutate(!seller.active); }}
+                  onClick={() => {
+                    close();
+                    pause.mutate(!seller.active);
+                  }}
                 >
                   {seller.active ? "Pause" : "Resume"}
                 </MenuItem>
-                <MenuItem icon={<Icon.Scan size={13} {...ICON} />} disabled={!seller.authorized} onClick={() => { close(); scan.mutate(); }}>
-                  Scan conversations
-                </MenuItem>
                 <MenuItem
-                  icon={<Icon.History size={13} {...ICON} />}
+                  icon={<Icon.History {...ICON} />}
                   disabled={!seller.authorized || history.isPending}
-                  onClick={() => { close(); history.mutate(); }}
+                  onClick={() => {
+                    close();
+                    history.mutate();
+                  }}
                 >
-                  Import buyer history (90 days)
+                  Import buyer history
                 </MenuItem>
                 <MenuItem
-                  icon={<Icon.Copy size={13} {...ICON} />}
+                  icon={<Icon.Copy {...ICON} />}
                   onClick={() => {
                     close();
                     navigator.clipboard?.writeText(seller.phone).catch(() => undefined);
-                    toast.success("Copied", "Phone number on the clipboard.");
+                    toast.success("Copied the number");
                   }}
                 >
                   Copy phone number
                 </MenuItem>
                 {seller.telegram_user_id ? (
                   <MenuItem
-                    icon={<Icon.Copy size={13} {...ICON} />}
+                    icon={<Icon.Copy {...ICON} />}
                     onClick={() => {
                       close();
                       navigator.clipboard?.writeText(String(seller.telegram_user_id)).catch(() => undefined);
-                      toast.success("Copied", "Telegram id on the clipboard.");
+                      toast.success("Copied the Telegram id");
                     }}
                   >
                     Copy Telegram id
                   </MenuItem>
                 ) : null}
                 <MenuDivider />
-                <MenuItem icon={<Icon.Link size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDisconnect(); }}>
+                <MenuItem
+                  icon={<Icon.Link {...ICON} />}
+                  tone="danger"
+                  onClick={() => {
+                    close();
+                    onDisconnect();
+                  }}
+                >
                   Disconnect (keep its record)
                 </MenuItem>
-                <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDelete(); }}>
-                  Delete account and its record
+                <MenuItem
+                  icon={<Icon.Delete {...ICON} />}
+                  tone="danger"
+                  onClick={() => {
+                    close();
+                    onDelete();
+                  }}
+                >
+                  Delete account and record
                 </MenuItem>
               </div>
             )}
           </Dropdown>
-        </div>
+        </span>
       </div>
     </section>
   );
@@ -773,9 +680,9 @@ function ReachChip({ buyer }: { buyer: SellerReach }) {
   return (
     <Tooltip tip={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}>
       <span
-        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-ink ring-1 ring-line"
+        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-ink"
       >
-        <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
+        <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
         <span className="truncate">{buyer.display_name}</span>
         {buyer.price_feeds > 0 && <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" />}
       </span>
@@ -783,14 +690,6 @@ function ReachChip({ buyer }: { buyer: SellerReach }) {
   );
 }
 
-function Figure({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="bg-surface px-2 py-2 text-center">
-      <p className="font-mono text-lg font-medium tabular-nums text-ink">{value}</p>
-      <p className="text-2xs uppercase tracking-[0.05em] text-faint">{label}</p>
-    </div>
-  );
-}
 
 /** The account's face, or an honest, stable stand-in derived from the number. */
 export function SellerAvatar({ seller, size = 44 }: { seller: SellerRow; size?: number }) {
@@ -815,11 +714,10 @@ export function SellerAvatar({ seller, size = 44 }: { seller: SellerRow; size?: 
       />
     );
   }
-  const hue = [...seller.phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-full border border-line text-md font-semibold"
-      style={{ width: size, height: size, backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
+      className="flex shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent"
+      style={{ width: size, height: size }}
     >
       {initials || <Icon.Phone size={18} {...ICON} />}
     </div>

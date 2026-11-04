@@ -50,6 +50,7 @@ import {
 import type { useLoginCode } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
+import { ProviderBadge } from "../../components/provider";
 
 type Reader = ReturnType<typeof useLoginCode>;
 type RowComponent = (props: { label: string; children: React.ReactNode }) => React.ReactElement;
@@ -93,7 +94,7 @@ export function ActionRow({
   const noCredentials = !account.dialable;
   const refused =
     account.disposition === "frozen"
-      ? "Filed as frozen — Telegram refuses this on a frozen account. Put it back to sellable first if the freeze has lifted."
+      ? "Telegram refuses this on a frozen account"
       : noCredentials
         ? "No API credentials in its sidecar — nothing can dial this account."
         : null;
@@ -109,8 +110,8 @@ export function ActionRow({
           disabled={reader.phase === "waiting" || noCredentials}
           title={
             noCredentials
-              ? "No API credentials in its sidecar — nothing can dial this account to read a code."
-              : "Telegram sends a code once the buyer starts the sign-in. Reading early finds nothing."
+              ? "No API credentials in its sidecar"
+              : "Telegram sends the code once the buyer starts signing in"
           }
         >
           <Icon.Otp size={12} {...ICON} />
@@ -129,10 +130,10 @@ export function ActionRow({
         disabled={sold || offered || noCredentials}
         title={
           noCredentials
-            ? "No API credentials in its sidecar — no exit makes this account dialable."
+            ? "No API credentials in its sidecar"
             : offered
-              ? "This account is being offered to a buyer right now; its exit stays until the offer ends."
-              : "Point this account at a different exit line. It is verified through it afterwards."
+              ? "Being offered to a buyer right now"
+              : "A different exit, verified through afterwards"
         }
       >
         <Icon.Refresh size={12} {...ICON} />
@@ -148,7 +149,7 @@ export function ActionRow({
             refused ??
             (account.sessions_endable_at
               ? `Telegram allows it from ${dayLabel(account.sessions_endable_at)} ${timeLabel(account.sessions_endable_at)} — the hourly sweep does it then, on its own.`
-              : "Sign every other device out, from this account's own connection. The sweep does this on its next pass; this is sooner.")
+              : "Every other device signed out; ours keeps working")
           }
         >
           <Icon.LogOut size={12} {...ICON} />
@@ -164,8 +165,8 @@ export function ActionRow({
           title={
             refused ??
             (walled
-              ? "Saved at the password wall before sign-in; Telegram requires an authorized session to request a reset."
-              : "Telegram initiates a 7-day cooldown before clearing the cloud password. The hourly sweep verifies and clears it upon completion.")
+              ? "Saved at the password wall; a reset needs a signed-in session"
+              : "Telegram waits seven days, then the hourly sweep clears the password")
           }
         >
           <Icon.Refresh size={12} {...ICON} />
@@ -174,8 +175,8 @@ export function ActionRow({
       )}
       {resetQueued && !sold && (
         <span
-          className="inline-flex items-center gap-1 rounded-[6px] border border-warn-line bg-warn-soft px-2 py-1 text-xs font-medium text-warn"
-          title="7-day Telegram cloud password cooldown is in progress"
+          className="inline-flex items-center gap-1 rounded-control border border-warn-line bg-warn-soft px-2 py-1 text-xs font-medium text-warn"
+          title="The 7-day reset is running"
         >
           <Icon.Clock size={12} {...ICON} />
           7-Day Reset In Progress
@@ -194,7 +195,7 @@ export function ActionRow({
               : account.clearing
                 ? "A clear is already queued for this account."
                 : (refused ??
-                  "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in; this is not a sign-out.")
+                  "Photos, name, contacts, chats and other devices — at Telegram")
         }
       >
         <Icon.Alert size={12} {...ICON} />
@@ -261,20 +262,7 @@ export function ExitRow({
             <span className="font-mono text-sm">
               {account.proxy.kind} {account.proxy.host}:{account.proxy.port}
             </span>
-            {provider && provider !== "none" && (
-              <span
-                className={cx(
-                  "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-                  provider === "nodemaven"
-                    ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
-                    : provider === "kookeey"
-                      ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
-                      : "bg-sunken text-muted border border-line",
-                )}
-              >
-                {provider}
-              </span>
-            )}
+            <ProviderBadge provider={provider} />
             <span
               className={cx("text-xs", account.proxy.health === "ok" ? "text-good" : "text-warn")}
             >
@@ -479,7 +467,7 @@ export function ChangeExitDialog({
           `${result.changed} account${result.changed === 1 ? " is" : "s are"} moving to ${provider?.name ?? "the proxy account"}`,
           result.skipped.length
             ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
-            : "Each gets its own exit in its own country — tested first, then verified through it. The Health column shows the new provider as each one lands.",
+            : "Each gets its own exit, tested and then verified; the Health column follows",
         );
       else
         toast.success(
@@ -517,18 +505,10 @@ export function ChangeExitDialog({
       body={
         <div className="space-y-3">
           {!canSubmit && (
-            <Callout tone="warn">
-              Inventory data is loading, stale, or inconsistent. Refresh and wait for the current
-              rows and counts before applying this change.
-            </Callout>
+            <Callout tone="warn">Wait for the inventory to settle first</Callout>
           )}
           {many && mode !== "provider" && (
-            <Callout tone="warn">
-              All {phones.length} would then dial through{" "}
-              <span className="font-medium">one address</span>. Telegram sees them arrive
-              together, which is the thing a per-account exit exists to avoid — right for a
-              gateway a provider has just handed over, wrong as a way round a pool that is down.
-            </Callout>
+            <Callout tone="warn">All {phones.length} would share one address</Callout>
           )}
           <Segmented
             ariaLabel="Where the exit comes from"
@@ -600,10 +580,7 @@ export function ChangeExitDialog({
                 />
               </Field>
               {pressedEmpty && (
-                <p className="text-sm text-bad">
-                  Type a line first. To stop dialling through anything, use <em>Clear it</em> in the
-                  account&apos;s own Actions tab — an empty box is not a request to remove the exit.
-                </p>
+                <p className="text-sm text-bad">Type a line first</p>
               )}
               <Field label="Transport">
                 <select
@@ -616,12 +593,7 @@ export function ChangeExitDialog({
                   <option value="socks4">socks4</option>
                 </select>
               </Field>
-              <p className="text-sm text-faint">
-                <span className="font-mono">host:port</span> or{" "}
-                <span className="font-mono">host:port:username:password</span>. Saving queues a
-                verification through it — a proved sign-in is the only thing that says an exit works
-                for this account, and the row&apos;s <em>Ready</em> column will say so either way.
-              </p>
+              <p className="font-mono text-sm text-faint">host:port or host:port:user:pass</p>
             </>
           )}
         </div>
@@ -715,7 +687,7 @@ function ProviderExitPicker({
   if (failed || !preview)
     return (
       <Callout tone="bad">
-        The connected proxy accounts could not be read. Close this and try again.
+        The connected proxy accounts could not be read; close this and try again
       </Callout>
     );
   const connected = preview.providers.filter((row) => row.connected);
@@ -749,7 +721,7 @@ function ProviderExitPicker({
               disabled={!row.usable}
               onClick={() => onPick(row.key)}
               className={cx(
-                "press flex w-full flex-col gap-0.5 rounded-[10px] border px-3 py-2 text-left transition-colors",
+                "press flex w-full flex-col gap-0.5 rounded-panel border px-3 py-2 text-left transition-colors",
                 selected
                   ? "border-accent-line bg-accent-soft"
                   : "border-line bg-surface hover:border-line-strong hover:bg-sunken",
@@ -784,12 +756,7 @@ function ProviderExitPicker({
             : "Pick which proxy account the exits come from."}
         </p>
       )}
-      <p className="text-sm text-faint">
-        Each account gets its <span className="font-medium">own</span> exit in its own country — a
-        fresh sticky IP, tested through to Telegram before it is used — and is then verified
-        through it. One that no fresh exit answers for keeps the exit it has, and its row says why.
-        It runs in the background, a few accounts at a time.
-      </p>
+      <p className="text-sm text-faint">Each gets its own exit in its own country, tested first</p>
     </>
   );
 }
@@ -836,10 +803,7 @@ function SavedExitPicker({
         </select>
       </Field>
       {pressedEmpty && <p className="text-sm text-bad">Pick one of the saved proxies first.</p>}
-      <p className="text-sm text-faint">
-        Each was tested when it was saved. Saving queues a verification through it all the same —
-        a proved sign-in is the only thing that says an exit works for this account.
-      </p>
+      <p className="text-sm text-faint">Verified through it after saving</p>
     </>
   );
 }
@@ -889,8 +853,8 @@ export function ClearAllDialog({
         skipped.length
           ? `${skipped.length} skipped: ${skipped[0].reason}`
           : many
-            ? "Two at a time, a few minutes each. Watch the Status column: clear queued → clearing…; when a row is done its note says what went, and its chats are read back."
-            : "Photos, name, username, contacts, chats and the block list — at Telegram; it stays signed in. The Status cell reads clearing… until it is done, then the note says what went and the chats are read back.",
+            ? "Two at a time, a few minutes each; the Status column follows"
+            : "It stays signed in; the Status cell follows until it is done",
       );
       onClose();
     },
@@ -916,10 +880,7 @@ export function ClearAllDialog({
       body={
         <div className="space-y-2">
           {!canSubmit && (
-            <Callout tone="warn">
-              Inventory data is loading, stale, or inconsistent. Refresh and wait for the current
-              rows and counts before clearing these accounts.
-            </Callout>
+            <Callout tone="warn">Wait for the inventory to settle first</Callout>
           )}
           <p>
             This makes{" "}
@@ -939,20 +900,8 @@ export function ClearAllDialog({
             <li>drafts and block list cleared</li>
             <li>every other device signed out</li>
           </ul>
-          <p>
-            <span className="font-medium">Kept:</span> the first name (Telegram refuses an empty
-            one) and 2FA (removing a cloud password needs the password).
-          </p>
-          <p className="text-bad">
-            Irreversible, and not only here — the data is deleted at Telegram, not in this app.
-            The credential is not touched: this is not a sign-out.
-          </p>
-          {many && (
-            <p className="text-muted">
-              A sold account, or one being offered to a buyer right now, is refused by name and
-              the rest still go.
-            </p>
-          )}
+          <p className="text-muted">Kept: the first name and 2FA</p>
+          <p className="text-bad">Irreversible at Telegram, and not a sign-out</p>
         </div>
       }
     />

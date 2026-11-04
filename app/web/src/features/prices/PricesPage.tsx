@@ -37,14 +37,17 @@ import { useToast } from "../../components/toast";
 import {
   Age,
   Button,
+  Callout,
   CountryCell,
   EmptyState,
   Field,
+  IconButton,
   Modal,
   Page,
   PageFill,
   PageHeader,
   Panel,
+  Pill,
   Segmented,
   cx,
   inputClass,
@@ -312,7 +315,6 @@ export function PricesPage() {
         ) : (
           <span className="text-faint">no usable price</span>
         ),
-      hideBelow: "lg",
     },
     {
       key: "trend",
@@ -325,7 +327,6 @@ export function PricesPage() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "lg",
     },
     {
       key: "spread",
@@ -348,7 +349,6 @@ export function PricesPage() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "md",
     },
   ];
 
@@ -375,10 +375,7 @@ export function PricesPage() {
         tools={
           <>
             <LiveDot state={live} />
-            <span className="text-sm text-muted">
-              Freshness per buyer — refresh one, or paste a list the app could not reach:
-            </span>
-            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+            <span className="flex flex-wrap items-center gap-1.5">
               {active.map((buyer) => (
                 <BuyerChip
                   key={buyer.key}
@@ -419,15 +416,7 @@ export function PricesPage() {
       <PageFill flush className="flex min-h-0 flex-1 flex-col">
         {!connected && !sellers.isLoading && (
           <div className="border-b border-line bg-surface p-2.5 sm:p-3">
-            <Panel
-              title="No Telegram account is connected"
-              icon={<Icon.Alert size={13} {...ICON} />}
-            >
-              <p className="text-sm leading-relaxed text-muted">
-                Prices are read through your own Telegram account — that is how the hourly sync and
-                the refresh button work. Until one is connected they can only be pasted in by hand.
-              </p>
-            </Panel>
+            <Callout tone="warn">No Telegram account is connected — prices can only be pasted in by hand</Callout>
           </div>
         )}
 
@@ -460,7 +449,8 @@ export function PricesPage() {
              no rows at all — the page's whole answer, gone, on the one screen size the
              operator actually uses. The floor is about seven rows; below that the window
              scrolls, which is the right thing to give up. */
-          className="min-h-[400px] flex-1 rounded-none border-x-0 border-t-0 shadow-none"
+          flush
+          className="flex-1 border-b border-line lg:min-h-[400px]"
           busy={prices.isFetching}
           tourId="prices-matrix"
         >
@@ -484,8 +474,8 @@ export function PricesPage() {
                 title={query ? "No country matches" : "No prices yet"}
                 hint={
                   query
-                    ? "Clear the search to see the whole matrix."
-                    : "Refresh to ask every buyer, or paste a price list from Telegram."
+                    ? "Clear the search to see every country"
+                    : "Refresh, or paste a buyer's price list"
                 }
                 icon={<Icon.Prices size={16} {...ICON} />}
                 action={
@@ -507,13 +497,11 @@ export function PricesPage() {
                     : ""}
                 </span>
                 {opportunity > 0 && (
-                  <span>
-                    Reachable now:{" "}
-                    <strong className="font-semibold text-ink">{money(opportunity)}</strong>{" "}
-                    <span className="text-faint">
-                      (best price × the smaller of what we hold and what they want)
+                  <Tooltip tip="Best price × the smaller of what we hold and what they want">
+                    <span>
+                      Reachable now: <strong className="font-semibold text-ink">{money(opportunity)}</strong>
                     </span>
-                  </span>
+                  </Tooltip>
                 )}
               </span>
             }
@@ -522,12 +510,11 @@ export function PricesPage() {
 
         {/* Why the numbers above are what they are: what moved, and what one country has
             done. A fixed band, so the matrix keeps every pixel the window can spare. */}
-        <div className="shrink-0 border-t border-line bg-surface/50 p-2 sm:p-2.5">
+        <div className="shrink-0 border-t border-line bg-surface p-2 sm:p-2.5">
           <PricePulse
             countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
             country={chartIso}
             onCountry={setChartIso}
-            live={live}
           />
         </div>
       </PageFill>
@@ -550,8 +537,10 @@ export function PricesPage() {
       {pasting && (
         <Modal
           width="lg"
-          title={`Paste the price list for ${pasting}`}
-          subtitle="For when a buyer answers somewhere the app cannot reach. Flags, dashes, → Full and quantities are all understood; anything else is reported, never guessed."
+          title={`Paste the price list for ${
+            (buyers.data ?? []).find((buyer) => buyer.key === pasting)?.display_name ?? pasting
+          }`}
+          subtitle="Flags, dashes, → Full and quantities are understood"
           icon={<Icon.Copy size={16} {...ICON} />}
           onClose={() => {
             setPasting(null);
@@ -583,7 +572,7 @@ export function PricesPage() {
           </Field>
 
           {result && (
-            <div className="mt-3 rounded-[6px] border border-line bg-sunken p-2.5 text-sm">
+            <div className="mt-3 rounded-control border border-line bg-sunken p-2.5 text-sm">
               <p className="text-ink">
                 <strong className="font-mono tabular-nums">{String(result.parsed)}</strong> read ·{" "}
                 <strong className="font-mono tabular-nums">{String(result.updated)}</strong> changed ·{" "}
@@ -591,10 +580,7 @@ export function PricesPage() {
               </p>
               {!!(result.unparsed as string[])?.length && (
                 <div className="mt-1.5">
-                  <p className="text-warn">
-                    {(result.unparsed as string[]).length} line(s) could not be read — the old
-                    prices were kept:
-                  </p>
+                  <p className="text-warn">{(result.unparsed as string[]).length} line(s) not read; old prices kept</p>
                   <ul className="mt-1 space-y-0.5 font-mono text-xs text-muted">
                     {(result.unparsed as string[]).slice(0, 8).map((line) => (
                       <li key={line} className="truncate">
@@ -635,7 +621,7 @@ function BuyerChip({
   const hasCommand = !!buyer.commands?.prices;
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-[6px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-sm">
+    <span className="inline-flex h-7 items-center gap-1 rounded-control border border-line-strong bg-surface pl-2 pr-0.5 text-sm">
       {/* The name is the way in. It was a label on a chip whose only controls were *ask
           again* and *paste* — and the chip is where the operator already looks to find out
           how fresh a buyer is, so it is where they would look to find out what it pays. */}
@@ -643,7 +629,7 @@ function BuyerChip({
         <button
           type="button"
           onClick={onOpen}
-          className="press rounded px-0.5 font-medium text-ink hover:text-accent"
+          className="press rounded-sm px-0.5 font-medium text-ink hover:text-accent"
         >
           {buyer.display_name}
         </button>
@@ -651,40 +637,18 @@ function BuyerChip({
       <Age seconds={age} />
       {/* Named by what they do; the tooltip adds why, when the ask cannot be made. Their
           `title` was the only name these two icons had, so the name is said here. */}
-      <Tooltip
-        tip={
-          !connected
-            ? "Connect a Telegram account first"
-            : !hasCommand
-              ? "No price command configured for this buyer"
-              : `Ask ${buyer.display_name} now`
-        }
-        describes={!connected || !hasCommand}
+      <IconButton
+        size="sm"
+        label={`Ask ${buyer.display_name} now`}
+        title={!connected ? "Connect a Telegram account first" : !hasCommand ? "No price command set for this buyer" : undefined}
+        onClick={onRefresh}
+        disabled={!connected || !hasCommand || refreshing}
       >
-        <button
-          type="button"
-          aria-label={`Ask ${buyer.display_name} now`}
-          onClick={onRefresh}
-          disabled={!connected || !hasCommand || refreshing}
-          className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {refreshing ? (
-            <Icon.Spinner size={11} {...ICON} className="animate-spin" />
-          ) : (
-            <Icon.Refresh size={11} {...ICON} />
-          )}
-        </button>
-      </Tooltip>
-      <Tooltip tip={`Paste a price list for ${buyer.display_name}`} describes={false}>
-        <button
-          type="button"
-          aria-label={`Paste a price list for ${buyer.display_name}`}
-          onClick={onPaste}
-          className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink"
-        >
-          <Icon.Copy size={11} {...ICON} />
-        </button>
-      </Tooltip>
+        {refreshing ? <Icon.Spinner {...ICON} className="animate-spin" /> : <Icon.Refresh {...ICON} />}
+      </IconButton>
+      <IconButton size="sm" label={`Paste a price list for ${buyer.display_name}`} onClick={onPaste}>
+        <Icon.Copy {...ICON} />
+      </IconButton>
     </span>
   );
 }
@@ -764,10 +728,10 @@ function PriceCell({
           {money(row.price_cents)}
         </span>
         {closed ? (
-          <span className="text-2xs font-semibold uppercase text-bad">closed by you</span>
+          <Pill value="closed by you" kind="plain" size="sm" tone="bad" />
         ) : (
           row.capacity === "full" && (
-            <span className="text-2xs font-semibold uppercase text-faint">full</span>
+            <Pill value="full" kind="plain" size="sm" tone="neutral" />
           )
         )}
       </span>

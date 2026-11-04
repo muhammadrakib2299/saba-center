@@ -49,36 +49,35 @@ export class ErrorBoundary extends Component<Props, State> {
 
     return (
       <div className="flex h-full items-center justify-center overflow-auto bg-app p-6">
-        <div className="w-full max-w-lg rounded-[9px] border border-line bg-surface p-5">
+        <div className="w-full max-w-lg rounded-panel border border-line bg-surface p-5">
           <h2 className="text-lg font-semibold text-bad">
             {this.props.where ? `${this.props.where} could not be drawn` : "Something broke"}
           </h2>
           <p className="mt-1.5 text-base leading-relaxed text-muted">
-            Your data is untouched — this is a display fault, not a failed operation. Nothing
-            was written.
+            A display fault: your data is untouched and nothing was written
           </p>
-          <pre className="scroll-area mt-3 max-h-52 overflow-auto rounded-[6px] bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink">
+          <pre className="scroll-area mt-3 max-h-52 overflow-auto rounded-control bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink">
             {report}
           </pre>
           <div className="mt-3.5 flex gap-2">
             <button
               type="button"
               onClick={this.reset}
-              className="rounded-[6px] bg-accent px-3 py-1.5 text-base font-medium text-accent-ink"
+              className="rounded-control bg-accent px-3 py-1.5 text-base font-medium text-accent-ink"
             >
               Try again
             </button>
             <button
               type="button"
               onClick={() => void navigator.clipboard?.writeText(report)}
-              className="rounded-[6px] border border-line px-3 py-1.5 text-base font-medium text-ink"
+              className="rounded-control border border-line px-3 py-1.5 text-base font-medium text-ink"
             >
               Copy details
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-[6px] border border-line px-3 py-1.5 text-base font-medium text-muted"
+              className="rounded-control border border-line px-3 py-1.5 text-base font-medium text-muted"
             >
               Reload
             </button>

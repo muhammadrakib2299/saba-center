@@ -29,6 +29,7 @@ import {
   CopyValue,
   Drawer,
   EmptyState,
+  ErrorState,
   Field,
   Modal,
   Page,
@@ -129,7 +130,6 @@ function PeopleTab() {
       width: "200px",
       value: (row) => row.email,
       render: (row) => <span className="truncate text-muted">{row.email}</span>,
-      hideBelow: "lg",
     },
     {
       key: "role",
@@ -166,7 +166,6 @@ function PeopleTab() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "md",
     },
     {
       key: "last",
@@ -202,7 +201,6 @@ function PeopleTab() {
           )}
         </span>
       ),
-      hideBelow: "xl",
     },
     {
       key: "team",
@@ -216,13 +214,12 @@ function PeopleTab() {
         ) : (
           <span className="text-faint">—</span>
         ),
-      hideBelow: "xl",
     },
   ];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border/70 bg-surface/40 shrink-0 select-none">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-line bg-surface shrink-0 select-none">
         <SearchInput
           className="w-full sm:w-60"
           value={q}
@@ -261,7 +258,7 @@ function PeopleTab() {
           {total} {total === 1 ? "person" : "people"}
         </span>
       </div>
-      <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none flex-1 min-h-0">
+      <Panel fill flush bodyClassName="p-0" className="min-h-0 flex-1">
         <DataTable
           id="users"
           rows={rows}
@@ -381,16 +378,17 @@ function UserDrawer({
       subtitle={row ? row.full_name || row.email : undefined}
       icon={<Icon.Account size={16} {...ICON} />}
       onClose={onClose}
-      width="max-w-2xl"
+      width="md"
     >
-      {user.isLoading || !row ? (
+      {user.isError ? (
+        <ErrorState error={user.error} onRetry={() => user.refetch()} />
+      ) : user.isLoading || !row ? (
         <SkeletonText lines={8} />
       ) : (
         <div className="space-y-4">
           {isSelf && (
             <Callout tone="info" compact>
-              This is you. Your own details and password are changed on <strong>My account</strong>; your
-              role and standing are only ever changed by another owner.
+              This is you: change your details on <strong>My account</strong>; only another owner changes your role
             </Callout>
           )}
           {!mayTouch && !isSelf && (
@@ -484,11 +482,7 @@ function UserDrawer({
                   Remove
                 </Button>
               </div>
-              <p className="mt-2.5 text-xs leading-relaxed text-muted">
-                Deactivating ends their sessions at once and keeps everything. A reset issues a
-                temporary password, shown to you once, that they must change on their first sign-in.
-                Removing frees their name and address; the record of what they did stays.
-              </p>
+              <p className="mt-2.5 text-xs text-muted">Deactivate keeps everything · a reset password is shown once · removing keeps their history</p>
             </Panel>
           )}
         </div>
@@ -534,11 +528,10 @@ function UserDrawer({
           onClose={() => setTemporary(null)}
           footer={<Button variant="primary" onClick={() => setTemporary(null)}>Done</Button>}
         >
-          <p className="text-base leading-relaxed text-ink">
-            Hand this to <strong>{row.username}</strong>. It is shown once and written nowhere; they
-            will be asked to choose their own password the moment they sign in with it.
+          <p className="text-base text-ink">
+            Hand this to <strong>{row.username}</strong>. Shown once; they choose their own at sign-in.
           </p>
-          <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-lg tracking-[0.08em] text-ink">
+          <div className="mt-3 rounded-control border border-line bg-sunken px-3 py-2.5 font-mono text-lg tracking-[0.08em] text-ink">
             <CopyValue value={temporary} />
           </div>
         </Modal>
@@ -592,7 +585,7 @@ function DetailsForm({
         <Field label="Phone">
           <input className={cx(inputClass, "font-mono")} disabled={disabled} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </Field>
-        <Field label="Team" hint="A label — night shift, Dhaka office. It carries no permission.">
+        <Field label="Team" hint="A label such as night shift; it carries no permission">
           <input className={inputClass} disabled={disabled} value={form.team} maxLength={60} onChange={(e) => setForm({ ...form, team: e.target.value })} />
         </Field>
         {!disabled && (
@@ -728,7 +721,7 @@ function PersonHistory({ userId }: { userId: number }) {
         {open ? "Hide recent attempts" : "Show recent attempts"}
       </Button>
       {open && (
-        <div className="mt-2 overflow-hidden rounded-[7px] border border-line">
+        <div className="mt-2 overflow-hidden rounded-control border border-line">
           <LoginEventsTable
             id={`user-${userId}-history`}
             rows={history.data?.items ?? []}
@@ -803,7 +796,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
         <Field label="Email" hint="Also signs them in.">
           <input className={inputClass} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </Field>
-        <Field label="Phone" hint="Optional. With the country code.">
+        <Field label="Phone" hint="Optional, with the country code">
           <input className={cx(inputClass, "font-mono")} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </Field>
         <Field label="Team" hint="Optional. A label, not a permission.">
@@ -818,7 +811,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
             ))}
           </select>
         </Field>
-        <Field label="Password" hint="At least 10 characters with a letter and a digit. Hand it to them.">
+        <Field label="Password" hint="At least 10 characters, with a letter and a digit">
           <SecretInput
             defaultShown
             autoComplete="off"
@@ -831,14 +824,11 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
             checked={form.must_change_password}
             onChange={(next) => setForm({ ...form, must_change_password: next })}
             label="Ask them to choose their own password at their first sign-in"
-            description="On by default: a password somebody else typed is a temporary one."
+            description="A password somebody else typed is a temporary one"
           />
         </div>
       </form>
-      <p className="mt-3 text-xs leading-relaxed text-muted">
-        There is no invitation email — this app has no mail transport. Tell them their username
-        and this password yourself.
-      </p>
+      <p className="mt-3 text-xs text-muted">No invitation email: tell them their username and password yourself</p>
     </Modal>
   );
 }

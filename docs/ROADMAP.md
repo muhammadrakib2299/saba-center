@@ -409,6 +409,13 @@ account; and one-click *Open* — a port per account kept for good (the proxy pr
 missing or older. Next is the operator's list; the P2 proposals wait on it (batch open, signing the
 GUI session out, a default filter).
 
+## Since the phases — the UI redesign · 2026-11-04
+
+One neutral design system on every screen, held by a contrast check and a style gate (**D96**,
+superseding D47); Frozen and Banned as one Inventory tab; one line of copy per control, and the
+explanations in tooltips; Settings and Audits & Logs pinned to the rail's foot. Frontend only.
+Windowed tables (plan Task 30) wait for a page that needs them.
+
 ## Later, only when a real need appears
 
 | Trigger | Then build |

@@ -26,11 +26,11 @@ import {
   MenuDivider,
   MenuItem,
   MenuLabel,
+  IconButton,
   Modal,
   Steps,
 } from "../../components/ui";
 import { MAIN_TOUR } from "./tourSteps";
-import { Tooltip } from "../../components/tooltip";
 
 const WELCOME_KEY = "tgsell.welcome.seen";
 
@@ -45,21 +45,9 @@ export function HelpMenu() {
       <Dropdown
         width={270}
         trigger={({ open, toggle }) => (
-          <Tooltip tip="Help" describes={false}>
-            <button
-              type="button"
-              onClick={toggle}
-              data-tour="help-menu"
-              aria-label="Help"
-              className={
-                "press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] px-2 text-sm font-medium " +
-                (open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink")
-              }
-            >
-              <Icon.Help size={15} {...ICON} />
-              Help
-            </button>
-          </Tooltip>
+          <IconButton label="Help" active={open} onClick={toggle} data-tour="help-menu">
+            <Icon.Help {...ICON} />
+          </IconButton>
         )}
       >
         {(close) => (
@@ -136,7 +124,7 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
     <Modal
       width="lg"
       title="How a sale works"
-      subtitle="From a folder of files to money in a buyer's balance — and the one step that cannot be undone."
+      subtitle="From a folder of files to money in a buyer's balance"
       icon={<Icon.Guide size={16} {...ICON} />}
       onClose={onClose}
       footer={
@@ -159,24 +147,14 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
         steps={[
           {
             title: "Connect — your Telegram account and the proxy account",
-            body: (
-              <>
-                Prices are read and every offer is sent through your own Telegram account
-                (<em>Connects → Telegram Accounts</em>). Every imported account dials Telegram
-                through a kookeey exit built from the proxy account (<em>Connects → Proxy</em>).
-                Without both, nothing below can happen.
-              </>
-            ),
+            body: <>Offers go through your Telegram account; imported accounts dial through the proxy account's exits.</>,
           },
           {
             title: "Import — files become inventory",
             body: (
               <>
-                Each account is a pair: a <code className="font-mono text-xs">.session</code>{" "}
-                (the credential) and a <code className="font-mono text-xs">.json</code> sidecar
-                (phone, device, proxy). The importer copies them into the vault, names numbers
-                already held as duplicates before copying anything, holds half-pairs until the
-                other half arrives, and reads the country from the number itself.
+                <code className="font-mono text-xs">.session</code> + <code className="font-mono text-xs">.json</code> pairs
+                are copied into the vault; duplicates are named before anything is copied.
               </>
             ),
           },
@@ -184,85 +162,47 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
             title: "Verify — prove each one still signs in",
             body: (
               <>
-                After every import the app dials each new account through its own exit and asks
-                Telegram who it is. Alive → <strong className="text-ink">Active Stock</strong>.
-                A cloud password nobody handed over → <strong className="text-ink">2FA Waiting</strong>.
-                Dead or banned → set aside under that fate, with Telegram's own reason.
-                Unreachable → left as it was and tried again by the app, because a proxy outage
-                is not death.
+                Alive goes to <strong className="text-ink">Active Stock</strong>, an unknown cloud password to{" "}
+                <strong className="text-ink">2FA Waiting</strong>, dead or banned to its fate.
               </>
             ),
           },
           {
             title: "Prices — know what every buyer pays",
-            body: (
-              <>
-                Each buyer publishes a country price list — <code className="font-mono text-xs">/list</code>,{" "}
-                <code className="font-mono text-xs">/cap</code>, NewOne's own app — and most a
-                channel. Channels are read every minute and bots asked every hour, through your
-                account, into one matrix. The best payer per country is what routing uses; the
-                recorded sale price always comes from the buyer's own confirmation.
-              </>
-            ),
+            body: <>Channels are read every minute and bots every hour; each country goes to the best payer.</>,
           },
           {
             title: "Offer — the buyer signs in as the account",
-            body: (
-              <>
-                Your account hands the number over — TG-Lion takes{" "}
-                <code className="font-mono text-xs">/sell</code> and then the number, TG GET and
-                BOT - STAR the number alone, and NewOne is driven through its own mini app. The
-                buyer starts signing in, Telegram sends a login code <em>to the account being
-                sold</em>, and the app reads it from that account's own service chat and hands it
-                over.
-              </>
-            ),
+            body: <>The number goes to the buyer, and the app reads the login code from the account's own chat.</>,
           },
           {
             title: "Verdict — the reply is classified, never guessed",
             body: (
               <>
-                “Account received … Price ( 0.65 )” is a quote; “verified and 0.65$ added” is a
-                sale; “Freeze … No Add” is a rejection. Markers you can test decide which. A reply
-                that matches nothing is <strong className="text-ink">unknown</strong>, changes
-                nothing, and waits for you to read it.
+                Markers turn a reply into a quote, a sale or a rejection; a reply that matches none is{" "}
+                <strong className="text-ink">unknown</strong> and changes nothing.
               </>
             ),
           },
           {
             title: "Settle — the one-way door",
-            body: (
-              <>
-                Only a confirmed sale goes through it — a hand-sale, or a live run for an account
-                that run was confirmed for, to a buyer allowed to settle automatically: write the
-                sale in cents, archive the pair with hashes, then sign our own device out. That
-                sign-out deletes our credential, and it is what every buyer here waits for before
-                paying (“you have an active session you haven't logged out from”). Nobody else's
-                device is touched.
-              </>
-            ),
+            body: <>A confirmed sale is written in cents, the pair archived, then our own device signed out.</>,
           },
         ]}
       />
 
       <div className="mt-4 space-y-2">
-        <p className="text-sm font-semibold uppercase tracking-[0.06em] text-faint">
-          Before the first live run
-        </p>
+        <p className="text-sm font-medium text-muted">Before the first live run</p>
         <Callout tone="warn" compact>
-          <strong>Two switches per buyer, on Buyers.</strong> Live runs, and automatic settlement —
-          both stay off until you turn them on, and any marker change turns live runs off again.
-          Read what a buyer answers before you trust it with a run.
+          <strong>Two switches per buyer, on Buyers:</strong> live runs and automatic settlement, both off until you
+          turn them on.
         </Callout>
         <Callout tone="info" compact>
-          <strong>Safe mode stays on.</strong> No code path can sign an account out except a sale you
-          confirmed — a hand-sale, or a live run started with the tick that names the buyer and the
-          count — and only for those accounts, one at a time, for as long as each takes.
+          <strong>Safe mode stays on:</strong> only a sale you confirmed can sign an account out.
         </Callout>
         <Callout tone="neutral" compact>
-          <strong>Selling by hand works the same way.</strong> <em>Sell by hand</em> on the row
-          opens a drawer: copy the number, get the login code, record the sale, and — when the buyer
-          needs it — sign out through the same protected door.
+          <strong>Selling by hand works the same way:</strong> the drawer copies the number, reads the code and
+          records the sale.
         </Callout>
       </div>
     </Modal>
@@ -367,33 +307,29 @@ export function WelcomeDialog() {
         <WelcomeRow
           icon={<Icon.Phone size={15} {...ICON} />}
           title="First, connect two accounts"
-          body="On Connects, in the rail: your own Telegram account — prices and offers go through it — and the proxy account, which every imported account's exit is built from. Nothing sells until both are connected."
+          body="Your Telegram account and the proxy account, both on Connects."
         />
         <WelcomeRow
           icon={<Icon.Imports size={15} {...ICON} />}
           title="Import a folder, get an inventory"
-          body="Every .session + .json pair becomes an account with a country, a state and a health check. Duplicates are found before anything is copied."
+          body="Every .session + .json pair becomes an account with a country, a state and a health check."
         />
         <WelcomeRow
           icon={<Icon.Prices size={15} {...ICON} />}
           title="See what every buyer pays, per country"
-          body="Read through your own Telegram account — the buyers' channels every minute, their bots every hour. Each account is routed to the buyer that pays most."
+          body="Read through your own Telegram account, per buyer and per country."
         />
         <WelcomeRow
           icon={<Icon.Sell size={15} {...ICON} />}
           title="Sell live when you say so"
-          body="Tick the rows, press Sell, and tick the box that names the buyer and the count. A live run signs sold accounts out — which is what makes buyers pay — and only for a buyer you have allowed to sell live, on Buyers."
+          body="Tick the rows, press Sell, and tick the box that names the buyer and the count."
         />
         <WelcomeRow
           icon={<Icon.SellByHand size={15} {...ICON} />}
           title="Or sell one by hand"
-          body="Copy a number, paste it to the buyer, read the login code the app fetches for you, record the sale."
+          body="Copy a number, paste it to the buyer, read the login code, record the sale."
         />
       </div>
-      <p className="mt-4 text-sm text-muted">
-        The Dashboard keeps a six-step checklist until everything is in place to sell live. Help,
-        top right, has this tour and more.
-      </p>
     </Modal>
   );
 }
@@ -409,7 +345,7 @@ function WelcomeRow({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
+      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
         {icon}
       </span>
       <div>

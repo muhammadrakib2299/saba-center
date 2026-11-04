@@ -1,22 +1,10 @@
-/**
- * Connects → Proxy — the dynamic proxy system, provider credentials, and exits in service.
- *
- * Modern Tailwind CSS Dashboard with Dark/Light theme excellence:
- * - Kookeey Integration: Developer ID, Token & Security Credentials sealed in AES-GCM vault
- * - Dynamic Residential Gateway: Session isolation through gate.kookeey.info:1000
- * - Multi-Select & Batch Actions: Bulk test, bulk copy, and bulk retire with safety lock safeguards
- * - Advanced Filtering & Search: Multi-dimensional query by endpoint, health, protocol & usage
- * - Live Status Indicators: Pulse heartbeat, auto-refresh countdown & real-time sync states
- * - Inline Safety Lock Tooltips: Explains active session protection & vault encryption
- * - Enhanced Empty States: Contextual graphics and 1-click corrective actions
- */
+/** Connects → Proxy: provider credentials and the exits in service. */
 
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import type { ExitKind, ProxyRow, ProxyTest } from "../../api/client";
+import type { ProxyRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -30,15 +18,17 @@ import {
   Panel,
   Pill,
   RelativeTime,
-  SecretInput,
-  cx,
-  inputClass,
-  money,
+  SearchInput,
+  Segmented,
+  Toggle,
+  selectSmClass,
   problemOf,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
-import { Figure } from "./ProxyModals";
+import { ProviderCard } from "./ProviderCard";
+import { VENDOR_NAME, disconnectedToast, type ProviderView } from "./providerCardState";
+import { ProviderBadge } from "../../components/provider";
 
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
 const EXIT_REASON: Record<string, string> = {
@@ -64,31 +54,7 @@ export function useDeadExits(): number {
   return (proxies.data ?? []).filter((row) => row.health === "dead").length;
 }
 
-/** The header's one line about the tab, formatted like the Telegram Accounts summary. */
-export function ProxySummary() {
-  const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
-  const rows = proxies.data ?? [];
-  if (!rows.length) return null;
-  const dead = rows.filter((row) => row.health === "dead").length;
-  const ok = rows.filter((row) => row.health === "ok").length;
-  return (
-    <span className="mr-1 hidden items-center gap-1.5 text-sm text-muted lg:flex">
-      <span className={cx("font-medium", ok ? "text-good" : "text-muted")}>
-        {ok} answering
-      </span>
-      <span className="text-faint">·</span>
-      <span className="text-ink">{rows.length} total exits</span>
-      {dead > 0 && (
-        <>
-          <span className="text-faint">·</span>
-          <span className="font-medium text-bad">{dead} not answering</span>
-        </>
-      )}
-    </span>
-  );
-}
-
-/** The whole tab: Multi-Provider Hero Cards, Exits Pool Explorer, and Dynamic Architecture Guide. */
+/** Connects → Proxy: one card per vendor, then every exit in service. */
 export function ProxyTab({
   onConnectProvider,
 }: {
@@ -97,31 +63,15 @@ export function ProxyTab({
   return (
     <div className="flex flex-col gap-4">
       <MultiProviderSection onConnect={onConnectProvider} />
-      <ProxyDiagnosticsSection onConnectProvider={onConnectProvider} />
-      <WorkflowGuide />
+      <ExitsPanel onConnectProvider={() => onConnectProvider()} />
     </div>
   );
 }
 
-/* ====================================================================== Multi-Provider Cards */
+/* ====================================================================== Provider cards */
 
-function providerStatus(
-  connected: boolean,
-  source: string | null | undefined,
-  locked: boolean,
-): { label: string; tone: Tone } {
-  if (locked) return { label: "vault locked", tone: "warn" };
-  if (!connected) return { label: "not connected", tone: "bad" };
-  return {
-    label: source === "app" ? "connected dynamically" : source === "env" ? "read from .env" : "active pool",
-    tone: "good",
-  };
-}
+const EMPTY_EXITS = { total: 0, ok: 0, degraded: 0, dead: 0, unknown: 0 };
 
-/**
- * Modern Multi-Provider Section:
- * Houses Kookeey, NodeMaven, and Custom/Dedicated Proxy Pool cards in a clean 3-column layout.
- */
 function MultiProviderSection({
   onConnect,
 }: {
@@ -130,630 +80,80 @@ function MultiProviderSection({
   const queryClient = useQueryClient();
   const toast = useToast();
   const query = useQuery({ queryKey: ["proxy-provider"], queryFn: api.proxyProvider });
-  const providerData = query.data;
-  const [disconnectingVendor, setDisconnectingVendor] = useState<"kookeey" | "nodemaven" | null>(null);
+  const data = query.data;
+  const [disconnecting, setDisconnecting] = useState<"kookeey" | "nodemaven" | null>(null);
 
-  const check = useMutation({
-    mutationFn: api.checkProxies,
-    onSuccess: (checked) => {
-      queryClient.invalidateQueries({ queryKey: ["proxies"] });
+  const settle = {
+    onSuccess: (after: { source?: string | null } | null) => {
+      const vendor = disconnecting;
+      setDisconnecting(null);
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      const dead = checked.filter((row) => row.health === "dead").length;
-      if (dead) {
-        toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
-      } else {
-        toast.success("All exits verified", `${checked.length} exits answered Telegram cleanly.`);
+      queryClient.invalidateQueries({ queryKey: ["proxies"] });
+      if (vendor) {
+        const said = disconnectedToast(vendor, after);
+        toast.success(said.title, said.detail);
       }
     },
-    onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
-  });
-
-  const disconnectKookeey = useMutation({
-    mutationFn: api.disconnectProxyProvider,
-    onSuccess: (state) => {
-      setDisconnectingVendor(null);
-      setDeletingVendor(null);
-      queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
-      queryClient.invalidateQueries({ queryKey: ["proxies"] });
-      toast.success(
-        "Kookeey disconnected",
-        state.source === "env"
-          ? "Dials use the fallback identity in .env again, from the very next dial."
-          : "Kookeey credentials removed from vault.",
-      );
-    },
-    onError: (error) => {
-      setDisconnectingVendor(null);
-      setDeletingVendor(null);
+    onError: (error: unknown) => {
+      setDisconnecting(null);
       toast.error("Could not disconnect", problemOf(error)?.detail);
     },
-  });
-
-  const disconnectNodeMaven = useMutation({
-    mutationFn: api.disconnectNodeMavenProvider,
-    onSuccess: () => {
-      setDisconnectingVendor(null);
-      setDeletingVendor(null);
-      queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
-      queryClient.invalidateQueries({ queryKey: ["proxies"] });
-      toast.success("NodeMaven disconnected", "NodeMaven credentials removed from vault.");
-    },
-    onError: (error) => {
-      setDisconnectingVendor(null);
-      setDeletingVendor(null);
-      toast.error("Could not disconnect", problemOf(error)?.detail);
-    },
-  });
-
-  const providers = providerData?.providers ?? [];
-  const kookeey = providers.find((p) => p.id === "kookeey") ?? {
-    id: "kookeey",
-    name: "Kookeey Residential Dynamic Proxy",
-    provider: "kookeey",
-    connected: providerData?.connected ?? false,
-    source: providerData?.source ?? null,
-    locked: providerData?.locked ?? false,
-    security_name_hint: providerData?.security_name_hint,
-    developer_id: providerData?.developer_id,
-    developer_token_hint: providerData?.developer_token_hint,
-    gateway: providerData?.gateway ?? "gate.kookeey.info:1000",
-    connected_at: providerData?.connected_at,
-    connected_by: providerData?.connected_by,
-    exits: providerData?.exits ?? { total: 0, ok: 0, degraded: 0, dead: 0, unknown: 0 },
-    unreachable_accounts: providerData?.unreachable_accounts ?? 0,
   };
+  const disconnectKookeey = useMutation({ mutationFn: api.disconnectProxyProvider, ...settle });
+  const disconnectNodeMaven = useMutation({ mutationFn: api.disconnectNodeMavenProvider, ...settle });
 
-  const nodemaven = providers.find((p) => p.id === "nodemaven") ?? {
-    id: "nodemaven",
-    name: "NodeMaven Residential Dynamic Proxy",
-    provider: "nodemaven",
+  const providers = data?.providers ?? [];
+  const kookeey: ProviderView = providers.find((p) => p.id === "kookeey") ?? {
+    connected: data?.connected ?? false,
+    source: data?.source ?? null,
+    locked: data?.locked ?? false,
+    gateway: data?.gateway ?? "gate.kookeey.info:1000",
+    exits: data?.exits ?? EMPTY_EXITS,
+  };
+  const nodemaven: ProviderView = providers.find((p) => p.id === "nodemaven") ?? {
     connected: false,
-    source: null,
-    locked: false,
     gateway: "gate.nodemaven.com:1080",
-    exits: { total: 0, ok: 0, degraded: 0, dead: 0, unknown: 0 },
-    unreachable_accounts: 0,
+    exits: EMPTY_EXITS,
   };
 
-  const kookeeyStatus = providerStatus(kookeey.connected, kookeey.source, kookeey.locked);
-  const nodemavenStatus = providerStatus(nodemaven.connected, nodemaven.source, nodemaven.locked);
-
-  const kookeeyPassRate =
-    kookeey.exits.total > 0 ? Math.round((kookeey.exits.ok / kookeey.exits.total) * 100) : 0;
-  const nodemavenPassRate =
-    nodemaven.exits.total > 0 ? Math.round((nodemaven.exits.ok / nodemaven.exits.total) * 100) : 0;
-
-  const DEFAULT_PROVIDER_KEY = "tgsell.default_proxy_provider";
-  const [defaultProvider, setDefaultProvider] = useState<string>(() => {
-    try {
-      return localStorage.getItem(DEFAULT_PROVIDER_KEY) || "kookeey";
-    } catch {
-      return "kookeey";
-    }
-  });
-
-  const handleSetDefault = (id: string, name: string) => {
-    setDefaultProvider(id);
-    try {
-      localStorage.setItem(DEFAULT_PROVIDER_KEY, id);
-    } catch {}
-    toast.success("Default proxy provider updated", `${name} is now the default gateway for dials and imports.`);
-  };
-
-  const [deletingVendor, setDeletingVendor] = useState<"kookeey" | "nodemaven" | null>(null);
-
-  // The server never reports a kookeey balance today; the card said "$24.50" for every
-  // installation. A figure nobody measured is not shown.
-  const kookeeyBalance = kookeey.connected ? (kookeey.balance_cents ?? null) : null;
+  const card = (vendor: "kookeey" | "nodemaven", provider: ProviderView, tourId?: string) => (
+    <ProviderCard
+      vendor={vendor}
+      provider={provider}
+      tourId={tourId}
+      loading={query.isLoading}
+      error={query.error}
+      onRetry={() => query.refetch()}
+      onConnect={() => onConnect(vendor)}
+      onDisconnect={() => setDisconnecting(vendor)}
+    />
+  );
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* Grid of 2 Dynamic Residential Providers */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        {/* Card 1: Kookeey Provider Card */}
-        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs rounded-xl border border-line bg-surface" data-tour="kookeey-provider">
-          <div className="flex flex-col gap-4 p-5 flex-1">
-            {/* Header */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
-                  <Icon.Globe size={22} {...ICON} />
-                  {kookeey.connected && (
-                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
-                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                    </span>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-semibold text-ink tracking-tight">Kookeey Residential</h3>
-                    <Pill size="sm" kind="plain" dot tone={kookeeyStatus.tone} value={kookeeyStatus.label} />
-                    {defaultProvider === "kookeey" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-2xs font-semibold text-good ring-1 ring-good/25">
-                        <Icon.Check size={10} {...ICON} />
-                        default route
-                      </span>
-                    ) : kookeey.connected ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSetDefault("kookeey", "Kookeey Residential")}
-                        className="text-2xs text-muted hover:text-accent font-medium underline underline-offset-2 transition-colors"
-                      >
-                        Set default
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-muted mt-0.5 leading-relaxed">
-                    {kookeey.source === "app"
-                      ? "Connected dynamically in vault · Dedicated residential security"
-                      : kookeey.source === "env"
-                        ? "Loaded from environment (.env) fallback identity"
-                        : "kookeey.net dynamic residential gateway & security credentials"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Balance & Credits Widget */}
-              <div className="flex flex-col items-end shrink-0">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Account Balance</span>
-                <div className="mt-1 flex items-center gap-1.5 rounded-lg border border-good/25 bg-good/10 px-3 py-1.5 shadow-2xs">
-                  <Icon.Money size={14} {...ICON} className="text-good shrink-0" />
-                  <span className="font-mono text-sm font-bold text-good">
-                    {kookeeyBalance == null ? "—" : money(kookeeyBalance)}
-                  </span>
-                </div>
-                <span className="text-[10px] text-faint mt-0.5">Active Credits</span>
-              </div>
-            </div>
-
-            {/* Informative Parameter Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <InfoTile
-                icon={<Icon.Globe size={12} {...ICON} />}
-                label="Gateway Endpoint"
-                value={kookeey.gateway || "gate.kookeey.info:1000"}
-                tag="SOCKS5 · Port 1000"
-                copyValue={kookeey.gateway || "gate.kookeey.info:1000"}
-                tooltip="Direct residential SOCKS5 GeoDNS gateway"
-              />
-              <InfoTile
-                icon={<Icon.Secure size={12} {...ICON} />}
-                label="Proxy User"
-                value={kookeey.security_name_hint || (kookeey.connected ? "Active" : "Not Set")}
-                tag="Residential Security"
-                copyValue={kookeey.security_name_hint || undefined}
-                tooltip="kookeey.net Residential Security Username"
-              />
-              <InfoTile
-                icon={<Icon.Badge size={12} {...ICON} />}
-                label="Developer ID"
-                value={kookeey.developer_id || (kookeey.connected ? "Connected" : "Not Set")}
-                tag="Account Setting"
-                copyValue={kookeey.developer_id || undefined}
-                tooltip="kookeey.net Account Developer ID"
-              />
-              <InfoTile
-                icon={<Icon.Lock size={12} {...ICON} />}
-                label="Developer Token"
-                value={kookeey.developer_token_hint || (kookeey.connected ? "Active & Sealed" : "Not Set")}
-                tag={kookeey.developer_token_hint ? "Sealed in Vault" : "Optional"}
-                copyValue={kookeey.developer_token_hint || undefined}
-                tooltip="kookeey.net Developer REST Token"
-              />
-            </div>
-          </div>
-
-          {/* Exits Telemetry Strip */}
-          <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
-            <Figure label="Exits in Pool" value={kookeey.exits.total} />
-            <div className="bg-surface px-3 py-2 text-center">
-              <p className={cx("font-mono text-base font-semibold tabular-nums", kookeey.exits.ok ? "text-good" : "text-ink")}>
-                {kookeey.exits.ok}
-                {kookeey.exits.total > 0 && (
-                  <span className="ml-1 text-2xs font-normal text-muted">({kookeeyPassRate}%)</span>
-                )}
-              </p>
-              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering Telegram</p>
-            </div>
-            <Figure
-              label="Failing / Degraded"
-              value={kookeey.exits.dead + kookeey.exits.degraded}
-              tone={kookeey.exits.dead + kookeey.exits.degraded ? "bad" : undefined}
-            />
-          </div>
-
-          {/* Action Bar */}
-          <div className="flex items-center justify-between gap-2 border-t border-line bg-sunken/60 px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <Button
-                variant={kookeey.connected ? "default" : "primary"}
-                size="sm"
-                onClick={() => onConnect("kookeey")}
-              >
-                {kookeey.connected ? <Icon.Vault size={13} {...ICON} /> : <Icon.Plus size={13} {...ICON} />}
-                <span>{kookeey.connected ? "Edit Credentials" : "Connect Kookeey"}</span>
-              </Button>
-
-              <Button
-                variant="default"
-                size="sm"
-                disabled={check.isPending}
-                onClick={() => check.mutate()}
-              >
-                <Icon.Refresh size={13} {...ICON} className={check.isPending ? "animate-spin" : undefined} />
-                <span>Check Exits</span>
-              </Button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {/* An identity read from .env is not something the app can disconnect — the
-                  route answers 404 — so the button is only for one connected here. */}
-              {kookeey.connected && kookeey.source === "app" && (
-                <Button
-                  variant="ghost"
-                  className="text-bad hover:bg-bad-soft"
-                  size="sm"
-                  onClick={() => setDisconnectingVendor("kookeey")}
-                >
-                  <Icon.LogOut size={13} {...ICON} />
-                  <span>Disconnect</span>
-                </Button>
-              )}
-
-              {(kookeey.connected || kookeey.source === "app") && (
-                <Tooltip tip="Delete credentials permanently from vault">
-                  <IconButton
-                    label="Delete from vault"
-                    size="sm"
-                    tone="danger"
-                    onClick={() => setDeletingVendor("kookeey")}
-                  >
-                    <Icon.Delete size={14} {...ICON} />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: NodeMaven Provider Card */}
-        <div className="panel flex flex-col justify-between overflow-hidden h-full shadow-xs rounded-xl border border-line bg-surface" data-tour="nodemaven-provider">
-          <div className="flex flex-col gap-4 p-5 flex-1">
-            {/* Header */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent ring-1 ring-accent-line shadow-xs">
-                  <Icon.Shield size={22} {...ICON} />
-                  {nodemaven.connected && (
-                    <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-surface ring-2 ring-surface">
-                      <span className="h-1.5 w-1.5 rounded-full bg-good animate-pulse" />
-                    </span>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-semibold text-ink tracking-tight">NodeMaven Residential</h3>
-                    {nodemaven.connected && nodemaven.traffic_allowed === false ? (
-                      <Pill size="sm" kind="plain" dot tone="warn" value="Quota limit reached" />
-                    ) : (
-                      <Pill size="sm" kind="plain" dot tone={nodemavenStatus.tone} value={nodemavenStatus.label} />
-                    )}
-                    {defaultProvider === "nodemaven" ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-2xs font-semibold text-good ring-1 ring-good/25">
-                        <Icon.Check size={10} {...ICON} />
-                        default route
-                      </span>
-                    ) : nodemaven.connected ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSetDefault("nodemaven", "NodeMaven Residential")}
-                        className="text-2xs text-muted hover:text-accent font-medium underline underline-offset-2 transition-colors"
-                      >
-                        Set default
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-muted mt-0.5 leading-relaxed">
-                    {nodemaven.connected
-                      ? "Connected dynamically via API token · GeoDNS Anycast 190+ Countries"
-                      : "NodeMaven residential dynamic proxy integration & gateway credentials"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Data Allowance / Quota Widget */}
-              <div className="flex flex-col items-end shrink-0">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">Data Allowance</span>
-                <Tooltip
-                  tip={
-                    nodemaven.connected ? (
-                      <div className="space-y-1 p-0.5 text-xs">
-                        <p className="font-bold border-b border-white/20 pb-1 mb-1 text-[11px] uppercase tracking-wider text-white/80">
-                          NodeMaven Residential Traffic
-                        </p>
-                        <div className="flex justify-between gap-4 font-mono">
-                          <span className="text-white/80">Dialing Status:</span>
-                          <span className={cx("font-bold", nodemaven.traffic_allowed ? "text-good" : "text-warn")}>
-                            {nodemaven.traffic_allowed ? "Allowed" : "Traffic Limit Reached"}
-                          </span>
-                        </div>
-                        {nodemaven.traffic_reason && (
-                          <p className="text-2xs text-white/70 italic mt-1">{nodemaven.traffic_reason}</p>
-                        )}
-                        {nodemaven.traffic_bytes != null && (
-                          <div className="flex justify-between gap-4 font-mono pt-1 border-t border-white/10">
-                            <span className="text-white/80">Allowance:</span>
-                            <span className={cx("font-bold", (nodemaven.traffic_bytes || 0) >= 0 ? "text-good" : "text-warn")}>
-                              {(nodemaven.traffic_bytes || 0) < 0
-                                ? `${((nodemaven.traffic_bytes || 0) / 1e6).toFixed(1)} MB (Overdrawn)`
-                                : `${nodemaven.traffic_gb} GB`}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      "Connect NodeMaven API key to view live traffic allowance and quota"
-                    )
-                  }
-                >
-                  <div
-                    className={cx(
-                      "mt-1 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 shadow-2xs cursor-help",
-                      nodemaven.connected
-                        ? nodemaven.traffic_allowed
-                          ? "border-good/25 bg-good/10 text-good"
-                          : "border-warn/30 bg-warn/10 text-warn"
-                        : "border-line bg-sunken text-muted",
-                    )}
-                  >
-                    {nodemaven.connected && !nodemaven.traffic_allowed ? (
-                      <Icon.Alert size={14} {...ICON} className="text-warn shrink-0" />
-                    ) : (
-                      <Icon.Globe size={14} {...ICON} className={nodemaven.connected ? "text-good shrink-0" : "text-faint shrink-0"} />
-                    )}
-                    <span className="font-mono text-sm font-bold">
-                      {nodemaven.connected
-                        ? nodemaven.traffic_bytes != null
-                          ? (nodemaven.traffic_bytes || 0) < 0
-                            ? `${((nodemaven.traffic_bytes || 0) / 1e6).toFixed(1)} MB`
-                            : `${nodemaven.traffic_gb} GB`
-                          : "Pay As You Go"
-                        : "— GB"}
-                    </span>
-                  </div>
-                </Tooltip>
-                <span className={cx("text-[10px] mt-0.5", nodemaven.connected && !nodemaven.traffic_allowed ? "text-warn font-medium" : "text-faint")}>
-                  {nodemaven.connected
-                    ? nodemaven.traffic_allowed
-                      ? "Traffic Remaining"
-                      : "Overdrawn · Top Up Required"
-                    : "Not Connected"}
-                </span>
-              </div>
-            </div>
-
-            {/* Informative Parameter Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <InfoTile
-                icon={<Icon.Globe size={12} {...ICON} />}
-                label="Gateway Endpoint"
-                value={nodemaven.gateway || "gate.nodemaven.com:1080"}
-                tag={`${nodemaven.gateway_scheme?.toUpperCase() || "SOCKS5"} · Port ${nodemaven.gateway?.split(":")[1] || "1080"}`}
-                copyValue={nodemaven.gateway || "gate.nodemaven.com:1080"}
-                tooltip="NodeMaven Anycast GeoDNS Proxy Server"
-              />
-              <InfoTile
-                icon={<Icon.Secure size={12} {...ICON} />}
-                label="Proxy Dial User"
-                value={nodemaven.proxy_username_hint || (nodemaven.connected ? "Auto-fetched" : "Dynamic Profile User")}
-                tag="Profile Managed"
-                copyValue={nodemaven.proxy_username_hint || undefined}
-                tooltip="Generated or profile-fetched proxy dial username"
-              />
-              <InfoTile
-                icon={<Icon.Badge size={12} {...ICON} />}
-                label="REST API Token"
-                value={nodemaven.api_key_hint || (nodemaven.connected ? "Active & Verified" : "Not Configured")}
-                tag={nodemaven.connected ? "Sealed in Vault" : "Required"}
-                copyValue={nodemaven.api_key_hint || undefined}
-                tooltip="NodeMaven v2 REST API Token (x-api-key)"
-              />
-              <InfoTile
-                icon={<Icon.Shield size={12} {...ICON} />}
-                label="Routing Strategy"
-                value="Residential GeoDNS Pool"
-                tag="Medium Quality · Sticky"
-                tooltip="Global residential pool with automatic session persistence"
-              />
-            </div>
-          </div>
-
-          {/* Exits Telemetry Strip */}
-          <div className="grid grid-cols-3 gap-px border-t border-line bg-line shrink-0">
-            <Figure label="Exits in Pool" value={nodemaven.exits.total} />
-            <div className="bg-surface px-3 py-2 text-center">
-              <p className={cx("font-mono text-base font-semibold tabular-nums", nodemaven.exits.ok ? "text-good" : "text-ink")}>
-                {nodemaven.exits.ok}
-                {nodemaven.exits.total > 0 && (
-                  <span className="ml-1 text-2xs font-normal text-muted">({nodemavenPassRate}%)</span>
-                )}
-              </p>
-              <p className="text-2xs uppercase tracking-[0.05em] text-faint">Answering Telegram</p>
-            </div>
-            <Figure
-              label="Failing / Degraded"
-              value={nodemaven.exits.dead + nodemaven.exits.degraded}
-              tone={nodemaven.exits.dead + nodemaven.exits.degraded ? "bad" : undefined}
-            />
-          </div>
-
-          {/* Action Bar */}
-          <div className="flex items-center justify-between gap-2 border-t border-line bg-sunken/60 px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <Button
-                variant={nodemaven.connected ? "default" : "primary"}
-                size="sm"
-                onClick={() => onConnect("nodemaven")}
-              >
-                {nodemaven.connected ? <Icon.Vault size={13} {...ICON} /> : <Icon.Plus size={13} {...ICON} />}
-                <span>{nodemaven.connected ? "Edit Credentials" : "Connect NodeMaven"}</span>
-              </Button>
-
-              <Button
-                variant="default"
-                size="sm"
-                disabled={check.isPending}
-                onClick={() => check.mutate()}
-              >
-                <Icon.Refresh size={13} {...ICON} className={check.isPending ? "animate-spin" : undefined} />
-                <span>Check Exits</span>
-              </Button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {nodemaven.connected && (
-                <Button
-                  variant="ghost"
-                  className="text-bad hover:bg-bad-soft"
-                  size="sm"
-                  onClick={() => setDisconnectingVendor("nodemaven")}
-                >
-                  <Icon.LogOut size={13} {...ICON} />
-                  <span>Disconnect</span>
-                </Button>
-              )}
-
-              {nodemaven.connected && (
-                <Tooltip tip="Delete credentials permanently from vault">
-                  <IconButton
-                    label="Delete from vault"
-                    size="sm"
-                    tone="danger"
-                    onClick={() => setDeletingVendor("nodemaven")}
-                  >
-                    <Icon.Delete size={14} {...ICON} />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </div>
-          </div>
-        </div>
+    <>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {card("kookeey", kookeey, "proxy-account")}
+        {card("nodemaven", nodemaven)}
       </div>
-
-      {/* Disconnect Dialog */}
-      {disconnectingVendor && (
+      {disconnecting && (
         <ConfirmDialog
-          title={`Disconnect ${disconnectingVendor === "nodemaven" ? "NodeMaven" : "Kookeey"}?`}
+          title={`Disconnect ${VENDOR_NAME[disconnecting]}?`}
           tone="danger"
-          icon={<Icon.Globe size={16} {...ICON} />}
-          body={
-            <>
-              The {disconnectingVendor === "nodemaven" ? "NodeMaven" : "Kookeey"} proxy credentials stored in the vault will be removed.
-              <span className="mt-2 block text-muted">
-                Accounts dialing through this provider will need another connected provider or will dial from this machine.
-              </span>
-            </>
-          }
+          body="Its credentials leave the vault. Accounts on it dial through another provider, or from this machine."
           confirmLabel="Disconnect"
-          cancelLabel="Keep connected"
+          cancelLabel="Keep"
           loading={disconnectKookeey.isPending || disconnectNodeMaven.isPending}
-          onConfirm={() => {
-            if (disconnectingVendor === "nodemaven") {
-              disconnectNodeMaven.mutate();
-            } else {
-              disconnectKookeey.mutate();
-            }
-          }}
-          onCancel={() => setDisconnectingVendor(null)}
+          onConfirm={() => (disconnecting === "nodemaven" ? disconnectNodeMaven.mutate() : disconnectKookeey.mutate())}
+          onCancel={() => setDisconnecting(null)}
         />
       )}
-
-      {/* Delete Dialog */}
-      {deletingVendor && (
-        <ConfirmDialog
-          title={`Delete ${deletingVendor === "nodemaven" ? "NodeMaven" : "Kookeey"} from vault?`}
-          tone="danger"
-          icon={<Icon.Delete size={16} {...ICON} />}
-          body={
-            <>
-              Permanently remove {deletingVendor === "nodemaven" ? "NodeMaven" : "Kookeey"} credentials and configuration from your encrypted vault.
-              <span className="mt-2 block text-muted">
-                You will need to reconnect your API key to use this proxy provider again.
-              </span>
-            </>
-          }
-          confirmLabel="Delete credentials"
-          cancelLabel="Keep in vault"
-          loading={disconnectKookeey.isPending || disconnectNodeMaven.isPending}
-          onConfirm={() => {
-            if (deletingVendor === "nodemaven") {
-              disconnectNodeMaven.mutate();
-            } else {
-              disconnectKookeey.mutate();
-            }
-          }}
-          onCancel={() => setDeletingVendor(null)}
-        />
-      )}
-    </div>
+    </>
   );
 }
 
-/** Clean, high-density parameter card showing a key configuration piece */
-function InfoTile({
-  icon,
-  label,
-  value,
-  tag,
-  copyValue,
-  tooltip,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  tag?: string;
-  copyValue?: string;
-  tooltip?: string;
-}) {
-  return (
-    <div
-      className="group rounded-lg border border-line bg-surface/70 hover:bg-surface transition-all p-3 flex flex-col justify-between gap-1.5 shadow-2xs"
-      title={tooltip}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-faint">
-          <span className="shrink-0 text-muted">{icon}</span>
-          <span className="truncate">{label}</span>
-        </div>
-        {tag && (
-          <span className="rounded bg-sunken px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted ring-1 ring-line shrink-0">
-            {tag}
-          </span>
-        )}
-      </div>
-      <div className="flex items-center justify-between gap-2 pt-0.5">
-        <span className="font-mono text-xs font-semibold text-ink truncate" title={tooltip || value}>
-          {value}
-        </span>
-        {copyValue && (
-          <CopyButton
-            value={copyValue}
-            size="sm"
-            className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-          />
-        )}
-      </div>
-    </div>
-  );
-}
+/* ====================================================================== Exits */
 
-/* ====================================================================== Every Exit in Service */
-
-/**
- * Every Exit in Service — Interactive data table with multi-select, batch actions,
- * protocol & usage filters, live polling status, and inline safety lock tooltips.
- */
+/** Every exit in service: health, who dials through it, and retiring the idle ones. */
 export function ExitsPanel({
   onConnectProvider,
 }: {
@@ -762,22 +162,18 @@ export function ExitsPanel({
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  // Multi-selection state (holds stringified proxy IDs)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  // Filter and search state
   const [filterTab, setFilterTab] = useState<"all" | "ok" | "failing" | "saved">("all");
   const [protocolFilter, setProtocolFilter] = useState<"all" | "socks5" | "http">("all");
   const [providerFilter, setProviderFilter] = useState<"all" | "kookeey" | "nodemaven">("all");
   const [usageFilter, setUsageFilter] = useState<"all" | "in_use" | "idle">("all");
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Deletion modals
   const [retiringId, setRetiringId] = useState<number | null>(null);
   const [batchRetireConfirmOpen, setBatchRetireConfirmOpen] = useState(false);
   const [batchRetiring, setBatchRetiring] = useState(false);
 
-  // Live auto-refresh polling every 30s
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastCheckTime, setLastCheckTime] = useState<Date>(new Date());
 
@@ -801,11 +197,8 @@ export function ExitsPanel({
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setLastCheckTime(new Date());
       const dead = checked.filter((row) => row.health === "dead").length;
-      if (dead) {
-        toast.error("Exits are down", `${dead} of ${checked.length} did not answer.`);
-      } else {
-        toast.success("Exits verified", `${checked.length} exits answered Telegram cleanly.`);
-      }
+      if (dead) toast.error("Exits are down", `${dead} of ${checked.length} not answering`);
+      else toast.success("Exits answering", `${checked.length} checked`);
     },
     onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
   });
@@ -815,21 +208,19 @@ export function ExitsPanel({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
-      toast.success("Proxy exit retired", "The exit was removed from the active pool.");
+      toast.success("Exit retired");
       setRetiringId(null);
     },
     onError: (error) => {
       setRetiringId(null);
-      toast.error("Cannot retire exit", problemOf(error)?.detail ?? "Failed to retire proxy.");
+      toast.error("Could not retire", problemOf(error)?.detail);
     },
   });
 
-  // KPI counts
   const okCount = rows.filter((r) => r.health === "ok").length;
   const failingCount = rows.filter((r) => r.health === "dead" || r.health === "degraded").length;
   const savedCount = rows.filter((r) => r.saved).length;
 
-  // Filtered rows
   const filteredRows = useMemo(() => {
     return rows.filter((row) => {
       if (filterTab === "ok" && row.health !== "ok") return false;
@@ -858,7 +249,6 @@ export function ExitsPanel({
     });
   }, [rows, filterTab, protocolFilter, providerFilter, usageFilter, searchTerm]);
 
-  // Selected row objects
   const selectedRows = useMemo(() => {
     return rows.filter((r) => selectedIds.has(String(r.id)));
   }, [rows, selectedIds]);
@@ -866,12 +256,11 @@ export function ExitsPanel({
   const lockedSelected = selectedRows.filter((r) => r.accounts > 0);
   const safeSelected = selectedRows.filter((r) => r.accounts === 0);
 
-  // Batch actions
   const handleBatchCopy = () => {
     if (!selectedRows.length) return;
     const endpoints = selectedRows.map((r) => `${r.kind}://${r.host}:${r.port}`).join("\n");
     navigator.clipboard.writeText(endpoints);
-    toast.success("Endpoints copied", `${selectedRows.length} proxy endpoints copied to clipboard.`);
+    toast.success("Copied", `${selectedRows.length} exit(s)`);
   };
 
   const handleBatchRetire = async () => {
@@ -891,7 +280,7 @@ export function ExitsPanel({
     setSelectedIds(new Set());
     queryClient.invalidateQueries({ queryKey: ["proxies"] });
     queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
-    toast.success("Batch retire completed", `${successCount} unused exit(s) retired from pool.`);
+    toast.success("Retired", `${successCount} exit(s)`);
   };
 
   const hasActiveFilters =
@@ -911,61 +300,44 @@ export function ExitsPanel({
 
   const single = rows.length === 1 && (rows[0]?.accounts ?? 0) > 1;
 
-  // Table columns definition
+  const endpoint = (row: ProxyRow) => `${row.kind}://${row.host}:${row.port}`;
+  const vendorOf = (row: ProxyRow) => {
+    const host = row.host.toLowerCase();
+    return host.includes("kookeey") ? "kookeey" : host.includes("nodemaven") ? "nodemaven" : null;
+  };
+
   const columns: Column<ProxyRow>[] = [
     {
       key: "exit",
-      header: "Exit Endpoint",
+      header: "Exit",
       filter: "text",
-      value: (row) => `${row.kind}://${row.host}:${row.port}`,
-      render: (row) => {
-        const host = row.host.toLowerCase();
-        const providerName = host.includes("kookeey")
-          ? "Kookeey"
-          : host.includes("nodemaven")
-            ? "NodeMaven"
-            : host.includes("oxylabs")
-              ? "Oxylabs"
-              : null;
-        return (
-          <span className="flex items-center gap-2 group">
-            <span className="rounded bg-sunken px-1.5 py-0.5 text-2xs font-mono uppercase font-semibold text-muted ring-1 ring-line">
-              {row.kind}
-            </span>
-            <span className="font-mono text-sm font-medium text-ink">
-              {row.host}:{row.port}
-              {row.has_credentials && (
-                <span className="ml-1.5 text-xs font-normal text-faint">(auth)</span>
-              )}
-            </span>
-            {providerName && (
-              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-2xs font-medium text-accent ring-1 ring-accent-line">
-                {providerName}
-              </span>
-            )}
-            <CopyButton
-              value={`${row.kind}://${row.host}:${row.port}`}
-              className="opacity-0 group-hover:opacity-100 transition-opacity"
-            />
-            {row.saved && (
-              <Tooltip tip="Saved Proxy: Persisted in the pool for imported accounts even when currently unassigned.">
-                <span>
-                  <Pill value="saved" kind="plain" tone="accent" />
-                </span>
-              </Tooltip>
-            )}
+      value: endpoint,
+      render: (row) => (
+        <span className="flex items-center gap-2">
+          <span className="font-mono text-2xs text-muted">{row.kind.toUpperCase()}</span>
+          <span className="font-mono text-sm text-ink">
+            {row.host}:{row.port}
           </span>
-        );
-      },
+          {row.has_credentials && <span className="text-xs text-faint">auth</span>}
+          <ProviderBadge provider={vendorOf(row)} />
+          {row.saved && (
+            <Tooltip tip="Kept in the pool for imported accounts while unassigned">
+              <span>
+                <Pill value="saved" kind="plain" size="sm" tone="neutral" />
+              </span>
+            </Tooltip>
+          )}
+        </span>
+      ),
     },
     {
       key: "health",
-      header: "Health & Diagnostics",
-      width: "250px",
+      header: "Health",
+      width: "220px",
       filter: "select",
       value: (row) => row.health,
       render: (row) => (
-        <Tooltip tip={row.last_detail ?? (row.health === "ok" ? "Connected cleanly to Telegram DC" : undefined)}>
+        <Tooltip tip={row.last_detail ?? undefined}>
           <span className="flex items-center gap-2">
             <Pill
               value={row.health === "ok" ? "answering" : row.health}
@@ -974,13 +346,13 @@ export function ExitsPanel({
               tone={HEALTH_TONE[row.health] ?? "neutral"}
             />
             {row.last_code && row.last_code !== "reachable" && (
-              <span className="text-xs font-medium text-bad truncate max-w-[130px]">
+              <span className="max-w-[130px] truncate text-xs text-bad">
                 {EXIT_REASON[row.last_code] ?? row.last_code}
               </span>
             )}
             {row.fail_count > 0 && (
-              <span className="rounded bg-bad-soft px-1.5 py-0.5 text-2xs font-mono font-medium text-bad">
-                {row.fail_count} fail{row.fail_count === 1 ? "" : "s"}
+              <span className="font-mono text-2xs text-bad">
+                ×{row.fail_count}
               </span>
             )}
           </span>
@@ -990,31 +362,26 @@ export function ExitsPanel({
     {
       key: "accounts",
       header: "Accounts",
-      width: "110px",
+      width: "100px",
       align: "right",
       sortable: true,
       value: (row) => row.accounts,
-      render: (row) => (
-        <div className="flex items-center justify-end gap-1.5">
-          {row.accounts > 0 ? (
-            <Tooltip
-              tip={`Safety Lock Active: ${row.accounts} account(s) are actively dialing through this exit. Deletion is blocked to protect account sessions.`}
-            >
-              <span className="flex cursor-help items-center gap-1 font-mono text-sm font-semibold text-ink">
-                <Icon.Lock size={11} {...ICON} className="text-warn shrink-0" />
-                {row.accounts}
-              </span>
-            </Tooltip>
-          ) : (
-            <span className="font-mono text-sm text-faint">0</span>
-          )}
-        </div>
-      ),
+      render: (row) =>
+        row.accounts > 0 ? (
+          <Tooltip tip={`${row.accounts} account(s) dial through this exit, so it cannot be retired`}>
+            <span className="inline-flex cursor-help items-center gap-1 font-mono text-sm text-ink">
+              <Icon.Lock size={11} {...ICON} className="shrink-0 text-warn" />
+              {row.accounts}
+            </span>
+          </Tooltip>
+        ) : (
+          <span className="font-mono text-sm text-faint">0</span>
+        ),
     },
     {
       key: "checked",
-      header: "Last Checked",
-      width: "120px",
+      header: "Checked",
+      width: "110px",
       sortable: true,
       value: (row) => row.last_check_at ?? "",
       render: (row) => (
@@ -1025,164 +392,80 @@ export function ExitsPanel({
     },
   ];
 
+  const tabs: { value: typeof filterTab; label: string; count: number; tone?: Tone }[] = [
+    { value: "all", label: "All", count: rows.length },
+    { value: "ok", label: "Answering", count: okCount, tone: okCount ? "good" : undefined },
+    { value: "failing", label: "Failing", count: failingCount, tone: failingCount ? "bad" : undefined },
+  ];
+  if (savedCount > 0) tabs.push({ value: "saved", label: "Saved", count: savedCount });
+
   return (
     <Panel
-      title={
-        <div className="flex items-center gap-2.5">
-          <span>Every Exit in Service</span>
-          <span className="flex items-center gap-1.5 rounded-full bg-sunken px-2 py-0.5 text-2xs font-medium text-muted ring-1 ring-line">
-            <span className="h-1.5 w-1.5 rounded-full bg-good animate-ping" />
-            Live Pool Monitoring
-            <span className="text-faint">· {lastCheckTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
-          </span>
-        </div>
-      }
-      icon={<Icon.Globe size={13} {...ICON} />}
-      hint="every imported account dials Telegram through one of these"
-      bodyClassName="p-0"
+      title="Exits"
+      icon={<Icon.Globe {...ICON} />}
+      meta={rows.length ? `checked ${lastCheckTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : undefined}
+      hint="Every imported account dials Telegram through one of these"
+      tourId="exits"
+      flush
       actions={
-        <div className="flex items-center gap-2">
-          <Link
-            to="/activity?tab=exits"
-            className="press flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-2xs font-medium text-muted hover:text-ink hover:border-line-strong transition-colors"
-          >
-            <Icon.Activity size={12} {...ICON} />
-            <span>Exits History</span>
-          </Link>
-
-
-          <Tooltip tip="Probe and verify all exits now">
-            <IconButton
-              label="Check now"
-              disabled={check.isPending}
-              onClick={() => check.mutate()}
-              className={check.isPending ? "animate-spin" : undefined}
-            >
-              <Icon.Refresh size={13} {...ICON} />
-            </IconButton>
-          </Tooltip>
-
-          <Tooltip tip={autoRefresh ? "Auto-refresh is active (every 30s)" : "Auto-refresh is paused"}>
-            <button
-              type="button"
-              onClick={() => setAutoRefresh(!autoRefresh)}
-              className={cx(
-                "flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors",
-                autoRefresh
-                  ? "border-accent-line bg-accent-soft text-accent"
-                  : "border-line bg-surface text-faint hover:text-ink",
-              )}
-            >
-              <Icon.Clock size={12} {...ICON} />
-            </button>
-          </Tooltip>
-        </div>
+        <span className="flex items-center gap-3">
+          <label className="flex items-center gap-1.5 text-sm text-muted">
+            <Toggle size="sm" checked={autoRefresh} onChange={setAutoRefresh} label="Re-read every 30 s" />
+            Auto
+          </label>
+          <Button size="sm" loading={check.isPending} onClick={() => check.mutate()} disabled={!rows.length}>
+            <Icon.Verify {...ICON} />
+            Check exits
+          </Button>
+        </span>
       }
-      footer={
-        single
-          ? "One exit serves every account: if it fails, every telegram offer fails at once."
-          : undefined
-      }
+      footer={single ? "One exit serves every account: if it fails, every offer fails at once" : undefined}
     >
-      {/* Sub-header Filter & Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line bg-surface/50 px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <FilterTabButton
-            active={filterTab === "all"}
-            label="All"
-            count={rows.length}
-            onClick={() => setFilterTab("all")}
-          />
-          <FilterTabButton
-            active={filterTab === "ok"}
-            label="Answering"
-            count={okCount}
-            tone="good"
-            onClick={() => setFilterTab("ok")}
-          />
-          <FilterTabButton
-            active={filterTab === "failing"}
-            label="Failing"
-            count={failingCount}
-            tone="bad"
-            onClick={() => setFilterTab("failing")}
-          />
-          {savedCount > 0 && (
-            <FilterTabButton
-              active={filterTab === "saved"}
-              label="Saved"
-              count={savedCount}
-              tone="accent"
-              onClick={() => setFilterTab("saved")}
-            />
-          )}
-
-          {/* Filter dropdowns pill */}
-          <div className="flex flex-wrap items-center gap-1 sm:ml-2 sm:border-l sm:border-line sm:pl-2">
-            <select
-              value={providerFilter}
-              onChange={(e) => setProviderFilter(e.target.value as any)}
-              className="h-6 rounded border border-line bg-surface px-1.5 text-2xs text-ink focus:border-accent focus:outline-none"
-            >
-              <option value="all">All Providers</option>
-              <option value="kookeey">Kookeey</option>
-              <option value="nodemaven">NodeMaven</option>
-            </select>
-
-            <select
-              value={protocolFilter}
-              onChange={(e) => setProtocolFilter(e.target.value as any)}
-              className="h-6 rounded border border-line bg-surface px-1.5 text-2xs text-ink focus:border-accent focus:outline-none"
-            >
-              <option value="all">All Protocols</option>
-              <option value="socks5">SOCKS5</option>
-              <option value="http">HTTP</option>
-            </select>
-
-            <select
-              value={usageFilter}
-              onChange={(e) => setUsageFilter(e.target.value as any)}
-              className="h-6 rounded border border-line bg-surface px-1.5 text-2xs text-ink focus:border-accent focus:outline-none"
-            >
-              <option value="all">All Assignments</option>
-              <option value="in_use">Bound to Accounts</option>
-              <option value="idle">Idle / Available (0 accounts)</option>
-            </select>
-
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="ml-1 text-2xs text-muted hover:text-bad underline"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="relative flex items-center w-full sm:w-auto">
-          <Icon.Search size={12} {...ICON} className="absolute left-2.5 text-faint" />
-          <input
-            type="text"
-            placeholder="Search host, port, protocol or error…"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="h-7 w-full sm:w-64 rounded-md border border-line bg-surface pl-7 pr-7 text-xs text-ink placeholder:text-faint focus:border-accent focus:outline-none shadow-xs"
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm("")}
-              className="absolute right-2 text-faint hover:text-ink"
-            >
-              <Icon.X size={10} {...ICON} />
-            </button>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <Segmented size="sm" ariaLabel="Health" value={filterTab} onChange={setFilterTab} options={tabs} />
+        <select
+          aria-label="Provider"
+          value={providerFilter}
+          onChange={(e) => setProviderFilter(e.target.value as typeof providerFilter)}
+          className={selectSmClass}
+        >
+          <option value="all">Every provider</option>
+          <option value="kookeey">Kookeey</option>
+          <option value="nodemaven">NodeMaven</option>
+        </select>
+        <select
+          aria-label="Protocol"
+          value={protocolFilter}
+          onChange={(e) => setProtocolFilter(e.target.value as typeof protocolFilter)}
+          className={selectSmClass}
+        >
+          <option value="all">Every protocol</option>
+          <option value="socks5">SOCKS5</option>
+          <option value="http">HTTP</option>
+        </select>
+        <select
+          aria-label="Use"
+          value={usageFilter}
+          onChange={(e) => setUsageFilter(e.target.value as typeof usageFilter)}
+          className={selectSmClass}
+        >
+          <option value="all">In use or idle</option>
+          <option value="in_use">In use</option>
+          <option value="idle">Idle</option>
+        </select>
+        {hasActiveFilters && (
+          <Button size="sm" variant="link" onClick={resetAllFilters}>
+            Clear
+          </Button>
+        )}
+        <SearchInput
+          value={searchTerm}
+          onChange={setSearchTerm}
+          placeholder="Search host, port or error"
+          className="ml-auto w-full sm:w-64"
+        />
       </div>
 
-      {/* Primary Data Table */}
       <DataTable
         id="exits"
         rows={filteredRows}
@@ -1196,96 +479,51 @@ export function ExitsPanel({
         searchable={false}
         selected={selectedIds}
         onSelectedChange={setSelectedIds}
-        selectionNote={(selected) => {
-          if (!selected.size) return null;
-          return (
+        selectionNote={(selected) =>
+          selected.size ? (
             <span className="text-2xs text-muted">
-              {safeSelected.length} safe to retire · {lockedSelected.length} locked by accounts
+              {safeSelected.length} idle · {lockedSelected.length} in use
             </span>
-          );
-        }}
+          ) : null
+        }
         selectionActions={() => (
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="default" onClick={handleBatchCopy}>
-              <Icon.Copy size={11} {...ICON} />
-              Copy URLs
+            <Button size="sm" onClick={handleBatchCopy}>
+              <Icon.Copy {...ICON} />
+              Copy
             </Button>
-
-            <Button
-              size="sm"
-              variant="default"
-              loading={check.isPending}
-              onClick={() => check.mutate()}
-            >
-              <Icon.Refresh size={11} {...ICON} />
-              Check every exit
-            </Button>
-
             <Button
               size="sm"
               variant="ghost"
+              className="text-bad hover:bg-bad-soft"
               disabled={safeSelected.length === 0}
               onClick={() => setBatchRetireConfirmOpen(true)}
-              title={
-                safeSelected.length === 0
-                  ? "None of the selected exits can be retired because they carry active accounts."
-                  : `Retire ${safeSelected.length} idle exit(s)`
-              }
+              title={safeSelected.length === 0 ? "Every selected exit is in use" : undefined}
             >
-              <Icon.Delete size={11} {...ICON} className="text-bad" />
-              Retire ({safeSelected.length})
+              Retire {safeSelected.length || ""}
             </Button>
           </div>
         )}
         actions={(row) => (
           <div className="flex items-center justify-end gap-1">
-            <CopyButton
-              value={`${row.kind}://${row.host}:${row.port}`}
-              size="sm"
-            />
-
-            {row.accounts > 0 ? (
-              <Tooltip
-                tip={`Safety Lock Active: ${row.accounts} account(s) are actively dialing through this exit. Deletion is blocked to prevent breaking account sessions. Move or delete those accounts before retiring this proxy.`}
-              >
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded text-muted cursor-not-allowed">
-                  <Icon.Lock size={12} {...ICON} className="text-warn" />
-                </span>
-              </Tooltip>
-            ) : (
-              <Tooltip tip="Retire this proxy (0 accounts attached)">
-                <button
-                  type="button"
-                  onClick={() => setRetiringId(row.id)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-faint hover:bg-bad-soft hover:text-bad transition-colors"
-                >
-                  <Icon.Delete size={12} {...ICON} />
-                </button>
-              </Tooltip>
+            <CopyButton value={endpoint(row)} size="sm" />
+            {row.accounts === 0 && (
+              <IconButton size="sm" label="Retire this exit" tone="danger" onClick={() => setRetiringId(row.id)}>
+                <Icon.Delete {...ICON} />
+              </IconButton>
             )}
           </div>
         )}
-        actionsWidth="80px"
+        actionsWidth="72px"
         empty={
-          filteredRows.length === 0 && rows.length > 0 ? (
+          rows.length > 0 ? (
             <EmptyState
-              title="No matching proxy exits"
-              hint={
-                filterTab === "failing"
-                  ? "All proxy exits are healthy! 100% of tested exits answered Telegram."
-                  : "No exits match your current filter and search criteria."
-              }
-              icon={
-                filterTab === "failing" ? (
-                  <Icon.Ok size={18} {...ICON} className="text-good" />
-                ) : (
-                  <Icon.Search size={18} {...ICON} />
-                )
-              }
+              title="No exit matches"
+              icon={<Icon.Search size={16} {...ICON} />}
               action={
                 hasActiveFilters ? (
-                  <Button size="sm" variant="default" onClick={resetAllFilters}>
-                    Reset all filters
+                  <Button size="sm" onClick={resetAllFilters}>
+                    Clear filters
                   </Button>
                 ) : undefined
               }
@@ -1293,31 +531,26 @@ export function ExitsPanel({
             />
           ) : (
             <EmptyState
-              title="No proxy exits configured"
-              hint="Imported Telegram accounts carry their own exits in their sidecar JSON files, or dial through your connected Kookeey or NodeMaven residential provider pool."
-              icon={<Icon.Globe size={20} {...ICON} />}
+              title="No exits yet"
+              hint="Imports bring their own, or connect a provider"
+              icon={<Icon.Globe size={16} {...ICON} />}
               action={
-                <div className="flex items-center gap-2">
-                  {onConnectProvider && (
-                    <Button size="sm" variant="primary" onClick={onConnectProvider}>
-                      <Icon.Globe size={11} {...ICON} />
-                      Connect Provider
-                    </Button>
-                  )}
-                </div>
+                onConnectProvider ? (
+                  <Button size="sm" variant="primary" onClick={onConnectProvider}>
+                    Connect a provider
+                  </Button>
+                ) : undefined
               }
             />
           )
         }
       />
 
-      {/* Single Proxy Retire Confirm Dialog */}
       {retiringId !== null && (
         <ConfirmDialog
-          title="Retire proxy exit?"
+          title="Retire this exit?"
           tone="danger"
-          icon={<Icon.Delete size={16} {...ICON} />}
-          body="This exit will be removed from the proxy pool. It carries 0 accounts and will no longer be used for future imported accounts."
+          body="It leaves the pool. No account dials through it."
           confirmLabel="Retire"
           cancelLabel="Keep"
           loading={removeMutation.isPending}
@@ -1326,541 +559,22 @@ export function ExitsPanel({
         />
       )}
 
-      {/* Batch Retire Confirm Dialog */}
       {batchRetireConfirmOpen && (
         <ConfirmDialog
-          title={`Retire ${safeSelected.length} unused proxy exit${safeSelected.length === 1 ? "" : "s"}?`}
+          title={`Retire ${safeSelected.length} idle exit${safeSelected.length === 1 ? "" : "s"}?`}
           tone="danger"
-          icon={<Icon.Delete size={16} {...ICON} />}
           body={
-            <div className="space-y-2 text-sm">
-              <p>
-                You are about to retire <strong>{safeSelected.length}</strong> exit(s) from the active proxy pool. None of these carry active accounts.
-              </p>
-              {lockedSelected.length > 0 && (
-                <div className="rounded-md bg-warn-soft/60 p-2.5 text-xs text-warn-ink ring-1 ring-warn-line">
-                  <p className="font-semibold flex items-center gap-1">
-                    <Icon.Lock size={12} {...ICON} />
-                    Safety Lock Active
-                  </p>
-                  <p className="mt-0.5">
-                    {lockedSelected.length} exit(s) carry running Telegram accounts and were automatically excluded from deletion.
-                  </p>
-                </div>
-              )}
-            </div>
+            lockedSelected.length
+              ? `${lockedSelected.length} selected exit(s) are in use and stay.`
+              : "They leave the pool. No account dials through them."
           }
-          confirmLabel={`Retire ${safeSelected.length} exit(s)`}
-          cancelLabel="Cancel"
+          confirmLabel="Retire"
+          cancelLabel="Keep"
           loading={batchRetiring}
           onConfirm={handleBatchRetire}
           onCancel={() => setBatchRetireConfirmOpen(false)}
         />
       )}
     </Panel>
-  );
-}
-
-function FilterTabButton({
-  active,
-  label,
-  count,
-  tone,
-  onClick,
-}: {
-  active: boolean;
-  label: string;
-  count: number;
-  tone?: "good" | "bad" | "accent";
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cx(
-        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shadow-2xs",
-        active
-          ? "bg-accent-soft text-accent ring-1 ring-accent-line"
-          : "text-muted hover:bg-sunken hover:text-ink",
-      )}
-    >
-      <span>{label}</span>
-      <span
-        className={cx(
-          "rounded-full px-1.5 py-0.2 text-2xs font-mono font-semibold",
-          active
-            ? "bg-accent text-white"
-            : tone === "good" && count > 0
-              ? "bg-good-soft text-good"
-              : tone === "bad" && count > 0
-                ? "bg-bad-soft text-bad"
-                : "bg-sunken text-faint",
-        )}
-      >
-        {count}
-      </span>
-    </button>
-  );
-}
-
-
-
-
-
-
-
-/* ====================================================================== Proxy Diagnostics & Quick Dial Tester */
-
-/**
- * Live Proxy Diagnostics & Quick Dial Tester:
- * Allows operators to test any proxy endpoint (or provider gateway) directly against
- * Telegram Datacenters (DC2 Europe, DC4 Netherlands, DC5 Singapore) with real-time latency
- * benchmark feedback, plus visual architecture routing matrix.
- */
-function ProxyDiagnosticsSection({
-  onConnectProvider,
-}: {
-  onConnectProvider?: (vendor?: "kookeey" | "nodemaven") => void;
-}) {
-  const toast = useToast();
-  const proxiesQuery = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
-
-  const proxies = proxiesQuery.data ?? [];
-
-  // Form state
-  const [kind, setKind] = useState<ExitKind>("socks5");
-  const [host, setHost] = useState("gate.kookeey.info");
-  const [port, setPort] = useState("1000");
-  // The hint is masked ("ab…yz") by design; it is a placeholder, never a value to dial with.
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [targetDc, setTargetDc] = useState("DC4 (Netherlands - Primary)");
-  const [testResult, setTestResult] = useState<ProxyTest | null>(null);
-
-  const testDial = useMutation({
-    mutationFn: () =>
-      api.testProxy({
-        kind,
-        host: host.trim(),
-        port: parseInt(port.trim(), 10) || 1080,
-        username: username.trim() || null,
-        password: password.trim() || null,
-      }),
-    onSuccess: (res) => {
-      setTestResult(res);
-      if (res.ok) {
-        toast.success("Telegram dial verified", `Answered through ${targetDc} in ${res.ms} ms.`);
-      } else {
-        toast.error("Telegram dial refused", EXIT_REASON[res.code] ?? res.detail);
-      }
-    },
-    onError: (err) => {
-      toast.error("Test dial failed", problemOf(err)?.detail ?? "Server connection error");
-    },
-  });
-
-  // Presets
-  const loadKookeeyPreset = () => {
-    setKind("socks5");
-    setHost("gate.kookeey.info");
-    setPort("1000");
-    setTestResult(null);
-  };
-
-  const loadNodeMavenPreset = () => {
-    setKind("socks5");
-    setHost("gate.nodemaven.com");
-    setPort("1080");
-    setUsername("");
-    setPassword("");
-    setTestResult(null);
-  };
-
-  const loadOxylabsPreset = () => {
-    setKind("socks5");
-    setHost("pr.oxylabs.io");
-    setPort("7777");
-    setUsername("");
-    setPassword("");
-    setTestResult(null);
-  };
-
-  const totalExits = proxies.length;
-
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-      {/* Left Column (7 cols): Quick Dial MTProto Tester */}
-      <div className="panel lg:col-span-7 flex flex-col justify-between overflow-hidden p-4 shadow-xs">
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Icon.Zap size={15} {...ICON} className="text-accent" />
-                <h3 className="text-sm font-semibold text-ink">Live Proxy Quick Dial & Latency Tester</h3>
-                <Pill size="sm" kind="plain" tone="good" value="Real-Time" />
-              </div>
-              <p className="text-xs text-muted mt-0.5">
-                Benchmark SOCKS5/HTTP handshakes against Telegram MTProto Datacenters without saving to pool.
-              </p>
-            </div>
-
-            {/* Presets */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-2xs text-faint font-medium mr-0.5">Presets:</span>
-              <button
-                type="button"
-                onClick={loadKookeeyPreset}
-                className="press rounded bg-sunken px-2 py-0.5 text-2xs font-mono font-medium text-muted hover:text-ink hover:bg-surface ring-1 ring-line transition-all"
-                title="Fill Kookeey Dynamic Residential Gateway credentials"
-              >
-                Kookeey
-              </button>
-              <button
-                type="button"
-                onClick={loadNodeMavenPreset}
-                className="press rounded bg-sunken px-2 py-0.5 text-2xs font-mono font-medium text-muted hover:text-ink hover:bg-surface ring-1 ring-line transition-all"
-                title="Fill NodeMaven GeoDNS Residential Gateway"
-              >
-                NodeMaven
-              </button>
-              <button
-                type="button"
-                onClick={loadOxylabsPreset}
-                className="press rounded bg-sunken px-2 py-0.5 text-2xs font-mono font-medium text-muted hover:text-ink hover:bg-surface ring-1 ring-line transition-all"
-                title="Fill Dedicated SOCKS5 Endpoint"
-              >
-                Oxylabs
-              </button>
-              {onConnectProvider && (
-                <button
-                  type="button"
-                  onClick={() => onConnectProvider()}
-                  className="press rounded bg-sunken px-2 py-0.5 text-2xs font-medium text-accent hover:bg-surface ring-1 ring-line transition-all"
-                  title="Configure Providers in Vault"
-                >
-                  + Provider
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Form Grid */}
-          <div className="mt-3.5 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div className="sm:col-span-3">
-                <label className="block text-2xs font-medium text-muted mb-1">Protocol</label>
-                <select
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as ExitKind)}
-                  className={cx(inputClass, "w-full uppercase font-mono text-xs")}
-                >
-                  <option value="socks5">SOCKS5</option>
-                  <option value="http">HTTP</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-6">
-                <label className="block text-2xs font-medium text-muted mb-1">Gateway Host</label>
-                <input
-                  type="text"
-                  placeholder="gate.kookeey.info"
-                  value={host}
-                  onChange={(e) => setHost(e.target.value)}
-                  className={cx(inputClass, "w-full font-mono text-xs")}
-                />
-              </div>
-
-              <div className="sm:col-span-3">
-                <label className="block text-2xs font-medium text-muted mb-1">Port</label>
-                <input
-                  type="text"
-                  placeholder="1000"
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                  className={cx(inputClass, "w-full font-mono text-xs")}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div className="sm:col-span-4">
-                <label className="block text-2xs font-medium text-muted mb-1">Username (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="User / Token ID"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className={cx(inputClass, "w-full font-mono text-xs")}
-                />
-              </div>
-
-              <div className="sm:col-span-4">
-                <label className="block text-2xs font-medium text-muted mb-1">Password (Optional)</label>
-                <SecretInput
-                  placeholder="Password / Secret"
-                  value={password}
-                  onChange={setPassword}
-                  className={cx(inputClass, "w-full font-mono text-xs")}
-                />
-              </div>
-
-              <div className="sm:col-span-4">
-                <label className="block text-2xs font-medium text-muted mb-1">Target Telegram DC</label>
-                <select
-                  value={targetDc}
-                  onChange={(e) => setTargetDc(e.target.value)}
-                  className={cx(inputClass, "w-full text-xs font-medium")}
-                >
-                  <option value="DC4 (Netherlands - Primary)">DC4 (Netherlands - Primary)</option>
-                  <option value="DC2 (Amsterdam - Europe)">DC2 (Amsterdam - Europe)</option>
-                  <option value="DC5 (Singapore - Asia)">DC5 (Singapore - Asia)</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Live Result / Status Box */}
-        <div className="mt-4 pt-3 border-t border-line">
-          {testResult ? (
-            <div
-              className={cx(
-                "rounded-lg p-3 border transition-all text-xs",
-                testResult.ok
-                  ? "bg-good-soft/30 border-good/40 text-ink"
-                  : "bg-bad-soft/30 border-bad/40 text-ink",
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cx(
-                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs",
-                      testResult.ok ? "bg-good text-good-ink" : "bg-bad text-bad-ink",
-                    )}
-                  >
-                    {testResult.ok ? <Icon.Check size={11} {...ICON} /> : <Icon.Alert size={11} {...ICON} />}
-                  </span>
-                  <span className="font-semibold">
-                    {testResult.ok ? "Telegram Datacenter Handshake OK" : "Dial Refused by Endpoint"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 font-mono text-2xs font-semibold">
-                  <span className={testResult.ok ? "text-good" : "text-bad"}>
-                    ⚡ {testResult.ms} ms
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setTestResult(null)}
-                    className="ml-2 text-faint hover:text-ink text-2xs"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-
-              <p className="mt-1.5 text-2xs text-muted leading-relaxed font-mono">
-                {testResult.detail || (testResult.ok ? "RFC 1928 SOCKS5 tunnel established. Telegram MTProto answered cleanly." : EXIT_REASON[testResult.code] || "Check proxy configuration and reachability.")}
-              </p>
-
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-2xs text-faint pt-1.5 border-t border-line/40">
-                <span>Target: <strong className="text-ink font-medium">{targetDc}</strong></span>
-                <span>·</span>
-                <span>Protocol: <strong className="text-ink font-medium">{kind.toUpperCase()}</strong></span>
-                <span>·</span>
-                <span>Latency Grade: <strong className={testResult.ms < 350 ? "text-good font-medium" : "text-warn font-medium"}>{testResult.ms < 350 ? "Fast (<350ms)" : "Normal"}</strong></span>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-lg border border-dashed border-line bg-surface/40 p-2.5 text-2xs text-muted flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <Icon.Zap size={12} {...ICON} className="text-accent" />
-                <span>Ready to test. Press <strong>Test Dial MTProto</strong> to benchmark latency against {targetDc}.</span>
-              </span>
-              <span className="font-mono text-faint">Idle</span>
-            </div>
-          )}
-
-          {/* Action Row */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-2xs text-faint">
-                Dial uses safe read-only MTProto TCP handshake packet
-              </span>
-
-            </div>
-
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={testDial.isPending || !host.trim()}
-              onClick={() => testDial.mutate()}
-            >
-              <Icon.Zap size={13} {...ICON} className={testDial.isPending ? "animate-pulse" : undefined} />
-              <span>{testDial.isPending ? "Dialing Telegram..." : "Test Dial MTProto"}</span>
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Right Column (5 cols): Architecture, Routing Matrix & Hardware Vault */}
-      <div className="panel lg:col-span-5 flex flex-col justify-between overflow-hidden p-4 shadow-xs">
-        <div>
-          <div className="flex items-center justify-between border-b border-line pb-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Icon.Shield size={15} {...ICON} className="text-good" />
-                <h3 className="text-sm font-semibold text-ink">Session Routing & Vault Matrix</h3>
-              </div>
-              <p className="text-xs text-muted mt-0.5">
-                Hardware vault isolation and dynamic residential rotation policies
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-3.5 space-y-2.5">
-            {/* Feature Item 1 */}
-            <div className="rounded-lg border border-line bg-surface/50 p-2.5 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-                  <Icon.Globe size={13} {...ICON} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-ink">1-to-1 Account Isolation</p>
-                  <p className="text-2xs text-muted">
-                    Every active account dials through an isolated port binding to prevent Telegram detection.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Feature Item 2 */}
-            <div className="rounded-lg border border-line bg-surface/50 p-2.5 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-good-soft text-good">
-                  <Icon.Vault size={13} {...ICON} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-ink">AES-256 Hardware Vault</p>
-                  <p className="text-2xs text-muted">
-                    Tokens and passwords sealed with AES-256-GCM. Zero plaintext in logs or public API.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Feature Item 3 */}
-            <div className="rounded-lg border border-line bg-surface/50 p-2.5 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-                  <Icon.Layers size={13} {...ICON} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-ink">Dynamic Failover Pool</p>
-                  <p className="text-2xs text-muted">
-                    Dynamic residential gateways rotate IPs continuously, with automatic fallback exits.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Quick Links */}
-        <div className="mt-4 pt-3 border-t border-line space-y-2">
-          <Link
-            to="/activity?tab=exits"
-            className="press flex items-center justify-between rounded-lg border border-accent-line/60 bg-accent-soft/20 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent-soft/35 transition-colors shadow-2xs"
-          >
-            <span className="flex items-center gap-2">
-              <Icon.History size={14} {...ICON} />
-              <span>Open Exits Explorer & Health Logs ({totalExits} exits)</span>
-            </span>
-            <Icon.ArrowRight size={13} {...ICON} />
-          </Link>
-
-          <Link
-            to="/activity?tab=audit"
-            className="press flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-sunken transition-colors shadow-2xs"
-          >
-            <span className="flex items-center gap-2">
-              <Icon.Shield size={14} {...ICON} className="text-good" />
-              <span>Inspect Security & Proxy Audit Ledger</span>
-            </span>
-            <Icon.ArrowRight size={13} {...ICON} />
-          </Link>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ====================================================================== Workflow Guide */
-
-/** Explainer card documenting the dynamic proxy architecture and Telegram safety */
-function WorkflowGuide() {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <section className="rounded-lg border border-line bg-surface/40 p-3.5 text-xs shadow-xs">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between font-medium text-muted hover:text-ink transition-colors"
-      >
-        <span className="flex items-center gap-2">
-          <Icon.Help size={13} {...ICON} className="text-accent" />
-          <span className="font-semibold text-ink">How Kookeey Dynamic Proxy Works with Telegram Automation</span>
-        </span>
-        <span className="text-2xs font-mono text-faint hover:text-ink transition-colors">
-          {open ? "Hide guide ▲" : "Show guide ▼"}
-        </span>
-      </button>
-
-      {open && (
-        <div className="mt-3 space-y-2.5 border-t border-line pt-3 leading-relaxed text-muted">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-md border border-line bg-sunken/40 p-3 shadow-2xs">
-              <p className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Badge size={13} {...ICON} className="text-accent" />
-                <span>Developer Account</span>
-              </p>
-              <p className="mt-1.5 text-2xs text-faint leading-relaxed">
-                Found under <strong className="text-ink">Account Setting</strong> on kookeey.net.
-                The Developer ID and Developer Token authenticate the API and sign proxy commands.
-              </p>
-            </div>
-
-            <div className="rounded-md border border-line bg-sunken/40 p-3 shadow-2xs">
-              <p className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Secure size={13} {...ICON} className="text-good" />
-                <span>Residential Security</span>
-              </p>
-              <p className="mt-1.5 text-2xs text-faint leading-relaxed">
-                Found under <strong className="text-ink">Residential → Proxy Generator → Security</strong>.
-                The Security Name and Security Pass provide the credentials for the SOCKS5 gateway.
-              </p>
-            </div>
-
-            <div className="rounded-md border border-line bg-sunken/40 p-3 shadow-2xs">
-              <p className="font-semibold text-ink flex items-center gap-1.5">
-                <Icon.Globe size={13} {...ICON} className="text-accent" />
-                <span>Per-Session Isolation</span>
-              </p>
-              <p className="mt-1.5 text-2xs text-faint leading-relaxed">
-                Dials connect to <strong className="text-ink">gate.kookeey.info:1000</strong>. Each imported
-                Telegram account rotates to a dedicated residential IP, preventing bans and rate limits.
-              </p>
-            </div>
-          </div>
-
-          <p className="text-2xs text-faint pt-1">
-            Note: All credentials (developer token, proxy password) are sealed using AES-256-GCM in the app vault.
-            They are never logged or exposed in plaintext.
-          </p>
-        </div>
-      )}
-    </section>
   );
 }

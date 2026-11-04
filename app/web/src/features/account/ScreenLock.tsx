@@ -27,8 +27,8 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
+import { BrandMark } from "../../components/brand";
 import {
-  BrandMark,
   Button,
   Field,
   Kbd,
@@ -113,7 +113,7 @@ export function useReturnAfterUnlock(): void {
  * much of the old value to keep. Editing in the middle of five characters degrades to
  * trimming the end, which at this length nobody will ever notice.
  */
-function PinInput({
+export function PinInput({
   value,
   onChange,
   className,
@@ -158,6 +158,9 @@ export function ScreenLockScreen() {
   const [usePassword, setUsePassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  /** True while a submission is in flight: the fifth digit submits on its own, and an Enter
+   *  straight after it must not send the same PIN again and burn a second of the five tries. */
+  const autoSubmitting = useRef(false);
 
   // Remember the page, hide it from the address bar, and go back to it on the way out.
   useEffect(() => {
@@ -177,8 +180,10 @@ export function ScreenLockScreen() {
   }, []);
 
   const unlock = useMutation({
-    mutationFn: () =>
-      usePassword ? api.unlockScreen({ password }) : api.unlockScreen({ pin }),
+    mutationFn: (secret: { pin: string } | { password: string }) => api.unlockScreen(secret),
+    onSettled: () => {
+      autoSubmitting.current = false;
+    },
     onSuccess: (result) => {
       setError(null);
       setPin("");
@@ -193,7 +198,7 @@ export function ScreenLockScreen() {
     onError: (err) => {
       setPin("");
       setPassword("");
-      setError(problemOf(err)?.detail ?? "That did not work.");
+      setError(problemOf(err)?.detail ?? "That did not unlock it");
     },
   });
 
@@ -212,8 +217,6 @@ export function ScreenLockScreen() {
   });
 
   const ready = usePassword ? password.length > 0 : pin.length === PIN_LENGTH;
-  /** True while the fifth digit's own submission is in flight (below). */
-  const autoSubmitting = useRef(false);
 
   return (
     <div className="flex h-full flex-col items-center justify-center p-4 sm:p-6 bg-app select-none overflow-y-auto">
@@ -221,43 +224,41 @@ export function ScreenLockScreen() {
         {/* Security Status & Brand Mark */}
         <div className="flex flex-col items-center text-center mb-5">
           <BrandMark size={50} className="mb-3" />
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-line shadow-xs">
-            <Icon.Lock size={12} {...ICON} className="text-accent" />
-            <span className="font-mono text-2xs uppercase tracking-wider text-muted font-medium">
-              Workstation Locked
-            </span>
-          </div>
+          <Pill value="locked" kind="plain" tone="neutral" />
         </div>
 
         {/* Clock Display */}
         <div className="text-center mb-6">
-          <p className="text-5xl sm:text-6xl font-mono font-bold tracking-tight text-ink tabular-nums leading-none">
+          <p className="font-mono text-5xl font-semibold leading-none text-ink tabular-nums">
             {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </p>
-          <p className="mt-2 font-mono text-2xs uppercase tracking-widest text-muted">
+          <p className="mt-2 text-sm text-muted">
             {now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" })}
           </p>
         </div>
 
         {/* Unlock Card */}
-        <div className="w-full rounded-2xl border border-line bg-surface p-6 shadow-pop">
+        <div className="w-full rounded-float border border-line bg-surface p-6 shadow-pop">
           <form
             className="w-full flex flex-col items-center"
             onSubmit={(event) => {
               event.preventDefault();
               // The fifth digit submits on its own below; Enter straight after it used to
               // send the same PIN again and burn a second of the five attempts.
-              if (ready && !autoSubmitting.current) unlock.mutate();
+              if (ready && !autoSubmitting.current) {
+                autoSubmitting.current = true;
+                unlock.mutate(usePassword ? { password } : { pin });
+              }
             }}
           >
             {usePassword ? (
               <div className="w-full">
-                <Field label="Account Password">
+                <Field label="Password">
                   <input
                     autoFocus
                     type="password"
                     autoComplete="current-password"
-                    placeholder="Enter password"
+                    placeholder="Your password"
                     value={password}
                     onChange={(event) => {
                       setError(null);
@@ -265,7 +266,7 @@ export function ScreenLockScreen() {
                     }}
                     className={cx(
                       inputClass,
-                      "h-[42px] border-line bg-sunken/40 text-center text-md",
+                      "h-10 border-line bg-sunken text-center text-md",
                       "text-ink placeholder:text-muted focus:border-accent focus:shadow-none w-full",
                     )}
                   />
@@ -283,12 +284,12 @@ export function ScreenLockScreen() {
                         <div
                           key={idx}
                           className={cx(
-                            "h-12 w-10 rounded-xl border flex items-center justify-center transition-all duration-150",
+                            "h-12 w-10 rounded-control border flex items-center justify-center transition-colors duration-150",
                             filled
-                              ? "border-accent bg-accent-soft/40 shadow-xs"
+                              ? "border-accent bg-accent-soft"
                               : active
-                                ? "border-accent ring-2 ring-accent/30 bg-surface"
-                                : "border-line bg-sunken/40",
+                                ? "border-accent ring-2 ring-accent-soft bg-surface"
+                                : "border-line bg-sunken",
                           )}
                         >
                           {filled ? (
@@ -314,36 +315,21 @@ export function ScreenLockScreen() {
                       setPin(next);
                       if (next.length === PIN_LENGTH && !autoSubmitting.current) {
                         autoSubmitting.current = true;
-                        api.unlockScreen({ pin: next }).then(
-                          (result) => {
-                            autoSubmitting.current = false;
-                            setError(null);
-                            setPin("");
-                            queryClient.setQueryData(["session"], result);
-                            queryClient.invalidateQueries();
-                          },
-                          (err) => {
-                            autoSubmitting.current = false;
-                            setPin("");
-                            setError(problemOf(err)?.detail ?? "Incorrect PIN.");
-                          },
-                        );
+                        unlock.mutate({ pin: next });
                       }
                     }}
                     className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                     aria-label="PIN"
                   />
                 </div>
-                <p className="text-2xs font-mono text-faint tracking-wider">
-                  Enter 5-digit workstation PIN
-                </p>
+                <p className="text-xs text-muted">Your 5-digit PIN</p>
               </div>
             )}
 
             {error && (
               <p
                 role="alert"
-                className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-bad bg-bad-soft px-3 py-1.5 rounded-lg w-full"
+                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-control bg-bad-soft px-3 py-1.5 text-center text-xs text-bad"
               >
                 <Icon.Alert size={12} {...ICON} className="shrink-0" />
                 {error}
@@ -358,12 +344,14 @@ export function ScreenLockScreen() {
               loading={unlock.isPending}
               disabled={!ready}
             >
-              Unlock Workspace
+              Unlock
             </Button>
 
-            <button
+            <Button
               type="button"
-              className="press mt-3 text-xs text-muted hover:text-ink transition-colors"
+              size="sm"
+              variant="link"
+              className="mt-3"
               onClick={() => {
                 setError(null);
                 setPin("");
@@ -371,21 +359,16 @@ export function ScreenLockScreen() {
                 setUsePassword((current) => !current);
               }}
             >
-              {usePassword ? "Use 5-digit PIN instead" : "Unlock with Password instead"}
-            </button>
+              {usePassword ? "Use the PIN" : "Use the password"}
+            </Button>
           </form>
         </div>
 
         {/* Sign out link */}
-        <button
-          type="button"
-          className="press mt-4 text-xs text-muted hover:text-bad transition-colors flex items-center gap-1.5"
-          disabled={signOut.isPending}
-          onClick={() => signOut.mutate()}
-        >
-          <Icon.LogOut size={12} {...ICON} />
-          <span>{signOut.isPending ? "Signing out…" : "Sign out of workstation"}</span>
-        </button>
+        <Button size="sm" variant="ghost" className="mt-4" loading={signOut.isPending} onClick={() => signOut.mutate()}>
+          <Icon.LogOut {...ICON} />
+          Sign out
+        </Button>
       </div>
     </div>
   );
@@ -421,17 +404,12 @@ export function ScreenPinDialog({
     mutationFn: () =>
       clearing ? api.clearScreenPin(password) : api.setScreenPin(password, pin),
     onSuccess: () => {
-      toast.success(
-        clearing ? "PIN removed" : mode === "change" ? "PIN changed" : "PIN set",
-        clearing
-          ? "The lock button will offer to set one again."
-          : "Lock the screen from the rail, or with Ctrl+Shift+L.",
-      );
+      toast.success(clearing ? "PIN removed" : mode === "change" ? "PIN changed" : "PIN set", clearing ? undefined : "Ctrl+Shift+L locks the screen");
       queryClient.invalidateQueries();
       onClose();
       onDone?.();
     },
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not work."),
+    onError: (err) => setError(problemOf(err)?.detail ?? "That did not save"),
   });
 
   const mismatch = again.length > 0 && again !== pin;
@@ -461,20 +439,10 @@ export function ScreenPinDialog({
         </>
       }
     >
-      <p className="mb-4 text-base leading-relaxed text-muted">
-        {clearing ? (
-          <>
-            The screen lock stops being available and the rail's button goes back to offering
-            to set one. Any screen of yours that is locked right now is let back in.
-          </>
-        ) : (
-          <>
-            The PIN covers <strong className="text-ink">this screen</strong> while you are away
-            from the desk. It is not the vault key and it decrypts nothing — the app keeps
-            working behind the curtain, and five wrong tries end the session rather than lock
-            the account.
-          </>
-        )}
+      <p className="mb-4 text-base text-muted">
+        {clearing
+          ? "The screen lock goes, and a screen of yours locked now is let back in"
+          : "Covers this screen while you are away; five wrong tries end the session"}
       </p>
 
       <form
@@ -488,11 +456,11 @@ export function ScreenPinDialog({
           <>
             <Field
               label="New PIN"
-              hint={`${PIN_LENGTH} digits. Not one digit repeated, and not a run.`}
+              hint={`${PIN_LENGTH} digits, not one repeated and not a run`}
             >
               <PinInput
                 autoFocus
-                className={cx(inputClass, "h-[34px] text-center font-mono text-lg tracking-[0.3em]")}
+                className={cx(inputClass, "h-9 text-center font-mono text-lg tracking-widest")}
                 value={pin}
                 onChange={(next) => {
                   setError(null);
@@ -500,16 +468,16 @@ export function ScreenPinDialog({
                 }}
               />
             </Field>
-            <Field label="PIN, again" error={mismatch ? "These do not match." : null}>
+            <Field label="PIN, again" error={mismatch ? "These do not match" : null}>
               <PinInput
-                className={cx(inputClass, "h-[34px] text-center font-mono text-lg tracking-[0.3em]")}
+                className={cx(inputClass, "h-9 text-center font-mono text-lg tracking-widest")}
                 value={again}
                 onChange={setAgain}
               />
             </Field>
           </>
         )}
-        <Field label="Your password" hint="Proves it is you choosing it, not whoever found the screen.">
+        <Field label="Your password" hint="Proves it is you, not whoever found the screen">
           <SecretInput
             autoFocus={clearing}
             capsHint
@@ -522,7 +490,7 @@ export function ScreenPinDialog({
           />
         </Field>
         {error && (
-          <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-sm text-bad">
+          <p className="flex items-start gap-2 rounded-control bg-bad-soft px-2.5 py-2 text-sm text-bad">
             <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
             {error}
           </p>
@@ -563,19 +531,13 @@ export function ScreenLockCard() {
         <SkeletonText lines={3} />
       ) : (
         <>
-          <p className="text-base leading-relaxed text-muted">
-            A PIN covers this screen while you are away from the desk — from the padlock in the
-            rail, or with <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>L</Kbd>. It is not the vault
-            key and decrypts nothing: the app keeps working behind the curtain, runs carry on,
-            and nobody else is signed out.
-          </p>
-          <p className="mt-2 text-sm leading-relaxed text-faint">
-            Five wrong tries end the session rather than lock the account — your password is
-            always the way back in.
+          <p className="text-base text-muted">
+            Covers this screen while you are away: the padlock in the rail, or <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd>{" "}
+            <Kbd>L</Kbd>
           </p>
           {set && status.data?.pin_set_at && (
             <p className="mt-2 text-sm text-faint">
-              Set {new Date(status.data.pin_set_at).toLocaleDateString()}.
+              Set {new Date(status.data.pin_set_at).toLocaleDateString()}
             </p>
           )}
           <div className="mt-4 flex flex-wrap gap-2">

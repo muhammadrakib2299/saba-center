@@ -28,7 +28,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
-import { Button, IconButton, Kbd } from "./ui";
+import { Button, IconButton, Kbd, useOverlayLayer } from "./ui";
 
 export type TourStep = {
   /** `data-tour` value of the element to spotlight. Omit for a centred card. */
@@ -229,10 +229,12 @@ function TourOverlay({
     setCard({ top, left });
   }, [rect, step, index]);
 
+  // On the overlay stack: Escape ends the tour, and only the tour.
+  useOverlayLayer(true, onStop);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onStop();
-      else if (event.key === "ArrowRight" || event.key === "Enter") {
+      if (event.key === "ArrowRight" || event.key === "Enter") {
         event.preventDefault();
         if (last) onStop();
         else onIndex(index + 1);
@@ -267,10 +269,10 @@ function TourOverlay({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
+            <span className="flex h-7 w-7 items-center justify-center rounded-control bg-accent-soft text-accent">
               <Icon.Tour size={15} {...ICON} />
             </span>
-            <span className="text-xs font-semibold uppercase tracking-[0.06em] text-faint">
+            <span className="text-xs font-medium text-faint">
               Step {index + 1} of {steps.length}
             </span>
           </div>

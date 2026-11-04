@@ -37,6 +37,8 @@ import { createPortal } from "react-dom";
 
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
+import { writeClipboard, type ClipboardWriter } from "./clipboard";
+import { OverlayStack } from "./overlayStack";
 import { Flag } from "./flag";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
@@ -84,17 +86,12 @@ export const HeaderToolsContext = createContext<HeaderTools>({});
  */
 export function PageHeader({
   title,
-  subtitle,
   lead,
   actions,
   tools,
   tourId,
 }: {
   title?: ReactNode;
-  /** Only the connected-account page uses this now, for a breadcrumb. It is deliberately not
-   *  a place for a summary line: eight of those read as second titles and were removed on
-   *  2026-09-02 (§1.4). */
-  subtitle?: ReactNode;
   /** The page's own left-hand content, beside its title.
    *
    *  Reserved for state you must be able to reach *from anywhere on the page* rather than an
@@ -108,45 +105,38 @@ export function PageHeader({
   const global = useContext(HeaderToolsContext);
   return (
     <header className="shrink-0 border-b border-line bg-surface select-none" data-tour={tourId}>
-      <div className="flex min-h-[50px] sm:min-h-[52px] flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           {global.mobileNav && (
-            <button
-              type="button"
+            <IconButton
+              label="Open navigation"
               onClick={global.mobileNav.toggle}
-              className="press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px] text-muted hover:bg-sunken hover:text-ink md:hidden"
-              aria-label="Toggle navigation menu"
+              aria-expanded={global.mobileNav.open}
+              className="shrink-0 lg:hidden"
             >
-              <Icon.Menu size={18} {...ICON} />
-            </button>
+              <Icon.Menu {...ICON} />
+            </IconButton>
           )}
           {typeof title === "string" ? (
-            <h1 className="shrink-0 text-sm sm:text-base font-semibold tracking-[-0.01em] text-ink">
-              {title}
-            </h1>
+            <h1 className="shrink-0 text-md font-semibold text-ink">{title}</h1>
           ) : (
             title
-          )}
-          {subtitle && (
-            <div className="min-w-0">
-              <p className="truncate text-xs sm:text-base leading-tight text-muted">{subtitle}</p>
-            </div>
           )}
           {lead}
           {global.lead}
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 flex-wrap justify-end">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {actions}
           {global.trail && (
             <>
-              {actions && <span className="mx-1 sm:mx-1.5 h-4 sm:h-5 w-px bg-line" />}
+              {actions && <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-line" />}
               {global.trail}
             </>
           )}
         </div>
       </div>
       {tools && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken/80 px-3 sm:px-4 py-1.5 overflow-x-auto scroll-x">
+        <div className="scroll-x flex items-center gap-1.5 overflow-x-auto border-t border-line bg-sunken px-4 py-1.5">
           {tools}
         </div>
       )}
@@ -178,24 +168,12 @@ export function PageFill({
     <div
       className={cx(
         "min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app",
-        flush ? "p-0" : "p-2 sm:p-3 md:p-3.5",
+        flush ? "p-0" : "p-4",
         className,
       )}
     >
       {children}
     </div>
-  );
-}
-
-/** The status strip at the bottom of the window. Always visible, never scrolls. */
-export function Footer({ left, right }: { left?: ReactNode; right?: ReactNode }) {
-  return (
-    <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-3 sm:px-4 text-xs text-muted select-none">
-      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
-        {left}
-      </div>
-      <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">{right}</div>
-    </footer>
   );
 }
 
@@ -215,6 +193,8 @@ type PanelState = {
 export function Panel({
   title,
   hint,
+  meta,
+  flush,
   icon,
   actions,
   footer,
@@ -223,12 +203,16 @@ export function Panel({
   bodyClassName,
   fill,
   scroll,
-  rise,
   tourId,
   ...state
 }: PanelState & {
   title?: ReactNode;
+  /** What the panel is for, in a sentence. Shown as the title's tooltip, never on the page. */
   hint?: ReactNode;
+  /** A short fact drawn inline after the title: a count, an age ("4 of 6 done", "3 m ago"). */
+  meta?: ReactNode;
+  /** Meet the frame: no radius, border or shadow. The hairline under the header stays. */
+  flush?: boolean;
   icon?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
@@ -239,10 +223,6 @@ export function Panel({
   fill?: boolean;
   /** Scroll the body internally. Implied by `fill` for tables. */
   scroll?: boolean;
-  /** An entrance, asked for (§254). A panel is drawn still: every panel of every page rose on
-   *  every visit, which is motion by default, not motion that means anything. A screen that has
-   *  one moment worth staging may stage it; the number staggers a row of them. No screen does. */
-  rise?: 1 | 2 | 3 | 4;
   /** Anchor for the site tour. */
   tourId?: string;
 }) {
@@ -253,42 +233,34 @@ export function Panel({
         // `min-w-0` matters inside a grid: a child's default `min-width: auto` lets one long
         // unbreakable line push the column past the viewport, and the page then scrolls
         // sideways. Panels never want that.
-        "panel flex min-w-0 flex-col overflow-hidden",
+        flush ? "bg-surface" : "panel",
+        "flex min-w-0 flex-col overflow-hidden",
         fill && "h-full min-h-0",
-        rise && `rise rise-${rise}`,
         className,
       )}
     >
       {(title || actions) && (
-        <div className="flex min-h-[38px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-line px-2.5 sm:px-3 py-1 flex-wrap">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-            {icon && <span className="shrink-0 text-faint">{icon}</span>}
-            {/* The heading gives way *last*.
-                Both this and the hint are `truncate`, so both shrink — and flexbox shares
-                the deficit in proportion to width, which means the long hint took most of
-                it and the short title still lost half of itself. The Prices page read
-                "Price ..." and "Wh...". A near-zero shrink factor says: compress the hint
-                to nothing first, and only then start on the name of the panel. It is a
-                ratio, not an amount — a title with no hint beside it is still the only
-                thing that can give, so it still truncates rather than overflowing. */}
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-1">
+          <div className="flex min-w-0 items-center gap-2">
+            {icon && <span className="shrink-0 text-faint [&_svg]:size-4">{icon}</span>}
+            {/* The heading gives way last: the meta beside it shrinks first. */}
             {title && (
-              <Tooltip tip={typeof title === "string" ? title : undefined} whenClipped>
-                <h2 className="shrink-[0.001] truncate text-sm sm:text-base font-semibold text-ink">{title}</h2>
+              <Tooltip
+                tip={hint ?? (typeof title === "string" ? title : undefined)}
+                whenClipped={!hint}
+              >
+                <h2 className="shrink-[0.001] truncate text-base font-semibold text-ink">{title}</h2>
               </Tooltip>
             )}
             {state.busy && !state.loading && (
               <Icon.Spinner
-                size={11}
+                size={12}
                 {...ICON}
                 className="shrink-0 animate-spin text-faint"
                 aria-label="Refreshing"
               />
             )}
-            {hint && (
-              <Tooltip tip={typeof hint === "string" ? hint : undefined} whenClipped>
-                <span className="min-w-0 truncate text-xs text-faint">{hint}</span>
-              </Tooltip>
-            )}
+            {meta && <span className="min-w-0 truncate text-xs text-faint">{meta}</span>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
         </div>
@@ -337,7 +309,7 @@ export function Grid({
     5: "grid-cols-1 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-5",
     6: "grid-cols-1 min-[520px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
   } as const;
-  return <div className={cx("grid gap-2 sm:gap-2.5", map[cols], className)}>{children}</div>;
+  return <div className={cx("grid gap-3", map[cols], className)}>{children}</div>;
 }
 
 /** Two columns that each fill the height and scroll on their own. */
@@ -496,28 +468,27 @@ export function Stat({
     accent: "text-accent",
   }[tone];
 
-  /* A tile is a ledger entry: the caption is a column heading — the mono, upper case,
-     letterspaced — and the figure under it is set in the mono at display size, because
-     the figure is the whole point of the tile. The icon sits plain in the tone's ink;
-     it used to be boxed in a tinted square, which is a button that does nothing. */
+  /* A tile is a ledger entry: a sentence-case caption, and under it the figure in the mono
+     at display size, because the figure is the whole point of the tile. The icon sits plain
+     in the tone's ink. */
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="truncate pt-0.5 font-mono text-xs font-medium uppercase tracking-[0.08em] text-muted">
+        <span className="truncate text-sm font-medium text-muted">
           {label}
         </span>
         {icon && (
-          <span className={cx("shrink-0 pt-px", tone === "neutral" ? "text-faint" : toneText)}>
+          <span className={cx("shrink-0 pt-px [&_svg]:size-4", tone === "neutral" ? "text-faint" : toneText)}>
             {icon}
           </span>
         )}
       </div>
 
       {loading ? (
-        <div className="mt-2 h-6 w-20 rounded shimmer" />
+        <div className="mt-2 h-6 w-20 rounded-control shimmer" />
       ) : (
         <div className="mt-1.5 flex items-baseline gap-1.5">
-          <p className={cx("font-mono text-2xl sm:text-3xl font-medium leading-none tabular-nums", toneText)}>
+          <p className={cx("font-mono text-2xl font-medium leading-none tabular-nums", toneText)}>
             {value}
           </p>
           {delta && delta.value !== 0 && (
@@ -584,7 +555,7 @@ export function Stat({
      twenty pixels below the three carrying a breakdown, and the five figures in the
      Dashboard's headline row were on three different baselines. An explicit flex column
      is the one display in which a button lays its children out normally. */
-  const base = "panel flex flex-col p-2.5 sm:px-3.5 sm:py-3 text-left";
+  const base = "panel relative flex flex-col px-3 py-3 text-left";
   if (onClick) {
     const button = (
       <button
@@ -595,9 +566,7 @@ export function Stat({
         className={cx(
           base,
           "press",
-          active
-            ? "border-accent-line bg-accent-soft/40 shadow-[inset_0_-2px_0_var(--c-accent)]"
-            : "hover:border-line-strong hover:bg-sunken",
+          active ? "stat-active border-accent-line" : "hover:border-line-strong hover:bg-sunken",
         )}
       >
         {body}
@@ -711,14 +680,14 @@ export function Callout({
   return (
     <div
       className={cx(
-        "flex items-start gap-2.5 rounded-[7px]",
-        compact ? "px-2.5 py-2 text-sm" : "px-3 py-2.5 text-sm",
+        "flex items-start gap-2 rounded-control text-sm",
+        compact ? "px-2.5 py-1.5" : "px-3 py-2",
         styles,
         className,
       )}
     >
-      <span className="mt-px shrink-0">{glyph}</span>
-      <div className="min-w-0 flex-1 leading-relaxed">
+      <span className="mt-px shrink-0 [&_svg]:size-3.5">{glyph}</span>
+      <div className="min-w-0 flex-1 leading-snug">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div className={cx(title ? "mt-0.5" : undefined, "break-words")}>{children}</div>}
       </div>
@@ -805,11 +774,11 @@ export function IdentityCell({
       {mark !== undefined && (
         <span
           className={cx(
-            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] font-mono text-2xs font-semibold uppercase",
+            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-control font-mono text-2xs font-semibold",
             TONES[tone],
           )}
         >
-          {mark}
+          {typeof mark === "string" ? mark.toUpperCase() : mark}
         </span>
       )}
       <span className="min-w-0">
@@ -822,19 +791,16 @@ export function IdentityCell({
   );
 }
 
-/** Write to the clipboard and say so for a moment. */
-export function useCopy(timeout = 1400) {
-  const [copied, setCopied] = useState(false);
+/** Write to the clipboard and say so for a moment — that it worked, or that it did not. */
+export function useCopy(timeout = 1400, write?: ClipboardWriter) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const copy = (value: string) => {
-    navigator.clipboard?.writeText(value).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), timeout);
-      },
-      () => undefined,
-    );
+    void writeClipboard(value, write).then((ok) => {
+      setState(ok ? "copied" : "failed");
+      setTimeout(() => setState("idle"), ok ? timeout : timeout * 2);
+    });
   };
-  return { copied, copy };
+  return { copied: state === "copied", failed: state === "failed", copy };
 }
 
 /** A small copy control that confirms itself. */
@@ -844,35 +810,44 @@ export function CopyButton({
   size = "sm",
   className,
   children,
+  write,
 }: {
   value: string;
   label?: string;
   size?: "sm" | "md";
   className?: string;
   children?: ReactNode;
+  /** Where the text goes, when not the browser's clipboard alone. */
+  write?: ClipboardWriter;
 }) {
-  const { copied, copy } = useCopy();
+  const { copied, failed, copy } = useCopy(1400, write);
   if (children) {
     return (
       <Button
         size={size}
-        variant={copied ? "soft" : "default"}
-        className={className}
+        active={copied}
+        className={cx(failed && "text-bad", className)}
         onClick={(event) => {
           event.stopPropagation();
           copy(value);
         }}
       >
-        {copied ? <Icon.CopyCheck size={12} {...ICON} /> : <Icon.Copy size={12} {...ICON} />}
-        {copied ? "Copied" : children}
+        {copied ? (
+          <Icon.CopyCheck size={12} {...ICON} />
+        ) : failed ? (
+          <Icon.Alert size={12} {...ICON} />
+        ) : (
+          <Icon.Copy size={12} {...ICON} />
+        )}
+        {copied ? "Copied" : failed ? "Copy failed" : children}
       </Button>
     );
   }
   return (
     <IconButton
       size={size}
-      label={copied ? "Copied" : label}
-      className={cx(copied && "text-good", className)}
+      label={copied ? "Copied" : failed ? "Copy failed: select it and copy by hand" : label}
+      className={cx(copied && "text-good", failed && "text-bad", className)}
       onClick={(event) => {
         event.stopPropagation();
         copy(value);
@@ -880,6 +855,8 @@ export function CopyButton({
     >
       {copied ? (
         <Icon.Check size={size === "sm" ? 12 : 14} {...ICON} className="text-good" />
+      ) : failed ? (
+        <Icon.Alert size={size === "sm" ? 12 : 14} {...ICON} />
       ) : (
         <Icon.Copy size={size === "sm" ? 12 : 14} {...ICON} />
       )}
@@ -923,12 +900,12 @@ export function CopyValue({ value, mono = true }: { value: string; mono?: boolea
 /** Status colour is a *pair*: a flat soft background and a strong foreground from the same
  *  family. Both opaque, so the pill reads the same wherever it lands. */
 const TONES = {
-  good: "bg-good-soft text-good ring-1 ring-good/20 shadow-2xs",
-  warn: "bg-warn-soft text-warn ring-1 ring-warn/25 shadow-2xs",
-  bad: "bg-bad-soft text-bad ring-1 ring-bad/20 shadow-2xs",
-  info: "bg-info-soft text-info ring-1 ring-info/20 shadow-2xs",
-  accent: "bg-accent-soft text-accent ring-1 ring-accent/20 shadow-2xs",
-  neutral: "bg-neutral-soft text-neutral ring-1 ring-neutral/20 shadow-2xs",
+  good: "bg-good-soft text-good",
+  warn: "bg-warn-soft text-warn",
+  bad: "bg-bad-soft text-bad",
+  info: "bg-info-soft text-info",
+  accent: "bg-accent-soft text-accent",
+  neutral: "bg-neutral-soft text-neutral",
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -1035,8 +1012,8 @@ export function Pill({
     <Tooltip tip={title}>
       <span
         className={cx(
-          "stamp inline-flex items-center gap-1.5 whitespace-nowrap leading-none",
-          size === "sm" ? "h-[17px] px-1.5 text-2xs" : "h-[20px] px-[7px] text-2xs",
+          "stamp inline-flex items-center gap-1.5 whitespace-nowrap text-2xs leading-none [&_svg]:size-3",
+          size === "sm" ? "h-[18px] px-1.5" : "h-5 px-[7px]",
           TONES[resolved],
         )}
       >
@@ -1442,12 +1419,12 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[10px] bg-sunken text-faint ring-1 ring-line">
+        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-panel border border-line bg-sunken text-faint [&_svg]:size-5">
           {icon}
         </span>
       )}
       <p className="text-base font-semibold text-ink">{title}</p>
-      {hint && <p className="max-w-sm text-sm leading-relaxed text-muted">{hint}</p>}
+      {hint && <p className="max-w-sm text-sm text-muted">{hint}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -1462,7 +1439,7 @@ export function problemOf(error: unknown): Problem | undefined {
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const problem = problemOf(error);
   return (
-    <div className="m-2 rounded-[7px] bg-bad-soft p-3">
+    <div className="m-2 rounded-control bg-bad-soft p-3">
       <div className="flex items-start gap-2">
         <Icon.Alert size={14} {...ICON} className="mt-0.5 shrink-0 text-bad" />
         <div className="min-w-0 flex-1">
@@ -1476,7 +1453,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
             </p>
           )}
           {onRetry && (
-            <Button variant="default" size="sm" className="mt-2" onClick={onRetry}>
+            <Button size="sm" className="mt-2" onClick={onRetry}>
               <Icon.Refresh size={12} {...ICON} />
               Try again
             </Button>
@@ -1556,26 +1533,27 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 /* ==================================================================== controls */
 
 const BUTTON_VARIANTS = {
-  primary: "bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-xs hover:shadow-sm transition-all",
-  default: "border border-line bg-surface text-ink hover:bg-sunken hover:border-line-strong shadow-xs transition-all",
-  soft: "border border-accent-line/40 bg-accent-soft text-accent hover:bg-accent-line/70 transition-all",
-  danger: "bg-bad text-bad-ink hover:opacity-95 border border-transparent shadow-xs hover:shadow-sm transition-all",
-  subtle: "border border-transparent bg-sunken text-ink hover:bg-neutral-soft transition-all",
-  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink transition-all",
-  link: "border border-transparent text-accent hover:underline px-0",
+  primary: "border border-transparent bg-accent text-accent-ink hover:bg-accent-hover",
+  secondary: "border border-line-strong bg-surface text-ink hover:bg-sunken",
+  ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
+  danger: "border border-transparent bg-bad text-bad-ink hover:opacity-90",
+  link: "border border-transparent px-0 text-accent hover:underline",
 } as const;
 
+/** 28 / 32 / 36. The icon beside the label is sized here, not at the call site. */
 const BUTTON_SIZES = {
-  sm: "h-[26px] gap-1 px-2 text-sm",
-  md: "h-[30px] gap-1.5 px-2.5 text-sm",
-  lg: "h-[36px] gap-2 px-3.5 text-base",
+  sm: "h-7 gap-1.5 px-2 text-sm [&>svg]:size-3.5",
+  md: "h-8 gap-1.5 px-3 text-base [&>svg]:size-4",
+  lg: "h-9 gap-1.5 px-4 text-base [&>svg]:size-4",
 } as const;
 
 /** A button. Its `title` is shown as a `Tooltip`, not the browser's own; on a disabled button
- *  the title is the reason, and the button stays reachable by the keyboard so it can be read. */
+ *  the title is the reason, and the button stays reachable by the keyboard so it can be read.
+ *  `active` is the pressed state of a toggle-like button: an accent tint over the variant. */
 export function Button({
-  variant = "default",
+  variant = "secondary",
   size = "md",
+  active,
   className,
   loading,
   children,
@@ -1584,6 +1562,7 @@ export function Button({
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof BUTTON_VARIANTS;
   size?: keyof typeof BUTTON_SIZES;
+  active?: boolean;
   loading?: boolean;
 }) {
   return (
@@ -1591,16 +1570,19 @@ export function Button({
       <button
         type="button"
         {...props}
+        aria-pressed={active ?? props["aria-pressed"]}
         disabled={props.disabled || loading}
         className={cx(
-          "press inline-flex items-center justify-center whitespace-nowrap rounded-[6px] font-medium",
+          "press motion-fast inline-flex items-center justify-center whitespace-nowrap rounded-control font-medium",
           "disabled:cursor-not-allowed disabled:opacity-45",
           BUTTON_SIZES[size],
-          BUTTON_VARIANTS[variant],
+          active
+            ? "border border-accent-line bg-accent-soft text-accent hover:bg-accent-soft"
+            : BUTTON_VARIANTS[variant],
           className,
         )}
       >
-        {loading && <Icon.Spinner size={12} {...ICON} className="animate-spin" />}
+        {loading && <Icon.Spinner {...ICON} className="animate-spin" />}
         {children}
       </button>
     </Tooltip>
@@ -1650,8 +1632,8 @@ export function IconButton({
         {...props}
         aria-label={label}
         className={cx(
-          "press inline-flex items-center justify-center rounded-[6px]",
-          size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
+          "press motion-fast inline-flex shrink-0 items-center justify-center rounded-control",
+          size === "sm" ? "h-7 w-7 [&_svg]:size-3.5" : "h-8 w-8 [&_svg]:size-4",
           active ? "bg-accent-soft text-accent" : toned,
           "disabled:cursor-not-allowed disabled:opacity-45",
           className,
@@ -1750,12 +1732,16 @@ function controls(element: ReactElement): boolean {
 /** An error is drawn on the box, not only in the sentence under it: `aria-invalid` (which
  *  `Field` sets) turns the border and the focus ring to the bad colour (§253). */
 export const inputClass =
-  "h-[30px] w-full rounded-[6px] border border-line-strong bg-surface px-2.5 text-base text-ink " +
+  "h-[30px] w-full rounded-control border border-line-strong bg-surface px-2.5 text-base text-ink " +
   "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
   "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60 " +
   "aria-invalid:border-bad aria-invalid:focus:border-bad aria-invalid:focus:shadow-[0_0_0_3px_var(--c-bad-soft)]";
 
 export const selectClass = cx(inputClass, "cursor-pointer pr-7");
+
+/** A toolbar select: the same box, 28 px high and as wide as its words. `selectClass` carries
+ *  `w-full`, and a second width class on top of it loses to stylesheet order, not intent. */
+export const selectSmClass = cx(inputClass.replace("h-[30px] w-full", "h-7 w-auto"), "cursor-pointer pr-7 text-sm");
 
 export const textareaClass = cx(inputClass, "h-auto min-h-[80px] resize-y py-2 leading-relaxed");
 
@@ -1831,380 +1817,6 @@ export function SecretInput({
           {shown ? <Icon.EyeOff size={13} {...ICON} /> : <Icon.Eye size={13} {...ICON} />}
         </button>
       </Tooltip>
-    </div>
-  );
-}
-
-/**
- * The mark. A numero sign, because that is what this app is about: numbers, in a ledger.
- *
- * Shared by the rail's head and the gate, which is the whole reason it lives here rather
- * than beside one of them.
- */
-export function BrandMark({
-  size = 30,
-  className,
-  interactive = true,
-}: {
-  size?: number;
-  className?: string;
-  interactive?: boolean;
-}) {
-  const id = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const leftPupilRef = useRef<SVGGElement>(null);
-  const rightPupilRef = useRef<SVGGElement>(null);
-  const headRef = useRef<SVGGElement>(null);
-  const isHoveredRef = useRef(false);
-
-  useEffect(() => {
-    if (!interactive) return;
-
-    let rafId: number | null = null;
-    let idleTimeout: ReturnType<typeof setTimeout> | null = null;
-    let typingTimeout: ReturnType<typeof setTimeout> | null = null;
-
-    const setPupilTransform = (
-      x: number,
-      y: number,
-      scale = 1,
-      transition = "transform 90ms cubic-bezier(0.2, 0.8, 0.4, 1)",
-    ) => {
-      const transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${scale})`;
-      if (leftPupilRef.current) {
-        leftPupilRef.current.style.transition = transition;
-        leftPupilRef.current.style.transform = transform;
-      }
-      if (rightPupilRef.current) {
-        rightPupilRef.current.style.transition = transition;
-        rightPupilRef.current.style.transform = transform;
-      }
-    };
-
-    const setHeadTransform = (
-      x: number,
-      y: number,
-      rotateDeg: number,
-      scale = 1,
-      transition = "transform 110ms cubic-bezier(0.2, 0.8, 0.4, 1)",
-    ) => {
-      if (headRef.current) {
-        headRef.current.style.transition = transition;
-        headRef.current.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${rotateDeg.toFixed(2)}deg) scale(${scale})`;
-      }
-    };
-
-    const clearTransforms = () => {
-      if (leftPupilRef.current) {
-        leftPupilRef.current.style.transition = "transform 400ms ease-out";
-        leftPupilRef.current.style.transform = "";
-      }
-      if (rightPupilRef.current) {
-        rightPupilRef.current.style.transition = "transform 400ms ease-out";
-        rightPupilRef.current.style.transform = "";
-      }
-      if (headRef.current) {
-        headRef.current.style.transition = "transform 450ms ease-out";
-        headRef.current.style.transform = "";
-      }
-    };
-
-    const resetIdleTimer = () => {
-      if (idleTimeout) clearTimeout(idleTimeout);
-      idleTimeout = setTimeout(() => {
-        if (!isHoveredRef.current) {
-          clearTransforms();
-        }
-      }, 3200);
-    };
-
-    const handlePointerMove = (e: PointerEvent) => {
-      if (isHoveredRef.current) return;
-      if (typingTimeout) return;
-
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        const el = containerRef.current;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-
-        const dx = e.clientX - centerX;
-        const dy = e.clientY - centerY;
-        const dist = Math.hypot(dx, dy);
-
-        if (dist === 0) return;
-
-        // Smooth pupil tracking across screen reach (up to 480px)
-        const factor = Math.min(dist / 480, 1);
-        const maxOffset = 2.4;
-        const offset = factor * maxOffset;
-        const angle = Math.atan2(dy, dx);
-
-        const targetX = Math.cos(angle) * offset;
-        const targetY = Math.sin(angle) * offset;
-
-        setPupilTransform(targetX, targetY, 1);
-
-        // 3D subtle head tilt & turn towards cursor direction
-        const winW = window.innerWidth || 1200;
-        const winH = window.innerHeight || 800;
-        const normDx = Math.max(-1, Math.min(1, dx / (winW * 0.45)));
-        const normDy = Math.max(-1, Math.min(1, dy / (winH * 0.45)));
-        const tiltX = normDx * 1.8;
-        const tiltY = normDy * 1.4;
-        const rot = normDx * 2.8;
-
-        setHeadTransform(tiltX, tiltY, rot, 1);
-        resetIdleTimer();
-      });
-    };
-
-    const handleKeyDown = () => {
-      if (isHoveredRef.current) return;
-
-      // When operator types on keyboard, eyes glance down at input activity
-      setPupilTransform(0, 2.1, 1.08, "transform 60ms ease-out");
-      setHeadTransform(0, 0.8, 0, 1, "transform 80ms ease-out");
-      resetIdleTimer();
-
-      if (typingTimeout) clearTimeout(typingTimeout);
-      typingTimeout = setTimeout(() => {
-        typingTimeout = null;
-      }, 650);
-    };
-
-    window.addEventListener("pointermove", handlePointerMove, { passive: true });
-    window.addEventListener("keydown", handleKeyDown, { passive: true });
-
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      if (idleTimeout) clearTimeout(idleTimeout);
-      if (typingTimeout) clearTimeout(typingTimeout);
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [interactive]);
-
-  const handleMouseEnter = () => {
-    isHoveredRef.current = true;
-    if (leftPupilRef.current && rightPupilRef.current) {
-      leftPupilRef.current.style.transition = "transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)";
-      rightPupilRef.current.style.transition = "transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)";
-      leftPupilRef.current.style.transform = "translate(0px, 0px) scale(1.2)";
-      rightPupilRef.current.style.transform = "translate(0px, 0px) scale(1.2)";
-    }
-    if (headRef.current) {
-      headRef.current.style.transition = "transform 160ms cubic-bezier(0.2, 0.9, 0.3, 1.3)";
-      headRef.current.style.transform = "translate(0px, -1.2px) scale(1.03)";
-    }
-  };
-
-  const handleMouseLeave = () => {
-    isHoveredRef.current = false;
-    if (leftPupilRef.current && rightPupilRef.current) {
-      leftPupilRef.current.style.transition = "transform 350ms ease-out";
-      rightPupilRef.current.style.transition = "transform 350ms ease-out";
-      leftPupilRef.current.style.transform = "";
-      rightPupilRef.current.style.transform = "";
-    }
-    if (headRef.current) {
-      headRef.current.style.transition = "transform 400ms ease-out";
-      headRef.current.style.transform = "";
-    }
-  };
-
-  // Safe DOM IDs without colons for SVG urls
-  const safeId = id.replace(/:/g, "_");
-  const gradId = `saba-g-${safeId}`;
-  const headClipId = `head-clip-${safeId}`;
-  const leftLensId = `left-lens-${safeId}`;
-  const rightLensId = `right-lens-${safeId}`;
-  const beamGradId = `beam-grad-${safeId}`;
-
-  return (
-    <div
-      ref={containerRef}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      className={cx(
-        "relative shrink-0 select-none flex items-center justify-center transition-transform duration-200 hover:scale-105",
-        className,
-      )}
-      style={{ width: size, height: size }}
-      title="Saba Autonomous Security Sentinel"
-    >
-      <svg
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full object-contain drop-shadow-[0_2px_8px_rgba(2,132,199,0.3)]"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="64" y2="64">
-            <stop offset="0%" stopColor="#00e5ff" />
-            <stop offset="50%" stopColor="#1de9b6" />
-            <stop offset="100%" stopColor="#c860ff" />
-          </linearGradient>
-
-          <clipPath id={headClipId}>
-            <rect x="18" y="13.5" width="28" height="19" rx="6.5" />
-          </clipPath>
-
-          <clipPath id={leftLensId}>
-            <ellipse cx="25.5" cy="22.5" rx="3.2" ry="4.2" />
-          </clipPath>
-          <clipPath id={rightLensId}>
-            <ellipse cx="38.5" cy="22.5" rx="3.2" ry="4.2" />
-          </clipPath>
-
-          <linearGradient id={beamGradId} x1="18" y1="0" x2="46" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#00e5ff" stopOpacity="0" />
-            <stop offset="50%" stopColor="#00e5ff" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#1de9b6" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {/* Modern Squircle Badge Container */}
-        <rect
-          className="anim-frame"
-          x="2.5"
-          y="2.5"
-          width="59"
-          height="59"
-          rx="14"
-          fill="#040a14"
-          stroke={`url(#${gradId})`}
-          strokeWidth="1.8"
-        />
-        <rect
-          x="4"
-          y="4"
-          width="56"
-          height="56"
-          rx="12.5"
-          fill="none"
-          stroke="#ffffff"
-          strokeWidth="0.5"
-          strokeOpacity="0.12"
-        />
-
-        {/* Robot Group with Floating Animation & Cursor Tracking 3D Tilt */}
-        <g className="anim-body">
-          <g ref={headRef} style={{ transformOrigin: "32px 28px" }}>
-            {/* Antenna Pole */}
-            <line x1="32" y1="12" x2="32" y2="7" stroke="#00e5ff" strokeWidth="1.5" strokeLinecap="round" />
-
-            {/* Radiating antenna radar wave */}
-            <circle className="anim-wave" cx="32" cy="6" r="2.4" fill="none" stroke="#00e5ff" strokeWidth="0.8" />
-
-            {/* Antenna Tip with Glowing Beacon Pulse */}
-            <circle className="anim-beacon" cx="32" cy="6" r="1.8" fill="#00e5ff" />
-
-            {/* Cute Headphone Ear Pods */}
-            <rect x="13" y="18" width="3.5" height="10" rx="1.75" fill={`url(#${gradId})`} />
-            <rect x="47.5" y="18" width="3.5" height="10" rx="1.75" fill={`url(#${gradId})`} />
-
-            {/* Chubby Helmet Outer Shell */}
-            <rect
-              x="15"
-              y="11"
-              width="34"
-              height="24"
-              rx="9"
-              fill="#060e1c"
-              stroke={`url(#${gradId})`}
-              strokeWidth="1.2"
-            />
-
-            {/* Visor Faceplate Screen */}
-            <rect
-              x="18"
-              y="13.5"
-              width="28"
-              height="19"
-              rx="6.5"
-              fill="#020610"
-            />
-
-            {/* Visor Specular Glass Gloss Curve */}
-            <path
-              d="M 19.5 15.5 C 24 14.5, 40 14.5, 44.5 15.5 C 45 17, 43 19.5, 38 20 C 30 20.5, 22 18, 19.5 15.5 Z"
-              fill="#ffffff"
-              opacity="0.18"
-            />
-
-            {/* Laser Scanner Beam Sweeping across visor */}
-            <g clipPath={`url(#${headClipId})`}>
-              <line className="anim-beam" x1="18" y1="0" x2="46" y2="0" stroke={`url(#${beamGradId})`} strokeWidth="1.2" />
-            </g>
-
-            {/* Eyes Monitoring Assembly with Blinking */}
-            <g className="anim-eyes-blink">
-              {/* Left Eye: Sclera */}
-              <ellipse className="anim-socket" cx="25.5" cy="22.5" rx="3.2" ry="4.2" fill="#00e5ff" opacity="0.95" />
-
-              {/* Right Eye: Sclera */}
-              <ellipse className="anim-socket" cx="38.5" cy="22.5" rx="3.2" ry="4.2" fill="#1de9b6" opacity="0.95" />
-
-              {/* Left Pupil (Active Monitoring Tracking clipped to lens) */}
-              <g clipPath={`url(#${leftLensId})`}>
-                <g ref={leftPupilRef} className="anim-pupil" style={{ transformOrigin: "25.5px 22.5px" }}>
-                  <circle cx="25.5" cy="22.5" r="1.8" fill="#020610" />
-                  <circle cx="26.3" cy="21.3" r="0.8" fill="#ffffff" opacity="0.95" />
-                  <circle cx="24.5" cy="23.5" r="0.4" fill="#ffffff" opacity="0.85" />
-                </g>
-              </g>
-
-              {/* Right Pupil (Active Monitoring Tracking clipped to lens) */}
-              <g clipPath={`url(#${rightLensId})`}>
-                <g ref={rightPupilRef} className="anim-pupil" style={{ transformOrigin: "38.5px 22.5px" }}>
-                  <circle cx="38.5" cy="22.5" r="1.8" fill="#020610" />
-                  <circle cx="39.3" cy="21.3" r="0.8" fill="#ffffff" opacity="0.95" />
-                  <circle cx="37.5" cy="23.5" r="0.4" fill="#ffffff" opacity="0.85" />
-                </g>
-              </g>
-            </g>
-
-            {/* Soft Anime Blush Cheeks */}
-            <ellipse cx="21" cy="26" rx="1.8" ry="0.9" fill="#ff4081" opacity="0.4" />
-            <ellipse cx="43" cy="26" rx="1.8" ry="0.9" fill="#ff4081" opacity="0.4" />
-
-            {/* Friendly Digital Smile */}
-            <path d="M 30 26 Q 32 27.8 34 26" stroke="#00e5ff" strokeWidth="1" strokeLinecap="round" fill="none" />
-          </g>
-        </g>
-
-        {/* SABA CENTER Pill Ribbon Badge */}
-        <g>
-          <rect
-            x="7.5"
-            y="42.5"
-            width="49"
-            height="13"
-            rx="6.5"
-            fill="#060d1c"
-            stroke={`url(#${gradId})`}
-            strokeWidth="0.9"
-          />
-          <circle cx="11.5" cy="49" r="0.9" fill="#00e5ff" opacity="0.85" />
-          <circle cx="52.5" cy="49" r="0.9" fill="#00ffb3" opacity="0.85" />
-          <text
-            x="32"
-            y="51.2"
-            textAnchor="middle"
-            fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-            fontSize="5.4"
-            fontWeight="900"
-            letterSpacing="0.8"
-            fill="#ffffff"
-          >
-            SABA <tspan fill="#00e5ff">CENTER</tspan>
-          </text>
-        </g>
-      </svg>
     </div>
   );
 }
@@ -2308,7 +1920,7 @@ export function Segmented<T extends string>({
 
   /* **Which one is open, at a glance** (2026-09-18, §269, the operator on Inventory's tabs:
      *"right now confusing which tab I am, make it more modern UI and add little animation"*).
-     The open segment was `bg-surface` on `bg-sunken` — in the dark theme #141c17 on #111814,
+     The open segment was `bg-surface` on `bg-sunken` — in the old dark theme two near-blacks,
      a difference the eye cannot find. It is a solid accent pill now, and one pill: it is drawn
      once, under the buttons, and **slides** to the segment chosen, so the move itself says where
      you went. Measured off the open button after every render that could move it — a count
@@ -2350,14 +1962,15 @@ export function Segmented<T extends string>({
       ref={group}
       role="radiogroup"
       aria-label={ariaLabel}
-      className="relative inline-flex gap-[2px] rounded-[8px] border border-line-strong bg-sunken p-[2px]"
+      // Never wraps: below its own width the bar scrolls sideways, and the pill scrolls with it.
+      className="scroll-x relative inline-flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-panel border border-line-strong bg-sunken p-0.5"
     >
       {thumb && (
         <span
           aria-hidden
           className={cx(
-            "absolute top-[2px] bottom-[2px] rounded-[6px] bg-accent shadow-[0_1px_3px_rgba(0,0,0,0.25)]",
-            thumb.moved && "transition-[transform,width] duration-[260ms] ease-[cubic-bezier(0.3,1.25,0.4,1)]",
+            "absolute top-0.5 bottom-0.5 rounded-control bg-accent",
+            thumb.moved && "transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)]",
           )}
           style={{ left: 0, width: thumb.width, transform: `translateX(${thumb.left}px)` }}
         />
@@ -2378,8 +1991,8 @@ export function Segmented<T extends string>({
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKey(event, index)}
               className={cx(
-                "press relative z-[1] inline-flex items-center gap-1.5 rounded-[6px] font-medium transition-colors duration-200",
-                size === "sm" ? "h-[24px] px-2.5 text-sm" : "h-[26px] px-3 text-sm",
+                "press motion-fast relative z-[1] inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control text-sm font-medium",
+                size === "sm" ? "h-6 px-2.5" : "h-7 px-3",
                 active
                   ? cx("text-accent-ink", !thumb && "bg-accent")
                   : "text-muted hover:bg-surface hover:text-ink",
@@ -2389,10 +2002,8 @@ export function Segmented<T extends string>({
               {option.count !== undefined && (
                 <span
                   className={cx(
-                    "rounded-full px-1.5 text-2xs font-semibold tabular-nums transition-colors duration-200",
-                    active
-                      ? "bg-[color-mix(in_srgb,var(--c-accent-ink)_18%,transparent)] text-accent-ink"
-                      : toneClass(option.tone ?? "neutral"),
+                    "motion-fast rounded-full px-1.5 text-2xs font-semibold tabular-nums",
+                    active ? "bg-accent-ink text-accent" : toneClass(option.tone ?? "neutral"),
                   )}
                 >
                   {option.count ?? (
@@ -2457,7 +2068,7 @@ export function Checkbox({
   return (
     <label
       className={cx(
-        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[6px] border px-2 text-sm",
+        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-control border px-2 text-sm",
         checked
           ? "border-accent bg-accent-soft text-accent"
           : "border-line-strong bg-surface text-muted hover:text-ink",
@@ -2555,8 +2166,8 @@ export function Toggle({
 
       <span
         className={cx(
-          "pointer-events-none relative ml-[2px] rounded-full bg-raised shadow-[0_1px_2px_rgba(16,26,20,0.35)]",
-          "transition-transform duration-150 ease-out",
+          "pointer-events-none relative ml-[2px] rounded-full bg-raised",
+          "transition-transform duration-[160ms] ease-[cubic-bezier(0.2,0,0,1)]",
           knob,
           checked ? travel : "translate-x-0",
         )}
@@ -2576,7 +2187,28 @@ export function Toggle({
  * discarding whatever was in it — a fetched login code, a half-typed note. A layer only
  * closes when it is the one on top.
  */
-const overlayStack: Array<() => void> = [];
+const overlays = new OverlayStack();
+
+/* One Escape listener for every overlay, installed when this module loads — before any page's
+   own window listener — so the key closes the top layer and goes no further. A key that did not
+   close anything (nothing open) passes through untouched. */
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (overlays.closeTop()) event.stopImmediatePropagation();
+  });
+}
+
+/** Puts an overlay that draws itself (the command palette, the tour) on the stack while it is
+ *  open, so the one Escape closes it when it is on top and nothing under it. */
+export function useOverlayLayer(open: boolean, close: () => void) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    return overlays.push(() => latest.current());
+  }, [open]);
+}
 
 function useDismissable(
   open: boolean,
@@ -2598,21 +2230,11 @@ function useDismissable(
         (box.current?.contains(target) ?? false) || (also?.current?.contains(target) ?? false);
       if (!inside) outside();
     };
-    const layer = () => close();
-    overlayStack.push(layer);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (overlayStack[overlayStack.length - 1] !== layer) return;
-      event.stopPropagation();
-      close();
-    };
+    const release = overlays.push(() => close());
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-      const at = overlayStack.lastIndexOf(layer);
-      if (at !== -1) overlayStack.splice(at, 1);
+      release();
     };
   }, [open, close, box, also, outside]);
 }
@@ -2926,7 +2548,9 @@ export function MenuItem({
           active && "bg-accent-soft text-accent",
         )}
       >
-        {icon && <span className={cx("shrink-0", active ? "text-accent" : "text-faint")}>{icon}</span>}
+        {icon && (
+          <span className={cx("shrink-0 [&_svg]:size-3.5", active ? "text-accent" : "text-faint")}>{icon}</span>
+        )}
         <span className="min-w-0 flex-1 truncate">{children}</span>
         {right && <span className="shrink-0 text-faint">{right}</span>}
       </button>
@@ -2937,7 +2561,7 @@ export function MenuItem({
 /** A heading over some items. Seen, not read: a menu holds items, and each item names itself. */
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p aria-hidden="true" className="px-2.5 pb-1 pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-faint">
+    <p aria-hidden="true" className="px-2.5 pb-1 pt-2 text-xs font-medium text-faint">
       {children}
     </p>
   );
@@ -2963,7 +2587,7 @@ export function MenuDivider() {
  *  has to ask globally whether it is still the thing being typed at.
  */
 export function anOverlayIsOpen(): boolean {
-  return overlayStack.length > 0;
+  return overlays.size > 0;
 }
 
 //: Everything a person can reach with Tab. Used to keep focus inside an open overlay.
@@ -3001,7 +2625,7 @@ function useDismiss(onClose: () => void) {
   useEffect(() => {
     const node = box.current;
     const layer = () => closeRef.current();
-    overlayStack.push(layer);
+    const release = overlays.push(layer);
 
     const inside = () =>
       Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
@@ -3018,13 +2642,8 @@ function useDismiss(onClose: () => void) {
     }
 
     const onKey = (event: KeyboardEvent) => {
-      if (overlayStack[overlayStack.length - 1] !== layer) return; // not the top layer
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        closeRef.current();
-        return;
-      }
-      if (event.key !== "Tab") return;
+      // Escape is the shared listener's; this one keeps Tab inside the top layer only.
+      if (event.key !== "Tab" || !overlays.isTop(layer)) return;
       const items = inside();
       if (items.length === 0) {
         event.preventDefault();
@@ -3042,8 +2661,7 @@ function useDismiss(onClose: () => void) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      const at = overlayStack.lastIndexOf(layer);
-      if (at !== -1) overlayStack.splice(at, 1);
+      release();
       // Only when the overlay is really leaving. React's development mode rehearses every
       // effect — cleanup, then set-up again — with the overlay still on screen and its field
       // still focused; handing focus back then would move it out of the field for good. A real
@@ -3088,26 +2706,24 @@ export function Modal({
   head?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "full";
+  width?: "sm" | "md" | "lg" | "xl" | "full";
   icon?: ReactNode;
   bodyClassName?: string;
   tone?: "danger";
 }) {
   const box = useDismiss(onClose);
+  // 480 / 640 / 800 / 960 / 96 vw. Below that width a dialog is simply the window's width.
   const max = {
-    sm: "max-w-sm",
-    md: "max-w-lg",
-    lg: "max-w-2xl",
-    xl: "max-w-4xl",
-    "2xl": "max-w-5xl",
-    "3xl": "max-w-6xl",
+    sm: "max-w-[480px]",
+    md: "max-w-[640px]",
+    lg: "max-w-[800px]",
+    xl: "max-w-[960px]",
     full: "max-w-[96vw]",
   }[width];
 
   return createPortal(
     <div
-      className="scrim-in fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
-      style={{ background: "var(--scrim)" }}
+      className="scrim-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -3118,18 +2734,16 @@ export function Modal({
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         className={cx(
-          "float dialog-in flex w-full flex-col overflow-hidden mx-auto transition-all duration-200",
-          isFullscreen
-            ? "fixed inset-1 sm:inset-4 z-50 h-[calc(100vh-8px)] sm:h-[calc(100vh-32px)] max-h-none max-w-none rounded-[14px] sm:rounded-[16px] shadow-2xl"
-            : cx("max-h-[96vh] sm:max-h-[90vh] md:max-h-[88vh]", max),
+          "float dialog-in mx-auto flex w-full flex-col overflow-hidden",
+          isFullscreen ? "fixed inset-4 z-50 max-h-none max-w-none" : cx("max-h-[90vh]", max),
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-2 sm:gap-4 border-b border-line px-3 py-2.5 sm:px-4 sm:py-3.5">
-          <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+        <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2">
+          <div className="flex min-w-0 items-center gap-3">
             {icon && (
               <span
                 className={cx(
-                  "mt-0.5 flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[7px]",
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-control [&_svg]:size-4",
                   tone === "danger" ? "bg-bad-soft text-bad" : "bg-accent-soft text-accent",
                 )}
               >
@@ -3137,49 +2751,35 @@ export function Modal({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm sm:text-md font-semibold leading-tight text-ink line-clamp-1 sm:line-clamp-none">{title}</h2>
-              {subtitle && (
-                <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm leading-snug text-muted line-clamp-1 sm:line-clamp-none">{subtitle}</p>
-              )}
+              <h2 className="truncate text-md font-semibold text-ink">{title}</h2>
+              {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
             </div>
           </div>
-          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <span className="-mr-1 flex shrink-0 items-center gap-0.5">
             {onMinimize && (
-              <IconButton
-                label="Minimize"
-                title="Minimize dialog"
-                onClick={onMinimize}
-              >
-                <Icon.Minus size={14} {...ICON} />
+              <IconButton label="Minimize" onClick={onMinimize}>
+                <Icon.Minus {...ICON} />
               </IconButton>
             )}
             {onFullscreen && (
-              <IconButton
-                label={isFullscreen ? "Exit Fullscreen" : "Fullscreen View"}
-                title={isFullscreen ? "Exit Fullscreen" : "Fullscreen View"}
-                onClick={onFullscreen}
-              >
-                {isFullscreen ? (
-                  <Icon.ExitFullscreen size={13} {...ICON} />
-                ) : (
-                  <Icon.Fullscreen size={13} {...ICON} />
-                )}
+              <IconButton label={isFullscreen ? "Exit full screen" : "Full screen"} onClick={onFullscreen}>
+                {isFullscreen ? <Icon.ExitFullscreen {...ICON} /> : <Icon.Fullscreen {...ICON} />}
               </IconButton>
             )}
             <IconButton label="Close" onClick={onClose}>
-              <Icon.X size={14} {...ICON} />
+              <Icon.X {...ICON} />
             </IconButton>
           </span>
         </div>
 
-        {head && <div className="shrink-0 border-b border-line px-3 py-1.5 sm:px-4 sm:py-2">{head}</div>}
+        {head && <div className="shrink-0 border-b border-line px-4 py-2">{head}</div>}
 
-        <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "px-3 py-2.5 sm:px-4 sm:py-3.5")}>
+        <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "p-4")}>
           {children}
         </div>
 
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-3 py-2 sm:px-4 sm:py-2.5 flex-wrap">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
             {footer}
           </div>
         )}
@@ -3195,18 +2795,22 @@ export function Drawer({
   onClose,
   children,
   footer,
-  width = "max-w-xl",
+  width = "md",
   icon,
   header,
   bodyRef,
   bodyClassName,
+  tabs,
+  tab,
+  onTab,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  width?: string;
+  /** 480 / 640 / 800. Below that width a drawer is the window's width. */
+  width?: "sm" | "md" | "lg";
   icon?: ReactNode;
   /** Controls drawn beside the close button. */
   header?: ReactNode;
@@ -3214,14 +2818,15 @@ export function Drawer({
    *  bottom and keeps its place while older messages load in above. */
   bodyRef?: React.Ref<HTMLDivElement>;
   bodyClassName?: string;
+  /** A sticky tab strip under the header. The caller owns which tab is open. */
+  tabs?: { value: string; label: string; count?: number }[];
+  tab?: string;
+  onTab?: (next: string) => void;
 }) {
   const box = useDismiss(onClose);
+  const max = { sm: "max-w-[480px]", md: "max-w-[640px]", lg: "max-w-[800px]" }[width];
   return createPortal(
-    <div
-      className="scrim-in fixed inset-0 z-40 flex justify-end"
-      style={{ background: "var(--scrim)" }}
-      onClick={onClose}
-    >
+    <div className="scrim-in fixed inset-0 z-40 flex justify-end bg-scrim" onClick={onClose}>
       <aside
         ref={box}
         role="dialog"
@@ -3229,35 +2834,37 @@ export function Drawer({
         aria-label={typeof title === "string" ? title : undefined}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className={cx(
-          "drawer-in flex h-full w-full max-w-full sm:max-w-xl flex-col border-l border-line bg-surface shadow-2xl",
-          width,
-        )}
+        className={cx("drawer-in flex h-full w-full flex-col border-l border-line bg-surface shadow-float", max)}
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2">
+          <div className="flex min-w-0 items-center gap-3">
             {icon && (
-              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent [&_svg]:size-4">
                 {icon}
               </span>
             )}
             <div className="min-w-0">
-              <h2 className="truncate text-md font-semibold leading-tight text-ink">{title}</h2>
-              {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}
+              <h2 className="truncate text-md font-semibold text-ink">{title}</h2>
+              {subtitle && <div className="text-sm text-muted">{subtitle}</div>}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {header}
             <IconButton label="Close" onClick={onClose} className="-mr-1">
-              <Icon.X size={14} {...ICON} />
+              <Icon.X {...ICON} />
             </IconButton>
           </div>
         </div>
+        {tabs && tab !== undefined && onTab && (
+          <div className="sticky top-0 z-[1] shrink-0 bg-surface px-2">
+            <Tabs tabs={tabs} value={tab} onChange={onTab} />
+          </div>
+        )}
         <div ref={bodyRef} className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "p-4")}>
           {children}
         </div>
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
             {footer}
           </div>
         )}
@@ -3376,23 +2983,7 @@ export function useWidth<T extends HTMLElement>() {
  *  arithmetic rather than an answer — nobody holds eighteen hours in their head as a
  *  four-digit number of minutes. Seconds below a minute, minutes below an hour, then hours,
  *  then days, and never a decimal point where a whole unit will do. */
-export function humanWindow(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) {
-    const minutes = Math.round(seconds / 60);
-    return `${minutes} min`;
-  }
-  if (seconds < 86_400) {
-    const hours = seconds / 3600;
-    const rounded = Math.round(hours * 10) / 10;
-    const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
-    return `${shown} ${rounded === 1 ? "hour" : "hours"}`;
-  }
-  const days = seconds / 86_400;
-  const rounded = Math.round(days * 10) / 10;
-  const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
-  return `${shown} ${rounded === 1 ? "day" : "days"}`;
-}
+export { duration as humanWindow } from "./format";
 
 /** Save a same-origin URL as a file, under the name the server gives it. An anchor rather
  *  than `window.open`: no blank tab left behind, and the session cookie travels with it. */

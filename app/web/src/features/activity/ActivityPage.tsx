@@ -10,13 +10,11 @@
  * The row opens to show the before/after payload verbatim — a summary of an audit record is
  * exactly the thing you cannot trust.
  *
- * **Exits was a second tab here from §219 until 2026-10-07**, when the operator moved the list
- * to *Connects → Proxy*, beside the *Add a proxy* it now has (todo.md §5). A pasted
- * `?tab=exits` — and `/settings?tab=exits`, which used to land here — follows it there.
+ * The exits list lives on *Connects → Proxy*; a pasted `?tab=exits` follows it there.
  */
 
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
@@ -24,6 +22,7 @@ import type { AuditRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, Pagination, type Column } from "../../components/table";
+import { AUDIT_ENTITIES } from "./auditEntities";
 import {
   Button,
   Drawer,
@@ -38,13 +37,9 @@ import {
   Row,
   SearchInput,
   Segmented,
-  Tabs,
-  selectClass,
   useTicker,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
-import { ExitsPanel } from "../profile/Proxies";
-import { AuditReportsTab } from "./AuditReportsTab";
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -197,9 +192,8 @@ function toneFor(action: string): { tone: "good" | "warn" | "bad" | "info" | "ne
 export function ActivityPage() {
   useTicker(30_000);
 
-  const [search, setSearch] = useSearchParams();
-  const tabParam = search.get("tab");
-  const tab = tabParam === "reports" ? "reports" : tabParam === "exits" ? "exits" : "audit";
+  const [search] = useSearchParams();
+  const relocated = search.get("tab") === "exits";
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -291,6 +285,7 @@ export function ActivityPage() {
       header: "Entity",
       width: "104px",
       filter: "select",
+      options: [...AUDIT_ENTITIES],
       value: (row) => row.entity_type ?? "",
       render: (row) =>
         row.entity_type ? (
@@ -335,7 +330,6 @@ export function ActivityPage() {
           </span>
         </Tooltip>
       ),
-      hideBelow: "md",
     },
     ...(anyRun
       ? [
@@ -351,7 +345,6 @@ export function ActivityPage() {
               ) : (
                 <span className="text-faint">—</span>
               ),
-            hideBelow: "lg" as const,
           },
         ]
       : []),
@@ -368,27 +361,20 @@ export function ActivityPage() {
     },
   ];
 
+  if (relocated) return <Navigate to="/profile?tab=proxy" replace />;
+
   return (
     <Page>
       <PageHeader
-        title={
-          tab === "reports"
-            ? "Audit Reports & Analytics"
-            : tab === "exits"
-              ? "Proxy Exits History"
-              : "Audits & Logs"
-        }
+        title="Audits & Logs"
         actions={
-          tab === "audit" ? (
-            <Button onClick={() => events.refetch()} loading={events.isFetching}>
-              <Icon.Refresh size={12} {...ICON} />
-              Refresh
-            </Button>
-          ) : undefined
+          <Button onClick={() => events.refetch()} loading={events.isFetching}>
+            <Icon.Refresh {...ICON} />
+            Refresh
+          </Button>
         }
         tools={
-          tab === "audit" ? (
-            <>
+          <>
               <SearchInput
                 className="w-full sm:w-56"
                 value={q}
@@ -406,39 +392,7 @@ export function ActivityPage() {
                 }}
                 options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
               />
-              {/* Boxed rather than given a width class: `selectClass` already carries
-                  `w-full`, and two width utilities on one element is a coin toss. */}
-              <div className="w-full sm:w-[136px]">
-                <select
-                  aria-label="What the events are about"
-                  value={filters.entity_type ?? ""}
-                  onChange={(event) => {
-                    setFilters({ ...filters, entity_type: event.target.value });
-                    setPage(1);
-                  }}
-                  className={selectClass}
-                >
-                  <option value="">Every entity</option>
-                  {/* Every entity_type the backend actually writes. */}
-                  {[
-                    "account",
-                    "buyer",
-                    "seller",
-                    "vault",
-                    "import",
-                    "task",
-                    "run",
-                    "offer",
-                    "sale",
-                    "proxy",
-                  ].map((entity) => (
-                    <option key={entity} value={entity}>
-                      {entity}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {(q || filters.action || filters.actor || filters.entity_type) && (
+              {(q || Object.values(filters).some(Boolean)) && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -452,55 +406,12 @@ export function ActivityPage() {
                   Clear
                 </Button>
               )}
-              <span className="ml-auto text-xs text-faint">
-                Append-only · written with the change it describes
-              </span>
-            </>
-          ) : undefined
+          </>
         }
       />
 
       <PageFill flush className="flex flex-col flex-1 min-h-0">
-        <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none flex flex-col flex-1 min-h-0">
-          <Tabs
-            value={tab}
-            onChange={(next) => {
-              const nextParams = new URLSearchParams(search);
-              if (next === "audit") {
-                nextParams.delete("tab");
-              } else {
-                nextParams.set("tab", next);
-              }
-              setSearch(nextParams);
-            }}
-            tabs={[
-              {
-                value: "audit",
-                label: "Audit Log",
-                icon: <Icon.ActivityLog size={12} {...ICON} />,
-              },
-              {
-                value: "exits",
-                label: "Proxy Exits History",
-                icon: <Icon.Globe size={12} {...ICON} />,
-              },
-              {
-                value: "reports",
-                label: "Audit Reports",
-                icon: <Icon.Report size={12} {...ICON} />,
-              },
-            ]}
-          />
-
-          {tab === "exits" ? (
-            <div className="scroll-area min-h-0 flex-1 p-3">
-              <ExitsPanel />
-            </div>
-          ) : tab === "reports" ? (
-            <div className="scroll-area min-h-0 flex-1">
-              <AuditReportsTab />
-            </div>
-          ) : (
+        <Panel fill flush bodyClassName="p-0" className="flex flex-1 min-h-0 flex-col">
             <DataTable
               id="activity"
               rows={rows}
@@ -522,11 +433,7 @@ export function ActivityPage() {
               empty={
                 <EmptyState
                   title={q ? "Nothing matches that" : "No activity in this window"}
-                  hint={
-                    q
-                      ? "Try a shorter term, or widen the date range."
-                      : "Widen the range to see older events."
-                  }
+                  hint="Widen the range"
                   icon={<Icon.History size={16} {...ICON} />}
                 />
               }
@@ -545,7 +452,6 @@ export function ActivityPage() {
                 />
               }
             />
-          )}
         </Panel>
       </PageFill>
 
@@ -621,7 +527,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         </>
       }
       onClose={onClose}
-      width="max-w-lg"
+      width="sm"
     >
       <div className="space-y-4">
         <div className="flex items-center gap-2">
@@ -640,7 +546,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         </div>
 
         {event.note && (
-          <p className="rounded-[6px] bg-sunken px-3 py-2 text-sm leading-relaxed text-ink">
+          <p className="rounded-control bg-sunken px-3 py-2 text-sm leading-relaxed text-ink">
             {event.note}
           </p>
         )}
@@ -648,10 +554,9 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         <Payload title="Before" value={event.before} />
         <Payload title="After" value={event.after} />
 
-        <p className="flex gap-2 text-xs leading-relaxed text-muted">
+        <p className="flex gap-2 text-xs text-muted">
           <Icon.Info size={12} {...ICON} className="mt-px shrink-0 text-faint" />
-          Written in the same transaction as the change itself. If this row exists, the change
-          happened; if it does not, the change did not.
+          Written in the same transaction as the change
         </p>
       </div>
     </Drawer>
@@ -662,10 +567,10 @@ function Payload({ title, value }: { title: string; value: Record<string, unknow
   if (!value || Object.keys(value).length === 0) return null;
   return (
     <div>
-      <p className="mb-1 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
+      <p className="mb-1 text-xs font-medium text-muted">
         {title}
       </p>
-      <pre className="scroll-area max-h-52 rounded-[6px] border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink">
+      <pre className="scroll-area max-h-52 rounded-control border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>

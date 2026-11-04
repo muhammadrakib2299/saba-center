@@ -29,6 +29,7 @@ import {
   Callout,
   ConfirmDialog,
   CopyValue,
+  ErrorState,
   Field,
   Page,
   PageFill,
@@ -87,16 +88,14 @@ export function AccountPage() {
             {me.isLoading || !me.data ? (
               <div className="p-4">
                 {me.error ? (
-                  <Callout tone="bad">
-                    {problemOf(me.error)?.detail ?? "Your account could not be read."}
-                  </Callout>
+                  <ErrorState error={me.error} onRetry={() => me.refetch()} />
                 ) : (
                   <SkeletonText lines={4} />
                 )}
               </div>
             ) : (
               <>
-                <div className="bg-surface/50 border-b border-border/70">
+                <div className="border-b border-line bg-surface">
                   <IdentityBand user={me.data} device={session?.device ?? ""} />
                 </div>
                 <Tabs
@@ -120,14 +119,14 @@ export function AccountPage() {
                     },
                     {
                       value: "permissions",
-                      label: "Device permissions",
+                      label: "Device access",
                       icon: <Icon.ShieldCheck size={12} {...ICON} />,
                     },
                   ]}
                 />
                 <div className="flex-1 p-3 sm:p-4">
                   {tab === "profile" ? (
-                    <ProfileTab user={me.data} onGoToPermissions={() => setTab("permissions")} />
+                    <ProfileTab user={me.data} />
                   ) : tab === "security" ? (
                     <SecurityTab user={me.data} />
                   ) : tab === "activity" ? (
@@ -221,7 +220,7 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <h2 className="truncate text-xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+          <h2 className="truncate text-xl font-semibold leading-tight text-ink">
             {user.full_name || user.username}
           </h2>
           <Pill value={ROLE_LABEL[user.role]} kind="plain" tone={ROLE_TONE[user.role]} />
@@ -282,7 +281,7 @@ function EmptySeat() {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <h2 className="text-xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+            <h2 className="text-xl font-semibold leading-tight text-ink">
               Nobody yet
             </h2>
             <Pill value="Vault-key session" kind="plain" tone="neutral" dot />
@@ -290,18 +289,14 @@ function EmptySeat() {
           <p className="mt-1 font-mono text-base text-muted">
             <span className="text-faint">№ —</span>
           </p>
-          <p className="mt-2 max-w-[62ch] text-base leading-relaxed text-muted">
-            You opened this installation with the vault key alone, which is how it has
-            always opened. It still can. Create the owner account and every sign-in from here
-            names a person, every line in the activity log carries that name, and this page
-            becomes yours — the vault key keeps unlocking the vault.
+          <p className="mt-2 text-base text-muted">
+            Opened with the vault key alone; an owner account puts a name on every sign-in
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" onClick={() => setClaiming(true)}>
               <Icon.AddPerson size={12} {...ICON} />
               Create the owner account
             </Button>
-            <span className="text-sm text-faint">Takes a minute. Nothing else changes.</span>
           </div>
         </div>
       </div>
@@ -315,7 +310,7 @@ function EmptySeat() {
 
 /* ===================================================================== profile */
 
-function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions?: () => void }) {
+function ProfileTab({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const initial = useMemo(
@@ -349,8 +344,7 @@ function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions
       <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />}>
         {user.must_change_password && (
           <Callout tone="warn" className="mb-3" title="Choose a new password first">
-            You signed in with a temporary password. Nothing else on this installation opens
-            until you change it on the Security tab.
+            Nothing else opens until you change it on the Security tab
           </Callout>
         )}
         <form
@@ -368,7 +362,7 @@ function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions
               onChange={(event) => setForm({ ...form, full_name: event.target.value })}
             />
           </Field>
-          <Field label="Username" hint="Letters, digits, dots, dashes, underscores. You sign in with it.">
+          <Field label="Username" hint="Letters, digits, dots, dashes and underscores">
             <input
               className={cx(inputClass, "font-mono")}
               value={form.username}
@@ -376,7 +370,7 @@ function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions
               onChange={(event) => setForm({ ...form, username: event.target.value })}
             />
           </Field>
-          <Field label="Email" hint="Also signs you in. Case does not matter.">
+          <Field label="Email" hint="Also signs you in; case does not matter">
             <input
               className={inputClass}
               type="email"
@@ -444,28 +438,9 @@ function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions
           <Row label="Password changed">
             {user.password_changed_at ? <RelativeTime value={user.password_changed_at} /> : "—"}
           </Row>
-          <p className="mt-2.5 text-xs leading-relaxed text-faint">
-            Set by an owner on the Users page. Every permission is checked on the server for
-            every request; this card only draws it.
-          </p>
+          <p className="mt-2.5 text-xs text-faint">Set by an owner on the Users page</p>
         </Panel>
         <PermissionsPanel user={user} />
-        <Panel title="Device access" icon={<Icon.ShieldCheck size={13} {...ICON} />}>
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <div>
-              <div className="font-semibold text-ink flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-good"></span>
-                Device Capabilities Granted
-              </div>
-              <div className="text-[11px] text-muted">Real hardware & OS access on this machine (Read-only)</div>
-            </div>
-            {onGoToPermissions && (
-              <Button variant="default" size="sm" onClick={onGoToPermissions}>
-                View all →
-              </Button>
-            )}
-          </div>
-        </Panel>
       </div>
     </div>
   );
@@ -492,12 +467,11 @@ function PermissionsPanel({ user }: { user: User }) {
         <SkeletonText lines={2} />
       ) : user.role === "owner" ? (
         <p className="text-sm leading-relaxed text-muted">
-          Everything. An owner holds every permission, including the three nobody else can be
-          given: granting permissions, managing admins, and turning a protection off.
+          Everything, including granting permissions, managing admins and turning a protection off
         </p>
       ) : user.permissions.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted">
-          Every screen, read-only. An owner can grant any of{" "}
+          Every screen, read-only; an owner can grant{" "}
           <span className="text-ink">{missing.map((p) => p.label.toLowerCase()).slice(0, 4).join(", ")}</span>
           {missing.length > 4 ? ` and ${missing.length - 4} more` : ""}.
         </p>
@@ -587,7 +561,7 @@ function PasswordCard({ user }: { user: User }) {
     <Panel title="Password" icon={<Icon.Password size={13} {...ICON} />}>
       {user.must_change_password && (
         <Callout tone="warn" compact className="mb-3">
-          The password you signed in with is temporary. Choose your own now.
+          This password is temporary: choose your own
         </Callout>
       )}
       <form
@@ -673,7 +647,7 @@ function SessionsCard() {
     <Panel
       title="Where you are signed in"
       icon={<Icon.Devices size={13} {...ICON} />}
-      hint={rows.length ? `${rows.length} live` : undefined}
+      meta={rows.length ? `${rows.length} live` : undefined}
       className="lg:col-span-2"
       bodyClassName="p-0"
       actions={
@@ -682,7 +656,7 @@ function SessionsCard() {
           Sign out everywhere else
         </Button>
       }
-      footer="Sessions live in memory and end with the app. An idle one ends after the timeout in Site Settings, and the vault locks with the last."
+      footer="Sessions end with the app, or after the idle timeout in Site Settings"
     >
       {sessions.isLoading ? (
         <div className="p-3">
@@ -775,7 +749,7 @@ function ActivityTab() {
         <Panel
           title="Sign-ins, last 30 days"
           icon={<Icon.SignIn size={13} {...ICON} />}
-          hint={
+          meta={
             stats
               ? `${monthSuccess} signed in${monthFailed ? ` · ${monthFailed} failed` : ""}`
               : undefined
@@ -882,7 +856,7 @@ function ActivityTab() {
         <Panel
           title="Devices seen"
           icon={<Icon.Devices size={13} {...ICON} />}
-          hint="last 30 days"
+          meta="last 30 days"
           bodyClassName="p-0"
         >
           {activity.isLoading ? (

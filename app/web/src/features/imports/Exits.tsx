@@ -13,6 +13,7 @@ import { useMemo } from "react";
 import type { ImportExit } from "../../api/client";
 import { Flag } from "../../components/flag";
 import { cx } from "../../components/ui";
+import { ProviderBadge } from "../../components/provider";
 
 export function Exits({ rows }: { rows: ImportExit[] }) {
   const groups = useMemo(() => {
@@ -60,7 +61,7 @@ export function Exits({ rows }: { rows: ImportExit[] }) {
   return (
     <div className="flex flex-col gap-1.5">
       {groups.map((group) => (
-        <div key={group.label} className="rounded-[6px] border border-line bg-sunken px-2.5 py-1.5">
+        <div key={group.label} className="rounded-control border border-line bg-sunken px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <span
               className={cx(
@@ -83,21 +84,7 @@ export function Exits({ rows }: { rows: ImportExit[] }) {
                   : group.label.includes("oxylabs")
                     ? "Oxylabs"
                     : null;
-              if (!p) return null;
-              return (
-                <span
-                  className={cx(
-                    "rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase",
-                    p === "NodeMaven"
-                      ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
-                      : p === "Kookeey"
-                        ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
-                        : "bg-sunken text-muted border border-line",
-                  )}
-                >
-                  {p}
-                </span>
-              );
+              return <ProviderBadge provider={p} />;
             })()}
             <span className="text-faint">
               {group.accounts} account{group.accounts === 1 ? "" : "s"}

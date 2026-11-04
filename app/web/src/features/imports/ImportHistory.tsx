@@ -223,7 +223,7 @@ export function ImportHistory({
                 <b className="font-mono tabular-nums">{row.refused}</b> dead
               </span>
               {row.twofa_wall > 0 && (
-                <Tooltip tip="Of the numbers this delivery brought in: sessions the registrator saved at the cloud-password wall and never signed in. A fault the delivery arrived with, not one Telegram found — counted beside the dead rather than inside them, because the two are known at different moments (§240).">
+                <Tooltip tip="Saved at the password wall and never signed in — a fault the delivery arrived with">
                   <span>
                     <b className="font-mono tabular-nums">{row.twofa_wall}</b> at the password wall
                   </span>
@@ -250,7 +250,6 @@ export function ImportHistory({
       width: "82px",
       align: "right",
       sortable: true,
-      hideBelow: "xl",
       value: (row) => row.found_pairs,
       total: (all) => all.reduce((sum, row) => sum + row.found_pairs, 0),
     },
@@ -262,7 +261,6 @@ export function ImportHistory({
       width: "88px",
       align: "right",
       sortable: true,
-      hideBelow: "lg",
       value: (row) => row.admitted,
       render: (row) => (
         <span className={row.admitted ? "font-semibold text-good" : "text-faint"}>{row.admitted}</span>
@@ -287,7 +285,6 @@ export function ImportHistory({
       width: "72px",
       align: "right",
       sortable: true,
-      hideBelow: "lg",
       value: (row) => row.refused,
       render: (row) => (
         <span className={row.refused ? "font-semibold text-warn" : "text-faint"}>{row.refused}</span>
@@ -300,7 +297,6 @@ export function ImportHistory({
       width: "78px",
       align: "right",
       sortable: true,
-      hideBelow: "md",
       // Sorted on the elapsed milliseconds, not on the rendered "1m 52s" — which sorts
       // lexically and puts 9 s after 1m.
       value: (row) =>
@@ -342,7 +338,7 @@ export function ImportHistory({
       empty={
         <EmptyState
           title="Nothing imported yet"
-          hint="Point the box above at a folder of .session and .json pairs. The pre-scan tells you what it holds before anything is copied."
+          hint="Pre-scan a folder above to start"
           icon={<Icon.Imports size={16} {...ICON} />}
         />
       }

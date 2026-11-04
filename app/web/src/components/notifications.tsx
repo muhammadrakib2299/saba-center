@@ -37,7 +37,7 @@ import type { Notice } from "../api/client";
 import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
-import { Button, Dropdown, EmptyState, RelativeTime } from "./ui";
+import { Button, Dropdown, EmptyState, IconButton, RelativeTime } from "./ui";
 import { Tooltip } from "./tooltip";
 
 const READ_KEY = "tgsell.notifications.read";
@@ -166,7 +166,7 @@ const SEVERITY: Record<Notice["severity"], { tone: string; dot: string; Icon: ty
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <div className="sticky top-0 z-[1] border-b border-line bg-sunken px-3 py-1 text-2xs font-semibold uppercase tracking-[0.06em] text-faint">
+    <div className="sticky top-0 z-[1] border-b border-line bg-sunken px-3 py-1 text-xs font-medium text-faint">
       {children}
     </div>
   );
@@ -271,36 +271,19 @@ export function NotificationBell({
       menu={false}
       label="Notifications"
       trigger={({ open, toggle }) => (
-        <Tooltip tip={label} describes={false}>
-          <button
-            type="button"
-            onClick={toggle}
-            aria-label={label}
-            data-tour="bell"
-            className={cx(
-              "press relative inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px]",
-              open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink",
-            )}
-          >
-            <Icon.Bell size={16} {...ICON} />
-            {count > 0 && (
-              <span
-                className={cx(
-                  "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] font-mono text-2xs font-semibold",
-                  critical ? "bg-bad text-bad-ink" : "bg-accent text-accent-ink",
-                )}
-              >
-                {count > 9 ? "9+" : count}
-              </span>
-            )}
-            {critical > 0 && (
-              <span
-                className={cx("ping-ring absolute -right-0.5 -top-0.5 h-[15px] w-[15px] rounded-full", "text-bad")}
-                aria-hidden="true"
-              />
-            )}
-          </button>
-        </Tooltip>
+        <IconButton label={label} active={open} onClick={toggle} data-tour="bell" className="relative">
+          <Icon.Bell {...ICON} />
+          {count > 0 && (
+            <span
+              className={cx(
+                "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] font-mono text-2xs font-semibold",
+                critical ? "bg-bad text-bad-ink" : "bg-accent text-accent-ink",
+              )}
+            >
+              {count > 9 ? "9+" : count}
+            </span>
+          )}
+        </IconButton>
       )}
     >
       {(close) => {

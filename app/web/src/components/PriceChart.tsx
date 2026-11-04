@@ -83,33 +83,33 @@ function themed(height = 0) {
   return {
     layout: {
       background: { type: ColorType.Solid, color: "transparent" },
-      textColor: cssVar("--c-muted") || "#666",
+      textColor: cssVar("--c-muted") || "gray",
       // The canvas takes a number, so the step is read from the scale like the colours are.
       fontSize: parseFloat(cssVar("--text-xs")) || 11,
       fontFamily: getComputedStyle(document.body).fontFamily,
       attributionLogo: false,
     },
     grid: {
-      vertLines: { color: cssVar("--c-line") || "#ddd", style: LineStyle.Dotted },
-      horzLines: { color: cssVar("--c-line") || "#ddd", style: LineStyle.Solid },
+      vertLines: { color: cssVar("--c-line") || "silver", style: LineStyle.Dotted },
+      horzLines: { color: cssVar("--c-line") || "silver", style: LineStyle.Solid },
     },
     crosshair: {
       mode: CrosshairMode.Normal,
       vertLine: {
-        color: cssVar("--c-line-strong") || "#aaa",
-        labelBackgroundColor: cssVar("--c-ink") || "#222",
+        color: cssVar("--c-line-strong") || "gray",
+        labelBackgroundColor: cssVar("--c-ink") || "black",
       },
       horzLine: {
-        color: cssVar("--c-line-strong") || "#aaa",
-        labelBackgroundColor: cssVar("--c-ink") || "#222",
+        color: cssVar("--c-line-strong") || "gray",
+        labelBackgroundColor: cssVar("--c-ink") || "black",
       },
     },
     rightPriceScale: {
-      borderColor: cssVar("--c-line") || "#ddd",
+      borderColor: cssVar("--c-line") || "silver",
       scaleMargins: scaleMargins(height),
     },
     timeScale: {
-      borderColor: cssVar("--c-line") || "#ddd",
+      borderColor: cssVar("--c-line") || "silver",
       timeVisible: true,
       secondsVisible: false,
       rightOffset: 6,
@@ -296,8 +296,8 @@ export function PriceChart({
         entries.current.delete(key);
       }
     }
-    const good = cssVar("--c-good") || "#1b6e37";
-    const bad = cssVar("--c-bad") || "#b8232f";
+    const good = cssVar("--c-good") || "green";
+    const bad = cssVar("--c-bad") || "red";
     const span = Math.max(1, to - from);
     const step = span <= 48 * 3_600_000 ? 3_600_000 : 86_400_000;
     const shared = new Set<number>();

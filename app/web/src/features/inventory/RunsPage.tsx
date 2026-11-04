@@ -113,7 +113,8 @@ function RunTile({
 }: {
   run: RunCard;
   onOpen: () => void;
-  onStop: () => void;
+  /** Only a live run can be stopped; a finished tile is not given one. */
+  onStop?: () => void;
   onEmergencyStop?: () => void;
   stopping: boolean;
 }) {
@@ -190,7 +191,7 @@ function RunTile({
 
       {/* ---- what it is doing this second ---------------------------------- */}
       {current ? (
-        <div className="rounded-[6px] border border-line bg-sunken px-2.5 py-2">
+        <div className="rounded-control border border-line bg-sunken px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Flag iso={current.country_iso} size={16} />
             <span className="truncate font-mono text-sm text-ink">{current.phone_masked}</span>
@@ -211,7 +212,7 @@ function RunTile({
           </p>
         </div>
       ) : (
-        <div className="rounded-[6px] border border-dashed border-line px-2.5 py-2 text-xs text-faint">
+        <div className="rounded-control border border-dashed border-line px-2.5 py-2 text-xs text-faint">
           {live
             ? "Not on an account yet — the worker has not reached the first one."
             : (ending(run) ?? "Ran to the end of the list.")}
@@ -263,15 +264,9 @@ function RunTile({
           )}
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
-          {live && (
+          {live && onStop && (
             <>
-              <Button
-                size="sm"
-                variant="default"
-                loading={stopping}
-                onClick={onStop}
-                title="Finish the account it is on cleanly, then stop."
-              >
+              <Button size="sm" loading={stopping} onClick={onStop} title="Finishes the account it is on, then stops">
                 Stop
               </Button>
               {onEmergencyStop && (
@@ -279,10 +274,9 @@ function RunTile({
                   size="sm"
                   variant="danger"
                   onClick={onEmergencyStop}
-                  title="Immediately abort the selling loop and release queued accounts."
+                  title="Stops now; accounts not yet handed over go back in stock"
                 >
-                  <Icon.Alert size={12} {...ICON} />
-                  Halt
+                  Emergency stop
                 </Button>
               )}
             </>
@@ -352,7 +346,7 @@ export function RunsPage() {
   const inFlight = live.reduce((sum, run) => sum + Math.max(run.candidate_count - run.done, 0), 0);
   const booked = live.reduce((sum, run) => sum + run.booked_cents, 0);
 
-  const grid = "grid gap-2.5 sm:gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5";
+  const grid = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
 
   return (
     <Page>
@@ -361,7 +355,7 @@ export function RunsPage() {
         lead={
           live.length > 0 ? (
             <span className="hidden items-center gap-1.5 text-sm text-muted sm:inline-flex">
-              <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-accent" />
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               {plural(live.length, "workflow")} running · {inFlight} account
               {inFlight === 1 ? "" : "s"} still to go
               {booked > 0 && <span className="text-good">· {money(booked)} booked</span>}
@@ -390,7 +384,7 @@ export function RunsPage() {
             <EmptyState
               icon={<Icon.Sell size={18} {...ICON} />}
               title="No selling workflow has run yet"
-              hint="Tick accounts on Inventory, pick a buyer and a connected Telegram account, and start one. Several can run at once — one per connected account — and each gets a card here."
+              hint="Tick accounts on Inventory and press Sell; each run gets a card here"
             />
           ) : (
             <div className="space-y-4">
@@ -414,13 +408,13 @@ export function RunsPage() {
                 compact
                 icon={<Icon.Pending size={18} {...ICON} />}
                 title="Nothing is selling right now"
-                hint="Start a workflow from Inventory and it appears here while it runs. What finished earlier is below."
+                hint="Runs started from Inventory show here"
               />
             )}
 
             {past.length > 0 && (
               <div>
-                <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.05em] text-faint">
+                <h2 className="mb-2 text-sm font-medium text-muted">
                   Earlier
                 </h2>
                 <div className={grid}>
@@ -429,7 +423,6 @@ export function RunsPage() {
                       key={run.id}
                       run={run}
                       onOpen={() => openConsole(run.id)}
-                      onStop={() => stop.mutate(run.id)}
                       stopping={false}
                     />
                   ))}
@@ -464,7 +457,7 @@ export function RunsPage() {
                 Are you sure you want to emergency stop this active selling run?
               </p>
               <p className="text-xs text-muted leading-relaxed">
-                The run stops as soon as the account in front of the buyer is settled — an emergency stop never lands mid-settlement. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
+                It stops once the account in front of the buyer is settled; the rest go back to stock.
               </p>
             </div>
           }

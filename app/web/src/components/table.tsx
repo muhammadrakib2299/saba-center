@@ -124,8 +124,6 @@ export type Column<T> = {
   options?: Option[];
   /** Label in the Filters panel and on chips, when the header is too terse. */
   filterLabel?: string;
-  /** Hide below this breakpoint, so a narrow window drops detail instead of scrolling. */
-  hideBelow?: "sm" | "md" | "lg" | "xl";
   /** Keep visible while the table scrolls sideways. Left only — for a right-hand column
    *  use the table's `actions` prop, which pins and gives it a heading.
    *
@@ -155,38 +153,6 @@ export type QuickFilter = {
    *  count is one still being counted (see `Segmented`). */
   options: { value: string; label: ReactNode; count?: number | null; title?: string; tone?: SegmentTone }[];
 };
-
-/** Tailwind's defaults, in the one place this file needs them as numbers. */
-const BREAKPOINT = { sm: 640, md: 768, lg: 1024, xl: 1280 } as const;
-
-/**
- * Which `hideBelow` tiers are currently on screen.
- *
- * `hideBelow` hides a column through a CSS media query, so at a narrow viewport the column
- * is gone from the page while still being a `Column` in the array. Without this the table
- * would demand width for cells it is not drawing and scroll sideways to reveal nothing —
- * which is the opposite of what `hideBelow` is for. Narrow should drop detail *first* and
- * scroll only once the columns that remain stop fitting.
- */
-function useShownTiers(): Set<keyof typeof BREAKPOINT> {
-  const read = () =>
-    new Set(
-      (Object.keys(BREAKPOINT) as (keyof typeof BREAKPOINT)[]).filter((tier) =>
-        typeof matchMedia === "function" ? matchMedia(`(min-width: ${BREAKPOINT[tier]}px)`).matches : true,
-      ),
-    );
-  const [tiers, setTiers] = useState(read);
-  useEffect(() => {
-    if (typeof matchMedia !== "function") return;
-    const queries = (Object.keys(BREAKPOINT) as (keyof typeof BREAKPOINT)[]).map((tier) =>
-      matchMedia(`(min-width: ${BREAKPOINT[tier]}px)`),
-    );
-    const onChange = () => setTiers(read);
-    queries.forEach((query) => query.addEventListener("change", onChange));
-    return () => queries.forEach((query) => query.removeEventListener("change", onChange));
-  }, []);
-  return tiers;
-}
 
 const ALIGN: Record<Align, string> = {
   left: "text-left",
@@ -269,7 +235,7 @@ export function DataTable<T>({
   onClearAll,
   actions,
   actionsWidth = "112px",
-  filterPanel = true,
+  filterPanel = false,
   toolbar,
   toolbarLeft,
   dense: denseDefault = false,
@@ -441,42 +407,19 @@ export function DataTable<T>({
     searchTimer.current = window.setTimeout(() => setSearch(next), SEARCH_DEBOUNCE_MS);
   };
 
-  /* Which tiers the window is wide enough for. Declared here, not beside the width sum
-     below, because whether a column is *on screen* is the same question the View menu asks
-     and the same question the width sum asks. */
-  const shownTiers = useShownTiers();
-
-  /** Off screen because the window is narrow, and the operator has not overridden it. */
-  const isNarrowFor = useCallback(
-    (column: Column<T>) =>
-      !!column.hideBelow && !shownTiers.has(column.hideBelow) && !prefs.shown.includes(column.key),
-    [shownTiers, prefs.shown],
-  );
-
   /**
-   * Is this column off the screen — for any reason.
-   *
-   * `hideBelow` used to be invisible to this. It drops a column through a CSS media query,
-   * so the column stayed in the array and kept its tick in the View menu while not being
-   * drawn at all: on the operator's 1270px window the Imports history defined eight columns,
-   * drew six, and the chip said *"1 hidden"* — counting only the `defaultHidden` one. *Taken
-   * in*, the denominator of that whole page, was absent from the screen, absent from the
-   * count, ticked in the menu as though it were there, and unreachable, because a preference
-   * cannot override a media query.
-   *
-   * All three reasons answer here now, so the count is the truth and the menu can say which
-   * one applies. An explicit `shown` beats both defaults — asking for a column at a width its
-   * author would have dropped it at is a choice the operator is allowed to make.
+   * Is this column off the screen? Only because someone put it away, or because it starts off
+   * (`defaultHidden`). A narrow window never drops a column: the table scrolls sideways, with
+   * the pinned first and last columns holding still (2026-11-04 redesign).
    */
   const isHidden = useCallback(
     (column: Column<T>) => {
       if (column.required) return false;
       if (prefs.hidden.includes(column.key)) return true;
       if (prefs.shown.includes(column.key)) return false;
-      if (column.defaultHidden) return true;
-      return isNarrowFor(column);
+      return !!column.defaultHidden;
     },
-    [prefs.hidden, prefs.shown, isNarrowFor],
+    [prefs.hidden, prefs.shown],
   );
 
   const visibleColumns = useMemo(() => columns.filter((column) => !isHidden(column)), [columns, isHidden]);
@@ -589,7 +532,7 @@ export function DataTable<T>({
   const allSelected = selectable && keys.length > 0 && keys.every((key) => selected!.has(key));
   const someSelected = selectable && keys.some((key) => selected!.has(key));
 
-  const rowHeight = prefs.dense ? "h-[32px]" : "h-[40px]";
+  const rowHeight = prefs.dense ? "h-8" : "h-9";
   const pad = prefs.dense ? "px-3 py-[3px]" : "px-3 py-[6px]";
   const numbers = prefs.numbers;
 
@@ -755,7 +698,6 @@ export function DataTable<T>({
       columns={columns}
       prefs={prefs}
       isHidden={isHidden}
-      isNarrowFor={isNarrowFor}
       onPrefs={setPrefs}
       numbersAvailable
     />
@@ -778,7 +720,7 @@ export function DataTable<T>({
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
       {/* ------------------------------------------------------------ toolbar */}
       {hasToolbar && (
-        <div className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-2.5 sm:px-3 py-1.5">
+        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
           {searchable && (
             <SearchInput
               value={typed}
@@ -803,7 +745,7 @@ export function DataTable<T>({
               anchor={
                 <Button
                   size="sm"
-                  variant={filtersActive ? "soft" : "default"}
+                  active={filtersActive > 0}
                   onClick={() => setFiltersOpen((value) => !value)}
                   data-tour="table-filters"
                 >
@@ -862,7 +804,7 @@ export function DataTable<T>({
                       key={`${span.label ?? "none"}-${index}`}
                       colSpan={span.count}
                       className={cx(
-                        "border-b border-line bg-surface px-3 py-1 text-center text-xs font-semibold uppercase tracking-[0.05em]",
+                        "border-b border-line bg-surface px-3 py-1 text-center text-xs font-medium",
                         span.label ? "text-faint" : "",
                       )}
                     >
@@ -923,7 +865,7 @@ export function DataTable<T>({
                         // paragraph people stop reading — and on a sortable column it was lost
                         // entirely, because the label's tooltip said "Sort by …" instead.
                         className={cx(
-                          "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
+                          "h-9 border-b border-line bg-surface px-3 py-0 font-semibold",
                           ALIGN[column.align ?? "left"],
                           pinClass(column, true, "bg-surface"),
                           leftOffsets.has(column.key) && "z-[6]",
@@ -1082,7 +1024,7 @@ export function DataTable<T>({
                 <tr key={`skeleton-${index}`} aria-hidden className={cx("border-b border-line", rowHeight)}>
                   {selectable && (
                     <td className="sticky left-0 z-[5] bg-surface px-3">
-                      <span className="inline-block h-3.5 w-3.5 rounded-[3px] align-middle shimmer" />
+                      <span className="inline-block h-3.5 w-3.5 rounded-sm align-middle shimmer" />
                     </td>
                   )}
                   {numbers && (
@@ -1224,7 +1166,7 @@ export function DataTable<T>({
                   {numbers && (
                     <td
                       style={{ left: selectable ? CHECK_W : 0 }}
-                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-2xs font-semibold uppercase tracking-wide text-faint"
+                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-xs font-semibold text-faint"
                     >
                       Σ
                     </td>
@@ -1283,7 +1225,7 @@ export function DataTable<T>({
       {selectable && someSelected && (
         <div
           ref={barRef}
-          className="float slide-up absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 sm:gap-2 px-2.5 py-2 max-w-[calc(100%-24px)] flex-wrap justify-center sm:justify-start"
+          className="slide-up absolute left-1/2 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-float border border-line bg-raised px-3 py-2 shadow-pop sm:justify-start"
           style={{ bottom: barBottom }}
         >
           <span className="flex items-center gap-1.5 pl-1 pr-2 text-sm font-semibold text-ink">
@@ -1351,7 +1293,7 @@ function HeaderMenu<T>({
       {canFilter && (
         <>
           <div className="flex items-center justify-between px-3 py-1">
-            <span className="text-2xs font-bold uppercase tracking-wider text-faint">
+            <span className="text-xs font-medium text-muted">
               Filter {activeCount > 0 ? `(${activeCount})` : ""}
             </span>
             {activeCount > 0 && (
@@ -1502,7 +1444,7 @@ function FilterControl<T>({
               key={key}
               className={cx(
                 "flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-sunken transition-colors",
-                on && "bg-accent-soft/40 font-medium",
+                on && "bg-accent-soft font-medium",
               )}
             >
               <Checkbox
@@ -1593,16 +1535,12 @@ function ViewMenu<T>({
   columns,
   prefs,
   isHidden,
-  isNarrowFor,
   onPrefs,
   numbersAvailable,
 }: {
   columns: Column<T>[];
   prefs: Prefs;
   isHidden: (column: Column<T>) => boolean;
-  /** Off screen because the window is narrow — a different answer from "you hid it", and the
-   *  only one the operator cannot guess from a missing tick. */
-  isNarrowFor: (column: Column<T>) => boolean;
   onPrefs: (next: Prefs) => void;
   numbersAvailable?: boolean;
 }) {
@@ -1672,7 +1610,6 @@ function ViewMenu<T>({
           <div className="scroll-area max-h-64 pb-1">
             {columns.map((column) => {
               const shown = !isHidden(column);
-              const narrow = isNarrowFor(column);
               return (
                 <MenuItem
                   key={column.key}
@@ -1684,20 +1621,6 @@ function ViewMenu<T>({
                     ) : (
                       <span className="inline-block w-3" />
                     )
-                  }
-                  /* Say which kind of absent it is. A column the window is too narrow for
-                     looked identical to one the operator had put away, and the difference is
-                     the whole of what they need: one they chose, the other happened to them.
-                     Clicking it asks for it anyway, and that ask outranks the width. */
-                  right={
-                    narrow ? (
-                      <span className="text-xs text-faint">too narrow</span>
-                    ) : undefined
-                  }
-                  title={
-                    narrow
-                      ? "This window is too narrow for it. Click to show it anyway — the table will scroll."
-                      : undefined
                   }
                   onClick={() => {
                     if (column.required) return;
@@ -1712,7 +1635,7 @@ function ViewMenu<T>({
                         ...prefs,
                         hidden: prefs.hidden.filter((key) => key !== column.key),
                         shown:
-                          column.defaultHidden || narrow
+                          column.defaultHidden
                             ? [...prefs.shown, column.key]
                             : prefs.shown,
                       });

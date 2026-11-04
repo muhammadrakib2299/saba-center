@@ -46,290 +46,32 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
 import { api, ApiError, type RunPreview } from "../../api/client";
 import { countryName } from "../../components/countries";
+import { shortReason } from "../../components/format";
+import { keepsArmed, previewWarnings } from "./sellWarnings";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
+import { Tooltip } from "../../components/tooltip";
 import { RunConsole } from "./RunConsole";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
 import {
-  BrandMark,
   Button,
-  ConfirmDialog,
+  Callout,
+  Checkbox,
   Field,
   Flag,
-  IconButton,
   Modal,
+  Stat,
+  Toggle,
   cx,
   money,
   problemOf,
   selectClass,
 } from "../../components/ui";
-
-interface MobilePhoneSimulatorProps {
-  buyerName: string;
-  buyerKey: string;
-  selectedBuyerObj?: {
-    key: string;
-    display_name: string;
-    bot_handle?: string | null;
-    supports_automated_settlement?: boolean;
-    live_runs_enabled?: boolean;
-    transport?: string;
-  };
-  sellerPhone?: string;
-  candidates: string[];
-  expectedRevenueCents: number;
-  armed: boolean;
-  perCountry: [string, number][];
-  isLoading?: boolean;
-}
-
-function MobilePhoneSimulator({
-  buyerName,
-  buyerKey,
-  selectedBuyerObj,
-  candidates,
-  expectedRevenueCents,
-  armed,
-  perCountry,
-  isLoading,
-}: MobilePhoneSimulatorProps) {
-  const [activeIdx, setActiveIdx] = useState(0);
-
-  const total = candidates.length > 0 ? candidates.length : 1;
-  const validIdx = candidates.length > 0 ? Math.min(activeIdx, candidates.length - 1) : 0;
-  const currentPhone = candidates[validIdx] ?? "";
-
-  const botHandle =
-    selectedBuyerObj?.bot_handle ||
-    (buyerKey === "tglion"
-      ? "@TGLionAPI_bot"
-      : buyerKey === "tg_get2"
-      ? "@tg_get2_bot"
-      : buyerKey === "newone"
-      ? "@Virtual_Nuumberr_bot"
-      : buyerKey === "botstar"
-      ? "@STTAR1_BOT"
-      : `@${buyerKey || "buyer"}_bot`);
-
-  const entryCommand =
-    buyerKey === "tg_get2"
-      ? "/start (reset) → /sell"
-      : buyerKey === "newone"
-      ? "API Mini-App Handshake"
-      : "/sell";
-
-  const formattedPhone = currentPhone
-    ? `+${currentPhone.slice(0, 3)} ${currentPhone.slice(3, 6)} •••• ${currentPhone.slice(-2)}`
-    : "+•• ••• •••• ••";
-
-  const firstIso = perCountry[0]?.[0] ?? "US";
-  const avgCents = total > 0 ? Math.round(expectedRevenueCents / total) : 0;
-
-  return (
-    <div className="relative mx-auto w-full max-w-[320px] sm:max-w-[340px] select-none py-1">
-      {/* Outer Phone Shell with metallic border and glow */}
-      <div
-        className={cx(
-          "relative overflow-hidden rounded-[38px] border-[5px] transition-all duration-300 shadow-2xl flex flex-col h-[min(520px,calc(100vh-230px))] min-h-[380px]",
-          armed
-            ? "border-good/70 shadow-[0_0_40px_rgba(29,233,182,0.22)] ring-1 ring-good/30"
-            : "border-[#20293d] shadow-[0_22px_55px_rgba(0,0,0,0.6)]",
-        )}
-        style={{
-          background: "linear-gradient(180deg, #0e172a 0%, #070c17 100%)",
-        }}
-      >
-        {/* Dynamic Island Pill */}
-        <div className="absolute top-2.5 left-1/2 z-30 -translate-x-1/2">
-          <div className="flex h-4 w-24 items-center justify-between rounded-full bg-black/90 px-2 shadow-inner ring-1 ring-white/10">
-            <span className="h-2 w-2 rounded-full bg-[#111e33] ring-1 ring-white/10" />
-            <span className="h-1.5 w-1.5 rounded-full bg-accent/40" />
-          </div>
-        </div>
-
-        {/* Mobile OS Status Bar */}
-        <div className="relative z-20 flex items-center justify-between px-6 pt-3 pb-1 text-[11px] font-semibold text-white/70">
-          <span>09:41</span>
-          <div className="flex items-center gap-1.5 text-[10px]">
-            <span className="font-mono text-[9px] font-bold text-white/50 tracking-wider">5G</span>
-            <Icon.Zap size={10} {...ICON} className="text-good" />
-            <span className="flex items-center gap-0.5 font-mono text-[9px] text-white/60">
-              <span>98%</span>
-              <span className="inline-block h-2 w-3.5 rounded-[2px] border border-white/50 p-0.5">
-                <span className="block h-full w-full rounded-[1px] bg-good" />
-              </span>
-            </span>
-          </div>
-        </div>
-
-        {/* Telegram App Header Bar */}
-        <div className="relative z-20 flex items-center justify-between border-b border-white/10 bg-[#121c30]/90 px-3.5 py-2.5 backdrop-blur-md">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs text-white/50">‹</span>
-            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#00e5ff] to-[#1de9b6] text-black font-bold text-xs shadow-md">
-              <Icon.Bot size={16} {...ICON} className="text-[#040a14]" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-good ring-2 ring-[#0c1424]" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1">
-                <p className="truncate text-xs font-bold text-white leading-tight">
-                  {buyerName}
-                </p>
-                <Icon.Verify size={12} {...ICON} className="text-[#00e5ff] shrink-0" />
-              </div>
-              <p className="truncate text-[10px] text-white/50 leading-tight">
-                {botHandle} · <span className="text-good font-medium">automated buyer</span>
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-white/40">
-            <Icon.ShieldCheck size={14} {...ICON} className="text-[#1de9b6]/70" />
-            <Icon.More size={14} {...ICON} />
-          </div>
-        </div>
-
-        {/* Chat Canvas with Watermark */}
-        <div className="relative flex flex-col justify-between flex-1 p-3 min-h-0 overflow-hidden bg-[#090e18]">
-          {/* Centered SABA LOGO WATERMARK in Background */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
-            <img
-              src="/saba_logo.svg"
-              alt="Saba Watermark"
-              className="w-48 h-48 select-none object-contain filter drop-shadow-[0_0_35px_rgba(0,229,255,0.4)] transition-opacity duration-300"
-              style={{
-                opacity: armed ? 0.18 : 0.09,
-              }}
-            />
-          </div>
-
-          {/* Chat Messages */}
-          <div className="relative z-10 space-y-2.5 overflow-y-auto pr-1">
-            {isLoading && (
-              <div className="my-1 flex items-center justify-center gap-1.5 rounded-full bg-accent/20 px-3 py-1 text-center text-[10px] font-medium text-accent animate-pulse border border-accent/30">
-                <Icon.Spinner size={10} {...ICON} className="animate-spin text-accent" />
-                <span>Simulating pricing & bot capacity...</span>
-              </div>
-            )}
-            {/* Date Pill */}
-            <div className="text-center my-1">
-              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[9px] font-medium text-white/60 tracking-wider">
-                TODAY · TELETHON MTPROTO
-              </span>
-            </div>
-
-            {/* Outgoing Bot Trigger */}
-            <div className="flex justify-end">
-              <div className="max-w-[85%] rounded-[14px] rounded-tr-xs bg-[#193256] border border-[#00e5ff]/20 px-3 py-1.5 shadow-sm">
-                <p className="font-mono text-xs font-semibold text-[#00e5ff]">
-                  {entryCommand}
-                </p>
-                <div className="mt-0.5 flex items-center justify-end gap-1 text-[9px] text-white/40">
-                  <span>14:20</span>
-                  <span className="text-good font-bold">✓✓</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Incoming Bot Response */}
-            <div className="flex justify-start">
-              <div className="max-w-[88%] rounded-[14px] rounded-tl-xs bg-[#131e33] border border-white/10 px-3 py-2 shadow-sm">
-                <p className="text-[11px] text-white/90 leading-snug">
-                  👋 <span className="font-semibold text-white">{buyerName}</span> online. Ready for account handover.
-                </p>
-                <span className="mt-1 block text-[9px] text-white/40">14:20</span>
-              </div>
-            </div>
-
-            {/* Outgoing Account Card */}
-            <div className="flex justify-end">
-              <div className="max-w-[92%] rounded-[14px] rounded-tr-xs bg-[#142642] border border-[#1de9b6]/30 p-2.5 shadow-md">
-                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5 mb-1.5">
-                  <span className="flex items-center gap-1.5 text-2xs font-semibold text-white/90">
-                    <Flag iso={firstIso} />
-                    <span className="font-mono">{formattedPhone}</span>
-                  </span>
-                  <span className="font-mono text-2xs font-bold text-good">
-                    +{money(avgCents)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[10px] text-white/70">
-                  <Icon.Refresh size={10} {...ICON} className="animate-spin text-[#00e5ff]" />
-                  <span>Relaying login code to buyer...</span>
-                </div>
-                <div className="mt-1 flex items-center justify-end gap-1 text-[9px] text-white/40">
-                  <span>14:21</span>
-                  <span className="text-good font-bold">✓✓</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Automated OTP & Verification Step */}
-            <div className="flex justify-start">
-              <div className="max-w-[90%] rounded-[14px] rounded-tl-xs bg-[#0b2b28]/80 border border-good/40 p-2.5 shadow-sm">
-                <div className="flex items-center gap-1.5 text-good text-2xs font-bold uppercase tracking-wider mb-1">
-                  <Icon.CheckCheck size={13} {...ICON} />
-                  <span>Receipt Settled & Verified</span>
-                </div>
-                <p className="text-[11px] text-white/90 leading-snug">
-                  Account confirmed by buyer. Credit: <span className="font-mono font-bold text-good">+{money(avgCents)}</span>.
-                </p>
-                <span className="mt-1 block text-[9px] text-white/40">14:21</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Interactive Candidate Carousel Bar */}
-          {candidates.length > 1 && (
-            <div className="relative z-10 mt-2 flex items-center justify-between rounded-[10px] border border-white/10 bg-black/40 px-2.5 py-1.5 backdrop-blur-sm">
-              <button
-                type="button"
-                onClick={() => setActiveIdx((prev) => (prev > 0 ? prev - 1 : candidates.length - 1))}
-                className="flex h-5 w-5 items-center justify-center rounded text-white/70 hover:bg-white/10 hover:text-white"
-                title="Previous Account"
-              >
-                ‹
-              </button>
-              <div className="flex items-center gap-1.5 text-[10px] font-mono text-white/80">
-                <span className="text-white/50">Queue:</span>
-                <span className="font-bold text-[#00e5ff]">{validIdx + 1}</span>
-                <span className="text-white/40">/</span>
-                <span>{candidates.length}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveIdx((prev) => (prev < candidates.length - 1 ? prev + 1 : 0))}
-                className="flex h-5 w-5 items-center justify-center rounded text-white/70 hover:bg-white/10 hover:text-white"
-                title="Next Account"
-              >
-                ›
-              </button>
-            </div>
-          )}
-
-          {/* Bottom Chat Input Simulation */}
-          <div className="relative z-10 mt-2 flex items-center gap-2 border-t border-white/10 pt-2 text-white/40">
-            <div className="flex flex-1 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px]">
-              <span className="text-xs">📎</span>
-              <span className="truncate text-white/50">Automated relay ready...</span>
-            </div>
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#00e5ff]/20 text-[#00e5ff]">
-              <Icon.Send size={12} {...ICON} />
-            </span>
-          </div>
-        </div>
-
-        {/* Home Indicator Bar */}
-        <div className="relative z-20 pb-2 pt-1 flex justify-center">
-          <div className="h-1 w-24 rounded-full bg-white/20" />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function SellSelectionModal({
   phones,
@@ -356,6 +98,7 @@ export function SellSelectionModal({
   onStartAnother?: () => void;
 }) {
   const toast = useToast();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [activePhones, setActivePhones] = useState<string[]>(phones);
   useEffect(() => {
@@ -405,7 +148,7 @@ export function SellSelectionModal({
       setQueuedTaskId(null);
       toast.error(
         "Could not launch run",
-        task.last_error ?? "Worker refused or could not launch the selling workflow.",
+        task.last_error ?? "The worker could not start the run.",
       );
     } else if (task.result?.run_id && waitingForRun) {
       setWaitingForRun(false);
@@ -423,10 +166,7 @@ export function SellSelectionModal({
         setWaitingForRun(false);
         setWaitSince(null);
         setQueuedTaskId(null);
-        toast.info(
-          "Workflow Dispatched in Background",
-          "The selling run is being claimed by the worker. You can check its progress on the Live Runs board.",
-        );
+        toast.info("The run continues in the background", "Its progress is on the Live runs board.");
         onClose();
       }
     }, 25_000);
@@ -463,7 +203,6 @@ export function SellSelectionModal({
      inside the app. Off by default and reset with the buyer, because a repeat costs an OTP
      and can hand over an account that is already gone. */
   const [retryTried, setRetryTried] = useState(false);
-  const retryId = useId();
   /* The operator's choice of *when* the run signs out: off, each account on its own receipt —
      the way the buyers that pay only after a sign-out want it (D29); on, all of them once the
      whole batch has been handed over, and only the ones the buyer received. */
@@ -557,9 +296,7 @@ export function SellSelectionModal({
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       toast.success(
         "Selling queued",
-        `${preview.data?.count ?? activePhones.length} account(s) to ${
-          preview.data?.display_name ?? buyer
-        }. Preparing live console...`,
+        `${preview.data?.count ?? activePhones.length} account(s) to ${preview.data?.display_name ?? buyer}`,
       );
       if (task?.id) {
         setQueuedTaskId(task.id);
@@ -572,33 +309,6 @@ export function SellSelectionModal({
       // A spent or lapsed confirmation: the preview mints another over the same set.
       if (problemOf(error)?.code === "run.confirm_token_invalid") preview.refetch();
     },
-  });
-
-  const [haltRunId, setHaltRunId] = useState<number | null>(null);
-
-  // The same key and the same limit as the Runs page and the minimised pill: three callers
-  // of one key with two limits left the pill reading a ten-card list for a run outside it.
-  const activeRunsQuery = useQuery({
-    queryKey: ["runs", "board"],
-    queryFn: () => api.runsBoard(24),
-    refetchInterval: 3000,
-  });
-
-  const liveRunsList = useMemo(
-    () => (activeRunsQuery.data ?? []).filter((r) => ["queued", "running", "stopping", "paused"].includes(r.state)),
-    [activeRunsQuery.data],
-  );
-
-  const emergencyStop = useMutation({
-    mutationFn: (id: number) => api.emergencyStopRun(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["runs"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      queryClient.invalidateQueries({ queryKey: ["account-stats"] });
-      setHaltRunId(null);
-      toast.info("Emergency Stop Executed", "Active selling workflow was halted immediately.");
-    },
-    onError: (error) => toast.error("Could not halt workflow", problemOf(error)?.detail),
   });
 
   const selectedBuyerObj = useMemo(
@@ -615,10 +325,7 @@ export function SellSelectionModal({
     if (data?.eligible_phones && data.eligible_phones.length > 0) {
       setActivePhones(data.eligible_phones);
       onUpdatePhones?.(data.eligible_phones);
-      toast.success(
-        "Selection Pruned",
-        `Removed ${skipped.length} ineligible accounts. Keeping ${data.eligible_phones.length} sellable account(s).`,
-      );
+      toast.success("Kept the sellable ones", `${data.eligible_phones.length} left, ${skipped.length} removed`);
     }
   };
 
@@ -654,11 +361,11 @@ export function SellSelectionModal({
   /* …and whenever the run stops being ready. The box is drawn only while it is, so a blocker
      that flickers in on a refetch unmounts it; ticked across that, it came back ticked and
      focused, and a single Enter started the run. */
+  useEffect(() => {
+    if (!keepsArmed(true, ready, canSubmit)) setConfirmed(false);
+  }, [ready, canSubmit]);
   const count = data?.count ?? activePhones.length;
   const buyerName = data?.display_name ?? selectedBuyerObj?.display_name ?? buyer;
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isMinimized, setIsMinimized] = useState(false);
-  const [activeTab, setActiveTab] = useState<"config" | "mobile">("config");
   if (activeRunId !== null) {
     return (
       <RunConsole
@@ -670,601 +377,259 @@ export function SellSelectionModal({
     );
   }
 
+  const blocker = blockers[0] ?? liveBlockers[0];
+  const warnings = previewWarnings(data?.warnings ?? []);
+  /** A server sentence cut to its fact; the buyer's name is already in the select above. */
+  const short = (sentence: string) => shortReason(sentence, [buyerName]);
+  const liveRunsOff = selectedBuyerObj?.live_runs_enabled === false;
+  const moreBlockers = blockers.length + liveBlockers.length - 1;
+  const title = `Sell ${count} account${count === 1 ? "" : "s"}`;
+
   if (waitingForRun) {
     return (
       <Modal
-        width={isFullscreen ? "full" : "3xl"}
-        isFullscreen={isFullscreen}
-        onFullscreen={() => setIsFullscreen((prev) => !prev)}
-        onMinimize={() => {
-          if (onMinimize) onMinimize();
-          else setIsMinimized(true);
-        }}
-        title="Automated Selling Workflow · Launching"
-        subtitle={`Connecting to ${buyerName} and opening live console...`}
-        icon={<img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />}
+        width="md"
+        title={title}
+        icon={<Icon.Sell {...ICON} />}
         onClose={onClose}
-      >
-        <div className="relative flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 text-center min-h-[360px] sm:min-h-[440px] overflow-hidden">
-          {/* Ambient Glow Backdrop */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
-            <div className="w-96 h-96 rounded-full bg-accent/10 blur-[80px] animate-pulse" />
-          </div>
-
-          {/* Saba Center Mascot with Real-Time Interactive Cursor Tracking */}
-          <div className="relative z-10 mb-5 animate-in zoom-in-95 duration-300">
-            <div className="relative flex items-center justify-center">
-              <BrandMark
-                size={112}
-                className="filter drop-shadow-[0_0_35px_rgba(0,229,255,0.5)]"
-              />
-            </div>
-          </div>
-
-          {/* Live Status Badge */}
-          <div className="relative z-10 mb-3 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-3.5 py-1 text-xs font-semibold text-accent shadow-sm">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-accent" />
-            </span>
-            <span>CONNECTING TO {buyerName.toUpperCase()}</span>
-          </div>
-
-          {/* Title & Description */}
-          <h3 className="relative z-10 text-xl font-bold text-ink mb-1.5">
-            Launching Automated Selling Workflow
-          </h3>
-          <p className="relative z-10 text-sm text-muted max-w-md mb-6 leading-relaxed">
-            Dispatching <span className="font-semibold text-ink">{count} account(s)</span>. Claiming dedicated worker session, negotiating Telegram handshake & opening live console...
-          </p>
-
-          {/* Animated Neon Cyber Progress Bar */}
-          <div className="relative z-10 w-full max-w-md h-2 rounded-full bg-sunken overflow-hidden border border-line mb-6">
-            <div className="h-full bg-gradient-to-r from-cyan-400 via-teal-300 to-purple-500 rounded-full animate-pulse w-full shadow-[0_0_12px_rgba(0,229,255,0.6)]" />
-          </div>
-
-          {/* Live Progress Checklist */}
-          <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2 w-full max-w-lg text-left text-xs mb-6 sm:mb-8">
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/80 p-2.5 shadow-xs">
-              <Icon.Check size={14} {...ICON} className="text-good shrink-0" />
-              <span className="text-ink font-medium">Pre-flight Verified</span>
-            </div>
-            <div className="flex items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 p-2.5 shadow-xs">
-              <Icon.Spinner size={14} {...ICON} className="animate-spin text-accent shrink-0" />
-              <span className="text-accent font-medium">Claiming Worker</span>
-            </div>
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface/50 p-2.5 text-muted">
-              <Icon.Clock size={14} {...ICON} className="shrink-0" />
-              <span>Opening Live Console</span>
-            </div>
-          </div>
-
-          <div className="relative z-10">
-            <Button size="sm" variant="ghost" onClick={onClose}>
-              Run in Background
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    );
-  }
-
-  if (isMinimized) {
-    return (
-      <div className="fixed bottom-5 right-6 z-50 flex items-center gap-3.5 rounded-full border border-accent/40 bg-surface/95 px-4 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.5)] backdrop-blur-md animate-in slide-in-from-bottom-5">
-        <div className="flex items-center gap-2.5">
-          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-accent/15">
-            <img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />
-            <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-good opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-good" />
-            </span>
-          </span>
-          <div>
-            <p className="text-xs font-bold text-ink">
-              Selling {count} {count === 1 ? "Account" : "Accounts"}
-            </p>
-            <p className="text-2xs text-muted">
-              To <span className="font-semibold text-accent">{buyerName}</span> · Est. <span className="font-mono text-good font-semibold">{money(data?.expected_revenue_cents ?? 0)}</span>
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 pl-2 border-l border-line">
-          <Button size="sm" variant="soft" onClick={() => setIsMinimized(false)}>
-            <Icon.OpenExternal size={12} {...ICON} />
-            Restore
+        footer={
+          <Button onClick={onClose} title="The run carries on; its console is on the Live runs board">
+            Run in background
           </Button>
-          <IconButton label="Close" onClick={onClose} size="sm">
-            <Icon.X size={13} {...ICON} />
-          </IconButton>
-        </div>
-      </div>
+        }
+      >
+        <Callout tone="info" icon={<Icon.Spinner {...ICON} className="animate-spin" />}>
+          Starting… the console opens when the worker picks it up
+        </Callout>
+      </Modal>
     );
   }
 
   return (
-    <>
-      <Modal
-        width={isFullscreen ? "full" : "3xl"}
-        isFullscreen={isFullscreen}
-        onFullscreen={() => setIsFullscreen((prev) => !prev)}
-        onMinimize={() => setIsMinimized(true)}
-        title="Automated Selling Workflow"
-        subtitle="Offer selected stock to buyer bots with automatic code relay and settlement verification."
-        icon={<img src="/saba_logo.svg" alt="Saba" className="h-5 w-5 object-contain" />}
-        onClose={onClose}
-        footer={
-          <div className="flex w-full items-center justify-between gap-2 flex-wrap">
-            <div>
-              {liveRunsList.length > 0 && (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {liveRunsList.slice(0, 2).map((r) => (
-                    <Button
-                      key={r.id}
-                      variant="danger"
-                      size="sm"
-                      loading={emergencyStop.isPending && haltRunId === r.id}
-                      onClick={() => setHaltRunId(r.id)}
-                      title={`Immediately abort active selling run #${r.id} (${r.buyer})`}
-                    >
-                      <Icon.Alert size={12} {...ICON} />
-                      Stop Run #{r.id}
-                    </Button>
-                  ))}
-                  {liveRunsList.length > 2 && (
-                    <span className="text-2xs text-muted">+{liveRunsList.length - 2} more running</span>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2 flex-wrap ml-auto">
-              <Button size="sm" onClick={onClose}>Cancel</Button>
-              <Button
-                size="sm"
-                variant="danger"
-                loading={start.isPending}
-                disabled={!armed || !canSubmit || start.isPending}
-                title={
-                  !canSubmit
-                    ? "Inventory is loading, stale, or inconsistent. Wait for a reconciled snapshot before starting a run."
-                    : ready
-                    ? armed
-                      ? `Sell ${count} account(s) to ${buyerName}.`
-                      : "Tick the box above to confirm."
-                    : liveBlockers[0] ?? blockers[0] ?? "Working out what can be sold"
-                }
-                onClick={() => start.mutate()}
-              >
-                {ready ? `Start Selling ${count}` : "Start selling"}
+    <Modal
+      width="md"
+      title={title}
+      icon={<Icon.Sell {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="danger"
+            loading={start.isPending}
+            disabled={!armed || !canSubmit || start.isPending}
+            title={
+              !canSubmit
+                ? "Wait for the inventory to settle before starting a run"
+                : ready
+                  ? armed
+                    ? undefined
+                    : "Tick the box above to confirm"
+                  : blocker
+                    ? short(blocker)
+                    : "Working out what can be sold"
+            }
+            onClick={() => start.mutate()}
+          >
+            Start selling {count}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Buyer">
+          <select
+            className={selectClass}
+            value={buyer}
+            onChange={(event) => setBuyer(event.target.value)}
+            disabled={sellable.length === 0}
+          >
+            {sellable.length === 0 && <option value="">No buyer can take a run</option>}
+            {sellable.map((row) => (
+              <option key={row.key} value={row.key}>
+                {row.display_name}
+                {row.live_runs_enabled ? "" : " — live runs off"}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {(data?.sellers?.length ?? 0) > 1 && (
+          <Field label="Through">
+            <select className={selectClass} value={sellerPhone} onChange={(event) => setSellerPhone(event.target.value)}>
+              <option value="">
+                {data?.seller_label || data?.seller_phone
+                  ? `Whichever is free — ${data.seller_label ?? data.seller_phone}`
+                  : "Whichever is free"}
+              </option>
+              {data?.sellers?.map((row) => (
+                <option key={row.phone} value={row.phone} disabled={!row.eligible}>
+                  {row.label || row.username || row.phone_masked}
+                  {row.is_default ? " · default" : ""}
+                  {row.eligible ? "" : ` — ${row.reason ?? "busy"}`}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+
+        {preview.isError && (
+          <Callout
+            tone="bad"
+            action={
+              <Button size="sm" onClick={() => preview.refetch()}>
+                Retry
               </Button>
-            </div>
-          </div>
-        }
-      >
-        {/* Mobile Viewport Tab Switcher (< lg) */}
-        <div className="flex lg:hidden items-center rounded-lg border border-line bg-sunken p-1 mb-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("config")}
-            className={cx(
-              "flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5",
-              activeTab === "config"
-                ? "bg-surface text-ink shadow-xs"
-                : "text-muted hover:text-ink",
-            )}
+            }
           >
-            <Icon.Layers size={13} {...ICON} />
-            Config & Valuation
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("mobile")}
-            className={cx(
-              "flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5",
-              activeTab === "mobile"
-                ? "bg-surface text-accent shadow-xs"
-                : "text-muted hover:text-ink",
-            )}
-          >
-            <Icon.Phone size={13} {...ICON} />
-            Telegram Simulator
-          </button>
-        </div>
+            {problemOf(preview.error)?.detail ?? "The preview could not be read"}
+          </Callout>
+        )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column (Configuration, Routing, Valuation, Blockers, Confirmation) */}
-          <div className={cx("space-y-4 lg:col-span-7", activeTab !== "config" && "hidden lg:block")}>
-            {/* Active Workflows Emergency Alert */}
-            {liveRunsList.length > 0 && (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-[10px] border border-bad/30 bg-bad/10 p-3 shadow-sm">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bad text-bad-ink text-xs font-bold animate-pulse">
-                    <Icon.Zap size={14} {...ICON} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-bad uppercase tracking-wider">
-                      {liveRunsList.length} Active Selling Workflow{liveRunsList.length > 1 ? "s" : ""} Running
-                    </p>
-                    <p className="text-xs text-ink/80 truncate">
-                      Run #{liveRunsList[0].id} · {liveRunsList[0].buyer} · {liveRunsList[0].done}/{liveRunsList[0].candidate_count} accounts processed
-                    </p>
-                  </div>
-                </div>
-                {liveRunsList.length === 1 ? (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    loading={emergencyStop.isPending}
-                    onClick={() => setHaltRunId(liveRunsList[0].id)}
-                  >
-                    <Icon.Alert size={12} {...ICON} />
-                    Emergency Stop Run #{liveRunsList[0].id}
-                  </Button>
-                ) : (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {liveRunsList.map((r) => (
-                      <Button
-                        key={r.id}
-                        size="sm"
-                        variant="danger"
-                        loading={emergencyStop.isPending && haltRunId === r.id}
-                        onClick={() => setHaltRunId(r.id)}
-                        title={`Emergency Stop Run #${r.id} (${r.buyer})`}
-                      >
-                        Stop #{r.id}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Configuration Routing Card */}
-            <div className="rounded-[10px] border border-line bg-surface p-3.5 space-y-3 shadow-sm">
-              <h4 className="text-2xs font-semibold uppercase tracking-wider text-faint">
-                Workflow Routing & Destination
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <Field label="Target Buyer Bot" hint="Active Telegram buyer peer">
-                    <select
-                      className={selectClass}
-                      value={buyer}
-                      onChange={(event) => setBuyer(event.target.value)}
-                      disabled={sellable.length === 0}
-                    >
-                      {sellable.length === 0 && <option value="">No buyer is configured to run</option>}
-                      {sellable.map((row) => (
-                        <option key={row.key} value={row.key}>
-                          {row.display_name}
-                          {row.live_runs_enabled ? "" : " — live runs off"}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  {selectedBuyerObj && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 text-2xs">
-                      <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.supports_automated_settlement ? "bg-good/15 text-good" : "bg-sunken text-muted")}>
-                        {selectedBuyerObj.supports_automated_settlement ? (
-                          <>
-                            <Icon.Zap size={11} {...ICON} className="text-good shrink-0" />
-                            Auto-Settlement
-                          </>
-                        ) : (
-                          <>
-                            <Icon.SellByHand size={11} {...ICON} className="text-muted shrink-0" />
-                            Manual Settlement
-                          </>
-                        )}
-                      </span>
-                      <span className={cx("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium", selectedBuyerObj.live_runs_enabled ? "bg-good/15 text-good" : "bg-bad/15 text-bad")}>
-                        <span className={cx("inline-block size-1.5 rounded-full shrink-0", selectedBuyerObj.live_runs_enabled ? "bg-good" : "bg-bad")} />
-                        {selectedBuyerObj.live_runs_enabled ? "Live Selling Active" : "Live Runs Disabled"}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <Field
-                    label="Selling Telegram Sender"
-                    hint={
-                      (data?.sellers?.length ?? 0) > 1
-                        ? "Connected account that handles OTP and chat"
-                        : "Default connected session talks to buyer"
-                    }
-                  >
-                    <select
-                      className={selectClass}
-                      value={sellerPhone}
-                      onChange={(event) => setSellerPhone(event.target.value)}
-                      disabled={(data?.sellers?.length ?? 0) <= 1}
-                    >
-                      <option value="">
-                        {data?.seller_label || data?.seller_phone
-                          ? `${
-                              data.sellers?.some((row) => row.is_default) ? "Default" : "Whichever is free"
-                            } — ${data.seller_label ?? data.seller_phone}`
-                          : "Whichever is free"}
-                      </option>
-                      {data?.sellers?.map((row) => (
-                        <option key={row.phone} value={row.phone} disabled={!row.eligible}>
-                          {row.label || row.username || row.phone_masked}
-                          {row.is_default ? " · default" : ""}
-                          {row.eligible ? "" : ` — ${row.reason ?? "busy/cooling down"}`}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-              </div>
-            </div>
-
-            {/* Valuation & Accounts Card */}
-            <div className="rounded-[10px] border border-line bg-sunken p-3.5 space-y-3">
-              <h4 className="text-2xs font-semibold uppercase tracking-wider text-faint">
-                Valuation & Stock Scope
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
-                <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
-                  <span className="block text-2xs uppercase tracking-wider text-faint">Accounts</span>
-                  <span className="mt-1 block font-mono text-xl font-bold text-ink">
-                    {data?.count ?? activePhones.length}
-                  </span>
-                </div>
-                <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
-                  <span className="block text-2xs uppercase tracking-wider text-faint">Est. Revenue</span>
-                  <span className="mt-1 block font-mono text-xl font-bold text-good">
-                    {money(data?.expected_revenue_cents ?? 0)}
-                  </span>
-                </div>
-                <div className="rounded-[8px] border border-line bg-surface p-2.5 text-center">
-                  <span className="block text-2xs uppercase tracking-wider text-faint">Avg / Acc</span>
-                  <span className="mt-1 block font-mono text-xl font-bold text-ink">
-                    {data && data.count ? money(Math.round(data.expected_revenue_cents / data.count)) : "$0.00"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Country distribution */}
-              {perCountry.length > 0 && (
-                <div className="space-y-1.5 border-t border-line pt-2.5">
-                  <span className="text-2xs font-medium text-muted">Country Breakdown</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {perCountry.map(([iso, c]) => (
-                      <span
-                        key={iso}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink shadow-2xs"
-                      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Accounts" value={String(data?.count ?? activePhones.length)} loading={preview.isLoading} />
+          <Stat label="Worth" value={money(data?.expected_revenue_cents ?? 0)} tone="good" loading={preview.isLoading} />
+          <Stat
+            label="Countries"
+            loading={preview.isLoading}
+            value={
+              perCountry.length ? (
+                <span className="flex flex-wrap gap-1">
+                  {perCountry.map(([iso, n]) => (
+                    <Tooltip key={iso} tip={`${countryName(iso)} · ${n}`}>
+                      <span className="inline-flex">
                         <Flag iso={iso} />
-                        <span>{countryName(iso)}</span>
-                        <span className="font-mono text-muted tabular-nums font-semibold">({c})</span>
                       </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Skipped accounts */}
-              {skipped.length > 0 && (
-                <div className="border-t border-line pt-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="flex items-center gap-1.5 text-xs font-semibold text-warn">
-                      <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
-                      {skipped.length} of {activePhones.length} accounts will be skipped
-                    </p>
-                    {data?.eligible_phones && data.eligible_phones.length > 0 && (
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        onClick={pruneSkipped}
-                        title="Remove skipped and dead accounts from this selling batch"
-                      >
-                        <Icon.Check size={11} {...ICON} />
-                        Keep Sellable Only ({data.count})
-                      </Button>
-                    )}
-                  </div>
-                  <ul className="mt-1.5 max-h-24 overflow-y-auto space-y-1 text-xs">
-                    {skipped.map((entry) => (
-                      <li
-                        key={entry.phone_masked}
-                        className="flex items-baseline justify-between gap-3 text-2xs"
-                      >
-                        <span className="font-mono text-muted">{entry.phone_masked}</span>
-                        <span className="truncate text-faint">{entry.reason}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* When the run signs out */}
-              <div className="border-t border-line pt-2.5">
-                <label htmlFor={signOutAtEndId} className="flex items-start gap-2 text-xs">
-                  <input
-                    id={signOutAtEndId}
-                    type="checkbox"
-                    className="mt-[2px] h-3.5 w-3.5 accent-accent"
-                    checked={signOutAtEnd}
-                    onChange={(event) => setSignOutAtEnd(event.target.checked)}
-                  />
-                  <span>
-                    <span className="font-medium text-ink">Sign out at the end of the batch</span>
-                    <span className="block text-2xs text-faint">
-                      {signOutAtEnd
-                        ? `Every account is handed over first; when the last one is done, only the accounts ${
-                            data?.display_name ?? "the buyer"
-                          } received are signed out. Refused, duplicate and failed ones stay signed in. Buyers that pay only after a sign-out wait until then, and one that checks quickly may refuse an account still signed in.`
-                        : "Off: each account is signed out as soon as the buyer has received it."}
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {/* Retry previously offered numbers */}
-              {(recoverable > 0 || retryTried) && (
-                <div className="border-t border-line pt-2.5">
-                  <label htmlFor={retryId} className="flex items-start gap-2 text-xs">
-                    <input
-                      id={retryId}
-                      type="checkbox"
-                      className="mt-[2px] h-3.5 w-3.5 accent-accent"
-                      checked={retryTried}
-                      onChange={(event) => setRetryTried(event.target.checked)}
-                    />
-                    <span>
-                      <span className="font-medium text-ink">
-                        Re-offer {recoverable === 1 ? "1 account" : `${recoverable} accounts`} previously offered to {data?.display_name ?? "this buyer"}
-                      </span>
-                      <span className="block text-2xs text-faint">
-                        Resets prior offer state. Useful for numbers where the buyer previously did not conclude purchase.
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              )}
-            </div>
-
-            {/* Blockers */}
-            {blockers.length > 0 && (
-              <div className="rounded-[8px] border border-bad-line bg-bad-soft p-3">
-                <p className="text-xs font-bold text-bad uppercase tracking-wider">Blocked from running</p>
-                <ul className="mt-1 space-y-0.5 text-xs text-bad">
-                  {blockers.map((reason) => (
-                    <li key={reason}>• {reason}</li>
+                    </Tooltip>
                   ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Live Blockers */}
-            {blockers.length === 0 && liveBlockers.length > 0 && (
-              <div className="rounded-[8px] border border-line bg-warn-soft p-3">
-                <p className="text-xs font-bold text-warn uppercase tracking-wider">Required before start</p>
-                <ul className="mt-1 space-y-0.5 text-xs text-warn">
-                  {liveBlockers.map((reason) => (
-                    <li key={reason}>• {reason}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {data?.warnings?.length ? (
-              <ul className="space-y-0.5 text-xs text-muted">
-                {data.warnings.map((warning) => (
-                  <li key={warning} className="flex items-start gap-1.5">
-                    <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn mt-0.5" />
-                    <span>{warning}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            {/* Confirmation Guard */}
-            {ready ? (
-              <label
-                htmlFor={confirmId}
-                className={cx(
-                  "flex cursor-pointer items-start gap-2.5 rounded-[10px] border p-3 transition-colors",
-                  confirmed
-                    ? "border-bad bg-bad-soft"
-                    : "border-bad-line bg-bad-soft/40 hover:bg-bad-soft/70",
-                )}
-              >
-                <input
-                  id={confirmId}
-                  type="checkbox"
-                  autoFocus
-                  className="mt-[2px] h-4 w-4 shrink-0 cursor-pointer accent-[var(--c-bad)]"
-                  checked={confirmed}
-                  onChange={(event) => setConfirmed(event.target.checked)}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
-                    event.preventDefault();
-                    if (event.repeat || !armed || start.isPending) return;
-                    start.mutate();
-                  }}
-                />
-                <span className="text-xs leading-snug">
-                  <span className="font-bold text-ink block text-sm">
-                    Confirm Selling {count} account{count === 1 ? "" : "s"} to {buyerName}
-                  </span>
-                  <span className="mt-1 block text-muted">
-                    Each account will be automatically offered, OTP codes transferred, and session files permanently deleted upon buyer confirmation receipt.
-                  </span>
                 </span>
-              </label>
-            ) : (
-              <p className="text-xs leading-relaxed text-faint">
-                Each account taken by {data?.display_name ?? "the buyer"} is signed out and archived upon valid receipt confirmation.
-              </p>
-            )}
-          </div>
-
-          {/* Right Column (Live Telegram Mobile Phone Simulator) */}
-          <div className={cx("lg:col-span-5 flex flex-col items-center justify-start", activeTab !== "mobile" && "hidden lg:flex")}>
-            <div className="w-full">
-              <div className="mb-2 flex items-center justify-between px-1">
-                <span className="text-2xs font-semibold uppercase tracking-wider text-faint flex items-center gap-1.5">
-                  <Icon.Zap size={11} {...ICON} className="text-accent" />
-                  Live Handshake Preview
-                </span>
-                <span className="text-2xs text-muted flex items-center gap-1.5 font-mono">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-good animate-ping" />
-                  Bot Flow Simulator
-                </span>
-              </div>
-              {preview.isError && (
-                <p className="mb-2 rounded-[6px] bg-bad-soft px-3 py-2 text-sm text-bad">
-                  The preview could not be read:{" "}
-                  {problemOf(preview.error)?.detail ?? (preview.error as Error)?.message ?? "no answer"}
-                  <button
-                    type="button"
-                    className="ml-2 underline underline-offset-2"
-                    onClick={() => preview.refetch()}
-                  >
-                    Try again
-                  </button>
-                </p>
-              )}
-              <MobilePhoneSimulator
-                buyerName={buyerName}
-                buyerKey={buyer}
-                selectedBuyerObj={selectedBuyerObj}
-                sellerPhone={sellerPhone}
-                candidates={data?.candidates ?? activePhones}
-                expectedRevenueCents={data?.expected_revenue_cents ?? 0}
-                armed={armed}
-                perCountry={perCountry}
-                isLoading={preview.isLoading}
-              />
-            </div>
-          </div>
+              ) : (
+                "—"
+              )
+            }
+          />
+          <Stat label="Skipped" value={String(skipped.length)} tone={skipped.length ? "warn" : "neutral"} loading={preview.isLoading} />
         </div>
-      </Modal>
 
-      {/* Emergency Stop Confirmation Dialog */}
-      {haltRunId !== null && (
-        <ConfirmDialog
-          title={`Emergency Stop Workflow #${haltRunId}`}
-          tone="danger"
-          confirmLabel="Halt Immediately"
-          loading={emergencyStop.isPending}
-          onConfirm={() => emergencyStop.mutate(haltRunId)}
-          onCancel={() => setHaltRunId(null)}
-          body={
-            <div className="space-y-2 text-sm">
-              <p className="font-medium text-ink">
-                Are you sure you want to emergency stop this active selling run?
-              </p>
-              <p className="text-xs text-muted leading-relaxed">
-                The run stops as soon as the account in front of the buyer is settled — an emergency stop never lands mid-settlement. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
-              </p>
+        {skipped.length > 0 && (
+          <div className="rounded-control border border-line">
+            <div className="flex items-center justify-between gap-2 border-b border-line bg-sunken px-3 py-1.5">
+              <span className="text-sm text-muted">
+                {skipped.length} of {activePhones.length} will be skipped
+              </span>
+              {data?.eligible_phones && data.eligible_phones.length > 0 && (
+                <Button size="sm" onClick={pruneSkipped}>
+                  Keep sellable only ({data.count})
+                </Button>
+              )}
             </div>
-          }
-        />
-      )}
-    </>
+            <ul className="scroll-area max-h-28 divide-y divide-line">
+              {skipped.map((entry) => (
+                <li key={entry.phone_masked} className="flex items-baseline justify-between gap-3 px-3 py-1 text-xs">
+                  <span className="font-mono text-muted">{entry.phone_masked}</span>
+                  <Tooltip tip={entry.reason} whenClipped>
+                    <span className="truncate text-faint">{short(entry.reason)}</span>
+                  </Tooltip>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2.5">
+          <Toggle
+            size="sm"
+            checked={signOutAtEnd}
+            onChange={setSignOutAtEnd}
+            label="Sign out at the end of the batch"
+          />
+          <Tooltip
+            tip={
+              signOutAtEnd
+                ? "All handed over first; then only the accounts the buyer received are signed out"
+                : "Off: each account is signed out as soon as the buyer has received it"
+            }
+          >
+            <span id={signOutAtEndId} className="text-sm text-ink">
+              Sign out at the end of the batch
+            </span>
+          </Tooltip>
+        </div>
+
+        {(recoverable > 0 || retryTried) && (
+          <Checkbox
+            checked={retryTried}
+            onChange={setRetryTried}
+            label={`Re-offer ${recoverable === 1 ? "1 account" : `${recoverable} accounts`} already offered to ${buyerName}`}
+          />
+        )}
+
+        {blocker && (
+          <Tooltip tip={[...blockers, ...liveBlockers].join("\n")}>
+            <div>
+              <Callout
+                tone="bad"
+                action={
+                  liveRunsOff ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        onClose();
+                        navigate("/buyers");
+                      }}
+                    >
+                      Turn on
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {short(blocker)}
+                {moreBlockers > 0 ? ` · +${moreBlockers}` : ""}
+              </Callout>
+            </div>
+          </Tooltip>
+        )}
+        {/* Every warning but the skipped lines and the expected revenue, whole: the exits
+            warning is last in the server's list and said nowhere else before the run. */}
+        {!blocker && warnings.length > 0 && (
+          <Callout tone="warn">
+            <ul className="space-y-0.5">
+              {warnings.map((line) => (
+                <li key={line}>{line[0].toUpperCase() + line.slice(1)}</li>
+              ))}
+            </ul>
+          </Callout>
+        )}
+
+        {ready && (
+          <label
+            htmlFor={confirmId}
+            className={cx(
+              "motion-fast flex cursor-pointer items-center gap-2.5 rounded-control border px-3 py-2.5",
+              confirmed ? "border-bad bg-bad-soft" : "border-bad-line hover:bg-bad-soft",
+            )}
+          >
+            {/* Space ticks it, Enter on it starts the run — one deliberate act. */}
+            <input
+              id={confirmId}
+              type="checkbox"
+              autoFocus
+              className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--c-bad)]"
+              checked={confirmed}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                if (event.repeat || !armed || start.isPending) return;
+                start.mutate();
+              }}
+            />
+            <span className="text-sm text-ink">
+              Sell {count} account{count === 1 ? "" : "s"} to {buyerName} · each is signed out on the buyer&apos;s receipt
+            </span>
+          </label>
+        )}
+      </div>
+    </Modal>
   );
 }

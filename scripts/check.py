@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
             _run("npm ci", [_npm(), "ci"], cwd=WEB)
         _run("web unit tests", [_npm(), "test"], cwd=WEB)
         _run("web typecheck", [_npm(), "run", "typecheck"], cwd=WEB)
+        _run("web style gate", [_npm(), "run", "gate"], cwd=WEB)
         _run("web build", [_npm(), "run", "build"], cwd=WEB)
 
     print("\nAll checks passed.", flush=True)

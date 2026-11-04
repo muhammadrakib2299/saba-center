@@ -74,14 +74,6 @@ export function LiveDot({ state }: { state: LiveState }) {
   );
 }
 
-function ago(t: number, now: number): string {
-  const s = Math.max(0, Math.round((now - t) / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)}d ago`;
-}
-
 /** Moves per bucket — an hour inside two days, a day inside a month, a week beyond. */
 function buckets(moves: PriceMove[], from: number, to: number) {
   const span = to - from;
@@ -115,14 +107,12 @@ export function PricePulse({
   countries,
   country,
   onCountry,
-  live,
 }: {
   /** Every country the matrix knows, with the stock we hold there. */
   countries: { iso: string; stock: number }[];
   /** The country the operator chose — here, or by clicking a matrix row. `null` follows the moves. */
   country: string | null;
   onCountry: (iso: string) => void;
-  live: LiveState;
 }) {
   useTicker(30_000);
   const [window, setWindow] = useState<Window>("168");
@@ -222,7 +212,7 @@ export function PricePulse({
   return (
     <div
       ref={anchor}
-      className="grid shrink-0 grid-cols-1 gap-3 xl:h-[300px] xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+      className="grid shrink-0 grid-cols-1 gap-3 xl:h-[280px] xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
     >
       {/* One height for the band, not one per panel.
           The pair is fixed at the operator's request — the feed grew with its list and the
@@ -237,7 +227,7 @@ export function PricePulse({
         hint="every move a buyer made, newest first — click one to trace its country"
         fill
         scroll
-        className="max-xl:h-[300px]"
+        className="lg:max-xl:h-[280px]"
         bodyClassName="p-0"
         loading={moves.isLoading || buyers.isLoading}
         busy={moves.isFetching}
@@ -246,7 +236,6 @@ export function PricePulse({
         skeleton={<SkeletonChart height={200} />}
         actions={
           <span className="flex items-center gap-2">
-            <LiveDot state={live} />
             <Segmented
               size="sm"
               ariaLabel="Window"
@@ -265,10 +254,13 @@ export function PricePulse({
             <span>
               newest <span className="text-ink">{newest.display_name}</span> ·{" "}
               {newest.country_name ?? newest.country_iso.toUpperCase()}{" "}
-              <MoveWord move={newest} /> <span className="text-faint">{ago(Date.parse(newest.at), now)}</span>
+              <MoveWord move={newest} />{" "}
+              <span className="text-faint">
+                <RelativeTime value={newest.at} />
+              </span>
             </span>
           ) : (
-            <span className="text-faint">No buyer moved a price in this window.</span>
+            <span className="text-faint">No buyer moved a price in this window</span>
           )
         }
       >
@@ -287,7 +279,7 @@ export function PricePulse({
             {perBuyer.map((lane) => (
               <Tooltip tip={`${lane.label}: ${lane.up} rise(s), ${lane.down} cut(s) in ${windowLabel}`} key={lane.key}>
                 <span
-                  className="inline-flex items-center gap-1 rounded-[5px] border border-line px-1.5 py-[1px] text-xs"
+                  className="inline-flex items-center gap-1 rounded-control border border-line px-1.5 py-[1px] text-xs"
                 >
                   <span className="h-[7px] w-[7px] rounded-full" style={{ background: lane.color }} />
                   <span className="text-muted">{lane.label}</span>
@@ -307,7 +299,7 @@ export function PricePulse({
         {list.length === 0 ? (
           <EmptyState
             title="Nothing moved"
-            hint="Every buyer's price held for the whole window. A wider window is one click away."
+            hint="Every price held; try a wider window"
             compact
           />
         ) : (
@@ -386,7 +378,7 @@ export function PricePulse({
            the footer below names every buyer, its price and its move, and the chart itself
            demonstrates the crosshair the moment you touch it. */
         fill
-        className="max-xl:h-[300px]"
+        className="lg:max-xl:h-[280px]"
         bodyClassName="p-2"
         loading={history.isLoading && iso !== null}
         busy={history.isFetching}
@@ -394,50 +386,25 @@ export function PricePulse({
         onRetry={() => history.refetch()}
         skeleton={<SkeletonChart height={320} />}
         actions={
-          chips.length > 0 && (
-            <span className="flex items-center gap-2">
-              <Segmented
-                size="sm"
-                ariaLabel="Country"
-                value={iso ?? ""}
-                onChange={onCountry}
-                options={chips.map((row) => ({
-                  value: row.iso,
-                  label: (
-                    <span className="inline-flex items-center gap-1">
-                      <Flag iso={row.iso} />
-                      {row.iso.toUpperCase()}
-                    </span>
-                  ),
-                  title: `${countryName(row.iso)} · ${moveCount.get(row.iso) ?? 0} move(s) in ${windowLabel} · ${row.stock} in stock`,
-                  count: moveCount.get(row.iso) ?? 0,
-                }))}
-              />
-              {/* The four most active are one click; the rest are behind *More*.
-                  The full list used to sit here as a 170px select showing the country that
-                  was already named in the panel's own title and already pressed in the chips
-                  beside it — the same choice offered twice, in two shapes, taking a third of
-                  the header. It is a way in for the 200-odd countries that are not chips, so
-                  it says only that. */}
-              {ranked.length > chips.length && (
-                <select
-                  className={cx(selectClass, "h-[26px] w-[92px] py-0 text-sm")}
-                  value={iso ?? ""}
-                  onChange={(event) => onCountry(event.target.value)}
-                  aria-label="Another country"
-                >
-                  <option value={iso ?? ""} disabled>
-                    More…
-                  </option>
-                  {ranked.map((row) => (
-                    <option key={row.iso} value={row.iso}>
-                      {countryName(row.iso)}
-                      {moveCount.get(row.iso) ? ` · ${moveCount.get(row.iso)} moves` : ""}
-                    </option>
-                  ))}
-                </select>
+          ranked.length > 0 && (
+            <select
+              className={cx(selectClass, "h-7 w-[180px] py-0 text-sm")}
+              value={iso ?? ""}
+              onChange={(event) => onCountry(event.target.value)}
+              aria-label="Country"
+            >
+              {!iso && (
+                <option value="" disabled>
+                  Choose a country
+                </option>
               )}
-            </span>
+              {[...chips, ...ranked.filter((row) => !chips.some((chip) => chip.iso === row.iso))].map((row) => (
+                <option key={row.iso} value={row.iso}>
+                  {countryName(row.iso)}
+                  {moveCount.get(row.iso) ? ` · ${moveCount.get(row.iso)} moves` : ""}
+                </option>
+              ))}
+            </select>
           )
         }
         footer={
@@ -460,7 +427,12 @@ export function PricePulse({
                         className={cx("font-mono tabular-nums", row.change_cents > 0 ? "text-good" : "text-bad")}
                       >
                         {row.change_cents > 0 ? "▲" : "▼"} {money(Math.abs(row.change_cents))}
-                        {row.changed_at ? ` · ${ago(Date.parse(row.changed_at), now)}` : ""}
+                        {row.changed_at ? (
+                          <>
+                            {" · "}
+                            <RelativeTime value={row.changed_at} />
+                          </>
+                        ) : null}
                       </span>
                     </Tooltip>
                   ) : (

@@ -10,7 +10,6 @@
  * - Live presence, proxy metrics, and health indicators
  */
 
-import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
@@ -38,6 +37,7 @@ import {
   IconButton,
   MenuDivider,
   MenuItem,
+  MenuLabel,
   Page,
   PageFill,
   PageHeader,
@@ -48,18 +48,19 @@ import {
   SearchInput,
   Segmented,
   SkeletonText,
+  Tabs,
   cx,
   downloadFile,
   money,
   problemOf,
+  selectClass,
   useTicker,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
-import { Flag } from "../../components/flag";
 import { Pagination } from "../../components/table";
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 import { ConversationDrawer } from "./ConversationDrawer";
-import { EditSellerModal, SellerAvatar } from "./ProfilePage";
+import { EditSellerModal } from "./ProfilePage";
 import { Tooltip } from "../../components/tooltip";
 
 type Tab = "overview" | "conversations" | "history" | "dialogs";
@@ -91,44 +92,7 @@ const ROLE_LABEL: Record<string, string> = {
   both: "Prices & offers",
 };
 
-function inferCountry(phone: string): string {
-  const p = phone.replace(/^\+/, "");
-  if (p.startsWith("880")) return "bd";
-  if (p.startsWith("44")) return "gb";
-  if (p.startsWith("58")) return "ve";
-  if (p.startsWith("1")) return "us";
-  if (p.startsWith("34")) return "es";
-  if (p.startsWith("52")) return "mx";
-  if (p.startsWith("49")) return "de";
-  if (p.startsWith("66")) return "th";
-  if (p.startsWith("7")) return "ru";
-  if (p.startsWith("998")) return "uz";
-  if (p.startsWith("966")) return "sa";
-  if (p.startsWith("380")) return "ua";
-  return "";
-}
-
 // Telegram Android signature avatar gradient colors
-const TG_AVATAR_GRADIENTS = [
-  "from-[#e17076] to-[#ff8e8e]",
-  "from-[#faa774] to-[#ffb88c]",
-  "from-[#a695e7] to-[#baabf7]",
-  "from-[#7bc862] to-[#8ee274]",
-  "from-[#6ec9cb] to-[#7be1e3]",
-  "from-[#65aadd] to-[#78c0f5]",
-  "from-[#ee7aae] to-[#ff9bc9]",
-];
-
-function getTgGradient(seed: string | number): string {
-  const str = String(seed || "chat");
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return TG_AVATAR_GRADIENTS[Math.abs(hash) % TG_AVATAR_GRADIENTS.length];
-}
-
 export function AccountDetailPage() {
   const [autoRefreshSec, setAutoRefreshSec] = useState<number>(10);
   useTicker(autoRefreshSec > 0 ? autoRefreshSec * 1000 : 30_000);
@@ -161,7 +125,6 @@ export function AccountDetailPage() {
   const data = seller.data;
 
   // Buyers query for quick launcher
-  const buyersQuery = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
 
   const sync = useMutation({
     mutationFn: () => api.syncSeller(phone),
@@ -270,296 +233,126 @@ export function AccountDetailPage() {
 
   const needsReconnect = data?.state === "needs_reconnect";
   const name = data?.label || data?.phone_masked || phone;
-  const iso = inferCountry(phone);
 
   return (
     <Page>
-      {/* ================================= Hero Header ================================= */}
-      <div className="border-b border-line bg-surface px-4 py-3 shadow-sm sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3.5">
-            {/* Account Avatar with status ring */}
-            <div className="relative shrink-0">
-              {data ? (
-                <SellerAvatar seller={data} size={48} />
-              ) : (
-                <div className="h-12 w-12 rounded-full bg-sunken animate-pulse" />
-              )}
-              {data && (
-                <span
-                  className={cx(
-                    "absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-surface",
-                    data.state === "connected"
-                      ? "bg-emerald-500 animate-pulse"
-                      : data.state === "paused"
-                        ? "bg-amber-400"
-                        : "bg-rose-500",
-                  )}
-                  title={`Status: ${data.state}`}
-                />
-              )}
-            </div>
-
-            {/* Account Identifiers */}
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-lg font-bold leading-tight text-ink sm:text-xl">
-                  {name}
-                </h1>
-                {iso && <Flag iso={iso} size={18} className="shrink-0" />}
-                {data && (
-                  <Pill
-                    size="sm"
-                    kind="plain"
-                    dot
-                    tone={STATE_TONE[data.state] ?? "neutral"}
-                    value={data.state.replace(/_/g, " ")}
-                  />
-                )}
-                {data?.role && (
-                  <span className="rounded bg-accent/15 px-1.5 py-0.5 text-2xs font-semibold text-accent uppercase tracking-wider">
-                    {ROLE_LABEL[data.role] ?? data.role}
-                  </span>
-                )}
-              </div>
-
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                <span className="font-mono text-ink">+{phone}</span>
-                {data?.username && (
-                  <span className="flex items-center gap-1 font-medium text-accent">
-                    @{data.username}
-                  </span>
-                )}
-                {data?.telegram_user_id && (
-                  <span className="text-faint">
-                    TG-ID: <strong className="font-mono font-normal text-muted">{data.telegram_user_id}</strong>
-                  </span>
-                )}
-                {data && (
-                  <span className="text-faint">
-                    Added <RelativeTime value={data.created_at} />
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Actions & Live Controls */}
-          {data && (
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Current Balance Display */}
-              <div className="flex items-center gap-1.5 rounded-lg border border-good/25 bg-good/10 px-3 py-1 shadow-2xs">
-                <span className="text-2xs font-semibold uppercase tracking-wider text-muted">Balance:</span>
-                <span className="font-mono text-sm font-bold text-good">
-                  {money(data.total_balance_cents ?? 0)}
-                </span>
-              </div>
-
-              {/* Real-Time Auto Refresh Ticker Selector */}
-              <Dropdown
-                width={190}
-                trigger={({ toggle }) => (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={toggle}
-                    className={cx("border border-line", autoRefreshSec > 0 ? "text-emerald-500 font-semibold" : "")}
-                  >
-                    <span
-                      className={cx(
-                        "h-2 w-2 rounded-full",
-                        autoRefreshSec > 0 ? "bg-emerald-500 animate-pulse" : "bg-faint",
-                      )}
-                    />
-                    {autoRefreshSec > 0 ? `Live: ${autoRefreshSec}s` : "Live: Off"}
-                    <Icon.ChevronDown size={11} {...ICON} />
-                  </Button>
-                )}
-              >
-                {(close) => (
-                  <div className="py-1 text-xs">
-                    <p className="px-3 py-1 font-semibold text-faint uppercase text-2xs">
-                      Live Stream Interval
-                    </p>
-                    <MenuItem onClick={() => { setAutoRefreshSec(5); close(); }}>
-                      Every 5 seconds {autoRefreshSec === 5 ? "✓" : ""}
-                    </MenuItem>
-                    <MenuItem onClick={() => { setAutoRefreshSec(10); close(); }}>
-                      Every 10 seconds {autoRefreshSec === 10 ? "✓" : ""}
-                    </MenuItem>
-                    <MenuItem onClick={() => { setAutoRefreshSec(30); close(); }}>
-                      Every 30 seconds {autoRefreshSec === 30 ? "✓" : ""}
-                    </MenuItem>
-                    <MenuDivider />
-                    <MenuItem onClick={() => { setAutoRefreshSec(0); close(); }}>
-                      Pause auto-refresh {autoRefreshSec === 0 ? "✓" : ""}
-                    </MenuItem>
-                  </div>
-                )}
-              </Dropdown>
-
-              {/* Direct Quick Launcher: Open Buyer Bot Telegram Drawer */}
-              <Dropdown
-                width={250}
-                trigger={({ toggle }) => (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={toggle}
-                    className="border border-line"
-                    title="Open live chat with a buyer bot"
-                  >
-                    <Icon.MessageSquare size={12} {...ICON} />
-                    Open Buyer Chat
-                    <Icon.ChevronDown size={11} {...ICON} />
-                  </Button>
-                )}
-              >
-                {(close) => (
-                  <div className="py-1 text-xs">
-                    <p className="px-3 py-1 font-semibold text-faint uppercase text-2xs">
-                      Live Telegram Buyer Bots
-                    </p>
-                    {(buyersQuery.data ?? []).map((buyer) => (
-                      <MenuItem
-                        key={buyer.key}
-                        icon={<Icon.Buyers size={13} {...ICON} />}
-                        right={<span className="font-mono text-2xs text-faint">{buyer.bot_handle}</span>}
-                        onClick={() => {
-                          close();
-                          openChatByHandle(buyer.bot_handle, buyer.display_name);
-                        }}
-                      >
-                        {buyer.display_name}
-                      </MenuItem>
-                    ))}
-                  </div>
-                )}
-              </Dropdown>
-
+      <PageHeader
+        title={
+          <span className="flex min-w-0 items-center gap-2">
+            <Button variant="link" size="sm" onClick={() => navigate("/profile")}>
+              <Icon.ChevronLeft {...ICON} />
+              Connects
+            </Button>
+            <span aria-hidden="true" className="text-faint">/</span>
+            <h1 className="truncate text-md font-semibold text-ink">{name}</h1>
+            {data && (
+              <Pill size="sm" kind="plain" dot tone={STATE_TONE[data.state] ?? "neutral"} value={data.state.replace(/_/g, " ")} />
+            )}
+          </span>
+        }
+        lead={
+          data && (
+            <span className="hidden min-w-0 truncate text-sm text-muted xl:inline">
+              {[
+                `+${phone}`,
+                data.username ? `@${data.username}` : "",
+                data.telegram_user_id ? `id ${data.telegram_user_id}` : "",
+                ROLE_LABEL[data.role] ?? data.role,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )
+        }
+        actions={
+          data && (
+            <>
+              <Tooltip tip="Balance the buyers credited to this account">
+                <span className="mr-1 font-mono text-base text-good">{money(data.total_balance_cents ?? 0)}</span>
+              </Tooltip>
               {needsReconnect ? (
-                <Button size="sm" variant="primary" onClick={() => setReconnecting(true)}>
-                  <Icon.Refresh size={12} {...ICON} />
+                <Button variant="primary" onClick={() => setReconnecting(true)}>
+                  <Icon.Refresh {...ICON} />
                   Reconnect
                 </Button>
               ) : (
                 <Button
-                  size="sm"
                   loading={sync.isPending}
                   disabled={data.state === "cooldown"}
                   onClick={() => sync.mutate()}
-                  title="Check Telegram session and refresh dialogs"
+                  title="Check the session and refresh its chats"
                 >
-                  <Icon.Refresh size={12} {...ICON} />
-                  Sync now
+                  <Icon.Refresh {...ICON} />
+                  Sync
                 </Button>
               )}
-
-              {/* More Actions Dropdown */}
               <Dropdown
-                width={220}
+                width={230}
                 trigger={({ open, toggle }) => (
-                  <IconButton label="More actions" active={open} onClick={toggle}>
-                    <Icon.More size={16} {...ICON} />
+                  <IconButton label="More" active={open} onClick={toggle}>
+                    <Icon.More {...ICON} />
                   </IconButton>
                 )}
               >
                 {(close) => (
                   <div className="py-1">
-                    <MenuItem icon={<Icon.Guide size={13} {...ICON} />} onClick={() => { close(); setEditing(true); }}>
+                    <MenuItem icon={<Icon.Guide {...ICON} />} onClick={() => { close(); setEditing(true); }}>
                       Rename or set role
                     </MenuItem>
                     <MenuItem
-                      icon={data.active ? <Icon.Clock size={13} {...ICON} /> : <Icon.Play size={13} {...ICON} />}
+                      icon={data.active ? <Icon.Clock {...ICON} /> : <Icon.Play {...ICON} />}
                       disabled={!data.authorized || pause.isPending}
                       onClick={() => { close(); pause.mutate(!data.active); }}
                     >
                       {data.active ? "Pause selling" : "Resume selling"}
                     </MenuItem>
                     <MenuItem
-                      icon={<Icon.History size={13} {...ICON} />}
-                      disabled={!data.authorized || importHistory.isPending}
-                      onClick={() => { close(); importHistory.mutate(); }}
-                    >
-                      Import buyer history (90 days)
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Icon.Copy size={13} {...ICON} />}
+                      icon={<Icon.Copy {...ICON} />}
                       onClick={() => {
                         close();
                         navigator.clipboard?.writeText(data.phone).catch(() => undefined);
-                        toast.success("Copied", "Phone number on clipboard.");
+                        toast.success("Copied the number");
                       }}
                     >
                       Copy phone number
                     </MenuItem>
                     <MenuDivider />
-                    <MenuItem icon={<Icon.Link size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
+                    <MenuLabel>Refresh this page</MenuLabel>
+                    {[0, 5, 10, 30].map((seconds) => (
+                      <MenuItem
+                        key={seconds}
+                        checked={autoRefreshSec === seconds}
+                        right={autoRefreshSec === seconds ? <Icon.Check {...ICON} /> : undefined}
+                        onClick={() => { setAutoRefreshSec(seconds); close(); }}
+                      >
+                        {seconds ? `Every ${seconds} seconds` : "Off"}
+                      </MenuItem>
+                    ))}
+                    <MenuDivider />
+                    <MenuItem icon={<Icon.Link {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
                       Disconnect (keep its record)
                     </MenuItem>
-                    <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDeleting(true); }}>
+                    <MenuItem icon={<Icon.Delete {...ICON} />} tone="danger" onClick={() => { close(); setDeleting(true); }}>
                       Delete account and records
                     </MenuItem>
                   </div>
                 )}
               </Dropdown>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ================================= Tabs Header ================================= */}
-      <div className="border-b border-line bg-surface">
-        <div className="flex items-center gap-0.5 overflow-x-auto scroll-x px-3 sm:px-6">
-          {([
-            { value: "overview", label: "Overview", icon: <Icon.Dashboard size={13} {...ICON} /> },
-            {
-              value: "conversations",
-              label: "Conversations",
-              icon: <Icon.MessageSquare size={13} {...ICON} />,
-              count: data?.conversations,
-            },
-            {
-              value: "history",
-              label: "Buyer history",
-              icon: <Icon.History size={13} {...ICON} />,
-              count: data?.history_messages,
-            },
-            {
-              value: "dialogs",
-              label: "Bots & channels",
-              icon: <Icon.Link size={13} {...ICON} />,
-              count: data ? data.bots + data.groups + data.channels : undefined,
-            },
-          ] as const).map((entry) => {
-            const active = tab === entry.value;
-            return (
-              <button
-                key={entry.value}
-                type="button"
-                onClick={() => setTab(entry.value)}
-                className={cx(
-                  "press relative flex h-[42px] shrink-0 items-center gap-2 whitespace-nowrap px-3 text-sm font-medium transition-colors",
-                  active ? "text-ink font-semibold" : "text-muted hover:text-ink",
-                )}
-              >
-                <span className={active ? "text-accent" : "text-faint"}>{entry.icon}</span>
-                {entry.label}
-                {"count" in entry && entry.count ? (
-                  <span
-                    className={cx(
-                      "rounded-full px-1.5 py-0.5 text-2xs font-semibold tabular-nums",
-                      active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
-                    )}
-                  >
-                    {entry.count}
-                  </span>
-                ) : null}
-                {active && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-t bg-accent" />}
-              </button>
-            );
-          })}
-        </div>
+            </>
+          )
+        }
+      />
+      <div className="shrink-0 bg-surface px-2">
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: "overview", label: "Overview" },
+            { value: "conversations", label: "Conversations", count: data?.conversations },
+            { value: "history", label: "Buyer history", count: data?.history_messages },
+            { value: "dialogs", label: "Bots & channels", count: data ? data.bots + data.groups + data.channels : undefined },
+          ]}
+        />
       </div>
 
       {/* ================================= Tab Panels ================================= */}
@@ -720,7 +513,6 @@ function OverviewTab({
   return (
     <div className="flex flex-col">
       {/* Interactive Chat Breakdown Tiles */}
-      <ChatBreakdown seller={seller} onOpen={onConversations} />
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         {/* Health Panel */}
@@ -754,7 +546,7 @@ function OverviewTab({
           <Row label="Unread chats">
             {seller.dialogs.unread_chats ? (
               <Tooltip tip={`${(seller.dialogs.unread ?? 0).toLocaleString()} unread messages in total`} focusable>
-                <span className="font-semibold text-emerald-500">
+                <span className="font-semibold text-good">
                   {seller.dialogs.unread_chats.toLocaleString()} chats (
                   {(seller.dialogs.unread ?? 0).toLocaleString()} unread)
                 </span>
@@ -800,90 +592,10 @@ function OverviewTab({
 
 /* ============================================================ Chat Breakdown */
 
-function ChatBreakdown({ seller, onOpen }: { seller: SellerRow; onOpen: (type?: string) => void }) {
-  const d = seller.dialogs ?? {};
-  const facts: { label: string; value: number; type?: string; icon: ReactNode; highlight?: boolean }[] = [
-    {
-      label: "All Chats",
-      value: seller.conversations || d.total || 0,
-      icon: <Icon.MessageSquare size={13} {...ICON} />,
-    },
-    {
-      label: "Buyer Bots",
-      value: d.bots ?? 0,
-      type: "bot",
-      icon: <Icon.Buyers size={13} {...ICON} />,
-      highlight: true,
-    },
-    {
-      label: "Price Channels",
-      value: d.channels ?? 0,
-      type: "channel",
-      icon: <Icon.Megaphone size={13} {...ICON} />,
-      highlight: true,
-    },
-    {
-      label: "Groups",
-      value: d.groups ?? 0,
-      type: "group",
-      icon: <Icon.Users size={13} {...ICON} />,
-    },
-    {
-      label: "Private / People",
-      value: d.private ?? 0,
-      type: "person",
-      icon: <Icon.Users size={13} {...ICON} />,
-    },
-  ];
-
-  return (
-    <div className="overflow-hidden border-b border-line bg-surface">
-      <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-5">
-        {facts.map((fact) => (
-          <Tooltip
-            tip={fact.type ? `View only ${fact.label.toLowerCase()}` : "View all conversations"}
-            key={fact.label}
-          >
-            <button
-              type="button"
-              onClick={() => onOpen(fact.type)}
-              className={cx(
-                "press group flex items-center gap-2 sm:gap-3 bg-surface px-2.5 sm:px-4 py-2 sm:py-3 text-left transition-colors hover:bg-sunken",
-                fact.highlight ? "border-b-2 border-accent" : "",
-              )}
-            >
-              <span
-                className={cx(
-                  "flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
-                  fact.highlight
-                    ? "bg-accent/15 text-accent"
-                    : "bg-sunken text-muted group-hover:text-accent",
-                )}
-              >
-                {fact.icon}
-              </span>
-              <span className="min-w-0">
-                <span className="block font-mono text-base sm:text-lg font-bold leading-none tabular-nums text-ink">
-                  {fact.value.toLocaleString()}
-                </span>
-                <span className="mt-1 block text-3xs sm:text-2xs font-semibold uppercase tracking-wider text-muted truncate">
-                  {fact.label}
-                </span>
-              </span>
-            </button>
-          </Tooltip>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /* ============================================================ Buyers Panel */
 
 function BuyersPanel({
   seller,
-  onImportHistory,
-  importing,
   onHistory,
   onOpenChat,
 }: {
@@ -924,18 +636,6 @@ function BuyersPanel({
       className={SECTION}
       busy={buyers.isFetching || history.isFetching}
       bodyClassName={empty ? undefined : "p-0"}
-      actions={
-        <>
-          <Button size="sm" variant="ghost" onClick={onHistory}>
-            <Icon.OpenExternal size={11} {...ICON} />
-            Buyer history
-          </Button>
-          <Button size="sm" loading={importing} onClick={onImportHistory}>
-            <Icon.Refresh size={11} {...ICON} />
-            Update record
-          </Button>
-        </>
-      }
     >
       {empty ? (
         <EmptyState
@@ -1001,10 +701,7 @@ function BuyerRowItem({
     <li className="row-hover flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="flex min-w-[200px] flex-1 items-center gap-3">
         <div
-          className={cx(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold text-white shadow-inner",
-            getTgGradient(name),
-          )}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent"
         >
           {name.slice(0, 1).toUpperCase()}
         </div>
@@ -1308,18 +1005,15 @@ function TelegramChatCard({
           onOpen();
         }
       }}
-      className="press group flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-sunken/60"
+      className="press group flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-sunken"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {/* Telegram Avatar */}
         <div
-          className={cx(
-            "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-sm font-bold text-white shadow-inner",
-            getTgGradient(title),
-          )}
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent"
         >
           {title.slice(0, 1).toUpperCase()}
-          <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-line text-[9px]">
+          <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-line text-2xs">
             {isBot ? (
               <Icon.Buyers size={10} {...ICON} />
             ) : isChannel ? (
@@ -1339,7 +1033,7 @@ function TelegramChatCard({
               {title}
             </span>
             {row.details?.verified && (
-              <span className="text-[#3b82f6]">
+              <span className="text-accent">
                 <Icon.Verify size={13} {...ICON} />
               </span>
             )}
@@ -1370,7 +1064,7 @@ function TelegramChatCard({
           {row.is_archived && <Icon.Archive size={12} {...ICON} className="text-faint" />}
 
           {row.unread_count ? (
-            <span className="inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-2xs font-bold text-white shadow-sm">
+            <span className="inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-good px-1.5 text-2xs font-bold text-good-ink shadow-sm">
               {row.unread_count > 999 ? "999+" : row.unread_count}
             </span>
           ) : null}
@@ -1433,7 +1127,7 @@ function ConversationRow({
       </td>
       <td className="px-3 py-2.5 text-right font-mono tabular-nums">
         {row.unread_count ? (
-          <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-2xs font-semibold text-white">
+          <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-good px-1.5 text-2xs font-semibold text-good-ink">
             {row.unread_count > 999 ? "999+" : row.unread_count}
           </span>
         ) : (
@@ -1607,6 +1301,7 @@ function HistoryTab({
   const currentTotal = view === "messages" ? messages.data?.total ?? 0 : posts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(currentTotal / HISTORY_ROWS));
   const loading = view === "messages" ? messages.isLoading : posts.isLoading;
+  const failed = view === "messages" ? messages.error : posts.error;
   const rows = view === "messages" ? messages.data?.items ?? [] : posts.data?.items ?? [];
 
   return (
@@ -1650,7 +1345,7 @@ function HistoryTab({
           <select
             value={buyer}
             onChange={(e) => { setBuyer(e.target.value); setPage(1); }}
-            className="rounded border border-line bg-surface px-2 py-1 text-xs text-ink"
+            className={cx(selectClass, "h-7 w-auto py-0 text-sm")}
           >
             <option value="">All buyers</option>
             {buyers.map((b) => (
@@ -1663,7 +1358,7 @@ function HistoryTab({
             <select
               value={kind}
               onChange={(e) => { setKind(e.target.value); setPage(1); }}
-              className="rounded border border-line bg-surface px-2 py-1 text-xs text-ink"
+              className={cx(selectClass, "h-7 w-auto py-0 text-sm")}
             >
               {KIND_OPTIONS.map((k) => (
                 <option key={k.value} value={k.value}>
@@ -1682,14 +1377,16 @@ function HistoryTab({
         </div>
       </div>
 
-      {loading ? (
+      {failed ? (
+        <ErrorState error={failed} onRetry={() => (view === "messages" ? messages.refetch() : posts.refetch())} />
+      ) : loading ? (
         <div className="p-4">
           <SkeletonText lines={8} />
         </div>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="No records matching filter"
-          hint="Try clearing your search or filters."
+          title="No records match"
+          hint="Clear the search or filters"
           icon={<Icon.History size={16} {...ICON} />}
           compact
         />
@@ -1860,6 +1557,9 @@ function SyncHistoryPanel({
       icon={<Icon.History size={13} {...ICON} />}
       flush
       busy={runs.isFetching}
+      loading={runs.isLoading}
+      error={runs.error}
+      onRetry={() => runs.refetch()}
       bodyClassName="p-0"
       actions={
         <div className="flex items-center gap-1.5">

@@ -8,7 +8,6 @@ src/features/account/TwoFactor.tsx
 src/features/activity/ActivityPage.tsx
 src/features/activity/AuditReportsTab.tsx
 src/features/people/UsersPage.tsx
-src/features/profile/AccountDetailPage.tsx
 src/features/profile/ConversationDrawer.tsx
 src/features/profile/Proxies.tsx
 src/features/profile/ProxyModals.tsx

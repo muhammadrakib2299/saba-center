@@ -82,7 +82,3 @@ export const ALL_CAPABILITIES: Capability[] = CAPABILITY_GROUPS.flatMap((g) => g
 export const SENSITIVE_CAPABILITIES: Set<string> = new Set(
   ALL_CAPABILITIES.filter((c) => c.sensitive).map((c) => c.name),
 );
-
-export const DEFAULT_SELECTED_PERMISSIONS: Set<string> = new Set(
-  ALL_CAPABILITIES.map((c) => c.name),
-);

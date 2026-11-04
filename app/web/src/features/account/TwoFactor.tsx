@@ -20,8 +20,8 @@ import {
   Button,
   Checkbox,
   ConfirmDialog,
+  CopyButton,
   Panel,
-  Pill,
   SecretInput,
   SkeletonText,
   cx,
@@ -58,7 +58,7 @@ export function TwoFactorCard() {
   const confirm = useMutation({
     mutationFn: () => api.twofaConfirm(setup!.pending_id, code.trim()),
     onSuccess: () => {
-      toast.success("Two-factor is on", "You will be asked for a code the next time you sign in.");
+      toast.success("Two-factor is on");
       setSetup(null);
       setCode("");
       queryClient.invalidateQueries({ queryKey: ["twofa"] });
@@ -70,7 +70,7 @@ export function TwoFactorCard() {
   const disable = useMutation({
     mutationFn: () => api.twofaDisable(needsPassword ? password : undefined),
     onSuccess: () => {
-      toast.success("Two-factor is off", "Signing in is back to your password alone.");
+      toast.success("Two-factor is off");
       setConfirmDisable(false);
       setPassword("");
       queryClient.invalidateQueries({ queryKey: ["twofa"] });
@@ -84,24 +84,18 @@ export function TwoFactorCard() {
 
   return (
     <Panel title="Two-factor authentication" icon={<Icon.Lock size={13} {...ICON} />}>
-      <p className="text-sm leading-relaxed text-muted">
-        A second step after your password: a 6-digit code from an authenticator app (Google
-        Authenticator, Authy, 1Password). Someone who learns your password still cannot sign in
-        as you without your phone.
-      </p>
+      <p className="text-sm text-muted">A 6-digit code from an authenticator app after your password</p>
 
       {status.isLoading ? (
         <SkeletonText lines={3} />
       ) : enrolled && !setup ? (
-        <div className="mt-3 flex items-center gap-2.5 rounded-[7px] bg-good-soft px-3.5 py-3">
+        <div className="mt-3 flex items-center gap-2.5 rounded-control bg-good-soft px-3.5 py-3">
           <Icon.Check size={16} {...ICON} className="shrink-0 text-good" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-base font-semibold text-good">
-              On <Pill kind="plain" tone="good" value="Active" />
-            </p>
+            <p className="text-base font-semibold text-good">On</p>
             <p className="text-sm text-muted">
               {status.data?.recovery_codes_left ?? "—"} recovery code
-              {status.data?.recovery_codes_left === 1 ? "" : "s"} left.
+              {status.data?.recovery_codes_left === 1 ? "" : "s"} left
             </p>
           </div>
           <Button variant="ghost" onClick={() => setConfirmDisable(true)}>
@@ -118,13 +112,11 @@ export function TwoFactorCard() {
           onCancel={() => setSetup(null)}
         />
       ) : (
-        <div className="mt-3 flex items-center gap-2.5 rounded-[7px] bg-warn-soft px-3.5 py-3">
+        <div className="mt-3 flex items-center gap-2.5 rounded-control bg-warn-soft px-3.5 py-3">
           <Icon.Alert size={16} {...ICON} className="shrink-0 text-warn" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-base font-semibold text-warn">
-              Off <Pill kind="plain" tone="warn" value="Inactive" />
-            </p>
-            <p className="text-sm text-muted">Your password alone signs you in.</p>
+            <p className="text-base font-semibold text-warn">Off</p>
+            <p className="text-sm text-muted">Your password alone signs you in</p>
           </div>
           {needsPassword && askPassword ? (
             <form
@@ -136,7 +128,7 @@ export function TwoFactorCard() {
             >
               <SecretInput
                 autoComplete="current-password"
-                className="h-[32px] w-[180px]"
+                className="h-8 w-[180px]"
                 value={password}
                 onChange={setPassword}
               />
@@ -179,8 +171,7 @@ export function TwoFactorCard() {
           icon={<Icon.Lock size={16} {...ICON} />}
           body={
             <>
-              Signing in will go back to your password alone. You can set it up again at any
-              time.
+              Signing in goes back to your password alone.
               {needsPassword && (
                 <label className="mt-3 block text-sm text-muted">
                   Your password, to confirm it is you
@@ -233,26 +224,26 @@ function Enrolling({
           </p>
           <div className="mt-2 flex flex-wrap items-start gap-4">
             <div
-              className="shrink-0 rounded-[8px] border border-line bg-white p-2"
+              className="shrink-0 rounded-panel border border-line bg-paper p-2"
               // The QR is a self-contained SVG string from the server — no external fetch.
               dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
             />
             <div className="min-w-0 flex-1">
-              <p className="text-sm text-muted">Can't scan? Enter this key by hand:</p>
-              <code className="mt-1 block break-all rounded bg-sunken px-2 py-1.5 font-mono text-sm text-ink">
-                {setup.secret}
-              </code>
+              <p className="text-sm text-muted">Can't scan? Enter this key by hand</p>
+              <p className="mt-1 flex items-start gap-1">
+                <code className="block min-w-0 flex-1 break-all rounded-control bg-sunken px-2 py-1.5 font-mono text-sm text-ink">
+                  {setup.secret}
+                </code>
+                <CopyButton value={setup.secret} label="Copy the key" />
+              </p>
             </div>
           </div>
         </li>
 
         <li>
           <p className="text-base font-semibold text-ink">2 &middot; Save your recovery codes</p>
-          <p className="text-sm text-muted">
-            Use one of these to get in if you lose your phone. Each works once. This is the only
-            time they are shown.
-          </p>
-          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-base text-ink">
+          <p className="text-sm text-muted">Each gets you in once without your phone; shown only now</p>
+          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-control border border-line bg-sunken px-3 py-2.5 font-mono text-base text-ink">
             {setup.recovery_codes.map((rc: string) => (
               <span key={rc} className="font-mono tabular-nums">
                 {rc}
@@ -260,18 +251,7 @@ function Enrolling({
             ))}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                void navigator.clipboard
-                  ?.writeText(setup.recovery_codes.join("\n"))
-                  .catch(() => undefined)
-              }
-            >
-              <Icon.Copy size={11} {...ICON} />
-              Copy
-            </Button>
+            <CopyButton value={setup.recovery_codes.join("\n")}>Copy the codes</CopyButton>
             <Checkbox
               checked={savedCodes}
               onChange={setSavedCodes}
@@ -314,7 +294,7 @@ function Enrolling({
             </Button>
           </form>
           {!savedCodes && (
-            <p className="mt-1.5 text-xs text-warn">Save your recovery codes first.</p>
+            <p className="mt-1.5 text-xs text-warn">Save your recovery codes first</p>
           )}
         </li>
       </ol>

@@ -29,6 +29,7 @@ import {
   Callout,
   ConfirmDialog,
   CopyValue,
+  ErrorState,
   Field,
   Page,
   PageFill,
@@ -87,16 +88,14 @@ export function AccountPage() {
             {me.isLoading || !me.data ? (
               <div className="p-4">
                 {me.error ? (
-                  <Callout tone="bad">
-                    {problemOf(me.error)?.detail ?? "Your account could not be read."}
-                  </Callout>
+                  <ErrorState error={me.error} onRetry={() => me.refetch()} />
                 ) : (
                   <SkeletonText lines={4} />
                 )}
               </div>
             ) : (
               <>
-                <div className="bg-surface/50 border-b border-border/70">
+                <div className="border-b border-line bg-surface">
                   <IdentityBand user={me.data} device={session?.device ?? ""} />
                 </div>
                 <Tabs
@@ -120,14 +119,14 @@ export function AccountPage() {
                     },
                     {
                       value: "permissions",
-                      label: "Device permissions",
+                      label: "Device access",
                       icon: <Icon.ShieldCheck size={12} {...ICON} />,
                     },
                   ]}
                 />
                 <div className="flex-1 p-3 sm:p-4">
                   {tab === "profile" ? (
-                    <ProfileTab user={me.data} onGoToPermissions={() => setTab("permissions")} />
+                    <ProfileTab user={me.data} />
                   ) : tab === "security" ? (
                     <SecurityTab user={me.data} />
                   ) : tab === "activity" ? (
@@ -221,7 +220,7 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <h2 className="truncate text-xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+          <h2 className="truncate text-xl font-semibold leading-tight text-ink">
             {user.full_name || user.username}
           </h2>
           <Pill value={ROLE_LABEL[user.role]} kind="plain" tone={ROLE_TONE[user.role]} />
@@ -282,7 +281,7 @@ function EmptySeat() {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <h2 className="text-xl font-semibold leading-tight tracking-[-0.01em] text-ink">
+            <h2 className="text-xl font-semibold leading-tight text-ink">
               Nobody yet
             </h2>
             <Pill value="Vault-key session" kind="plain" tone="neutral" dot />
@@ -290,18 +289,14 @@ function EmptySeat() {
           <p className="mt-1 font-mono text-base text-muted">
             <span className="text-faint">№ —</span>
           </p>
-          <p className="mt-2 max-w-[62ch] text-base leading-relaxed text-muted">
-            You opened this installation with the vault key alone, which is how it has
-            always opened. It still can. Create the owner account and every sign-in from here
-            names a person, every line in the activity log carries that name, and this page
-            becomes yours — the vault key keeps unlocking the vault.
+          <p className="mt-2 text-base text-muted">
+            Opened with the vault key alone; an owner account puts a name on every sign-in
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" onClick={() => setClaiming(true)}>
               <Icon.AddPerson size={12} {...ICON} />
               Create the owner account
             </Button>
-            <span className="text-sm text-faint">Takes a minute. Nothing else changes.</span>
           </div>
         </div>
       </div>
@@ -315,7 +310,7 @@ function EmptySeat() {
 
 /* ===================================================================== profile */
 
-function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions?: () => void }) {
+function ProfileTab({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const initial = useMemo(
@@ -444,28 +439,9 @@ function ProfileTab({ user, onGoToPermissions }: { user: User; onGoToPermissions
           <Row label="Password changed">
             {user.password_changed_at ? <RelativeTime value={user.password_changed_at} /> : "—"}
           </Row>
-          <p className="mt-2.5 text-xs leading-relaxed text-faint">
-            Set by an owner on the Users page. Every permission is checked on the server for
-            every request; this card only draws it.
-          </p>
+          <p className="mt-2.5 text-xs text-faint">Set by an owner on the Users page</p>
         </Panel>
         <PermissionsPanel user={user} />
-        <Panel title="Device access" icon={<Icon.ShieldCheck size={13} {...ICON} />}>
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <div>
-              <div className="font-semibold text-ink flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-good"></span>
-                Device Capabilities Granted
-              </div>
-              <div className="text-[11px] text-muted">Real hardware & OS access on this machine (Read-only)</div>
-            </div>
-            {onGoToPermissions && (
-              <Button size="sm" onClick={onGoToPermissions}>
-                View all →
-              </Button>
-            )}
-          </div>
-        </Panel>
       </div>
     </div>
   );

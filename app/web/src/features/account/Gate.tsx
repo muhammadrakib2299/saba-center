@@ -35,6 +35,7 @@ import { ICON } from "../../components/icons";
 import { BrandMark } from "../../components/brand";
 import {
   Button,
+  Callout,
   Checkbox,
   Field,
   SecretInput,
@@ -43,8 +44,9 @@ import {
   problemOf,
 } from "../../components/ui";
 import { EMPTY_OWNER, OwnerFields, ownerReady, type OwnerForm } from "./Claim";
-import { ScreenLockScreen } from "./ScreenLock";
+import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import { FirstRunPermissionsScreen } from "../setup/FirstRunPermissionsScreen";
+import { Stepper } from "../../components/stepper";
 
 /* ============================================================== the face picker */
 
@@ -151,7 +153,7 @@ function GateFrame({
   steps,
   current,
   children,
-  maxWidth = "max-w-[460px]",
+  maxWidth = "max-w-[480px]",
 }: {
   session: Session;
   title: string;
@@ -170,30 +172,27 @@ function GateFrame({
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-5">
           <BrandMark size={50} className="mb-3" />
-          <h2 className="text-xl font-bold tracking-tight text-ink">TG Sell Automation</h2>
-          <div className="mt-1.5 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-line shadow-xs">
-            <span className="flex h-2 w-2 rounded-full bg-good animate-pulse" />
-            <span className="font-mono text-2xs uppercase tracking-wider text-muted font-medium">
-              Secure Local Node
-            </span>
-          </div>
+          <h2 className="text-xl font-semibold text-ink">TG Sell Automation</h2>
         </div>
 
         {/* Security Card */}
-        <div className="w-full rounded-2xl border border-line bg-surface p-6 sm:p-8 shadow-pop">
+        <div className="w-full rounded-float border border-line bg-surface p-6 sm:p-8 shadow-pop">
           {showSteps && (
             <div className="mb-5 pb-3.5 border-b border-line">
-              <StepPills steps={steps!} current={current} />
+              <Stepper
+                steps={steps!}
+                current={Math.max(0, steps!.findIndex((step) => step.key === current))}
+              />
             </div>
           )}
 
           <div className="flex items-center gap-3 mb-2">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent shadow-xs">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
               {icon}
             </span>
             <div className="min-w-0">
               <h1 className="text-lg font-semibold leading-tight text-ink">{title}</h1>
-              {lead && <p className="text-xs text-muted leading-relaxed mt-0.5">{lead}</p>}
+              {lead && <p className="mt-0.5 text-sm text-muted">{lead}</p>}
             </div>
           </div>
 
@@ -202,48 +201,9 @@ function GateFrame({
 
         {/* Minimal Clean Footer */}
         <p className="mt-5 text-center font-mono text-2xs text-faint">
-          TG Sell • Local Automation Engine • {session.client_ip || "127.0.0.1"}
+          {session.client_ip || "127.0.0.1"}
         </p>
       </div>
-    </div>
-  );
-}
-
-function StepPills({ steps, current }: { steps: Step[]; current?: string }) {
-  const at = Math.max(0, steps.findIndex((step) => step.key === current));
-  return (
-    <div className="flex items-center gap-1.5">
-      {steps.map((step, index) => {
-        const done = index < at;
-        const now = index === at;
-        return (
-          <div
-            key={step.key}
-            className={cx(
-              "flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all",
-              now
-                ? "bg-accent-soft text-accent font-semibold"
-                : done
-                  ? "bg-good-soft/70 text-good"
-                  : "bg-sunken/40 text-faint",
-            )}
-          >
-            <span
-              className={cx(
-                "flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-2xs font-mono font-semibold",
-                now
-                  ? "bg-accent text-accent-ink"
-                  : done
-                    ? "bg-good text-good-ink"
-                    : "bg-line text-faint",
-              )}
-            >
-              {done ? <Icon.Check size={10} {...ICON} strokeWidth={3} /> : index + 1}
-            </span>
-            <span className="truncate">{step.label}</span>
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -251,23 +211,20 @@ function StepPills({ steps, current }: { steps: Step[]; current?: string }) {
 function GateError({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <p
-      role="alert"
-      className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-sm text-bad"
-    >
-      <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-      {error}
-    </p>
+    <div role="alert">
+      <Callout tone="bad" compact icon={<Icon.Alert size={13} {...ICON} />}>
+        {error}
+      </Callout>
+    </div>
   );
 }
 
 /** A fact already settled, restated so the next screen does not feel like a fresh start. */
 function Settled({ children }: { children: ReactNode }) {
   return (
-    <p className="mt-4 flex items-center gap-2 rounded-[7px] bg-good-soft px-2.5 py-2 text-sm text-good">
-      <Icon.Ok size={13} {...ICON} className="shrink-0" />
+    <Callout tone="good" compact className="mt-4" icon={<Icon.Ok size={13} {...ICON} />}>
       {children}
-    </p>
+    </Callout>
   );
 }
 
@@ -319,7 +276,7 @@ function SignInScreen({
       title="Sign in"
       steps={locked ? [SIGN_IN_STEP, VAULT_STEP] : [SIGN_IN_STEP]}
       current="who"
-      lead="Enter your account credentials to access the workspace."
+      lead="Your username and password"
     >
       <form
         className="mt-4 space-y-3.5"
@@ -398,7 +355,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       title="Open the vault"
       steps={[SIGN_IN_STEP, VAULT_STEP]}
       current="vault"
-      lead="Enter your vault passphrase to unlock encrypted connections and session data."
+      lead="The vault key opens the encrypted store"
     >
       {identity && (
         <Settled>
@@ -443,13 +400,9 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         >
           Unlock and sign in
         </Button>
-        <button
-          type="button"
-          className="press w-full text-center text-xs text-muted hover:text-ink pt-1"
-          onClick={() => restart.mutate()}
-        >
+        <Button type="button" size="sm" variant="link" className="w-full justify-center" onClick={() => restart.mutate()}>
           Switch account
-        </button>
+        </Button>
       </form>
     </GateFrame>
   );
@@ -494,7 +447,7 @@ function CodeScreen({
       title="Two-factor verification"
       steps={steps}
       current="code"
-      lead="Enter the 6-digit security code from your authenticator app or recovery codes."
+      lead="The 6-digit code from your authenticator, or a recovery code"
     >
       <form
         className="mt-4 space-y-3.5"
@@ -560,8 +513,8 @@ function UnlockScreen({ session }: { session: Session }) {
     <GateFrame
       session={session}
       icon={<Icon.Lock size={16} {...ICON} />}
-      title="Unlock workspace"
-      lead="Enter the vault passphrase to unlock encrypted storage and connections."
+      title="Unlock"
+      lead="The vault key opens the encrypted store"
     >
       <form
         className="mt-4 space-y-3.5"
@@ -590,7 +543,7 @@ function UnlockScreen({ session }: { session: Session }) {
           loading={submit.isPending}
           disabled={passphrase.trim().length < 8}
         >
-          Unlock Workspace
+          Unlock
         </Button>
       </form>
     </GateFrame>
@@ -707,9 +660,9 @@ function SetupScreen({ session }: { session: Session }) {
   const lead = useMemo(
     () =>
       ({
-        owner: "Create the primary administrator account for this workstation.",
-        vault: "Choose a strong vault passphrase to encrypt local credentials and sessions.",
-        done: "Review the initial configuration before creating the workspace.",
+        owner: "The person who signs in here first",
+        vault: "It encrypts every stored secret",
+        done: "Check it, then create",
       })[step],
     [step],
   );
@@ -726,7 +679,6 @@ function SetupScreen({ session }: { session: Session }) {
       steps={SETUP_STEPS}
       current={step}
       lead={lead}
-      maxWidth={step === "owner" ? "max-w-[540px]" : "max-w-[460px]"}
     >
       {step === "owner" && (
         <form
@@ -743,20 +695,12 @@ function SetupScreen({ session }: { session: Session }) {
           <div className="border-t border-line pt-4">
             <Field
               label="Screen-lock PIN"
-              hint={`${SETUP_PIN_LENGTH} digits, asked each time you sign in and whenever you lock the screen.`}
+              hint={`${SETUP_PIN_LENGTH} digits, asked at each sign-in and whenever you lock the screen`}
             >
-              <input
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={SETUP_PIN_LENGTH}
-                className={cx(inputClass, FIELD, "text-center font-mono tracking-[0.4em]")}
-                value={"*".repeat(pin.length)}
-                onChange={(event) => {
-                  const shown = event.target.value;
-                  const kept = shown.replace(/[^*]/g, "").length;
-                  const typed = shown.replace(/\*/g, "").replace(/\D/g, "");
-                  setPin((pin.slice(0, kept) + typed).slice(0, SETUP_PIN_LENGTH));
-                }}
+              <PinInput
+                className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
+                value={pin}
+                onChange={setPin}
               />
             </Field>
           </div>
@@ -832,7 +776,7 @@ function SetupScreen({ session }: { session: Session }) {
             if (written) submit.mutate();
           }}
         >
-          <div className="rounded-[7px] border border-line bg-sunken px-3 py-1.5">
+          <div className="rounded-control border border-line bg-sunken px-3 py-1.5">
             <ReviewRow label="Username">
               <span className="font-mono">{owner.username}</span>
             </ReviewRow>
@@ -848,20 +792,15 @@ function SetupScreen({ session }: { session: Session }) {
             </ReviewRow>
           </div>
 
-          <div className="flex items-start gap-2.5 rounded-[7px] bg-warn-soft px-3 py-2.5 text-sm text-warn">
-            <Icon.Alert size={14} {...ICON} className="mt-px shrink-0" />
-            <p className="leading-relaxed">
-              <strong className="font-semibold">There is no recovery.</strong> Lose the vault key
-              and every stored secret on this machine — session files, proxies, tokens — is
-              unreadable. Nobody can reset it, including whoever wrote this app.
-            </p>
-          </div>
+          <Callout tone="warn" compact icon={<Icon.Alert size={14} {...ICON} />}>
+            No recovery: lose the vault key and every stored secret is unreadable
+          </Callout>
 
           <Checkbox
             checked={written}
             onChange={setWritten}
-            label="I have written the vault key down somewhere safe."
-            description="A password manager, or paper that does not live next to this PC."
+            label="I have written the vault key down somewhere safe"
+            description="A password manager, or paper kept away from this PC"
           />
 
           <GateError error={error} />

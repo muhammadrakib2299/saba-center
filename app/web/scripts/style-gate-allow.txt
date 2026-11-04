@@ -1,8 +1,2 @@
 # Files that still break the style gate. The list only shrinks: a task that cleans or deletes
 # a file removes its line, and the gate fails on a listed file that is clean or gone.
-src/features/account/AccountPage.tsx
-src/features/account/DevicePermissionsTab.tsx
-src/features/account/Gate.tsx
-src/features/account/ScreenLock.tsx
-src/features/account/TwoFactor.tsx
-src/features/setup/FirstRunPermissionsScreen.tsx

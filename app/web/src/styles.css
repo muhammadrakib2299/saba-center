@@ -42,6 +42,8 @@
 @theme {
   --color-app: var(--c-app);
   --color-surface: var(--c-surface);
+  /* White in every theme: what a QR code is printed on, so a phone can read it in dark. */
+  --color-paper: var(--c-paper);
   --color-raised: var(--c-raised);
   --color-sunken: var(--c-sunken);
   --color-line: var(--c-line);
@@ -187,6 +189,7 @@
 :root[data-theme="light"] {
   --c-app: #F5F6F8;
   --c-surface: #FFFFFF;
+  --c-paper: #FFFFFF;
   --c-raised: #FFFFFF;
   --c-sunken: #F0F2F5;
   --c-line: #E3E6EB;
@@ -240,6 +243,7 @@
 :root[data-theme="dark"] {
   --c-app: #0B0D11;
   --c-surface: #12151B;
+  --c-paper: #FFFFFF;
   --c-raised: #181C24;
   --c-sunken: #0E1116;
   --c-line: #232833;
@@ -295,6 +299,7 @@
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     --c-app: #0B0D11;
     --c-surface: #12151B;
+    --c-paper: #FFFFFF;
     --c-raised: #181C24;
     --c-sunken: #0E1116;
     --c-line: #232833;

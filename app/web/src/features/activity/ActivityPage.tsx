@@ -36,7 +36,6 @@ import {
   Row,
   SearchInput,
   Segmented,
-  selectClass,
   useTicker,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
@@ -391,39 +390,7 @@ export function ActivityPage() {
                 }}
                 options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
               />
-              {/* Boxed rather than given a width class: `selectClass` already carries
-                  `w-full`, and two width utilities on one element is a coin toss. */}
-              <div className="w-full sm:w-[136px]">
-                <select
-                  aria-label="What the events are about"
-                  value={filters.entity_type ?? ""}
-                  onChange={(event) => {
-                    setFilters({ ...filters, entity_type: event.target.value });
-                    setPage(1);
-                  }}
-                  className={selectClass}
-                >
-                  <option value="">Every entity</option>
-                  {/* Every entity_type the backend actually writes. */}
-                  {[
-                    "account",
-                    "buyer",
-                    "seller",
-                    "vault",
-                    "import",
-                    "task",
-                    "run",
-                    "offer",
-                    "sale",
-                    "proxy",
-                  ].map((entity) => (
-                    <option key={entity} value={entity}>
-                      {entity}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {(q || filters.action || filters.actor || filters.entity_type) && (
+              {(q || Object.values(filters).some(Boolean)) && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -585,10 +552,9 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         <Payload title="Before" value={event.before} />
         <Payload title="After" value={event.after} />
 
-        <p className="flex gap-2 text-xs leading-relaxed text-muted">
+        <p className="flex gap-2 text-xs text-muted">
           <Icon.Info size={12} {...ICON} className="mt-px shrink-0 text-faint" />
-          Written in the same transaction as the change itself. If this row exists, the change
-          happened; if it does not, the change did not.
+          Written in the same transaction as the change
         </p>
       </div>
     </Drawer>

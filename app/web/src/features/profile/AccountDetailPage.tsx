@@ -165,7 +165,7 @@ export function AccountDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["buyers"] });
       toast.success(
         "Account deleted",
-        "It and everything recorded through it are gone from this app. Telegram was not signed out.",
+        "Its records are gone from this app; Telegram was not signed out",
       );
       navigate("/profile");
     },

@@ -826,11 +826,11 @@ const WHAT_NOW: Record<string, string> = {
     "Sign the other devices out from step 1 below, or wait until the date shown — Telegram only lets this session do it a day after it was created.",
   exit: "Try Fresh exit from the row menu.",
   alive: "Verify it — that alone makes it sellable.",
-  credentials: "The pair arrived incomplete. Nothing here can fix it.",
+  credentials: "The pair arrived incomplete; nothing here fixes it",
   twofa:
     "Check the sidecar under Files for the password, or reset it from the account drawer — Telegram removes it after seven days and the account comes back on its own.",
   country: "The number does not resolve to a country, so no price applies.",
-  buyer: "No buyer pays for this country today. It may sell tomorrow.",
+  buyer: "No buyer pays for this country today",
 };
 
 const FALLBACK_WHAT_NOW = "You can still record a sale agreed another way.";
@@ -1142,7 +1142,7 @@ function CodeStep({
           </div>
           <p className={cx("mt-1 text-sm", codeIsStale ? "text-warn" : "text-good")}>
             {codeIsStale
-              ? "This code may have expired — Telegram's last minutes. Ask the buyer to request another and read a new one."
+              ? "This code may have expired: ask the buyer for another and read it"
               : `${note} Paste it to the buyer now — codes expire in minutes.`}
           </p>
         </div>
@@ -1462,8 +1462,7 @@ function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
   if (!stored) {
     return (
       <Callout tone="warn" compact className="mt-2.5">
-        Two-step verification is set and no password is stored. If the buyer asks for it, this
-        sale will stall — there is nothing to send them.
+        2FA is set and no password is stored: if the buyer asks, the sale stalls
       </Callout>
     );
   }

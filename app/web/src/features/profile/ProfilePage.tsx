@@ -145,7 +145,7 @@ export function ProfilePage() {
       queryClient.invalidateQueries({ queryKey: ["sellers"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setDisconnecting(null);
-      toast.success("Forgotten locally", `${phone} is no longer used. Telegram was not signed out.`);
+      toast.success("Forgotten locally", `${phone} is no longer used; Telegram was not signed out`);
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
   });
@@ -162,7 +162,7 @@ export function ProfilePage() {
       setDeleting(null);
       toast.success(
         "Account deleted",
-        `${phone} and everything recorded through it are gone from this app. Telegram was not signed out.`,
+        `${phone} and its records are gone from this app; Telegram was not signed out`,
       );
     },
     onError: (error) => toast.error("Could not delete", problemOf(error)?.detail),
@@ -274,7 +274,7 @@ export function ProfilePage() {
                   <div className="panel p-2">
                     <EmptyState
                       title="No account is connected"
-                      hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start — nothing else works until you do."
+                      hint="Prices and offers go through your own Telegram account; nothing works until one is connected"
                       icon={<Icon.Phone size={16} {...ICON} />}
                       action={
                         <Button size="sm" variant="primary" onClick={() => setConnecting({})}>

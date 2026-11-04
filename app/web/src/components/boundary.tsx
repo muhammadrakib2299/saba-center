@@ -54,8 +54,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {this.props.where ? `${this.props.where} could not be drawn` : "Something broke"}
           </h2>
           <p className="mt-1.5 text-base leading-relaxed text-muted">
-            Your data is untouched — this is a display fault, not a failed operation. Nothing
-            was written.
+            A display fault: your data is untouched and nothing was written
           </p>
           <pre className="scroll-area mt-3 max-h-52 overflow-auto rounded-control bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink">
             {report}

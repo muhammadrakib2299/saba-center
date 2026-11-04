@@ -384,7 +384,7 @@ export function RunsPage() {
             <EmptyState
               icon={<Icon.Sell size={18} {...ICON} />}
               title="No selling workflow has run yet"
-              hint="Tick accounts on Inventory, pick a buyer and a connected Telegram account, and start one. Several can run at once — one per connected account — and each gets a card here."
+              hint="Tick accounts on Inventory and press Sell; each run gets a card here"
             />
           ) : (
             <div className="space-y-4">
@@ -457,7 +457,7 @@ export function RunsPage() {
                 Are you sure you want to emergency stop this active selling run?
               </p>
               <p className="text-xs text-muted leading-relaxed">
-                The run stops as soon as the account in front of the buyer is settled — an emergency stop never lands mid-settlement. Any accounts in queue or not yet handed over will be instantly released back to active inventory.
+                It stops once the account in front of the buyer is settled; the rest go back to stock.
               </p>
             </div>
           }

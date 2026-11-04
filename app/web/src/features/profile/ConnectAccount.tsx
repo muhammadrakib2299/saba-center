@@ -150,7 +150,7 @@ export function ConnectAccountModal({
     },
     password: {
       title: "Two-step verification",
-      subtitle: "This account has a password. Enter it to finish signing in.",
+      subtitle: "This account has a password; enter it to finish",
       icon: <Icon.Secure size={17} {...ICON} />,
     },
     syncing: {
@@ -248,7 +248,7 @@ export function ConnectAccountModal({
         >
           <Field
             label="Telegram number"
-            hint="With the country code. Spaces and dashes are fine — they are stripped."
+            hint="With the country code; spaces and dashes are fine"
           >
             <input
               autoFocus
@@ -422,7 +422,7 @@ function FirstSyncProgress({
     } else {
       toast.success(
         "Account connected successfully",
-        `${name} is connected. Its buyers are linked, 90 days of their history are on record, and prices are up to date.`,
+        `${name}: buyers linked, 90 days of history read, prices current`,
       );
     }
     const timer = setTimeout(onFinished, 650); // let the last tick land before the screen changes
@@ -451,7 +451,7 @@ function FirstSyncProgress({
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-semibold text-ink">{name}</p>
           <p className="text-sm text-muted">
-            {settled ? "Setup complete." : "Signed in. Setting the account up now."}
+            {settled ? "Setup complete" : "Signed in; setting the account up"}
           </p>
         </div>
       </div>
@@ -650,7 +650,7 @@ function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string 
             {login.username && <span className="ml-1.5 font-normal">@{login.username}</span>}
           </p>
           <p className="text-sm text-good">
-            Signed in. Prices will be read through this account from now on.
+            Signed in; prices are read through this account from now on
           </p>
         </div>
       </div>
@@ -900,7 +900,7 @@ export function DialogPicker({
         <Callout tone={gone ? "warn" : "bad"} icon={<Icon.Alert size={14} {...ICON} />}>
           {gone
             ? (problem?.detail ??
-              "This account is no longer authorised. Reconnect it to read its chats again.")
+              "This account is no longer authorised; reconnect it to read its chats")
             : (problem?.detail ?? "This account's chats could not be read.")}
         </Callout>
         <div className="flex gap-2">
@@ -988,7 +988,7 @@ export function DialogPicker({
             title={counts.all === 0 && !live ? "This account's chats have not been read yet" : "Nothing matches"}
             hint={
               counts.all === 0 && !live
-                ? "The list is read every hour on its own. Read from Telegram now if you would rather not wait."
+                ? "Read every hour on its own, or read from Telegram now"
                 : "Only bots, channels and groups are listed — private chats are skipped."
             }
             icon={<Icon.Search size={18} {...ICON} />}

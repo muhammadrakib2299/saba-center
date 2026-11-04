@@ -195,7 +195,7 @@ export function SalesPage() {
     mutationFn: (saleId: number) => api.unverifySale(saleId),
     onSuccess: () => {
       refresh();
-      toast.success("Back to waiting", "The verification was cleared. The sale itself is unchanged.");
+      toast.success("Back to waiting", "The sale itself is unchanged");
     },
     onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
   });

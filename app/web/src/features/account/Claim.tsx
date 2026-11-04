@@ -64,7 +64,7 @@ export function OwnerFields({
   const mismatch = value.confirm.length > 0 && value.confirm !== value.password;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Username" hint="3–32 characters. You sign in with it.">
+      <Field label="Username" hint="3–32 characters; you sign in with it">
         <input
           className={cx(inputClass, "font-mono")}
           autoComplete="username"
@@ -161,9 +161,7 @@ export function ClaimDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <Callout tone="info" compact className="mb-4">
-        The vault key keeps its job: it unlocks the vault. What changes is that every sign-in
-        names a person, every action is written down under that name, and you can add others
-        with less than full access. Any second factor you set up moves onto this account.
+        The vault key still unlocks the vault; every sign-in and action now carries a name
       </Callout>
       <form
         onSubmit={(event) => {

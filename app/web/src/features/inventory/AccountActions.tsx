@@ -467,7 +467,7 @@ export function ChangeExitDialog({
           `${result.changed} account${result.changed === 1 ? " is" : "s are"} moving to ${provider?.name ?? "the proxy account"}`,
           result.skipped.length
             ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
-            : "Each gets its own exit in its own country — tested first, then verified through it. The Health column shows the new provider as each one lands.",
+            : "Each gets its own exit, tested and then verified; the Health column follows",
         );
       else
         toast.success(
@@ -687,7 +687,7 @@ function ProviderExitPicker({
   if (failed || !preview)
     return (
       <Callout tone="bad">
-        The connected proxy accounts could not be read. Close this and try again.
+        The connected proxy accounts could not be read; close this and try again
       </Callout>
     );
   const connected = preview.providers.filter((row) => row.connected);
@@ -853,8 +853,8 @@ export function ClearAllDialog({
         skipped.length
           ? `${skipped.length} skipped: ${skipped[0].reason}`
           : many
-            ? "Two at a time, a few minutes each. Watch the Status column: clear queued → clearing…; when a row is done its note says what went, and its chats are read back."
-            : "Photos, name, username, contacts, chats and the block list — at Telegram; it stays signed in. The Status cell reads clearing… until it is done, then the note says what went and the chats are read back.",
+            ? "Two at a time, a few minutes each; the Status column follows"
+            : "It stays signed in; the Status cell follows until it is done",
       );
       onClose();
     },
@@ -901,7 +901,7 @@ export function ClearAllDialog({
             <li>every other device signed out</li>
           </ul>
           <p className="text-muted">Kept: the first name and 2FA</p>
-          <p className="text-bad">Irreversible at Telegram. Not a sign-out.</p>
+          <p className="text-bad">Irreversible at Telegram, and not a sign-out</p>
         </div>
       }
     />

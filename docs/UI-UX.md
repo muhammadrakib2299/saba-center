@@ -60,26 +60,34 @@ one irreversible button feel deliberate. Everything else is subtraction.
 
 Fixed left sidebar, grouped by what you are *doing*.
 
+*2026-11-04 (UI redesign): the rail below is the current one. Settings and Audits & Logs are
+pinned to its foot, apart from the groups; Telegram accounts and the proxy are one item,
+Connects; Teams is not a rail item. From 1024 to 1279px the rail is icons only, and below 1024
+it is an off-canvas drawer opened from the top bar.*
+
 ```
 ┌────────────────────┬────────────────────────────────────────────────────┐
-│ TG Sell            │  Inventory                                          │
+│ 🤖 TG Sell         │  Inventory                                          │
 │                    │  ─────────────────────────────────────────────────  │
-│ TRADE              │   filters ──────────────────────────────────────    │
+│ Trade              │   tabs · search · filters                           │
 │  ▸ Dashboard       │   table                                             │
-│  ▸ Inventory  ●    │                                                     │
+│  ▸ Inventory  24   │                                                     │
+│  ▸ Live run        │                                                     │
 │  ▸ Prices          │                                                     │
-│ MONEY              │                                                     │
+│ Money              │                                                     │
 │  ▸ Sales           │                                                     │
 │  ▸ Buyers          │                                                     │
-│ SYSTEM             │                                                     │
+│ System             │                                                     │
 │  ▸ Imports         │                                                     │
-│  ▸ Telegram accts  │   ← the accounts you sell *from*                    │
+│  ▸ Connects        │   ← Telegram accounts you sell *from*, and Proxy    │
+│  ▸ TG Lab          │                                                     │
 │  ▸ Users           │   ← owners and admins only                          │
-│  ▸ Teams           │                                                     │
-│  ▸ Settings        │                                                     │
-│  ▸ Activity log    │                                                     │
+│                    │                                                     │
 │ ──────────────     │                                                     │
-│  ◉  🔓  ☾  ⇤       │   ← you · lock · theme · collapse                   │
+│  ▸ Settings        │   ← pinned to the foot                              │
+│  ▸ Audits & Logs   │                                                     │
+│ ──────────────     │                                                     │
+│  ◉  🔓  ☼  ⇤       │   ← you · lock · theme · collapse                   │
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
 
@@ -176,6 +184,10 @@ two days. A standing item leaves when it is fixed, on its page.*
 ### 4.2 Inventory
 
 *The working surface.*
+
+*2026-11-04 (UI redesign): the tabs are Active Stock · 2FA Waiting · Held · Sold · Frozen &
+banned · Dead · All — Frozen and Banned are one tab now, each row still stamped with its own
+fate. A frozen deep link (`?disposition=frozen`) opens that tab rather than Active Stock.*
 
 Filters (in the URL): availability · **ready** · **which check is in the way** · liveness ·
 country · offerable-to-buyer · has 2FA · stale · import · search.
@@ -946,6 +958,8 @@ window reads *18 hours*, not *1080 min*.
 
 ### 4.3 Selling — folded into Inventory
 
+*2026-11-04 (UI redesign): the Sell dialog and the run console are drawn on the shared Modal, Stepper and status strip; a reason the server gives is cut to its fact, with the full sentence on hover — *Live runs are off*, and *Turn on* beside it.*
+
 There is no longer a dedicated Sell screen. Selling now begins where the stock already is:
 
 - **A selection.** Tick accounts on Inventory → *Sell* → **one dialog**. It names the buyer,
@@ -1450,6 +1464,8 @@ would have traded one fact for another.
 
 ### 4.6 Buyers
 
+*2026-11-04 (UI redesign): the cards lose their count row, the live and auto-settle switches are toggles, and each act has one door.*
+
 One card per buyer — three active, one dormant — showing transport, pinned status,
 live-runs status, offerable count, average payout, and price freshness.
 
@@ -1945,6 +1961,8 @@ account was connected. Sync history polls every twenty seconds instead of five a
 `sync.finished`.
 
 ### 4.8b Connects → Proxy — the proxy account, and every exit
+
+*2026-11-04 (UI redesign): one card per provider (state, gateway, four figures, Connect or Edit, Disconnect), and the exits table under the cards with the one Check exits. The diagnostics, the workflow guide and the default-route flag are gone, and so is the Activity page's copy of the exits; `/activity?tab=exits` and `/settings?tab=exits` land here.*
 
 *`features/profile/Proxies.tsx` and `ProxyModals.tsx`, 2026-10-07 (`todo.md` §5, §7). Asked:
 "Proxy — connect proxies using user-provided proxy details", and then "connect proxy account
@@ -2524,99 +2542,50 @@ bought no safety and cost real friction. The first operator to meet it typed `RG
 
 ## 10. The look
 
-*2026-09-01. Everything visual is decided once, in `styles.css` (the tokens) and
-`components/ui.tsx` (the vocabulary); this section says what was decided and why (**D47**).*
+*Rewritten 2026-11-04 for the UI redesign (`docs/superpowers/specs/2026-11-04-ui-redesign-design.md`).
+Everything visual is decided once, in `app/web/src/styles.css` (the tokens) and
+`components/ui.tsx` (the vocabulary). The ledger-green paper, the cut-tab rail and the № mark of
+2026-09-01 (D47) are gone; this is what replaced them.*
 
-Until this date the app wore the default every operator console wears — Inter, an indigo
-accent, blue-grey surfaces, a dark navy rail, rounded pills — competent and belonging to no one.
-The operator's first review of the screens was *"looks normal"* (§9), and the answer then was a
-better table. This is the answer for the rest.
+**One neutral system, two lamps.** By day the app is a cool grey canvas (`--c-app` `#F5F6F8`)
+with white panels; by night the same family turned over (`#0B0D11`, panels `#12151B`). There is
+one accent, blue (`#2563EB` by day, `#7AA2FF` by night), for what can be pressed, focused or is
+selected. Green, amber and red keep their meanings (sold or verified · waiting or stale · failed
+or destructive) and each tone has a soft tint, a line and an ink token. Every colour on a screen
+is a token; **no gradients, no alpha, no palette names** — the style gate fails a build that
+writes one. `paper` is the one constant: white in both themes, for a QR code a phone must read.
 
-**The paper is a ledger sheet.** The pale green of accounting stock was engineered so that
-columns of figures could be read for hours under artificial light, which is this screen's job.
-By day the canvas is that green (`#e3eae0`, panels `#f2f5f0`); by night — where the operator
-actually works — the same green goes to ink-black (`#0e1511`, panels `#141c17`), so the dark
-theme is the same sheet under a different lamp rather than a second design. Every surface is a
-flat, opaque token, as before: no gradients, no alpha.
+**Contrast is measured, not judged.** `scripts/check-contrast.mjs` checks 52 text-on-surface
+pairs per theme — every ink on app, surface, raised and sunken, each tone on its own tint, each
+filled ink on its fill, the rail — and all are at least 4.5:1. Text is never dimmed with opacity.
 
-**The ink is blue.** A ledger has one colour that is not a verdict, and it is the ink you write
-in. Interactive things — the primary button, links, focus, the selected row, the open page's
-icon — are blue (`#2554a8`, `#86acf2` at night). Green, amber and red keep the meanings they
-have always had here (sold · pending/stale · failed/destructive); violet marks a sale posted and
-closed (`info`). Contrast is ≥ 4.5:1 for every text-on-surface pair in both themes, measured,
-and the strong tones now carry their own ink tokens (`good-ink`, `warn-ink`, `bad-ink`) so a
-tick on a green disc is dark on the light green of the night theme instead of white at 2:1.
+**Radii have three names.** `rounded-control` 6px (buttons, inputs, chips), `rounded-panel` 8px
+(panels, cards, drawers' inner blocks), `rounded-float` 12px (dialogs, menus, the gate's card).
+A radius written in pixels fails the gate.
 
-**Contrast, measured again on 2026-09-18 (§249) — the sentence above had one exception.**
-`--c-faint`, the ink for hints and meta, measured 2.9–3.4:1 by day and 3.8–4.4:1 by night, on
-395 uses. It is `#5c6a62` by day and `#7f8f83` by night now, and `--c-muted` went one step deeper
-by day (`#46574c`) so the three inks stay three steps. All 52 pairs a theme — every text token on
-app, surface, raised and sunken, each tone on its own tint, each filled ink on its fill, the rail
-— are at least 4.5:1; the table and the weakest pairs are in the comment above the tokens in
-`styles.css`. Six places dimmed text with `opacity` (read notices, an inactive buyer, a filter
-chip's label, two hints on the accent tint, a live count) and fell to 2.4–3.8:1 however good the
-token was; they say the same thing with the inks now. **Text is never dimmed with opacity.**
+**Type is IBM Plex, sans for words and mono for figures**, on the eleven-step scale of §250
+(`2xs` 10 through `5xl` 40). Nothing is set under 10px and nothing by hand; the lock screen's
+clock is the `5xl`.
 
-**The type is IBM Plex — both halves.** Plex Sans for words, Plex Mono for every figure: phone
-numbers, money, counts, ids, ages, the login code, the headline number of every tile. The two
-were drawn together, so a number beside a name does not change voice, and in this app the
-numbers *are* the words. The mono's dotted zero settles `0` against `O` in a phone number at a
-glance. The sans is the variable cut with a width axis, and column headings are set at 92% so a
-ten-column table keeps its headings on one line without dropping a size. Both are bundled
-(`@fontsource`), never fetched. The body stays 13px; the density rules in §1 are unchanged.
+**Motion answers something.** One curve (`--ease-out`), short; a menu, dialog, drawer, toast or
+tooltip opening may move, a page opening does not, and nothing pulses or pings.
 
-**The sizes are a scale, and the steps have names (§250, 2026-09-18).** There are eleven, in
-pixels, in `@theme`: `text-2xs` 10 for stamps and badge counts, `xs` 11 for meta, `sm` 12 for
-labels, small controls and table headings, `base` 13 for body, controls and every page and panel
-title, `md` 14 for a dialog's title, then 16, 18, 22, 26 for the figure on a tile, 32 for the
-login code and 40 for the lock screen's clock. Before it there were 712 sizes written by hand on
-23 values, some only half a pixel apart, and 120 of them under 11px. **Nothing is set under 10px,
-and nothing is set by hand.** A size that moved could push text over the edge of its box, so a
-check compares every screen's clipped text with the build before (`check-clipped.mjs`). It found
-one row pushed over, on a buyer card at 1280px, and three more on the same card that had always
-been cut. A `Row` now wraps a value that does not fit instead of cutting it, and each fact in
-the value holds together.
+**Upper case belongs to the stamp.** A `Pill` is a stamp — mono, upper case, letterspaced, on a
+flat tint — and it is the one place upper case is used. Labels, headings and meta are sentence
+case; the gate fails a stray `uppercase` utility.
 
-**Nothing moves because a page opened (§254).** Motion answers something: a menu, a dialog or a
-drawer opening, a toast, a tooltip, the selection bar, a chart asked for another range, a price
-move or a finished pair arriving in a live list. A screen opening is not an event, so panels,
-tiles and charts are drawn still — every panel of every page used to rise, and the Dashboard
-played twenty-two entrances each visit. What changes after a screen has opened may move; a chart
-tells the two apart by the screen's clock, which the shell winds on every change of screen.
-`Panel`'s `rise` remains, asked for, for a screen with one moment worth staging; none has one.
+**The rail is grouped by what you are doing**, collapses to icons from 1024 to 1279px and becomes
+an off-canvas drawer below 1024 (§6 of the spec). Settings and Audits & Logs are pinned to its
+foot, above you · lock · theme · collapse. The mark is the flat robot in the accent colour.
 
-**States are stamped.** A `Pill` is a stamp: the mono, upper case, letterspaced, on a flat tint
-with 4px corners — `SELLABLE`, `VERIFIED`, `EXIT NOT WORKING`. It reads as a mark put on the row,
-not as a button that might do something. This is the one place upper case is used for data;
-labels and meta stay sentence case (§1).
+**One line of copy.** A control, label or hint is one line; an explanation is a tooltip. A
+server sentence is cut to its fact (`components/format.ts` `shortReason`) with the full sentence
+on hover. Empty states are one title, one line, one action; errors say what failed, with Retry.
 
-**The open page is a tab cut from the page.** The rail is the ledger's binding, and the current
-item is drawn in the page's own paper — square on the side that meets the page, rounded on the
-other, lying over the rail's edge line so it reads as attached (the thumb index of a ledger, where
-the open section is the one whose tab shows the paper). It is the one structural device that says
-*where you are* rather than *what this is*, and it is the thing the screen is remembered by.
-
-**A sum is ruled off.** The totals row of a table sits under a double rule, the way a ledger
-rules off a total. It is the one row on the screen that is arithmetic rather than a record, and
-the rule says so. **Inventory ruled it off differently from §218**: a Σ row lands immediately
-under the last row, which on a one-account tab is the middle of an empty table, so its sums
-moved to the footer — the one strip on a table that is always in the same place. Labelled, so
-they do not need to sit under their columns to be read: *Worth $0.40*, or *Quoted · Paid* on
-the Sold tab.
-
-**The mark is №.** The stock this app keeps is numbers and the books it keeps are numbered rows;
-the numero sign says both, the buyers write it on their own receipts, and it is set in the mono
-like every other figure. It replaces a paper plane borrowed from the platform the buyers live on.
-
-**What was subtracted.** The tinted icon tile beside every page title and inside every stat tile
-(a blue button that did nothing); the four-way spread of corner radii (now 6px on controls, 10px
-on panels, one step tighter throughout); white-on-colour text in the night theme.
-
-**What would overturn it.** A second operator who reads the green as dated rather than as paper;
-a country whose figures the mono cannot set (Plex Mono covers Latin, Cyrillic and Greek, which is
-every buyer and every number seen so far); or a table where 92% headings prove too tight. Each of
-those is one token.
-
+**What the gate enforces.** `app/web/scripts/style-gate.mjs` fails on hex colours outside the
+token blocks, gradients, palette names, `text-[…]` and `rounded-[…]`, `animate-pulse`/`ping`,
+`uppercase`, `h-screen`/`w-screen`, native `title=` tooltips and ad-hoc `rgba(`. Its allow-list
+is empty.
 
 ### The Imports history names the delivery · 2026-09-15
 

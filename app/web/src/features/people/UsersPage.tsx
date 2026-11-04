@@ -585,7 +585,7 @@ function DetailsForm({
         <Field label="Phone">
           <input className={cx(inputClass, "font-mono")} disabled={disabled} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </Field>
-        <Field label="Team" hint="A label — night shift, Dhaka office. It carries no permission.">
+        <Field label="Team" hint="A label such as night shift; it carries no permission">
           <input className={inputClass} disabled={disabled} value={form.team} maxLength={60} onChange={(e) => setForm({ ...form, team: e.target.value })} />
         </Field>
         {!disabled && (
@@ -796,7 +796,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
         <Field label="Email" hint="Also signs them in.">
           <input className={inputClass} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </Field>
-        <Field label="Phone" hint="Optional. With the country code.">
+        <Field label="Phone" hint="Optional, with the country code">
           <input className={cx(inputClass, "font-mono")} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </Field>
         <Field label="Team" hint="Optional. A label, not a permission.">
@@ -811,7 +811,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
             ))}
           </select>
         </Field>
-        <Field label="Password" hint="At least 10 characters with a letter and a digit. Hand it to them.">
+        <Field label="Password" hint="At least 10 characters, with a letter and a digit">
           <SecretInput
             defaultShown
             autoComplete="off"

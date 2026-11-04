@@ -245,7 +245,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "neutral" as const,
       icon: <Icon.Ok size={18} {...ICON} />,
       title: progress ? `Stopped after ${progress.done} of ${progress.of} pairs` : "Stopped",
-      body: "You stopped this import at a pair boundary. Everything copied before that is in the vault and listed below; the rest was never read. The source folder is untouched and can be imported again at any time.",
+      body: "What was copied is in the vault and listed below; the folder is untouched and can be imported again",
     };
   }
   if (report?.status === "failed") {
@@ -253,7 +253,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "bad" as const,
       icon: <Icon.Critical size={18} {...ICON} />,
       title: "Import failed",
-      body: report.error || "The run stopped part way. Anything already copied was kept.",
+      body: report.error || "It stopped part way; what was copied is kept",
     };
   }
   // Since §262 `admitted` and `rejected` are counted off the rows, by the History table's
@@ -290,7 +290,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       tone: "neutral" as const,
       icon: <Icon.Ok size={18} {...ICON} />,
       title: "Nothing new arrived",
-      body: "Every item was already held or could not be paired. That is a normal result for a folder you have imported before.",
+      body: "Every item was already held or could not be paired, as for a folder imported before",
     };
   }
   if (custody > 0 && admitted === 0) {

@@ -647,7 +647,7 @@ function SystemBanner() {
             </Button>
           }
         >
-          Signed in with the vault key only. Create the owner account.
+          Signed in with the vault key only
         </Banner>
         {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
       </>

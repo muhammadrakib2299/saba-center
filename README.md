@@ -315,15 +315,18 @@ Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 
 ## On screen
 
-Twelve screens behind one rail (plus the account detail page they open into): **Dashboard** (a getting-started checklist until the first live
+Twelve screens behind one rail (plus the account detail page they open into), on one neutral
+design system in both themes (`docs/UI-UX.md` §10): **Dashboard** (a getting-started checklist until the first live
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
-worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
+worth at today's best price; a pinned actions column; tabs Active Stock · 2FA Waiting · Held ·
+Sold · Frozen & banned · Dead · All), **Live run**, **Prices**,
 **Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
-**Imports**, **Activity log**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app in an emulator — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
+**Imports**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app in an emulator — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
 imported account's exit is built from, connected and tested there like a Telegram account, and
-every exit in service) and **Settings** — plus **My account** (you: profile, password,
-two-factor, login activity, and read-only **Device Access** permissions), opened from your own icon at the foot of the rail. `Help` in the topbar starts
+every exit in service, one card per provider above the exits table), and, pinned to the foot of
+the rail, **Settings** and **Audits & Logs** (the append-only log) — plus **My account** (you:
+profile, password, two-factor, login activity, and **Device access**), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
 On the very first launch, a dedicated **First-Run Permission Setup** screen intercepts before any login or vault unlock, validating and persisting 40 hardware and OS permissions across 6 categories. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
@@ -337,8 +340,8 @@ changed there, they take effect without a restart and outrank `.env`.
 Three ways to sell, and one of them is a batch:
 
 * **Start an automated run** — tick rows on Inventory, press **Sell**, and one dialog says who
-  is buying, what is going, what will be skipped and why, and what signing out costs. Type the
-  buyer's name in the panel above the button and it starts. Each number is offered in turn, the
+  is buying, what is going, what will be skipped and why, and what signing out costs. Tick the
+  line that names the buyer and the count, and it starts. Each number is offered in turn, the
   login code is read from the account's own service chat and passed on when the buyer asks, and
   the account is signed out on the buyer's receipt. Watch it happen in the console: each
   account's live stage in the buyer's own order, a bounded timeline you can scroll, and *Stop

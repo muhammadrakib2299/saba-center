@@ -154,11 +154,11 @@ const HINT: Record<string, string> = {
   refresh_exit:
     "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own.",
   end_sessions:
-    "Ours keeps working. Each account's list is re-read once the worker has been through it.",
+    "Ours keeps working; each list is re-read afterwards",
   reset_2fa:
-    "Telegram enforces a mandatory 7-day waiting period. Background sweep finalizes reset upon expiry.",
+    "Telegram waits seven days, then the sweep finishes the reset",
   recover_frozen:
-    "The recheck does not clear the frozen tag. Inspect Telegram, then explicitly release only when the restriction is confirmed lifted.",
+    "A recheck does not clear frozen: release it once Telegram lifts it",
 };
 
 /** The actions that hand work to the worker rather than finishing in the request. The page
@@ -402,31 +402,31 @@ export function InventoryPage() {
       ? {
           tone: "info" as const,
           quiet: true,
-          message: "Loading inventory rows and counts. Missing data is unknown—not zero—and bulk actions are paused.",
+          message: "Loading rows and counts; bulk actions wait",
         }
       : inventorySnapshot.state === "refreshing"
         ? {
             tone: "info" as const,
             quiet: true,
-            message: "Loading this view. The rows on screen belong to the previous one until it arrives, and bulk actions wait for it.",
+            message: "Loading this view; the rows shown are the last one's, and bulk actions wait",
           }
         : inventorySnapshot.state === "error"
           ? {
               tone: "bad" as const,
               quiet: false,
-              message: "Inventory data could not be loaded. This is not an empty inventory; retry before acting.",
+              message: "Inventory could not be loaded, which is not the same as empty; retry before acting",
             }
           : inventorySnapshot.state === "stale"
             ? {
                 tone: "bad" as const,
                 quiet: false,
-                message: "A refresh failed. Showing the last successful data where available; bulk actions are paused until a fresh snapshot loads.",
+                message: "A refresh failed; showing the last good data, bulk actions paused",
               }
             : inventorySnapshot.state === "reconciling"
               ? {
                   tone: "warn" as const,
                   quiet: false,
-                  message: "Inventory totals do not reconcile. Bulk actions are paused; refresh both counts and rows.",
+                  message: "Totals do not reconcile; bulk actions paused until both refresh",
                 }
               : null;
   /* A failed load takes the ticks with it. Totals that disagree do not: two answers taken a
@@ -621,7 +621,7 @@ export function InventoryPage() {
       refreshInventory({ worker: true });
       toast.success(
         "Sign-out queued",
-        "The credential is archived, then signed out and deleted. The row updates when the worker is done.",
+        "Archived, signed out and deleted when the worker reaches it",
       );
     },
     onError: (error) => toast.error("Could not sign it out", problemOf(error)?.detail),
@@ -662,7 +662,7 @@ export function InventoryPage() {
         `${queued} sign-out${queued === 1 ? "" : "s"} queued`,
         refused.length
           ? `${refused.length} refused: ${refused[0]}`
-          : "Each credential is archived and hash-verified, then signed out and deleted. The rows follow when the worker is done.",
+          : "Each is archived, signed out and deleted when the worker reaches it",
       );
     },
     onError: (error) => toast.error("Could not sign them out", problemOf(error)?.detail),
@@ -3079,7 +3079,7 @@ export function InventoryPage() {
             setSelected(new Set());
             toast.success(
               "Pick the next set",
-              "Tick the accounts for the second run and press Sell. It goes through a different connected account — the first run keeps its own.",
+              "Tick the next set and press Sell; it uses a different connected account",
             );
           }}
           onUpdatePhones={(pruned) => {

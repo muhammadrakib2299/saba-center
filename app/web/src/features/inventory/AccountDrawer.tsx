@@ -776,7 +776,7 @@ function ConversationScanSection({
         </>
       ) : (
         <p className="py-2 text-base text-faint">
-          Not counted yet. Verifying the account looks inside and counts what is there.
+          Not counted yet; verifying the account counts what is there
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2 py-1">
@@ -896,7 +896,7 @@ function ConversationRows({
   if (conversations.length === 0) {
     return (
       <p className="py-1 text-base text-faint">
-        Counted, not listed — a scan queued by an import keeps no rows. Tick{" "}
+        Counted, not listed: tick{" "}
         <span className="text-muted">keep the list</span> and rescan for one.
       </p>
     );
@@ -1211,7 +1211,7 @@ function LoginCodePanel({ reader }: { reader: ReturnType<typeof useLoginCode> })
           </div>
           <p className={cx("mt-1 text-sm", reader.codeIsStale ? "text-warn" : "text-good")}>
             {reader.codeIsStale
-              ? "This code may have expired. Ask the buyer to request another, then read a new one."
+              ? "This code may have expired: ask the buyer for another and read it"
               : `${reader.note} Paste it to the buyer now — codes expire in minutes.`}
           </p>
         </div>

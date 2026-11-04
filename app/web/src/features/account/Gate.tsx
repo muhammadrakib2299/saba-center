@@ -99,7 +99,7 @@ export function Gate({ children }: { children: ReactNode }) {
         <p className="text-base font-medium text-ink">The app is not answering</p>
         <p className="max-w-xs text-sm leading-relaxed text-muted">
           {problemOf(session.error)?.detail ??
-            "The server did not respond. It may still be starting, or it may have stopped."}
+            "The server did not respond; it may still be starting"}
         </p>
         <Button variant="primary" className="mt-1" onClick={() => void session.refetch()}>
           Try again

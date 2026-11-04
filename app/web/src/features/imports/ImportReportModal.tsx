@@ -220,7 +220,7 @@ export function ImportReportModal({
         ))}
         {!report.reconciles && (
           <Callout tone="bad" compact>
-            Counts do not reconcile. This is a bug — please report it.
+            Counts do not reconcile: a bug to report
           </Callout>
         )}
       </div>

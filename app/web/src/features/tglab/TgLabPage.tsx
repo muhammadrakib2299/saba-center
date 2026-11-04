@@ -883,7 +883,7 @@ export function TgLabPage() {
                 <h3 className="text-sm font-semibold text-ink">2FA recovery batch</h3>
                 <span className="font-mono text-xs text-muted">{batchSelectedPhones.length}/500</span>
               </div>
-              <p className="text-xs text-muted">Up to 500. Preview checks each; only Telegram's official reset is queued.</p>
+              <p className="text-xs text-muted">Up to 500; preview checks each, and only Telegram's official reset is queued</p>
               <div className="flex flex-wrap gap-1.5">
                 <Button
                   size="sm"

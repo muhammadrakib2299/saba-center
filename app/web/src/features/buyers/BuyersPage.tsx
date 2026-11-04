@@ -1319,7 +1319,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       queryClient.invalidateQueries({ queryKey: ["buyers"] });
       toast.success(
         "Marker retired",
-        "It is kept, not deleted, so past verdicts stay traceable. Live runs are off until a dry run is reviewed.",
+        "Kept for past verdicts; live runs are off until a dry run is reviewed",
       );
     },
     onError: (error) => toast.error("Could not retire that", problemOf(error)?.detail),

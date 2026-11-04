@@ -124,7 +124,7 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
     <Modal
       width="lg"
       title="How a sale works"
-      subtitle="From a folder of files to money in a buyer's balance — and the one step that cannot be undone."
+      subtitle="From a folder of files to money in a buyer's balance"
       icon={<Icon.Guide size={16} {...ICON} />}
       onClose={onClose}
       footer={
@@ -147,24 +147,14 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
         steps={[
           {
             title: "Connect — your Telegram account and the proxy account",
-            body: (
-              <>
-                Prices are read and every offer is sent through your own Telegram account
-                (<em>Connects → Telegram Accounts</em>). Every imported account dials Telegram
-                through a kookeey exit built from the proxy account (<em>Connects → Proxy</em>).
-                Without both, nothing below can happen.
-              </>
-            ),
+            body: <>Offers go through your Telegram account; imported accounts dial through the proxy account's exits.</>,
           },
           {
             title: "Import — files become inventory",
             body: (
               <>
-                Each account is a pair: a <code className="font-mono text-xs">.session</code>{" "}
-                (the credential) and a <code className="font-mono text-xs">.json</code> sidecar
-                (phone, device, proxy). The importer copies them into the vault, names numbers
-                already held as duplicates before copying anything, holds half-pairs until the
-                other half arrives, and reads the country from the number itself.
+                <code className="font-mono text-xs">.session</code> + <code className="font-mono text-xs">.json</code> pairs
+                are copied into the vault; duplicates are named before anything is copied.
               </>
             ),
           },
@@ -172,85 +162,47 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
             title: "Verify — prove each one still signs in",
             body: (
               <>
-                After every import the app dials each new account through its own exit and asks
-                Telegram who it is. Alive → <strong className="text-ink">Active Stock</strong>.
-                A cloud password nobody handed over → <strong className="text-ink">2FA Waiting</strong>.
-                Dead or banned → set aside under that fate, with Telegram's own reason.
-                Unreachable → left as it was and tried again by the app, because a proxy outage
-                is not death.
+                Alive goes to <strong className="text-ink">Active Stock</strong>, an unknown cloud password to{" "}
+                <strong className="text-ink">2FA Waiting</strong>, dead or banned to its fate.
               </>
             ),
           },
           {
             title: "Prices — know what every buyer pays",
-            body: (
-              <>
-                Each buyer publishes a country price list — <code className="font-mono text-xs">/list</code>,{" "}
-                <code className="font-mono text-xs">/cap</code>, NewOne's own app — and most a
-                channel. Channels are read every minute and bots asked every hour, through your
-                account, into one matrix. The best payer per country is what routing uses; the
-                recorded sale price always comes from the buyer's own confirmation.
-              </>
-            ),
+            body: <>Channels are read every minute and bots every hour; each country goes to the best payer.</>,
           },
           {
             title: "Offer — the buyer signs in as the account",
-            body: (
-              <>
-                Your account hands the number over — TG-Lion takes{" "}
-                <code className="font-mono text-xs">/sell</code> and then the number, TG GET and
-                BOT - STAR the number alone, and NewOne is driven through its own mini app. The
-                buyer starts signing in, Telegram sends a login code <em>to the account being
-                sold</em>, and the app reads it from that account's own service chat and hands it
-                over.
-              </>
-            ),
+            body: <>The number goes to the buyer, and the app reads the login code from the account's own chat.</>,
           },
           {
             title: "Verdict — the reply is classified, never guessed",
             body: (
               <>
-                “Account received … Price ( 0.65 )” is a quote; “verified and 0.65$ added” is a
-                sale; “Freeze … No Add” is a rejection. Markers you can test decide which. A reply
-                that matches nothing is <strong className="text-ink">unknown</strong>, changes
-                nothing, and waits for you to read it.
+                Markers turn a reply into a quote, a sale or a rejection; a reply that matches none is{" "}
+                <strong className="text-ink">unknown</strong> and changes nothing.
               </>
             ),
           },
           {
             title: "Settle — the one-way door",
-            body: (
-              <>
-                Only a confirmed sale goes through it — a hand-sale, or a live run for an account
-                that run was confirmed for, to a buyer allowed to settle automatically: write the
-                sale in cents, archive the pair with hashes, then sign our own device out. That
-                sign-out deletes our credential, and it is what every buyer here waits for before
-                paying (“you have an active session you haven't logged out from”). Nobody else's
-                device is touched.
-              </>
-            ),
+            body: <>A confirmed sale is written in cents, the pair archived, then our own device signed out.</>,
           },
         ]}
       />
 
       <div className="mt-4 space-y-2">
-        <p className="text-sm font-medium text-muted">
-          Before the first live run
-        </p>
+        <p className="text-sm font-medium text-muted">Before the first live run</p>
         <Callout tone="warn" compact>
-          <strong>Two switches per buyer, on Buyers.</strong> Live runs, and automatic settlement —
-          both stay off until you turn them on, and any marker change turns live runs off again.
-          Read what a buyer answers before you trust it with a run.
+          <strong>Two switches per buyer, on Buyers:</strong> live runs and automatic settlement, both off until you
+          turn them on.
         </Callout>
         <Callout tone="info" compact>
-          <strong>Safe mode stays on.</strong> No code path can sign an account out except a sale you
-          confirmed — a hand-sale, or a live run started with the tick that names the buyer and the
-          count — and only for those accounts, one at a time, for as long as each takes.
+          <strong>Safe mode stays on:</strong> only a sale you confirmed can sign an account out.
         </Callout>
         <Callout tone="neutral" compact>
-          <strong>Selling by hand works the same way.</strong> <em>Sell by hand</em> on the row
-          opens a drawer: copy the number, get the login code, record the sale, and — when the buyer
-          needs it — sign out through the same protected door.
+          <strong>Selling by hand works the same way:</strong> the drawer copies the number, reads the code and
+          records the sale.
         </Callout>
       </div>
     </Modal>

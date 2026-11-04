@@ -613,8 +613,7 @@ function ProviderConnected({
         <p className="flex items-start gap-2 rounded-control bg-good-soft px-3 py-2 text-sm text-good">
           <Icon.Check size={13} className="mt-0.5 shrink-0" />
           <span>
-            {queued} verification{queued === 1 ? "" : "s"} queued. Inventory shows each verdict as
-            it lands.
+            {queued} verification{queued === 1 ? "" : "s"} queued; Inventory shows each verdict
           </span>
         </p>
       ) : waiting > 0 ? (

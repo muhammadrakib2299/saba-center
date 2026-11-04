@@ -344,8 +344,7 @@ function ProfileTab({ user }: { user: User }) {
       <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />}>
         {user.must_change_password && (
           <Callout tone="warn" className="mb-3" title="Choose a new password first">
-            You signed in with a temporary password. Nothing else on this installation opens
-            until you change it on the Security tab.
+            Nothing else opens until you change it on the Security tab
           </Callout>
         )}
         <form
@@ -363,7 +362,7 @@ function ProfileTab({ user }: { user: User }) {
               onChange={(event) => setForm({ ...form, full_name: event.target.value })}
             />
           </Field>
-          <Field label="Username" hint="Letters, digits, dots, dashes, underscores. You sign in with it.">
+          <Field label="Username" hint="Letters, digits, dots, dashes and underscores">
             <input
               className={cx(inputClass, "font-mono")}
               value={form.username}
@@ -371,7 +370,7 @@ function ProfileTab({ user }: { user: User }) {
               onChange={(event) => setForm({ ...form, username: event.target.value })}
             />
           </Field>
-          <Field label="Email" hint="Also signs you in. Case does not matter.">
+          <Field label="Email" hint="Also signs you in; case does not matter">
             <input
               className={inputClass}
               type="email"
@@ -468,12 +467,11 @@ function PermissionsPanel({ user }: { user: User }) {
         <SkeletonText lines={2} />
       ) : user.role === "owner" ? (
         <p className="text-sm leading-relaxed text-muted">
-          Everything. An owner holds every permission, including the three nobody else can be
-          given: granting permissions, managing admins, and turning a protection off.
+          Everything, including granting permissions, managing admins and turning a protection off
         </p>
       ) : user.permissions.length === 0 ? (
         <p className="text-sm leading-relaxed text-muted">
-          Every screen, read-only. An owner can grant any of{" "}
+          Every screen, read-only; an owner can grant{" "}
           <span className="text-ink">{missing.map((p) => p.label.toLowerCase()).slice(0, 4).join(", ")}</span>
           {missing.length > 4 ? ` and ${missing.length - 4} more` : ""}.
         </p>
@@ -563,7 +561,7 @@ function PasswordCard({ user }: { user: User }) {
     <Panel title="Password" icon={<Icon.Password size={13} {...ICON} />}>
       {user.must_change_password && (
         <Callout tone="warn" compact className="mb-3">
-          The password you signed in with is temporary. Choose your own now.
+          This password is temporary: choose your own
         </Callout>
       )}
       <form
@@ -658,7 +656,7 @@ function SessionsCard() {
           Sign out everywhere else
         </Button>
       }
-      footer="Sessions live in memory and end with the app. An idle one ends after the timeout in Site Settings, and the vault locks with the last."
+      footer="Sessions end with the app, or after the idle timeout in Site Settings"
     >
       {sessions.isLoading ? (
         <div className="p-3">

@@ -156,7 +156,7 @@ audited, per-account bypass, and it says so below:
     `settings` table, then `TGSELL_SAFE_MODE`, then `True`, and the switch is on the Site
     Settings page. Turning it *off* removes the guard altogether and is never needed to sell —
     which is the point of the window. The change is flagged `danger_off` and audited, so *who
-    turned the guard off, and when* is answerable from the Activity log.
+    turned the guard off, and when* is answerable from Audits & Logs (the activity log).
 
     **And that audit trail is what found the next three problems** (2026-09-05, §151). It showed
     the guard switched off and back on three times in two days, once for 31 minutes during which

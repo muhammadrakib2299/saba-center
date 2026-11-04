@@ -185,8 +185,9 @@ two days. A standing item leaves when it is fixed, on its page.*
 
 *The working surface.*
 
-*2026-11-04 (UI redesign): the tabs are Active Stock · 2FA Waiting · Held · Sold · Frozen &
-banned · Dead · All — Frozen and Banned are one tab now, each row still stamped with its own
+*2026-11-04 (UI redesign): Active Stock, Sold and All are always there; Unverified, 2FA
+Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside appear when they
+hold rows. Frozen and Banned are one tab now, each row still stamped with its own
 fate. A frozen deep link (`?disposition=frozen`) opens that tab rather than Active Stock.*
 
 Filters (in the URL): availability · **ready** · **which check is in the way** · liveness ·
@@ -541,6 +542,11 @@ nothing saying it held four different kinds of decision. The headings are those 
     Check it           Verify now · Try a fresh exit
     Move it            Hold back / Put back to sellable · the five fates
     Finish the sale    Sign out          ← only on a sale that never signed out
+
+*2026-11-04 (UI redesign): the four headings are gone and each act has one home. A sellable
+row's menu is nine items — two exit items, Clear all data, Hold back and the five fates — with
+Sign out added on a sale that never signed out; the login code is read inside the
+sell-by-hand drawer (*Read the code*).*
 
 The fates are the **sell-by-hand drawer's five**, imported rather than re-listed, so one account
 offers the same choices wherever the operator reaches it. (Six became five when Frozen/Banned
@@ -958,7 +964,7 @@ window reads *18 hours*, not *1080 min*.
 
 ### 4.3 Selling — folded into Inventory
 
-*2026-11-04 (UI redesign): the Sell dialog and the run console are drawn on the shared Modal, Stepper and status strip; a reason the server gives is cut to its fact, with the full sentence on hover — *Live runs are off*, and *Turn on* beside it.*
+*2026-11-04 (UI redesign): the Sell dialog is one column on the shared Modal, and the run console a plain conversation on the app's tokens; a reason the server gives is cut to its fact, with the full sentence on hover — *Live runs are off*, and *Turn on* beside it.*
 
 There is no longer a dedicated Sell screen. Selling now begins where the stock already is:
 
@@ -2148,6 +2154,10 @@ the *Add person* dialog, a column, a `?team=` filter. `/teams` redirects to User
 
 ### 4.12 Activity log
 
+*2026-11-04 (UI redesign): on the rail as **Audits & Logs**, pinned to its foot with Settings.
+Its Proxy Exits and Audit Reports tabs are gone; the exits live on Connects → Proxy, and
+`/activity?tab=exits` lands there.*
+
 The append-only record, server-paged and server-filtered, with a row opening on the payload
 verbatim. **It is read in the operator's words, not the database's** (2026-09-07, §182) — the
 audit row keeps every original string, and each of these has the raw value on the cell's hover,
@@ -2552,8 +2562,8 @@ with white panels; by night the same family turned over (`#0B0D11`, panels `#121
 one accent, blue (`#2563EB` by day, `#7AA2FF` by night), for what can be pressed, focused or is
 selected. Green, amber and red keep their meanings (sold or verified · waiting or stale · failed
 or destructive) and each tone has a soft tint, a line and an ink token. Every colour on a screen
-is a token; **no gradients, no alpha, no palette names** — the style gate fails a build that
-writes one. `paper` is the one constant: white in both themes, for a QR code a phone must read.
+is a token and every fill is opaque; **no gradients, no palette names** — the style gate fails a
+build that writes a gradient, a hex literal, an `rgba(` or a palette name. `paper` is the one constant: white in both themes, for a QR code a phone must read.
 
 **Contrast is measured, not judged.** `scripts/check-contrast.mjs` checks 52 text-on-surface
 pairs per theme — every ink on app, surface, raised and sunken, each tone on its own tint, each

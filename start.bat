@@ -149,7 +149,7 @@ if not defined PYTHON goto :no_python
 REM --- Node --------------------------------------------------------------------------------
 REM Node builds the interface, and the interface is the app as far as the operator is concerned.
 REM This includes the Imports drag-and-drop delivery workflow, note field, Incoming Deliveries
-REM review card, and Settings -> API keys delivery guide.
+REM review card, and the upload link on Settings -> API keys.
 REM dist/ is gitignored, so a fresh clone has never had one -- which makes Node a hard
 REM requirement on exactly the machine this file exists for. Where a build is already present it
 REM is only a warning: run.cmd may still decide to rebuild it, but preflight owns that question

@@ -318,8 +318,9 @@ Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 Twelve screens behind one rail (plus the account detail page they open into), on one neutral
 design system in both themes (`docs/UI-UX.md` §10): **Dashboard** (a getting-started checklist until the first live
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
-worth at today's best price; a pinned actions column; tabs Active Stock · 2FA Waiting · Held ·
-Sold · Frozen & banned · Dead · All), **Live run**, **Prices**,
+worth at today's best price; a pinned actions column; tabs Active Stock · Sold · All, and
+Unverified, 2FA Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside
+when they hold rows), **Live run**, **Prices**,
 **Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
 **Imports**, **TG Lab** (pick an account and *Open*: one click opens a **real** Telegram — Portable on the desktop, or the Android app in an emulator — in the account's own profile, routed only through that account's own proxy, puts the number on the clipboard and reads the login code as it arrives; a light says whether Telegram is connected through the exit; existing sessions are operated through the app's own connection, not auto-loaded into the GUI), **Connects** (two tabs: **Telegram Accounts**, the accounts you
 sell *from* — connect one before anything else — and **Proxy**: the proxy account every
@@ -329,7 +330,7 @@ the rail, **Settings** and **Audits & Logs** (the append-only log) — plus **My
 profile, password, two-factor, login activity, and **Device access**), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
-On the very first launch, a dedicated **First-Run Permission Setup** screen intercepts before any login or vault unlock, validating and persisting 40 hardware and OS permissions across 6 categories. In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
+On the very first launch, a dedicated **First-Run Permission Setup** screen intercepts before any login or vault unlock, where one switch grants, or withholds, all 25 capabilities it lists in four groups (System & OS, Files & Data, Network & Browser, Devices & Approval). In Chromium desktop application mode (`--app=http://127.0.0.1:8765`), native browser chrome is stripped via Win32 ctypes, and full window controls (Minimize, Maximize/Restore, Close) are embedded directly within the project UI with exit confirmation protection.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live
 stock, not a count of things wanting attention; what wants attention is in the bell, which is
@@ -358,7 +359,7 @@ Two things you can do by hand, without a run:
   available to partners through the browser portal or `POST /api/v1/imports/upload` using an
   API key with the `imports.run` scope.
 * **Sell one account yourself** — from a row's actions: copy the number, paste it to the
-  buyer's bot or app, then *Get the login code* — the app reads the code Telegram sends to the
+  buyer's bot or app, then *Read the code* — the app reads the code Telegram sends to the
   account being sold and shows it once — and record the sale. If the buyer needs the account
   signed out to pay (TG GET does), the sign-out runs through the same confirmation, archive and
   single `log_out` call site as an automated run. And when it *doesn't* sell — the buyer answers
@@ -454,7 +455,7 @@ project removes every trace; `run.cmd` puts that folder on PATH as well. Declini
 the machine exactly as it was, with the download link and nothing else.
 
 Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
-the Imports drag-and-drop workflow and Settings → API keys delivery guide), the `data/`
+the Imports drag-and-drop workflow and the upload link on Settings → API keys), the `data/`
 directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
 the code has a default for each one.
 

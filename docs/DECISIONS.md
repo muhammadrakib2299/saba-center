@@ -844,6 +844,8 @@ in which case resetting belongs *before* the hand-over and never after it.
 
 ### D47 — The look is a ledger, and it is decided in one file
 
+*Superseded 2026-11-04 by **D96** — the look is one neutral system, and a gate holds it.*
+
 *2026-09-01, the visual identity pass (SESSION §95, UI-UX §10).*
 
 **What it replaces.** Inter, an indigo accent, blue-grey surfaces, a navy rail and rounded
@@ -2958,3 +2960,33 @@ removed by anything short of running TG Sell as Administrator, and should not be
 **Reconsider if:** a maker stops signing or publishing a checksum (then that tool goes back to manual),
 or LDPlayer's publisher signs under a new name (the setup refuses it and says the name — add it to
 `tools_setup.LDPLAYER` once checked).
+
+### D96 — The look is one neutral system, and a gate holds it
+
+*2026-11-04. Asked: no gradients, Frozen and Banned as one tab, the explanations and duplicate
+controls cut (`docs/superpowers/specs/2026-11-04-ui-redesign-design.md`). Supersedes **D47**.*
+
+**The rule.** Every colour on a screen is a semantic token in `app/web/src/styles.css`: a cool
+grey canvas with white panels by day, the same family turned over by night, one blue accent for
+what can be pressed or is selected, and green, amber and red only for their meanings. Fills are
+opaque; there are three radii (`control` 6, `panel` 8, `float` 12) and one motion curve; upper
+case is used only on the stamp. Every text pair is at least 4.5:1 in both themes. Each control
+has one line of copy, and the explanation goes in its tooltip.
+
+**How it holds.** Two scripts in `app/web/scripts/`: `check-contrast.mjs` (inside `npm test`)
+fails a token edit that drops a pair under 4.5:1, and `style-gate.mjs` (`npm run gate`, a step
+in `scripts/check.py`) fails hex literals, gradients, palette names, hand-written sizes and radii,
+pulse and ping, the `uppercase` utility and native `title=`. Its allow-list is empty, and it can
+only shrink.
+
+**Why this replaces D47.** The ledger paper was a strong idea for a page of figures. But it was
+applied by hand on each screen — 712 hand-written sizes, a radius per author, gradients and glows
+in the run console and TG Lab — so no two screens agreed. A neutral system with a gate makes
+every screen agree, including the ones nobody has drawn yet.
+
+**What it costs.** The ledger green and the cut-tab rail are gone, and the app looks like many
+others. An intentional one-off colour now needs a token first.
+
+**Reconsider if:** an operator cannot tell the states apart at a glance (then the tones change
+first, in one file), or a screen needs a colour the token set does not have (add the token, never
+the literal).

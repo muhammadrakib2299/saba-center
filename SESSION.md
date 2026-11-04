@@ -24655,3 +24655,111 @@ Batch 1 was seven previously-sold numbers — every one raised `import.sold_befo
 **Four hypotheses that were already closed**, each checked because it looked like the same class of fault: the hourly reset sweep already excludes wall sessions (commented that leaving them in *"would buy one refused call per account per hour"*); a dead session is already terminal, not retried; the Imports history row already derives its outcome live from the accounts rather than the import's own counters; and `refuse_dial` already refuses to move a live account to a new exit, from the 2026-10-20 loss. Worth recording as the finding it is — after the 2026-11-03 alignment pass the cheap gaps are gone, and a defect worth having now has to come from watching the thing run.
 
 **Left for the operator.** The 310 wall sessions are unrecoverable — no reset can be asked for one, so they will sit in `locked_2fa` indefinitely. Inventory's *Never Signed In (Wall)* filter gathers them and a bulk fate clears them in one pass (500 per call); which fate they deserve is a commercial decision about stock and was deliberately not taken here. Still open from the earlier analysis: `open_quarantine` counts refused *files* while the operator reads it as refused *numbers*, and the verify fan-out is one task row per account — 377 rows for batch 3, which is bearable now and is the thing to revisit before a five-figure import.
+
+---
+
+## Session 2026-11-04 (cont.): the UI redesign — one neutral system on every screen
+
+**Asked:** the 2026-11-04 brief — no gradients, Banned and Frozen as one tab, cut the prose and
+the duplicate controls — written up as
+[`docs/superpowers/specs/2026-11-04-ui-redesign-design.md`](docs/superpowers/specs/2026-11-04-ui-redesign-design.md)
+and planned as 30 tasks in seven phases
+([`docs/superpowers/plans/2026-11-04-ui-redesign.md`](docs/superpowers/plans/2026-11-04-ui-redesign.md)).
+Mid-run: *"remove these type all unnecessary extra text"* and *"keep setting and audit & logs in
+the bottom of the sidebar"*. At the end: *"update the md files"*, *"commit all in locally don't
+need to push"*, and then, after `start.bat` opened the old screens, *"ok then push in dev"*.
+
+**Where it was built.** Branch `ui-redesign` in `.claude/worktrees/ui-redesign`, cut from `dev`
+at `8b7878c` (a background session's harness refuses edits in the shared checkout), then
+fast-forwarded into `dev` and pushed. 100 files, +5,945 / −15,091 lines. **Frontend only** — nothing under
+`app/server` changed; every request shape, confirm token and safety gate is as it was.
+
+**Built.**
+- **Tokens and gates (Phase 0).** One neutral token set under both themes (`styles.css`).
+  `app/web/scripts/check-contrast.mjs` holds 52 text pairs per theme at ≥ 4.5:1 and runs inside
+  `npm test`. `app/web/scripts/style-gate.mjs` (`npm run gate`, and a step in `scripts/check.py`)
+  fails hex literals, gradients, palette names, `text-[`/`rounded-[`, pulse and ping, the
+  `uppercase` utility, `h-screen` and native `title=`; its allow-list began with every offending
+  file and is **empty**. A flat brand mark replaced the animated one; the cursor engine,
+  `motion.tsx` and `animejs` are gone. The shell: a neutral rail (232 px, icons only from 1024 to
+  1279, off-canvas below 1024) with Settings and Audits & Logs pinned to its foot, a 48 px top
+  bar of icons, a status strip that reads *not answering* instead of showing stale counts, and no
+  reload prompt in a browser tab.
+- **Shared vocabulary (Phase 1).** Button, IconButton, Panel and PageHeader on one vocabulary;
+  sentence-case tiles; Segmented bars that scroll instead of wrapping; one Stepper and one set of
+  formatters; one overlay stack (Escape closes only the top layer); sized modals and drawers;
+  tables that scroll sideways instead of dropping columns.
+- **Every page (Phases 2–5).** Inventory: one *Frozen & banned* tab (`?disposition=frozen` still
+  lands on it), one-line banners, one home per action, the account drawer on one tab strip, a
+  one-column Sell dialog, a plain run console. Then Dashboard, Prices, Sales (the tiles are the
+  filter), Buyers, Imports, Connects (one card per proxy provider above the exits table, the chat
+  drawer on the app's tokens), TG Lab, Users, Audits & Logs, Settings, My account, the gate and
+  the lock screen — each on the shared chrome, one line of copy per control, explanations in
+  tooltips.
+- **Close-out (Task 29).** A width pass at 1024, 1440 and 1920 in both themes (108 captures,
+  overflow measured on each), the copy pass, the tour's eleven anchors, `docs/UI-UX.md` §10
+  rewritten with dated notes in §2 and §4, README's screen list. Decision **D96**.
+- **Not built.** Task 30, windowed tables: optional, and it needs `@tanstack/react-virtual`, a
+  new runtime dependency the plan rules out.
+
+**Defects found on the way, and fixed.** The land-on-Active-Stock effect turned the bell's
+`?disposition=frozen` into *frozen and sellable* and listed nothing (`inventoryTabs.test.mjs`).
+Sales' Waiting and Refused tiles shared a query key with the paged table, so pressing one took
+the page down (`salesKeys.test.mjs`). The run console drew its progress row twice after the modal
+rewrite. A supergroup chat read *online* and drew no sender names. `plural()` callers printed the
+count twice.
+
+**Behaviour that moved** (each a ruling in the run's ledger, with what it costs if wrong): a
+server's reason is cut to its fact with the whole sentence on hover (`shortReason()`); stopping a
+run lives on its console and the runs board, not in the Sell dialog; *Recheck session* on the
+merged tab sends only the frozen rows; a buyer's Health opens from its footer icon only; *Check
+exits* exists once, in the exits table header; `/activity?tab=exits` lands on Connects → Proxy;
+the tunnel's Test and Disconnect sit in its editor; the 2FA QR sits on a `paper` token, white in
+both themes, so a phone can read it; the account page's three tables stay plain tables, without
+the View menu.
+
+**Verified.** Every task: `npm run typecheck`, `npm run build`, `npm test` (94 node tests, from
+16) and `npm run gate`, green on that task's commits. `pytest`: 463 passed, 2 skipped. Each phase
+looked at on the demo instance (`serve_demo.py --seed`, port 8766) in both themes. The whole branch was then reviewed by three
+reviewers on separate scopes (foundation; selling; Connects, Settings, Account and the rest): no
+Critical finding, and eleven Important ones, all fixed in `1a59b38`, each with a test that failed
+first. CI ran 33 of the web tests, because `/bin/sh` expanded an unquoted glob. Escape in the
+command palette closed the drawer under it, which on the hand-sale drawer cancelled the
+reservation. The Sell dialog hid the proxy-health warning, and its arming tick survived a blocker
+clearing. A clipped tooltip hid the full reason. The frozen wording was inverted. Disconnect was
+offered for a proxy identity set in `.env`, which the server refuses. The import tables repeated
+row keys. A minted API key's copy controls appeared only on hover, a failed copy said nothing,
+and the Audits & Logs entity filter was built from one page of rows.
+
+**Deferred from the review** (minor, not fixed; the run's own ledger is scratch and goes):
+- Sell dialog: *Turn on* appears only when live runs are off; the arming line says "signed out on
+  the buyer's receipt" even with sign-out at the end on; *Start selling 0* shows before the
+  preview is ready.
+- Add buyer: the window switch reads *Immediate* for a template's 18-hour window.
+- Style gate: a native `title=` split across lines, 3- and 8-digit hex, and `hsl`/`oklch` slip
+  through; the gate runs in `check.py` but not in `ci.yml`.
+- Inventory: a lone `?disposition` link shows no chip saying the list is narrowed;
+  `?twofa_wall` and `?import` links still get `availability=sellable` added.
+- Segmented bars and tab strips scroll with no visible bar and do not bring the chosen item into
+  view.
+- The status strip flashes red when a hidden tab returns; rail badges and the safe-mode shield
+  keep their last values over a dead server; the collapsed rail loses its badge counts.
+- Modals and drawers are not full width below 1024 px; a Popover re-stacks when its parent
+  renders; a loading Button widens.
+- Smaller: Incoming deliveries errors on a 403; a provider card draws Connect over its own
+  skeleton; NodeMaven's no-traffic state is not shown; the account page hides the number below
+  1280 px; Title Case and two-sentence subtitles remain in the proxy dialogs; a failed background
+  refresh blanks a table that had loaded.
+
+**Left for the operator.**
+- **Two GitHub accounts on this PC.** Git Credential Manager holds `muhammadrakib2299` and
+  `sabacenter`; only the owner can see this repository, so push it as the owner:
+  `git -c credential.username=muhammadrakib2299 push origin dev`.
+- **The main checkout's two stale Task 1 drafts** (`app/web/src/styles.css` with the untuned
+  colours, `app/web/scripts/`) are in stash `tgsell-9f8017-stale-task1-draft-2026-11-04`; the
+  committed versions supersede them, so the stash can be dropped.
+- **`ruff` is not installed** in this `.venv`, so `check.py`'s lint steps were not run; the one
+  Python line this branch touches (`scripts/check.py`) is linted by CI.
+- **The gate, lock and first-run screens** were not viewed on the demo: signing out there would
+  have signed out the operator's own tab on the same origin.
+- **Task 30** waits for a real 2,000-row page that scrolls badly.

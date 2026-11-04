@@ -463,3 +463,25 @@ assumed, and what to do differently next time.
 - **Guard at the one shared door.** *Change proxy* (provider-move and typed line), *Try a fresh exit*
   all pass through `inventory.refuse_dial(new_exit=True)`; the `ALIVE` block lives there once, not in
   each caller. A working account proved its current exit works — a new one fixes nothing it needs.
+
+## 29. The UI redesign: a rule the build enforces is a rule that stays
+
+- **A gate beats a guideline.** The redesign's colour rules held across 30 tasks because
+  `npm run gate` fails a build that writes a hex literal or a palette name, and its allow-list
+  could only shrink. Rules that lived only in prose — "every fill opaque" — drifted, and needed a
+  one-off script to pull them back.
+- **A shell heredoc can rewrite your code.** A `\b` inside a heredoc became a literal backspace,
+  so a filter matched nothing and a duplicate warning kept showing. Write files with a file tool
+  and check for the defect the test was meant to catch, not only for green.
+- **Windows does not tell `statusStrip.ts` from `StatusStrip.tsx`.** With TypeScript resolving
+  `.ts` before `.tsx`, `./StatusStrip` imported the wrong module. A pure helper beside a
+  component gets a different base name (`statusStripText.ts`, `stepperState.ts`).
+- **Two classes for one property: the stylesheet decides, not the order you wrote them.**
+  `cx(selectClass, "w-auto")` still drew full width, because `w-full` comes later in Tailwind's
+  output. Make a variant constant (`selectSmClass`) instead of appending an override.
+- **Two queries on one key are one cache entry.** Sales' tiles and its paged table shared a key,
+  so the tile's one-page answer reached the infinite query and broke it. Keys come from one
+  function per screen now (`salesKeys.ts`), pinned by a test.
+- **One worktree, one session.** Two sessions resumed this plan in the same worktree and edited
+  the same files minutes apart. Before resuming someone's run, check `git log` and the ledger's
+  last write time, and ask the other session before touching its tree.

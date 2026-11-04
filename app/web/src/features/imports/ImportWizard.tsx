@@ -44,6 +44,8 @@ import {
   verdictOf,
 } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
+import { Stepper } from "../../components/stepper";
+import { shortReason } from "../../components/format";
 
 type Run = ReturnType<typeof useImportRun>;
 
@@ -72,64 +74,13 @@ function railMarks(stage: Stage, prescanned: boolean): Mark[] {
 }
 
 function StepRail({ stage, prescanned }: { stage: Stage; prescanned: boolean }) {
-  const marks = railMarks(stage, prescanned);
+  // The shared stepper: the step in progress is the one `railMarks` calls active; a pre-scan
+  // that was skipped reads as passed, which is what it is to the import that followed.
+  const at = railMarks(stage, prescanned).indexOf("active");
   return (
-    <ol className="scroll-x flex items-center gap-1.5 border-b border-line bg-sunken px-3 py-2">
-      {STEPS.map((label, index) => {
-        const mark = marks[index];
-        return (
-          <li key={label} className="flex shrink-0 items-center gap-1.5">
-            <Tooltip tip={
-                mark === "skipped"
-                  ? `${label} was skipped — this import was started without a pre-scan`
-                  : undefined
-              }>
-              <span
-                aria-current={mark === "active" ? "step" : undefined}
-                className={cx(
-                  "flex h-[26px] items-center gap-1.5 rounded-full border py-0 pl-1 pr-2.5 text-sm font-medium transition-colors",
-                  mark === "active"
-                    ? "border-accent bg-accent text-accent-ink"
-                    : mark === "done"
-                      ? "border-good-soft bg-good-soft text-good"
-                      : mark === "skipped"
-                        ? "border-line bg-surface text-faint"
-                        : "border-line bg-surface text-faint",
-                )}
-              >
-                <span
-                  className={cx(
-                    "flex h-[18px] w-[18px] items-center justify-center rounded-full font-mono text-2xs font-bold",
-                    mark === "active"
-                      ? "bg-accent-ink text-accent"
-                      : mark === "done"
-                        ? "bg-good text-good-ink"
-                        : "bg-sunken text-faint",
-                  )}
-                >
-                  {mark === "done" ? (
-                    <Icon.Check size={11} {...ICON} />
-                  ) : mark === "skipped" ? (
-                    "–"
-                  ) : (
-                    index + 1
-                  )}
-                </span>
-                {label}
-              </span>
-            </Tooltip>
-            {index < STEPS.length - 1 && (
-              <span
-                className={cx(
-                  "h-px w-4 rounded transition-colors",
-                  marks[index] === "done" ? "bg-good" : "bg-line-strong",
-                )}
-              />
-            )}
-          </li>
-        );
-      })}
-    </ol>
+    <div className="border-b border-line bg-sunken px-3 py-2">
+      <Stepper steps={STEPS.map((label) => ({ label }))} current={at === -1 ? STEPS.length : at} />
+    </div>
   );
 }
 
@@ -220,7 +171,7 @@ function SourceStep({
       )}
       <div className="flex flex-wrap items-end gap-2.5">
         <div className="w-full min-w-0 flex-1 sm:min-w-[280px]">
-          <Field label="Folder" hint="A folder of .session and .json pairs, e.g. D:\Deliveries\Batch08">
+          <Field label="Folder">
             <input
               className={cx(inputClass, "font-mono text-sm")}
               value={run.path}
@@ -237,7 +188,7 @@ function SourceStep({
           </Field>
         </div>
         <div className="w-full min-w-0 flex-1 sm:min-w-[220px]">
-          <Field label="Import note" hint="Optional label saved with this delivery">
+          <Field label="Import note">
             <input
               className={inputClass}
               value={run.note}
@@ -262,7 +213,7 @@ function SourceStep({
           loading={run.start.isPending}
           onClick={() => run.start.mutate()}
           className="w-full sm:w-auto"
-          title="You can import without pre-scanning; the same checks run either way. The pre-scan only lets you see them first."
+          title="The same checks run either way; the pre-scan shows them first"
         >
           <Icon.Imports size={12} {...ICON} />
           Import without pre-scan
@@ -271,7 +222,7 @@ function SourceStep({
 
       <div
         className={cx(
-          "rounded-[8px] border-2 border-dashed px-3 py-3 transition-colors",
+          "rounded-panel border-2 border-dashed px-3 py-3 transition-colors",
           dragging ? "border-accent bg-accent-soft" : "border-line bg-sunken",
         )}
         onDragEnter={(event) => {
@@ -314,7 +265,6 @@ function SourceStep({
             <Icon.File size={15} {...ICON} className="shrink-0 text-accent" />
             <div className="min-w-0">
               <p className="text-sm font-medium text-ink">Drop a ZIP or account folder here</p>
-              <p className="text-xs text-muted">It will be staged for review — nothing imports until you accept it.</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -395,7 +345,7 @@ function FinishedStrip({
   }[verdict.tone];
 
   return (
-    <div className={cx(arrived(String(id)) && "rise", "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[8px] border px-3 py-2", tone)}>
+    <div className={cx(arrived(String(id)) && "rise", "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-panel border px-3 py-2", tone)}>
       <span className="shrink-0">{verdict.icon}</span>
       <div className="min-w-[200px] flex-1">
         <p className="text-base font-semibold">
@@ -450,14 +400,10 @@ function PrescanStep({ path }: { path: string }) {
         <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
         Reading <span className="truncate font-mono text-sm font-normal text-muted">{path}</span>
       </div>
-      <p className="text-sm text-muted">
-        Every pair is checked for a matching <span className="font-mono">.json</span>, credentials
-        complete enough to build a client from, a readable session, and an exit that still accepts
-        ours. Nothing is copied.
-      </p>
+      <p className="text-sm text-muted">Checking every pair — nothing is copied</p>
       <div className="space-y-1.5">
         {[0, 1, 2, 3, 4].map((row) => (
-          <div key={row} className="shimmer h-[22px] rounded-[5px]" style={{ animationDelay: `${row * 90}ms` }} />
+          <div key={row} className="shimmer h-[22px] rounded-control" style={{ animationDelay: `${row * 90}ms` }} />
         ))}
       </div>
     </div>
@@ -501,10 +447,11 @@ function ImportingStep({ run }: { run: Run }) {
       >
         {cancelled
           ? stoppedAt
-            ? "What was copied stays — every pair before the stop is in the vault and in inventory; the rest was never read. The folder is untouched and can be imported again at any time."
-            : "Nothing was copied. The folder is untouched and can be imported again at any time."
-          : run.task.data?.last_error ||
-            "The worker gave up on this task. Retrying starts a fresh run over the same folder; anything already copied is skipped as a duplicate."}
+            ? "What was copied stays; the folder is untouched"
+            : "Nothing was copied; the folder is untouched"
+          : run.task.data?.last_error
+            ? shortReason(run.task.data.last_error)
+            : "The worker gave up — Retry skips what was already copied"}
       </Callout>
     );
   }
@@ -512,9 +459,7 @@ function ImportingStep({ run }: { run: Run }) {
   if (run.waitingForVault) {
     return (
       <Callout tone="warn" title="Waiting for the vault to be unlocked" action={cancel}>
-        The vault is locked, so the worker cannot write account secrets and has put this import
-        back in the queue. Nothing has been read or copied. Unlock the vault — sign in with the
-        vault key — and it starts on its own within a minute.
+        Unlock the vault and it starts on its own
       </Callout>
     );
   }
@@ -522,9 +467,7 @@ function ImportingStep({ run }: { run: Run }) {
   if (run.queuedBehindWork) {
     return (
       <Callout tone="info" title="Queued" action={cancel} icon={<Icon.Pending size={13} {...ICON} />}>
-        The worker takes one task at a time and is busy with{" "}
-        {run.aheadInQueue > 0 ? `${plural(run.aheadInQueue, "other job")}` : "other work"}. Nothing
-        has been read or copied yet; this starts on its own as soon as the queue reaches it.
+        Behind {run.aheadInQueue > 0 ? plural(run.aheadInQueue, "other job") : "other work"}; it starts on its own
       </Callout>
     );
   }
@@ -532,8 +475,7 @@ function ImportingStep({ run }: { run: Run }) {
   if (run.stalledNoWorker) {
     return (
       <Callout tone="warn" title="Queued, but nothing is running it" action={cancel}>
-        The background worker is not running, so this import cannot start. Restart the app and it
-        will begin on its own — or cancel it.
+        The worker is not running — restart the app, or cancel
       </Callout>
     );
   }
@@ -571,16 +513,13 @@ function ImportingStep({ run }: { run: Run }) {
           <Outcome label="failed" value={progress.failed} tone="bad" />
         </div>
       ) : (
-        <p className="text-sm text-muted">
-          One pair at a time, each on its own transaction — duplicates skipped, broken artefacts
-          quarantined, and nothing in the source folder modified.
-        </p>
+        <p className="text-sm text-muted">One pair at a time; the source folder is not modified</p>
       )}
 
       {run.seen.length > 0 && (
-        <div className="rounded-[7px] border border-line">
+        <div className="rounded-control border border-line">
           <div className="flex items-baseline justify-between gap-2 border-b border-line px-2.5 py-1.5">
-            <span className="text-xs font-semibold uppercase tracking-[0.05em] text-faint">
+            <span className="text-xs font-medium text-muted">
               Pairs reported finished
             </span>
             {/* The worker publishes the last pair it handled at most once every 0.8 s, so a fast
@@ -619,7 +558,6 @@ function ImportingStep({ run }: { run: Run }) {
 function AfterStep({
   run,
   onOpenAccounts,
-  onOpenRefused,
   onOpenTwofaWaiting,
   onOpenWall,
 }: {
@@ -646,17 +584,16 @@ function AfterStep({
   return (
     <div className="flex flex-col gap-3">
       {finished ? (
-        <div className={cx(arrived("done") && "rise", "flex items-start gap-3 rounded-[8px] border px-3 py-2.5", tone)}>
+        <div className={cx(arrived("done") && "rise", "flex items-start gap-3 rounded-panel border px-3 py-2.5", tone)}>
           <span className="mt-px shrink-0">{verdict.icon}</span>
           <div className="min-w-0 flex-1">
             <p className="text-base font-semibold">{verdict.title}</p>
-            <p className="mt-0.5 text-sm leading-relaxed opacity-90">{verdict.body}</p>
+            <p className="mt-0.5 text-sm">{verdict.body}</p>
           </div>
         </div>
       ) : (
         <Callout tone="info" compact icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
-          The files are in. Every new account is now being dialled to prove it still signs in — this
-          is the half that decides what you can actually sell.
+          Files in — proving every account signs in
         </Callout>
       )}
 
@@ -684,14 +621,12 @@ function AfterStep({
 
       {report && report.duplicates_skipped > 0 && (
         <p className="text-sm text-muted">
-          {report.duplicates_skipped} number{report.duplicates_skipped === 1 ? " was" : "s were"}{" "}
-          already held and skipped — a normal outcome, not an error.
+          {report.duplicates_skipped} already held, skipped
         </p>
       )}
       {report && report.orphans_resolved > 0 && (
         <Callout tone="good" compact>
-          {report.orphans_resolved} orphan{report.orphans_resolved === 1 ? "" : "s"} completed by this
-          import — a half-pair that had been waiting in quarantine found its other half.
+          {report.orphans_resolved} waiting half-pair{report.orphans_resolved === 1 ? "" : "s"} completed
         </Callout>
       )}
       {report && !report.reconciles && (
@@ -710,6 +645,8 @@ function AfterStep({
       {importId !== null && (
         <HealthScan
           scan={scan}
+          error={run.scan.error}
+          onRetry={() => run.scan.refetch()}
           fallbackTotal={report?.imported ?? 0}
           onRescan={() => run.rescan.mutate(importId)}
           rescanPending={run.rescan.isPending}
@@ -730,20 +667,8 @@ function AfterStep({
           {/* Inventory, under *Refused* — one row per number, with its country and the
               verdict. It used to open a tab on this page that listed the two files each
               rejection leaves behind, so every number appeared twice under a filename. */}
-          {(scan?.rejected ?? 0) > 0 && (
-            <Button variant="ghost" onClick={onOpenRefused}>
-              <Icon.Alert size={12} {...ICON} />
-              See what was refused
-            </Button>
-          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {importId !== null && (scan?.admitted ?? 0) > 0 && (
-            <Button onClick={() => onOpenAccounts(importId)}>
-              <Icon.Inventory size={12} {...ICON} />
-              Open these accounts
-            </Button>
-          )}
           <Button variant="primary" onClick={run.reset}>
             <Icon.Reset size={12} {...ICON} />
             Import another folder

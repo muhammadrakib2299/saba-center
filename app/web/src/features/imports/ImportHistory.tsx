@@ -223,7 +223,7 @@ export function ImportHistory({
                 <b className="font-mono tabular-nums">{row.refused}</b> dead
               </span>
               {row.twofa_wall > 0 && (
-                <Tooltip tip="Of the numbers this delivery brought in: sessions the registrator saved at the cloud-password wall and never signed in. A fault the delivery arrived with, not one Telegram found — counted beside the dead rather than inside them, because the two are known at different moments (§240).">
+                <Tooltip tip="Saved at the password wall and never signed in — a fault the delivery arrived with">
                   <span>
                     <b className="font-mono tabular-nums">{row.twofa_wall}</b> at the password wall
                   </span>
@@ -338,7 +338,7 @@ export function ImportHistory({
       empty={
         <EmptyState
           title="Nothing imported yet"
-          hint="Point the box above at a folder of .session and .json pairs. The pre-scan tells you what it holds before anything is copied."
+          hint="Pre-scan a folder above to start"
           icon={<Icon.Imports size={16} {...ICON} />}
         />
       }

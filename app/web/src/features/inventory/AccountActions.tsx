@@ -46,11 +46,11 @@ import {
   problemOf,
   selectClass,
   timeLabel,
-  Pill,
 } from "../../components/ui";
 import type { useLoginCode } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
+import { ProviderBadge } from "../../components/provider";
 
 type Reader = ReturnType<typeof useLoginCode>;
 type RowComponent = (props: { label: string; children: React.ReactNode }) => React.ReactElement;
@@ -262,9 +262,7 @@ export function ExitRow({
             <span className="font-mono text-sm">
               {account.proxy.kind} {account.proxy.host}:{account.proxy.port}
             </span>
-            {(provider === "nodemaven" || provider === "kookeey") && (
-              <Pill value={provider} kind="plain" size="sm" tone="neutral" />
-            )}
+            <ProviderBadge provider={provider} />
             <span
               className={cx("text-xs", account.proxy.health === "ok" ? "text-good" : "text-warn")}
             >

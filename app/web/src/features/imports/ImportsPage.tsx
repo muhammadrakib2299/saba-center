@@ -25,7 +25,13 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
-import { Page, PageFill, PageHeader, Panel, Tabs } from "../../components/ui";
+import {
+  Button,
+  Page,
+  PageFill,
+  PageHeader,
+  Panel,
+} from "../../components/ui";
 import { ImportHistory } from "./ImportHistory";
 import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
@@ -82,8 +88,8 @@ export function ImportsPage() {
         title="Imports"
       />
 
-      <PageFill flush className="scroll-area flex-1 flex flex-col p-2.5 sm:p-3 gap-2.5 sm:gap-3">
-        <div className="flex min-h-0 flex-col gap-2.5 sm:gap-3 flex-1">
+      <PageFill className="scroll-area flex flex-1 flex-col gap-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* Incoming WiFi/API Deliveries waiting for acceptance */}
           <IncomingDeliveriesCard
             onAccepted={(taskId, sourcePath) => {
@@ -108,14 +114,10 @@ export function ImportsPage() {
             className="shrink-0"
             actions={
               run.stage !== "source" && (
-                <button
-                  type="button"
-                  onClick={run.reset}
-                  className="press inline-flex h-[26px] items-center gap-1 rounded-[6px] px-2 text-sm text-muted hover:bg-sunken hover:text-ink"
-                >
-                  <Icon.Reset size={11} {...ICON} />
+                <Button size="sm" variant="ghost" onClick={run.reset}>
+                  <Icon.Reset {...ICON} />
                   Start over
-                </button>
+                </Button>
               )
             }
           >
@@ -139,32 +141,14 @@ export function ImportsPage() {
               flex column now: the tab bar takes its 37px, the table takes the rest, and the
               scrollbar belongs to the table.
               8 rows × 42px + a 38px header + a 31px totals row + a 44px bar + the 37px tabs. */}
-          <Panel bodyClassName="flex min-h-0 flex-col p-0" className="min-h-[490px] flex-1">
-            {/* One list, not two.
-                *Dead & broken* stood beside History and held two unrelated populations under
-                one word. Most of it was **numbers** Telegram refused — and it showed them as
-                *files*: a `.session` row and a `.json` row per number, under a filename, with
-                no country, so thirty-eight refused numbers read as seventy-six lines of
-                nothing an operator could act on. Those are stock, or were, and they are on
-                Inventory now under **Refused**, one row per number, with the country and the
-                verdict Telegram gave.
-                What was left is genuinely about files — an orphan, an unreadable sidecar, a
-                collision — and a file belongs to the import that could not read it, so it is
-                in that import's own report, under **Broken**, where the folder it came from
-                is named at the top of the page. */}
-            <Tabs
-              value="history"
-              onChange={() => undefined}
-              tabs={[
-                {
-                  value: "history",
-                  label: "History",
-                  icon: <Icon.History size={13} {...ICON} />,
-                  count: rows.length,
-                },
-              ]}
-              right={<span ref={setTabBarControls} className="flex items-center gap-1.5" />}
-            />
+          <Panel
+            title="History"
+            icon={<Icon.History size={13} {...ICON} />}
+            meta={rows.length ? String(rows.length) : undefined}
+            actions={<span ref={setTabBarControls} className="flex items-center gap-1.5" />}
+            bodyClassName="flex min-h-0 flex-col p-0"
+            className="min-h-[490px] flex-1"
+          >
             <div className="min-h-0 flex-1">
               <ImportHistory
                 query={run.imports}

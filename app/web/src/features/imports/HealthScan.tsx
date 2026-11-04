@@ -15,7 +15,7 @@ import { MiniStack } from "../../components/charts";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { BLOCKER_SENTENCE } from "../../components/readiness";
-import { Button, Callout, Progress, cx, money } from "../../components/ui";
+import { Button, Callout, ErrorState, Progress, cx, money } from "../../components/ui";
 import { Exits } from "./Exits";
 import { Outcome, VERDICT_COLOR, VERDICT_LABEL, VERDICT_ORDER, VERDICT_TONE } from "./vocabulary";
 
@@ -38,8 +38,13 @@ export function HealthScan({
   onOpenAccounts,
   onOpenTwofaWaiting,
   onOpenWall,
+  error,
+  onRetry,
 }: {
   scan: ImportScan | undefined;
+  /** The scan could not be read; said instead of a bar that never moves. */
+  error?: unknown;
+  onRetry?: () => void;
   /** The import's own count, for the bar before the first scan response lands. */
   fallbackTotal: number;
   onRescan: () => void;
@@ -63,7 +68,7 @@ export function HealthScan({
   const running = !!scan && !scan.done && !scan.verification_skipped;
 
   return (
-    <section className="rounded-[8px] border border-line">
+    <section className="rounded-panel border border-line">
       <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
         <span className="flex min-w-0 items-center gap-2 text-base font-semibold text-ink">
           {scan?.verification_skipped ? (
@@ -83,10 +88,11 @@ export function HealthScan({
       </div>
 
       <div className="px-3 py-2.5">
-        {scan?.verification_skipped ? (
+        {error && !scan ? (
+          <ErrorState error={error} onRetry={onRetry} />
+        ) : scan?.verification_skipped ? (
           <Callout tone="neutral" compact>
-            Verification was not requested for this import — nothing was queued, and no account has
-            been proved to sign in. Use “Scan again” to run the proof now.
+            Not verified yet — press Scan again to prove the sign-ins
           </Callout>
         ) : (
           <>
@@ -134,16 +140,12 @@ export function HealthScan({
             case, still retryable, and still not a dead account. */}
         {(scan?.retrying ?? 0) > 0 && (
           <Callout tone="info" compact className="mt-2.5">
-            Reprocessing {scan?.retrying} unreachable account
-            {(scan?.retrying ?? 0) === 1 ? "" : "s"} — each is given a new exit IP in its own
-            country and dialled again. Whatever it answers this time becomes its status.
+            Retrying {scan?.retrying} unreachable through a fresh exit
           </Callout>
         )}
         {(outcomes.unreachable ?? 0) > 0 && (scan?.retrying ?? 0) === 0 && (
           <Callout tone="warn" compact className="mt-2.5">
-            Still unreachable after a fresh exit — a network case, not a verdict. These accounts
-            were left exactly as they were and can be retried again (<em>Fresh exit</em> on
-            Inventory); they are <strong>not</strong> dead.
+            Still unreachable after a fresh exit — not dead, retry from Inventory
           </Callout>
         )}
 
@@ -166,10 +168,7 @@ export function HealthScan({
               )
             }
           >
-            {outcomes.needs_2fa} {outcomes.needs_2fa === 1 ? "carries" : "carry"} a cloud password
-            nobody here holds — in <strong>2FA Waiting</strong>, with the reset queued. Telegram
-            removes the password after seven days and the number comes back to Active Stock,
-            re-verified, on its own.
+            {outcomes.needs_2fa} in 2FA Waiting, 7-day reset queued
           </Callout>
         )}
 
@@ -192,14 +191,7 @@ export function HealthScan({
               )
             }
           >
-            {scan?.twofa_wall} {scan?.twofa_wall === 1 ? "was" : "were"} saved at the
-            cloud-password wall and never signed in — in <strong>2FA Waiting</strong>, marked{" "}
-            <em>never signed in</em>, and not dialled. Unlike the recoverable gap above,{" "}
-            {scan?.twofa_wall === 1 ? "it has" : "they have"} no way out from inside the app: a
-            reset needs a signed-in session, and starting one needs a fresh login code to the
-            number that the app cannot receive. Set {scan?.twofa_wall === 1 ? "it" : "them"} aside
-            unless you can sign {scan?.twofa_wall === 1 ? "it" : "them"} in yourself. This is not a
-            fault of the number.
+            {scan?.twofa_wall} saved at the password wall — no reset possible from here
           </Callout>
         )}
 
@@ -231,7 +223,7 @@ function AdmissionVerdict({
   const blockers = Object.entries(r.blockers).sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
+    <div className="mt-3 rounded-control border border-line bg-sunken px-3 py-2.5">
       <div className="flex flex-wrap items-baseline gap-x-2 text-base">
         <span className="font-semibold text-ink">
           {r.ready > 0 ? (

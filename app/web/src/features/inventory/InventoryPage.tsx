@@ -90,6 +90,7 @@ import {
   runIfInventoryActionable,
 } from "./inventorySnapshot.js";
 import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveStock, tabFromParams } from "./inventoryTabs";
+import { ProviderBadge } from "../../components/provider";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -3394,9 +3395,7 @@ function HealthCell({ row }: { row: AccountSummary }) {
           <span
             className={cx("h-1.5 w-1.5 shrink-0 rounded-full", proxyTone)}
           />
-          {(provider === "nodemaven" || provider === "kookeey") && (
-            <Pill value={provider} kind="plain" size="sm" tone="neutral" />
-          )}
+          <ProviderBadge provider={provider} />
         </span>
       </Tooltip>
       <span className="truncate text-sm text-muted">

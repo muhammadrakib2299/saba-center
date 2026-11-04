@@ -14,7 +14,7 @@ import { useNavigate } from "react-router-dom";
 import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
-import { Kbd, isTypingTarget } from "./ui";
+import { Kbd, isTypingTarget, useOverlayLayer } from "./ui";
 
 export type Command = {
   id: string;
@@ -83,11 +83,13 @@ export function CommandPalette({
 
   useEffect(() => setCursor(0), [query]);
 
+  // On the overlay stack, so Escape closes the palette and not the drawer under it.
+  useOverlayLayer(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-      else if (event.key === "ArrowDown") {
+      if (event.key === "ArrowDown") {
         event.preventDefault();
         setCursor((value) => Math.min(results.length - 1, value + 1));
       } else if (event.key === "ArrowUp") {

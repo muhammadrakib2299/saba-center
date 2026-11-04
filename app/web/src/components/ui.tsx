@@ -37,6 +37,7 @@ import { createPortal } from "react-dom";
 
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
+import { writeClipboard, type ClipboardWriter } from "./clipboard";
 import { OverlayStack } from "./overlayStack";
 import { Flag } from "./flag";
 import * as Icon from "./icons";
@@ -790,19 +791,16 @@ export function IdentityCell({
   );
 }
 
-/** Write to the clipboard and say so for a moment. */
-export function useCopy(timeout = 1400) {
-  const [copied, setCopied] = useState(false);
+/** Write to the clipboard and say so for a moment — that it worked, or that it did not. */
+export function useCopy(timeout = 1400, write?: ClipboardWriter) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const copy = (value: string) => {
-    navigator.clipboard?.writeText(value).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), timeout);
-      },
-      () => undefined,
-    );
+    void writeClipboard(value, write).then((ok) => {
+      setState(ok ? "copied" : "failed");
+      setTimeout(() => setState("idle"), ok ? timeout : timeout * 2);
+    });
   };
-  return { copied, copy };
+  return { copied: state === "copied", failed: state === "failed", copy };
 }
 
 /** A small copy control that confirms itself. */
@@ -812,35 +810,44 @@ export function CopyButton({
   size = "sm",
   className,
   children,
+  write,
 }: {
   value: string;
   label?: string;
   size?: "sm" | "md";
   className?: string;
   children?: ReactNode;
+  /** Where the text goes, when not the browser's clipboard alone. */
+  write?: ClipboardWriter;
 }) {
-  const { copied, copy } = useCopy();
+  const { copied, failed, copy } = useCopy(1400, write);
   if (children) {
     return (
       <Button
         size={size}
         active={copied}
-        className={className}
+        className={cx(failed && "text-bad", className)}
         onClick={(event) => {
           event.stopPropagation();
           copy(value);
         }}
       >
-        {copied ? <Icon.CopyCheck size={12} {...ICON} /> : <Icon.Copy size={12} {...ICON} />}
-        {copied ? "Copied" : children}
+        {copied ? (
+          <Icon.CopyCheck size={12} {...ICON} />
+        ) : failed ? (
+          <Icon.Alert size={12} {...ICON} />
+        ) : (
+          <Icon.Copy size={12} {...ICON} />
+        )}
+        {copied ? "Copied" : failed ? "Copy failed" : children}
       </Button>
     );
   }
   return (
     <IconButton
       size={size}
-      label={copied ? "Copied" : label}
-      className={cx(copied && "text-good", className)}
+      label={copied ? "Copied" : failed ? "Copy failed: select it and copy by hand" : label}
+      className={cx(copied && "text-good", failed && "text-bad", className)}
       onClick={(event) => {
         event.stopPropagation();
         copy(value);
@@ -848,6 +855,8 @@ export function CopyButton({
     >
       {copied ? (
         <Icon.Check size={size === "sm" ? 12 : 14} {...ICON} className="text-good" />
+      ) : failed ? (
+        <Icon.Alert size={size === "sm" ? 12 : 14} {...ICON} />
       ) : (
         <Icon.Copy size={size === "sm" ? 12 : 14} {...ICON} />
       )}
@@ -2188,6 +2197,17 @@ if (typeof window !== "undefined") {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (overlays.closeTop()) event.stopImmediatePropagation();
   });
+}
+
+/** Puts an overlay that draws itself (the command palette, the tour) on the stack while it is
+ *  open, so the one Escape closes it when it is on top and nothing under it. */
+export function useOverlayLayer(open: boolean, close: () => void) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    return overlays.push(() => latest.current());
+  }, [open]);
 }
 
 function useDismissable(

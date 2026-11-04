@@ -29,6 +29,7 @@ import type { ApiKeyRow, ApiKeyMinted, NetworkInfo } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
+import { mintedLink } from "./mintedKey";
 import { useToast } from "../../components/toast";
 import {
   Button,
@@ -36,7 +37,6 @@ import {
   Checkbox,
   ConfirmDialog,
   CopyButton,
-  CopyValue,
   EmptyState,
   ErrorState,
   Field,
@@ -569,12 +569,8 @@ function MintedDialog({
   netInfo?: NetworkInfo;
   onClose: () => void;
 }) {
-  const lanUrl = netInfo?.lan_url || "http://127.0.0.1:8765";
-  const effectiveUrl = netInfo?.public_url || netInfo?.tunnel_url || lanUrl;
   const isImportKey = minted.key.scopes.includes("imports.run");
-  // `#key=`, not `?key=`: the fragment never leaves the browser, so the key is not in
-  // the tunnel provider's logs, this app's access log or anyone's Referer.
-  const link = isImportKey ? `${effectiveUrl}/upload#key=${minted.token}` : effectiveUrl;
+  const link = mintedLink(minted.token, isImportKey, netInfo);
 
   return (
     <Modal
@@ -592,12 +588,17 @@ function MintedDialog({
         <Callout tone="warn" compact icon={<Icon.Alert size={13} {...ICON} />}>
           {minted.note}
         </Callout>
-        <Row label="Key">
-          <CopyValue value={minted.token} />
-        </Row>
-        <Row label={isImportKey ? "Upload link" : "Address"}>
-          <CopyValue value={link} />
-        </Row>
+        {/* Shown once: printed whole, with a copy button that can be seen without hovering. */}
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted">Key</p>
+          <p className="break-all rounded-control bg-sunken px-2.5 py-2 font-mono text-sm text-ink">{minted.token}</p>
+          <CopyButton value={minted.token}>Copy key</CopyButton>
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted">{link.label}</p>
+          <p className="break-all rounded-control bg-sunken px-2.5 py-2 font-mono text-sm text-ink">{link.value}</p>
+          <CopyButton value={link.value}>Copy link</CopyButton>
+        </div>
         <Row label="Can do">
           <Scopes scopes={minted.key.scopes} />
         </Row>

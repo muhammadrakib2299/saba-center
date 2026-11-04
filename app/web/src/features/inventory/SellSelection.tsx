@@ -51,6 +51,7 @@ import { useNavigate } from "react-router-dom";
 import { api, ApiError, type RunPreview } from "../../api/client";
 import { countryName } from "../../components/countries";
 import { shortReason } from "../../components/format";
+import { keepsArmed, previewWarnings } from "./sellWarnings";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -360,6 +361,9 @@ export function SellSelectionModal({
   /* …and whenever the run stops being ready. The box is drawn only while it is, so a blocker
      that flickers in on a refetch unmounts it; ticked across that, it came back ticked and
      focused, and a single Enter started the run. */
+  useEffect(() => {
+    if (!keepsArmed(true, ready, canSubmit)) setConfirmed(false);
+  }, [ready, canSubmit]);
   const count = data?.count ?? activePhones.length;
   const buyerName = data?.display_name ?? selectedBuyerObj?.display_name ?? buyer;
   if (activeRunId !== null) {
@@ -374,7 +378,7 @@ export function SellSelectionModal({
   }
 
   const blocker = blockers[0] ?? liveBlockers[0];
-  const warning = (data?.warnings ?? []).find((line) => !line.toLowerCase().includes("skipped"));
+  const warnings = previewWarnings(data?.warnings ?? []);
   /** A server sentence cut to its fact; the buyer's name is already in the select above. */
   const short = (sentence: string) => shortReason(sentence, [buyerName]);
   const liveRunsOff = selectedBuyerObj?.live_runs_enabled === false;
@@ -585,13 +589,16 @@ export function SellSelectionModal({
             </div>
           </Tooltip>
         )}
-        {/* A warning that only repeats the skipped list above is that list's to say. */}
-        {!blocker && warning && (
-          <Tooltip tip={warning}>
-            <div>
-              <Callout tone="warn">{short(warning)}</Callout>
-            </div>
-          </Tooltip>
+        {/* Every warning but the skipped lines and the expected revenue, whole: the exits
+            warning is last in the server's list and said nowhere else before the run. */}
+        {!blocker && warnings.length > 0 && (
+          <Callout tone="warn">
+            <ul className="space-y-0.5">
+              {warnings.map((line) => (
+                <li key={line}>{line[0].toUpperCase() + line.slice(1)}</li>
+              ))}
+            </ul>
+          </Callout>
         )}
 
         {ready && (

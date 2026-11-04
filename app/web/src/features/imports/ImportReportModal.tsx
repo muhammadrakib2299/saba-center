@@ -38,6 +38,7 @@ import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabul
 import { Tooltip } from "../../components/tooltip";
 import { shortReason } from "../../components/format";
 import { DataTable } from "../../components/table";
+import { uniqueKeys } from "../../components/uniqueKeys";
 
 export function ImportReportModal({
   report,
@@ -105,6 +106,8 @@ export function ImportReportModal({
       }),
     [report.items, view, refusedBy],
   );
+  // Masked numbers repeat, and one number can leave two artefacts with one outcome.
+  const keyOf = useMemo(() => uniqueKeys(items, (item) => `${item.phone_masked}:${item.outcome}`), [items]);
 
   const tone = {
     good: "border-good-soft bg-good-soft text-good",
@@ -328,7 +331,7 @@ export function ImportReportModal({
           <DataTable
             id="import-report-files"
             rows={items}
-            getKey={(item) => `${item.phone_masked}:${item.outcome}`}
+            getKey={keyOf}
             searchable={false}
             empty={<EmptyState compact title="Nothing in this group" />}
             columns={[

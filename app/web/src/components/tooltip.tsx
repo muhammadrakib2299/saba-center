@@ -41,6 +41,8 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+
+import { staysShut } from "./tooltipClip";
 import { createPortal } from "react-dom";
 
 export type TooltipSide = "top" | "bottom" | "right" | "left";
@@ -249,6 +251,8 @@ export function Tooltip({
     const element = node.current;
     return !!element && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
   };
+  /** Shut while the text is whole and the tip says no more than it (`tooltipClip.ts`). */
+  const shut = () => staysShut(whenClipped, cut(), tip, node.current?.textContent ?? "");
   // `pointerover`, not `pointerenter`: it bubbles, so when a trigger sits inside another (a
   // column's sort button inside its heading cell) the inner one claims the event on its way up
   // and the outer one stands aside rather than opening first and being replaced a frame later.
@@ -259,7 +263,7 @@ export function Tooltip({
       if (open) hide();
       return;
     }
-    if (whenClipped && !cut()) return;
+    if (shut()) return;
     native.tipClaimed = true;
     if (event.pointerType === "touch" || pressed.current || open || timers.current.open) return;
     clear();
@@ -280,7 +284,7 @@ export function Tooltip({
     // tap on a next-due row inside the Waiting tile opened the tip and the table's slice at
     // once, and the second tap, to close the tip, closed the slice (§271).
     if (event.pointerType === "touch" && !element.closest(INTERACTIVE)) {
-      if (whenClipped && !cut()) return;
+      if (shut()) return;
       if (open) hide();
       else show();
       return;
@@ -293,7 +297,7 @@ export function Tooltip({
     // trigger first and then bubbles, and the outer one used to open over the inner (§271).
     const native = event.nativeEvent as globalThis.FocusEvent & { tipClaimed?: boolean };
     if (native.tipClaimed) return;
-    if (whenClipped && !cut()) return;
+    if (shut()) return;
     native.tipClaimed = true;
     if ((event.target as HTMLElement).matches(":focus-visible")) show();
   };

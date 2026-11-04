@@ -91,6 +91,7 @@ import {
 } from "./inventorySnapshot.js";
 import { FATES, TAB_FROZEN_BANNED, TAB_TWOFA_WAITING, applyTab, opensOnActiveStock, tabFromParams } from "./inventoryTabs";
 import { ProviderBadge } from "../../components/provider";
+import { FROZEN_BANNER } from "./frozenCopy";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -2379,7 +2380,7 @@ export function InventoryPage() {
             </Button>
           }
         >
-          Recheck the session before releasing
+          {FROZEN_BANNER}
         </Banner>
       )}
 

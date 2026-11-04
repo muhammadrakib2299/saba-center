@@ -743,7 +743,7 @@ export function TgLabPage() {
                 <div className="min-w-0">
                   <p className="flex items-center gap-1 font-mono text-md text-ink">
                     +{selectedPhone}
-                    <CopyButton value={`+${selectedPhone}`} size="sm" />
+                    <CopyButton value={`+${selectedPhone}`} size="sm" write={copyText} />
                   </p>
                   <p className="truncate text-xs text-muted">
                     {selectedAccount.first_name || "Telegram user"}
@@ -826,7 +826,7 @@ export function TgLabPage() {
                   </p>
                   <p className="mt-1 flex items-center justify-between gap-2">
                     <span className="font-mono text-2xl tracking-widest text-good">{codeReader.code}</span>
-                    <CopyButton value={codeReader.code} label="Copy" size="sm" />
+                    <CopyButton value={codeReader.code} label="Copy" size="sm" write={copyText} />
                   </p>
                 </div>
               ) : codeReader.phase === "waiting" ? (
@@ -860,7 +860,7 @@ export function TgLabPage() {
                   {selected2faPassword ? (
                     <span className="flex items-center gap-1">
                       <span className="font-mono text-ink">{selected2faPassword}</span>
-                      <CopyButton value={selected2faPassword} size="sm" />
+                      <CopyButton value={selected2faPassword} size="sm" write={copyText} />
                     </span>
                   ) : (
                     <Button

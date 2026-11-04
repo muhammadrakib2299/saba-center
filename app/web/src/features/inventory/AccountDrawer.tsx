@@ -67,6 +67,7 @@ import {
 } from "../../components/ui";
 import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { useLoginCode } from "./useLoginCode";
+import { FROZEN_STATUS } from "./frozenCopy";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 import { Tooltip } from "../../components/tooltip";
 
@@ -1037,7 +1038,7 @@ function StatusLine({
         ? {
             tone: "info" as const,
             icon: <Icon.Frozen {...ICON} />,
-            text: "Frozen · recheck before releasing",
+            text: FROZEN_STATUS,
             action: (
               <Button size="sm" onClick={onRecheck} loading={rechecking}>
                 Recheck

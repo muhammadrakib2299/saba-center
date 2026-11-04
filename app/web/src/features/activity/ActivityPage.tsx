@@ -22,6 +22,7 @@ import type { AuditRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, Pagination, type Column } from "../../components/table";
+import { AUDIT_ENTITIES } from "./auditEntities";
 import {
   Button,
   Drawer,
@@ -284,6 +285,7 @@ export function ActivityPage() {
       header: "Entity",
       width: "104px",
       filter: "select",
+      options: [...AUDIT_ENTITIES],
       value: (row) => row.entity_type ?? "",
       render: (row) =>
         row.entity_type ? (

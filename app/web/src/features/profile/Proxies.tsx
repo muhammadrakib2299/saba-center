@@ -26,7 +26,8 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
-import { ProviderCard, type ProviderView } from "./ProviderCard";
+import { ProviderCard } from "./ProviderCard";
+import { VENDOR_NAME, disconnectedToast, type ProviderView } from "./providerCardState";
 import { ProviderBadge } from "../../components/provider";
 
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
@@ -70,7 +71,6 @@ export function ProxyTab({
 /* ====================================================================== Provider cards */
 
 const EMPTY_EXITS = { total: 0, ok: 0, degraded: 0, dead: 0, unknown: 0 };
-const VENDOR_NAME = { kookeey: "Kookeey", nodemaven: "NodeMaven" } as const;
 
 function MultiProviderSection({
   onConnect,
@@ -84,12 +84,15 @@ function MultiProviderSection({
   const [disconnecting, setDisconnecting] = useState<"kookeey" | "nodemaven" | null>(null);
 
   const settle = {
-    onSuccess: () => {
+    onSuccess: (after: { source?: string | null } | null) => {
       const vendor = disconnecting;
       setDisconnecting(null);
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
-      if (vendor) toast.success(`${VENDOR_NAME[vendor]} disconnected`);
+      if (vendor) {
+        const said = disconnectedToast(vendor, after);
+        toast.success(said.title, said.detail);
+      }
     },
     onError: (error: unknown) => {
       setDisconnecting(null);

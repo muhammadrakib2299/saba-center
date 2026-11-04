@@ -42,6 +42,7 @@ import { ProviderBadge } from "../../components/provider";
 import { DataTable } from "../../components/table";
 import { Stepper } from "../../components/stepper";
 import { shortReason } from "../../components/format";
+import { uniqueKeys } from "../../components/uniqueKeys";
 
 /** One pair's exit: `host:port` and what it answered when we dialled Telegram through it. */
 function ExitCell({ item }: { item: ImportPreviewItem }) {
@@ -104,6 +105,9 @@ export function PreviewReview({
   const shown = active
     ? preview.items.filter((item) => (active.statuses as readonly string[]).includes(item.status))
     : preview.items;
+  // One stem can sit in two subfolders (the server pairs by folder and stem), so the stem
+  // alone is not a key.
+  const keyOf = uniqueKeys(shown, (item) => item.stem);
 
   return (
     <div className={cx("flex flex-col gap-3", stale && "opacity-60")}>
@@ -216,7 +220,7 @@ export function PreviewReview({
         <DataTable
           id="import-preview"
           rows={shown}
-          getKey={(item) => item.stem}
+          getKey={keyOf}
           searchable={false}
           empty={<EmptyState compact title="Nothing in this group" />}
           columns={[

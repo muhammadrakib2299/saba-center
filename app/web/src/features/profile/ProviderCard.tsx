@@ -1,23 +1,9 @@
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { Button, Panel, Pill, money, type Tone } from "../../components/ui";
+import { Button, Panel, Pill, money } from "../../components/ui";
+import { VENDOR_NAME, canDisconnect, providerState, type ProviderView } from "./providerCardState";
 
-export type ProviderView = {
-  connected: boolean;
-  source?: string | null;
-  locked?: boolean;
-  gateway?: string | null;
-  balance_cents?: number | null;
-  exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
-};
-
-const NAME = { kookeey: "Kookeey", nodemaven: "NodeMaven" } as const;
-
-function state(provider: ProviderView): { word: string; tone: Tone } {
-  if (provider.locked) return { word: "vault locked", tone: "warn" };
-  if (!provider.connected) return { word: "not connected", tone: "neutral" };
-  return { word: "connected", tone: "good" };
-}
+export type { ProviderView } from "./providerCardState";
 
 /**
  * One proxy vendor: its state, gateway and exits, connect or edit, and disconnect. Kookeey and
@@ -42,7 +28,7 @@ export function ProviderCard({
   onConnect: () => void;
   onDisconnect: () => void;
 }) {
-  const look = state(provider);
+  const look = providerState(provider);
   const failing = provider.exits.dead + provider.exits.degraded;
   const figures: [string, number, string][] = [
     ["In pool", provider.exits.total, "text-ink"],
@@ -52,7 +38,7 @@ export function ProviderCard({
   ];
   return (
     <Panel
-      title={NAME[vendor]}
+      title={VENDOR_NAME[vendor]}
       icon={<Icon.Globe {...ICON} />}
       meta={provider.gateway ? <span className="font-mono">{provider.gateway}</span> : undefined}
       tourId={tourId}
@@ -72,7 +58,7 @@ export function ProviderCard({
           <Button size="sm" variant={provider.connected ? "secondary" : "primary"} onClick={onConnect}>
             {provider.connected ? "Edit" : "Connect"}
           </Button>
-          {provider.connected && (
+          {canDisconnect(vendor, provider) && (
             <Button size="sm" variant="ghost" className="ml-auto text-bad hover:bg-bad-soft" onClick={onDisconnect}>
               Disconnect
             </Button>

@@ -403,6 +403,12 @@ export function ManualSellDrawer({
         : willSignOut && shown && !shown.can_sign_out_now
           ? (shown.sign_out_blockers[0] ? shortReason(shown.sign_out_blockers[0]) : "This account cannot be signed out right now")
           : null;
+  /** The server's whole sentence behind a shortened reason, for the footer's tip. */
+  const whyDisabledFull = blocked
+    ? (shown?.blockers[0] ?? whyDisabled)
+    : willSignOut && shown && !shown.can_sign_out_now
+      ? (shown.sign_out_blockers[0] ?? whyDisabled)
+      : whyDisabled;
 
   return (
     <Drawer
@@ -431,7 +437,7 @@ export function ManualSellDrawer({
               scrim are three ways out already; a fourth spelled *Close* is the one thing this
               row could not afford, because the reason the button beside it is grey had
               nowhere else to live. */}
-          <Tooltip tip={whyDisabled ?? undefined} whenClipped>
+          <Tooltip tip={whyDisabledFull ?? undefined} whenClipped>
             <span className="mr-auto min-w-0 truncate text-xs text-muted">
               {whyDisabled ?? "Closing gives the number back."}
             </span>

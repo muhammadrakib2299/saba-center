@@ -27,6 +27,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../api/client";
 import type { BuyerSummary, Dialog, SellerLogin } from "../../api/client";
 import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
   Button,
@@ -36,13 +37,16 @@ import {
   Loading,
   Modal,
   Pill,
+  Progress,
   SearchInput,
   SecretInput,
+  Segmented,
   cx,
   inputClass,
   problemOf,
   selectClass,
 } from "../../components/ui";
+import { Stepper } from "../../components/stepper";
 
 type Phase = "phone" | "code" | "password" | "syncing" | "done";
 
@@ -137,27 +141,27 @@ export function ConnectAccountModal({
     phone: {
       title: "Connect a Telegram account",
       subtitle: "Sign in with the Telegram account you sell from.",
-      icon: <Icon.Phone size={17} />,
+      icon: <Icon.Phone size={17} {...ICON} />,
     },
     code: {
       title: "Enter your code",
       subtitle: `Telegram sent a ${CODE_LENGTH}-digit code to ${phone}.`,
-      icon: <Icon.Vault size={17} />,
+      icon: <Icon.Vault size={17} {...ICON} />,
     },
     password: {
       title: "Two-step verification",
       subtitle: "This account has a password. Enter it to finish signing in.",
-      icon: <Icon.Secure size={17} />,
+      icon: <Icon.Secure size={17} {...ICON} />,
     },
     syncing: {
       title: "Setting up your account",
       subtitle: "Finding your buyers and getting their latest prices.",
-      icon: <Icon.Refresh size={17} />,
+      icon: <Icon.Refresh size={17} {...ICON} />,
     },
     done: {
       title: "Account connected",
       subtitle: "Choose which bots and channels this account should work with.",
-      icon: <Icon.Check size={17} />,
+      icon: <Icon.Check size={17} {...ICON} />,
     },
   };
 
@@ -180,7 +184,7 @@ export function ConnectAccountModal({
               disabled={phone.replace(/\D/g, "").length < 7}
               onClick={() => start.mutate()}
             >
-              <Icon.Sell size={13} />
+              <Icon.Sell size={13} {...ICON} />
               Send code
             </Button>
           </>
@@ -195,7 +199,7 @@ export function ConnectAccountModal({
               disabled={code.length < CODE_LENGTH}
               onClick={() => submitCode.mutate()}
             >
-              <Icon.Check size={13} />
+              <Icon.Check size={13} {...ICON} />
               Verify
             </Button>
           </>
@@ -208,7 +212,7 @@ export function ConnectAccountModal({
               disabled={password.length < 1}
               onClick={() => submitPassword.mutate()}
             >
-              <Icon.Secure size={13} />
+              <Icon.Secure size={13} {...ICON} />
               Sign in
             </Button>
           </>
@@ -228,8 +232,8 @@ export function ConnectAccountModal({
       <Steps phase={phase} />
 
       {error && (
-        <p className="mb-4 flex items-start gap-2 rounded-[6px] bg-bad-soft px-3 py-2 text-base text-bad">
-          <Icon.Alert size={14} className="mt-px shrink-0" />
+        <p className="mb-4 flex items-start gap-2 rounded-control bg-bad-soft px-3 py-2 text-base text-bad">
+          <Icon.Alert size={14} {...ICON} className="mt-px shrink-0" />
           <span>{error}</span>
         </p>
       )}
@@ -257,26 +261,7 @@ export function ConnectAccountModal({
             />
           </Field>
 
-          {/* Each item is exactly two flex children — icon, then one span. Letting the
-              sentence itself be several children would space its words apart by the gap. */}
-          <ul className="space-y-1.5 rounded-[6px] bg-sunken px-3.5 py-3 text-sm leading-relaxed text-muted">
-            <li className="flex gap-2">
-              <Icon.Info size={13} className="mt-0.5 shrink-0 text-faint" />
-              <span>
-                Telegram sends the code to the{" "}
-                <strong className="font-semibold text-ink">Telegram app</strong>, not by SMS. You
-                may need another device where you are already signed in.
-              </span>
-            </li>
-            <li className="flex gap-2">
-              <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
-              <span>Your code and password are used to sign in once. Neither is saved.</span>
-            </li>
-            <li className="flex gap-2">
-              <Icon.Prices size={13} className="mt-0.5 shrink-0 text-faint" />
-              <span>This account is used to find your buyers and keep their prices up to date.</span>
-            </li>
-          </ul>
+          <p className="text-sm text-muted">Telegram sends the code to the Telegram app, not by SMS · nothing is saved</p>
         </form>
       )}
 
@@ -309,11 +294,7 @@ export function ConnectAccountModal({
           <Field label="Cloud password" hint={hint ? `Hint: ${hint}` : undefined}>
             <SecretInput autoFocus autoComplete="off" capsHint className="h-[38px]" value={password} onChange={setPassword} />
           </Field>
-          <p className="flex gap-2 rounded-[6px] bg-sunken px-3.5 py-3 text-sm leading-relaxed text-muted">
-            <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
-            Telegram verifies this without the password itself leaving your machine in a
-            readable form. It is not written to the database.
-          </p>
+          <p className="text-sm text-muted">Checked by Telegram; never saved</p>
         </form>
       )}
 
@@ -463,9 +444,9 @@ function FirstSyncProgress({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-[6px] bg-sunken px-4 py-3">
+      <div className="flex items-center gap-3 rounded-control bg-sunken px-4 py-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
-          {settled && !failures.length ? <Icon.Check size={18} /> : <Icon.Refresh size={17} className="animate-spin" />}
+          {settled && !failures.length ? <Icon.Check size={18} {...ICON} /> : <Icon.Refresh size={17} {...ICON} className="animate-spin" />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-semibold text-ink">{name}</p>
@@ -476,14 +457,9 @@ function FirstSyncProgress({
       </div>
 
       {/* One bar, moving in thirds, so "how much longer" has an answer at a glance. */}
-      <div className="h-[5px] w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}>
-        <div
-          className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out motion-reduce:transition-none"
-          style={{ width: `${Math.max(percentage, 4)}%` }}
-        />
-      </div>
+      <Progress value={Math.max(percentage, 4)} max={100} />
 
-      <ul className="space-y-px overflow-hidden rounded-[6px] border border-line">
+      <ul className="space-y-px overflow-hidden rounded-control border border-line">
         {SYNC_STAGES.map((stage) => {
           const state = statusOf(stage.kind);
           return (
@@ -501,7 +477,7 @@ function FirstSyncProgress({
       </ul>
 
       {startError && (
-        <Callout tone="bad" icon={<Icon.Alert size={14} />}>
+        <Callout tone="bad" icon={<Icon.Alert size={14} {...ICON} />}>
           {startError} The account is connected — you can start the sync from its card.
         </Callout>
       )}
@@ -513,19 +489,19 @@ function StageMark({ state }: { state: StageStatus }) {
   if (state === "done") {
     return (
       <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-good text-good-ink">
-        <Icon.Check size={11} />
+        <Icon.Check size={11} {...ICON} />
       </span>
     );
   }
   if (state === "failed") {
     return (
       <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-bad text-bad-ink">
-        <Icon.Alert size={11} />
+        <Icon.Alert size={11} {...ICON} />
       </span>
     );
   }
   if (state === "running") {
-    return <Icon.Spinner size={16} className="shrink-0 animate-spin text-accent" />;
+    return <Icon.Spinner size={16} {...ICON} className="shrink-0 animate-spin text-accent" />;
   }
   return <span className="h-[18px] w-[18px] shrink-0 rounded-full border border-dashed border-line-strong" />;
 }
@@ -534,50 +510,15 @@ function StageMark({ state }: { state: StageStatus }) {
 
 function Steps({ phase }: { phase: Phase }) {
   const order: Phase[] = ["phone", "code", "syncing", "done"];
-  const labels: Record<string, string> = {
-    phone: "Number",
-    code: "Code",
-    syncing: "Sync",
-    done: "Done",
-  };
   // The password phase is not a step of its own: most accounts skip it, and a step list
   // that changes length halfway through is worse than one that stays put.
   const index = phase === "password" ? 1 : order.indexOf(phase);
-
   return (
-    <ol className="mb-5 flex items-center gap-2">
-      {order.map((step, position) => {
-        const done = position < index;
-        const active = position === index;
-        return (
-          <li key={step} className="flex flex-1 items-center gap-2">
-            <span
-              className={cx(
-                "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                done
-                  ? "bg-good text-good-ink"
-                  : active
-                    ? "bg-accent text-accent-ink"
-                    : "bg-sunken text-faint",
-              )}
-            >
-              {done ? <Icon.Check size={12} /> : position + 1}
-            </span>
-            <span
-              className={cx(
-                "text-sm font-medium",
-                active ? "text-ink" : done ? "text-muted" : "text-faint",
-              )}
-            >
-              {labels[step]}
-            </span>
-            {position < order.length - 1 && (
-              <span className={cx("h-px flex-1", done ? "bg-good" : "bg-line")} />
-            )}
-          </li>
-        );
-      })}
-    </ol>
+    <Stepper
+      className="mb-5"
+      steps={[{ label: "Number" }, { label: "Code" }, { label: "Sync" }, { label: "Done" }]}
+      current={phase === "done" ? order.length : index}
+    />
   );
 }
 
@@ -637,7 +578,7 @@ function CodeInput({
             }
           }}
           className={cx(
-            "h-[52px] w-[46px] rounded-[6px] border text-center font-mono text-2xl font-semibold text-ink outline-none transition-colors",
+            "h-[52px] w-[46px] rounded-control border text-center font-mono text-2xl font-semibold text-ink outline-none transition-colors",
             "bg-surface disabled:opacity-60",
             value[index] ? "border-accent" : "border-line-strong",
             // A filled box already has the accent border, so focus needs a mark of its own.
@@ -671,12 +612,12 @@ function Countdown({
     <p className="flex items-center justify-center gap-2 text-sm text-muted">
       {expired ? (
         <>
-          <Icon.Alert size={13} className="text-warn" />
+          <Icon.Alert size={13} {...ICON} className="text-warn" />
           That code has expired.
         </>
       ) : (
         <>
-          <Icon.Clock size={13} className="text-faint" />
+          <Icon.Clock size={13} {...ICON} className="text-faint" />
           {left === null
             ? "Waiting for the code"
             : `Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}
@@ -699,9 +640,9 @@ function Countdown({
 function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-[6px] bg-good-soft px-4 py-3">
+      <div className="flex items-center gap-3 rounded-control bg-good-soft px-4 py-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-good text-good-ink">
-          <Icon.Check size={18} />
+          <Icon.Check size={18} {...ICON} />
         </span>
         <div className="min-w-0">
           <p className="truncate text-base font-semibold text-good">
@@ -956,7 +897,7 @@ export function DialogPicker({
     const gone = problem?.code === "resource.conflict";
     return (
       <div className="space-y-3">
-        <Callout tone={gone ? "warn" : "bad"} icon={<Icon.Alert size={14} />}>
+        <Callout tone={gone ? "warn" : "bad"} icon={<Icon.Alert size={14} {...ICON} />}>
           {gone
             ? (problem?.detail ??
               "This account is no longer authorised. Reconnect it to read its chats again.")
@@ -964,12 +905,12 @@ export function DialogPicker({
         </Callout>
         <div className="flex gap-2">
           <Button onClick={() => dialogs.refetch()} loading={dialogs.isFetching}>
-            <Icon.Refresh size={13} />
+            <Icon.Refresh size={13} {...ICON} />
             Try again
           </Button>
           {gone && onReconnect && (
             <Button variant="primary" onClick={() => onReconnect(phone)}>
-              <Icon.Refresh size={13} />
+              <Icon.Refresh size={13} {...ICON} />
               Reconnect this account
             </Button>
           )}
@@ -982,22 +923,17 @@ export function DialogPicker({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput value={query} onChange={setQuery} placeholder="Find a bot or channel" className="w-56" />
-        <div className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]">
-          {(["all", "bot", "channel", "group"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setKind(option)}
-              className={cx(
-                "inline-flex h-[24px] items-center gap-1 rounded-[4px] px-2.5 text-sm font-medium capitalize transition-colors",
-                kind === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
-              )}
-            >
-              {option}
-              <span className="font-mono tabular-nums text-faint">{counts[option]}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented
+          size="sm"
+          ariaLabel="Which chats"
+          value={kind}
+          onChange={setKind}
+          options={(["all", "bot", "channel", "group"] as const).map((option) => ({
+            value: option,
+            label: option === "all" ? "All" : `${option[0].toUpperCase()}${option.slice(1)}s`,
+            count: counts[option],
+          }))}
+        />
         <Button
           variant="ghost"
           className="ml-auto"
@@ -1006,25 +942,21 @@ export function DialogPicker({
           title={
             live
               ? "Ask Telegram for this account's chat list again"
-              : "Ask Telegram directly. Use it when you have just joined a channel — the record catches up on its own within the hour."
+              : "Ask Telegram now — the record catches up within the hour anyway"
           }
         >
-          <Icon.Refresh size={13} />
+          <Icon.Refresh size={13} {...ICON} />
           {live ? "Refresh" : "Read from Telegram"}
         </Button>
       </div>
 
       {!live && (
-        <p className="flex items-center gap-1.5 text-xs text-faint">
-          <Icon.History size={11} />
-          From this account's chat list on record, re-read every hour. Nothing was dialled to
-          draw this.
-        </p>
+        <p className="text-xs text-faint">From the chat list on record, re-read hourly</p>
       )}
 
       {recognized.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-accent/30 bg-accent-soft px-3 py-2">
-          <Icon.Check size={15} className="shrink-0 text-accent" />
+        <div className="flex flex-wrap items-center gap-2 rounded-control border border-accent-line bg-accent-soft px-3 py-2">
+          <Icon.Check size={15} {...ICON} className="shrink-0 text-accent" />
           <p className="text-sm text-ink">
             Recognised <strong className="font-semibold">{recognized.length}</strong> from your
             buyers
@@ -1044,13 +976,13 @@ export function DialogPicker({
             loading={addingAll}
             onClick={addAllRecognized}
           >
-            <Icon.Plus size={13} />
+            <Icon.Plus size={13} {...ICON} />
             Add all recognised
           </Button>
         </div>
       )}
 
-      <div className={cx("rounded-[6px] border border-line", bounded && "max-h-[360px] overflow-auto")}>
+      <div className={cx("rounded-control border border-line", bounded && "max-h-[360px] overflow-auto")}>
         {filtered.length === 0 ? (
           <EmptyState
             title={counts.all === 0 && !live ? "This account's chats have not been read yet" : "Nothing matches"}
@@ -1059,12 +991,12 @@ export function DialogPicker({
                 ? "The list is read every hour on its own. Read from Telegram now if you would rather not wait."
                 : "Only bots, channels and groups are listed — private chats are skipped."
             }
-            icon={<Icon.Search size={18} />}
+            icon={<Icon.Search size={18} {...ICON} />}
             compact
             action={
               counts.all === 0 && !live ? (
                 <Button variant="primary" onClick={() => setLive(true)}>
-                  <Icon.Refresh size={13} />
+                  <Icon.Refresh size={13} {...ICON} />
                   Read from Telegram
                 </Button>
               ) : undefined
@@ -1084,11 +1016,11 @@ export function DialogPicker({
                 >
                   <span className="shrink-0 text-faint">
                     {dialog.kind === "bot" ? (
-                      <Icon.Buyers size={15} />
+                      <Icon.Buyers size={15} {...ICON} />
                     ) : dialog.kind === "channel" ? (
-                      <Icon.Megaphone size={15} />
+                      <Icon.Megaphone size={15} {...ICON} />
                     ) : (
-                      <Icon.Users size={15} />
+                      <Icon.Users size={15} {...ICON} />
                     )}
                   </span>
 
@@ -1096,7 +1028,7 @@ export function DialogPicker({
                     <p className="truncate text-base font-medium text-ink">
                       {dialog.title}
                       {dialog.verified && (
-                        <Icon.Check size={11} className="ml-1 inline text-accent" />
+                        <Icon.Check size={11} {...ICON} className="ml-1 inline text-accent" />
                       )}
                     </p>
                     <p className="truncate text-xs text-faint">
@@ -1164,7 +1096,7 @@ export function DialogPicker({
                         attach.mutate({ dialog, buyerKey: needsBuyer ? chosen : undefined })
                       }
                     >
-                      <Icon.Plus size={13} />
+                      <Icon.Plus size={13} {...ICON} />
                       {dialog.kind === "bot" ? "Add buyer" : "Attach"}
                     </Button>
                   )}
@@ -1175,13 +1107,7 @@ export function DialogPicker({
         )}
       </div>
 
-      <p className="flex gap-2 text-sm leading-relaxed text-muted">
-        <Icon.Info size={13} className="mt-px shrink-0 text-faint" />
-        The buyer bots and price channels the app already knows are linked on their own every
-        time this account is scanned — only a new one needs adding here. A buyer added here
-        starts inactive, with live runs off and no phrases learned, so every reply classifies
-        as unknown. Teach it on the Buyers screen, watch one dry run, then turn it on.
-      </p>
+      <p className="text-sm text-muted">Known buyers link on their own; one added here starts inactive</p>
     </div>
   );
 }

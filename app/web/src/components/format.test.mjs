@@ -27,6 +27,15 @@ test("shortReason keeps the fact and drops the advice and the name already on sc
   assert.equal(shortReason("", []), "");
 });
 
+test("shortReason drops an internal error code in brackets", async () => {
+  const { shortReason } = await import("./format.ts");
+  assert.equal(
+    shortReason("The session was signed out from another device (AUTH_KEY_UNREGISTERED)"),
+    "The session was signed out from another device",
+  );
+  assert.equal(shortReason("Buyer refused (spam)"), "Buyer refused (spam)");
+});
+
 test("shortReason stops at the first sentence, but not inside a price", async () => {
   const { shortReason } = await import("./format.ts");
   assert.equal(shortReason("6 task(s) failed past their retries. Latest: conversation_scan"), "6 task(s) failed past their retries");

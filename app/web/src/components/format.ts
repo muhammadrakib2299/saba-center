@@ -53,6 +53,8 @@ export function shortReason(sentence: string, drop: string[] = []): string {
   // so "$3.05" and "v0.1.0" stay whole.
   let text = sentence.split(/\s+[—–]\s+|;\s+|\.\s+(?=[A-Z])/)[0].trim();
   for (const name of drop.filter(Boolean)) text = withoutName(text, name);
+  // An internal error code in brackets — (AUTH_KEY_UNREGISTERED) — is for the log, not the page.
+  text = text.replace(/\s*\([A-Z][A-Z0-9_]{3,}\)\s*$/, "");
   text = text.replace(/[.\s]+$/, "");
   return text ? text[0].toUpperCase() + text.slice(1) : text;
 }

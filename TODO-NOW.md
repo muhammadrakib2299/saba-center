@@ -20,11 +20,12 @@ nothing listening; a comment line ran as the command `ode`; any Node was accepte
 `certutil` for the Node digest, the Node floor, the comment; `run.cmd` the same; `infra/shell.py`
 for `tools_setup` and `softwares`; 12 new tests. Launcher and tool suites green, ruff clean, full
 suite exit 0; routines probed as cmd against fake Node versions and the real archive.
-`[~]` **Clicked.** The real first run is going in its own window (`TGSELL_RUN_AS_ADMIN=false` for
-this run only): venv built, pins installed, TG Lab's tools downloading and passing their signature
-checks through PowerShell 7. Then a second run with `app/web/dist` removed, for the Node path.
-`[x]` **Pushed** to `dev` at the operator's word, mid-run; the run's result follows in a commit of
-its own.
+`[x]` **Clicked, twice.** First run (`TGSELL_RUN_AS_ADMIN=false` for the run only): venv built, pins
+installed, TG Lab's tools fetched and signature-checked through PowerShell 7, health 200 after
+449 s, window opened. Second run with `app/web/dist` and `node_modules` removed: Node v22.20.0
+downloaded, `certutil`-checked and unpacked into `.tools\node`, interface built, health 200.
+`start.bat stop` closed both. `SESSION.md` → *Session 2026-11-09 (cont.)* has the table.
+`[x]` **Pushed** to `dev` at the operator's word — the fix mid-run, the results after.
 
 ---
 

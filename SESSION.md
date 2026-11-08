@@ -24902,9 +24902,22 @@ and an unknown name — refused; that probe is what caught the `for /f` that beg
 `TGSELL_RUN_AS_ADMIN=false` for this run only (a UAC prompt cannot be answered from here): Python
 3.14.10 found, the virtual environment built and the pins installed, `run.cmd` reached, TG Lab's
 tools fetched and checked through PowerShell 7 — ADB *signed by Google LLC*, scrcpy by SHA-256,
-Telegram Portable downloading as this was committed; its result, and a second run with the built
-interface removed so the Node download and `certutil` check happen for real, are recorded below
-when they finish.
+Telegram Portable downloading as this was committed. **Both runs then finished green:**
+
+| | first run (half-prepared machine) | second run (`app/web/dist` and `node_modules` removed) |
+|---|---|---|
+| Python | 3.14.10 found on PATH; `.venv` built, every pin installed | `.venv` reused; `preflight deps` satisfied |
+| Node | none on the machine; a built interface was there, so it started without one (`:node_stale`) | **downloaded v22.20.0 (34 MB), digest checked by `certutil`, unpacked into `.tools\node`**, found and put on PATH |
+| Interface | served the existing build (*"npm was not found to rebuild it"* — correct for that state) | `npm install` and `npm run build` through `.tools\node`; `dist/` rebuilt |
+| TG Lab's tools | 4 fetched, ~167 MB → 368 MB on disk: ADB *signed by Google LLC*, scrcpy by SHA-256, Telegram Portable and the APK — the signature verdicts through **PowerShell 7** | all present, skipped in a moment |
+| The app | health 200 after **449 s**; worker running; schema at `e1f6a9c3b7d2`; the window opened and its frame was stripped (`window.frame_stripped`) | health 200 as soon as the build finished |
+| `start.bat status` / `stop` | *running* while up; `stop` closed the server and the port | the same |
+
+So a click on this machine does what the file promises, with one caveat that is Windows' and not
+the project's: the Administrator prompt was disabled for these two runs (`TGSELL_RUN_AS_ADMIN=false`)
+because nobody can answer a UAC dialog from here; with it on, Windows asks once and the elevated
+window continues exactly as these did. The `.venv`, `.tools\node`, `tools\` and `data\` the runs
+created are all gitignored and stay, so the operator's own first click here is a short one.
 
 **Left for the operator.** Windows PowerShell 5.1 itself is broken on this PC (a Windows repair:
 `sfc /scannow`, or the .NET Framework repair tool); nothing in the project needs it now, but

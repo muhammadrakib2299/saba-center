@@ -23,6 +23,11 @@ urgent, all of it small:
 - `[!]` **This machine's Windows PowerShell 5.1 does not load** (error 80070002). The launchers
   and the tool setup now use PowerShell 7 when it is there (it is, 7.6.6) and say so when neither
   runs; repairing 5.1 itself is a Windows matter (`sfc /scannow`, or the .NET Framework repair).
+- `[ ]` **`run.cmd` rewrites `app/web/package-lock.json` on an operator's machine.** Its
+  `:install_modules` and `:build_ui` run `npm install`; the npm 10 that ships with the portable
+  Node 22.20.0 drops the `libc` fields the Dependabot npm 11 wrote, so every first start leaves
+  the lockfile modified (seen 2026-11-09 — it slipped into `723ffa9` and was put back). `npm ci`
+  there would install exactly the lock and touch nothing.
 - `[ ]` **A cheap `desktop/` job in `ci.yml`** — `npm ci` + `node --check main.cjs` — so an
   Electron bump is at least loaded in CI; today only the manual installer workflow touches it,
   and it has never run to a release (REVIEW §7.5).

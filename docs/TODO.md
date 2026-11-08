@@ -18,8 +18,11 @@ urgent, all of it small:
   (now 45.2.3) and `app/web/package.json` `esbuild@0.25.12` (Vite 8 no longer installs esbuild).
   Harmless today; the Electron one means a fresh `npm ci` in `desktop/` runs no install script
   unless npm ignores the version. Update both when the next bump lands.
-- `[ ]` **A Node floor in `start.bat`.** It accepts any Node on the machine; Vite 8 needs
-  20.19+ or 22.12+. The portable one it ships (22.20.0) is fine; an older installed one is not.
+- `[x]` **A Node floor in `start.bat`.** *Done 2026-11-09:* `:try_node` takes 20.19+, 22.12+ or
+  23+ and names an older one before unpacking the portable 22.20.0 beside it (`bugs.md`).
+- `[!]` **This machine's Windows PowerShell 5.1 does not load** (error 80070002). The launchers
+  and the tool setup now use PowerShell 7 when it is there (it is, 7.6.6) and say so when neither
+  runs; repairing 5.1 itself is a Windows matter (`sfc /scannow`, or the .NET Framework repair).
 - `[ ]` **A cheap `desktop/` job in `ci.yml`** — `npm ci` + `node --check main.cjs` — so an
   Electron bump is at least loaded in CI; today only the manual installer workflow touches it,
   and it has never run to a release (REVIEW §7.5).

@@ -9,6 +9,25 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-11-09 (cont.) — `start.bat` on this machine: read, probed, fixed, clicked
+
+`[x]` **Asked.** Is `start.bat` up to date, and will a click download, install and run everything?
+`[x]` **Found.** Windows PowerShell 5.1 does not load here (error 80070002, exit -65536) and every
+check after a `powershell` call read that as success: `start.bat status` said *running* with
+nothing listening; a comment line ran as the command `ode`; any Node was accepted (Vite 8 needs
+20.19+/22.12+). `bugs.md` → *2026-11-09 (cont.)*.
+`[x]` **Fixed.** `:find_powershell` (pwsh → powershell → none), numeric exit-code checks,
+`certutil` for the Node digest, the Node floor, the comment; `run.cmd` the same; `infra/shell.py`
+for `tools_setup` and `softwares`; 12 new tests. Launcher and tool suites green, ruff clean, full
+suite exit 0; routines probed as cmd against fake Node versions and the real archive.
+`[~]` **Clicked.** The real first run is going in its own window (`TGSELL_RUN_AS_ADMIN=false` for
+this run only): venv built, pins installed, TG Lab's tools downloading and passing their signature
+checks through PowerShell 7. Then a second run with `app/web/dist` removed, for the Node path.
+`[x]` **Pushed** to `dev` at the operator's word, mid-run; the run's result follows in a commit of
+its own.
+
+---
+
 ## 2026-11-09 — the documents brought back to the code, on `main`
 
 `[x]` **Asked.** Review the git history against the project as it is, update every document and

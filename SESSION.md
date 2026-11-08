@@ -24844,3 +24844,68 @@ client-to-OpenAPI test has not been rebuilt; `bugs.md` §1–§10 still link to 
 removed (left as the record they are). Not changed on purpose: the PR template and the dated
 design notes (orphans by design), and `docs/REVIEW-2026-11-01.md`, which is a dated record and
 still describes `gitcommits.md` as present.
+
+---
+
+## Session 2026-11-09 (cont.): `start.bat`, read, probed and clicked on this machine
+
+**Asked:** *"start.bat — this file fully update based current project structure and status, i
+will go for click it will automatically install and download and run?"*
+
+**Read first, then run.** The file (913 lines) and `run.cmd` were read end to end and every path,
+version pin and address in them checked: Python 3.12.10 and Node v22.20.0 pins, the SHASUMS and
+Authenticode rules, the TG Lab tool sources — all still right, all answering 200. This machine:
+Python 3.14.10 on PATH (every pin has a 3.14 wheel, `cryptg` and `PyYAML` included), no Node,
+Chrome and Edge present, `curl`, `tar`, `certutil` present, `NoDefaultCurrentDirectoryInExePath=1`
+set — and **Windows PowerShell 5.1 does not load** (*"Loading managed Windows PowerShell failed
+with error 80070002"*, exit code -65536) while **PowerShell 7.6.6 runs**. Then the harmless verbs
+were run: `start.bat status` answered **"TG Sell Automations is running"** on a machine with
+nothing listening, and both verbs printed *"'ode' is not recognized as an internal or external
+command"*.
+
+**Found** (each measured; `bugs.md` → *2026-11-09 (cont.)*):
+- Seven `powershell …` calls, each followed by `if not errorlevel 1` — true for every negative
+  exit code — so a crashed shell read as a listening port, a matching digest, a valid signature,
+  and a completed Administrator hand-off. A click here would have said *already running*, opened
+  a window onto a dead port and started nothing; on a machine with no Python the installer's
+  signature check would have passed without checking.
+- A header comment cut at `\n` by the tool that wrote it in `1d34fbd`: `ode; then the` ran as a
+  command on every start.
+- Any `node` was accepted; Vite 8 (PR #59) builds only on 20.19+ or 22.12+.
+- `tools_setup._signed_by` and two calls in `services/softwares.py` named `powershell` too, so
+  every signed tool would have been refused as *"not validly signed (Windows did not say)"*.
+
+**Built.**
+- `start.bat`: `:find_powershell`, run once after the port — `pwsh` if it runs, else `powershell`
+  if it runs, else none, proved by `%errorlevel% EQU 0`; every call through `%PS%`; every exit
+  code compared as a number; each routine says what it cannot do without a shell. The Node
+  digest goes through `certutil -hashfile` first (no PowerShell), matched on the exact file name
+  in `SHASUMS256.txt`, with the PowerShell line as the fallback. `:try_node` takes 20.19+, 22.12+
+  or 23+, remembers an older one as `NODESEEN`, and `:offer_node` names it before unpacking the
+  portable 22.20.0 beside it. The header comment is whole. `run.cmd`'s `:probe_port` follows the
+  same rule.
+- `app/server/infra/shell.py`: `powershell_exe()` — the same choice for the Python side, probed
+  once per process; used by `tools_setup._signed_by` (which now says *no PowerShell runs on this
+  machine* instead of blaming the download) and by `softwares.py`'s version read and process list.
+- `tests/test_the_launcher_uses_a_powershell_that_runs.py` (12 tests, watched red first): the
+  file pins — no bare `powershell` call, numeric comparisons, certutil, the Node floor, no `ode`
+  line, CRLF — and the Python half on a faked machine: pwsh preferred, a shell that exits -65536
+  not chosen, probed once, the signature refused with the reason when no shell runs.
+
+**Verified.** The launcher and tool-setup suites green (17, 60, 12); `ruff` clean; the full suite
+exit 0. The two routines were cut out of the file with the tests' own section regex and run as
+cmd against nine fake Node versions (18 · 20.18 · 21 · 22.11 not taken; 20.19 · 22.12 · 22.20 · 24
+taken; garbage not taken) and against the real nodejs.org archive — accepted — a corrupted copy
+and an unknown name — refused; that probe is what caught the `for /f` that began with a quote
+(cmd strips the pair) in the first version of the fix. `start.bat status` now says *not running*
+(exit 1) with no `ode` error. **The real first run was then started on this machine** with
+`TGSELL_RUN_AS_ADMIN=false` for this run only (a UAC prompt cannot be answered from here): Python
+3.14.10 found, the virtual environment built and the pins installed, `run.cmd` reached, TG Lab's
+tools fetched and checked through PowerShell 7 — ADB *signed by Google LLC*, scrcpy by SHA-256,
+Telegram Portable downloading as this was committed; its result, and a second run with the built
+interface removed so the Node download and `certutil` check happen for real, are recorded below
+when they finish.
+
+**Left for the operator.** Windows PowerShell 5.1 itself is broken on this PC (a Windows repair:
+`sfc /scannow`, or the .NET Framework repair tool); nothing in the project needs it now, but
+other tools may. Everything else a click needs is in place.

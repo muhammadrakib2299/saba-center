@@ -186,8 +186,22 @@ if %BUILD_STATUS% neq 0 (
 goto :eof
 
 :probe_port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
+REM start.bat's rule, kept beside it: pwsh if it runs, else powershell if it runs, else the health
+REM route above was the whole answer. The exit code is read as a number -- a Windows PowerShell
+REM that cannot load exits -65536, which `if not errorlevel 1` took for an open port (2026-11-09).
+call :find_powershell
+if not defined PS goto :eof
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if %errorlevel% EQU 0 set "SERVER_UP=1"
+goto :eof
+
+:find_powershell
+set "PS="
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "exit 0" >nul 2>&1
+if %errorlevel% EQU 0 set "PS=pwsh"
+if defined PS goto :eof
+powershell -NoProfile -ExecutionPolicy Bypass -Command "exit 0" >nul 2>&1
+if %errorlevel% EQU 0 set "PS=powershell"
 goto :eof
 
 :forward_word

@@ -24,8 +24,7 @@ REM
 REM And then it is done, not offered (since 2026-11-03, the operator: "when user click that file
 REM then automatically download all the things to run the project"). The click on this file is
 REM the instruction: a machine with no Python gets Python %PY_VERSION% from python.org, installed
-REM for this user; one with no Node gets a portable Node unpacked into .tools
-ode; then the
+REM for this user; one with no Node gets a portable Node unpacked into .tools\node; then the
 REM virtual environment, the packages, the interface's packages and build, TG Lab's tools, and the
 REM app itself -- each step saying what it is doing, none of them asking. What is fetched is
 REM checked before it is used: the Python installer for the Python Software Foundation's own
@@ -48,6 +47,13 @@ REM else from .env, else 8765 -- the order the app reads its own settings in. Ha
 REM while .env moved the app elsewhere made this file call a running app "not running" and start
 REM a second one, which then refused with "another instance is already running".
 call :resolve_port
+
+REM The PowerShell this file shells out to -- for the port probe, the Administrator prompt, the
+REM signature check and the fallbacks -- chosen once (:find_powershell): PowerShell 7 (pwsh) when
+REM it is installed and runs, else Windows PowerShell 5.1, else none. On 2026-11-09 a machine's
+REM 5.1 was found broken ("Loading managed Windows PowerShell failed with error 80070002") while
+REM pwsh worked; every call below used to assume 5.1 and read its crash as success.
+call :find_powershell
 
 REM The verbs (`start.bat help` lists them). run.cmd and desktop.bat forward theirs here, so each
 REM is written once. With none, this starts the app -- or opens its window if it already runs.
@@ -156,6 +162,7 @@ REM is only a warning: run.cmd may still decide to rebuild it, but preflight own
 REM and a stale interface at least starts.
 set "NODE="
 set "NODEVER="
+set "NODESEEN="
 
 call :find_node
 if defined NODE goto :node_ok
@@ -285,7 +292,7 @@ if defined OWN_CHROMIUM (
 )
 if defined CHROMIUM (
     start "" "%CHROMIUM%" --app="http://127.0.0.1:%PORT%" --user-data-dir="%LOCALAPPDATA%\tgsell_desktop_profile" --log-level=3 --no-first-run --no-default-browser-check
-    start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
+    if defined PS start "" /b %PS% -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Milliseconds 800; try { (New-Object Net.WebClient).UploadString('http://127.0.0.1:%PORT%/api/v1/system/window/strip-frame', '') } catch {}" >nul 2>&1
     goto :eof
 )
 start "" "http://127.0.0.1:%PORT%"
@@ -396,8 +403,31 @@ if not defined SERVER_UP call :probe_port
 goto :eof
 
 :probe_port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
+REM Without a working shell the health route above is the whole answer. The exit code is compared
+REM as a number: a PowerShell that cannot load exits -65536, and `if not errorlevel 1` read that
+REM as "the port is open" -- so this file told a machine with nothing running that the app was
+REM already up, opened a window onto a dead port, and did nothing else (2026-11-09).
+if not defined PS goto :eof
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if %errorlevel% EQU 0 set "SERVER_UP=1"
+goto :eof
+
+:find_powershell
+REM PS is the PowerShell every call below uses: pwsh (PowerShell 7) if it runs, else powershell
+REM (Windows PowerShell 5.1) if it runs, else nothing -- and each caller says what it cannot do
+REM without one. Proved by running it, with the exit code read as a number, because a 5.1 that
+REM fails to load still exists on PATH and exits -65536.
+set "PS="
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "exit 0" >nul 2>&1
+if %errorlevel% EQU 0 set "PS=pwsh"
+if defined PS goto :eof
+powershell -NoProfile -ExecutionPolicy Bypass -Command "exit 0" >nul 2>&1
+if %errorlevel% EQU 0 set "PS=powershell"
+if defined PS goto :eof
+echo   [!] Neither PowerShell 7 ^(pwsh^) nor Windows PowerShell runs on this machine. The app
+echo       still starts; the Administrator prompt, the port probe and the signature check on
+echo       a downloaded installer need one. https://aka.ms/powershell installs PowerShell 7.
+echo.
 goto :eof
 
 :resolve_port
@@ -433,8 +463,9 @@ set "ENV_TOKEN=%RANDOM%%RANDOM%"
 set TGSELL_ > "%TEMP%\tgsell-env-%ENV_TOKEN%.txt" 2>nul
 REM cmd /c strips one outer pair of quotes, which keeps the pair around a path with spaces.
 set "ELEVATE_ARGS=/c ""%~f0" admin %ENV_TOKEN%""
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $env:ELEVATE_ARGS -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
-if errorlevel 1 goto :run_as_admin_refused
+if not defined PS goto :run_as_admin_refused
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $env:ELEVATE_ARGS -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
+if %errorlevel% NEQ 0 goto :run_as_admin_refused
 set "HANDED_TO_ADMIN=1"
 echo   [✓] Continuing in the Administrator window.
 echo.
@@ -659,6 +690,27 @@ if not defined _nv goto :try_node_done
 REM Node answers `v22.20.0`. The leading v is the shape that says this was Node, and not a shim
 REM that printed something friendly on its way to doing nothing.
 if /i not "%_nv:~0,1%"=="v" goto :try_node_done
+
+REM And new enough: the interface is built by Vite 8, which runs on Node 20.19+ or 22.12+ and on
+REM nothing older (its own engines field). A Node below that is remembered so the message can
+REM name it, and is not taken -- the portable one this file fetches is 22.20.0.
+set "_major="
+set "_minor="
+for /f "tokens=1,2 delims=." %%A in ("%_nv:~1%") do (
+    set "_major=%%A"
+    set "_minor=%%B"
+)
+for /f "delims=0123456789" %%X in ("%_major%%_minor%") do set "_major="
+if not defined _major goto :try_node_done
+if not defined _minor set "_minor=0"
+set "_node_ok="
+if %_major% GEQ 23 set "_node_ok=1"
+if %_major% EQU 22 if %_minor% GEQ 12 set "_node_ok=1"
+if %_major% EQU 20 if %_minor% GEQ 19 set "_node_ok=1"
+if not defined _node_ok (
+    if not defined NODESEEN set "NODESEEN=%_nv%"
+    goto :try_node_done
+)
 set "NODE=%*"
 set "NODEVER=%_nv%"
 
@@ -721,7 +773,13 @@ goto :eof
 
 
 :offer_node
-echo   [!] Node.js was not found, and the interface has never been built here.
+if defined NODESEEN (
+    echo   [!] Node %NODESEEN% is installed here, and the interface build ^(Vite 8^) needs
+    echo       Node 20.19 or newer, or 22.12 or newer. Nothing on the machine changes: a
+    echo       portable copy is unpacked beside it, inside this folder.
+) else (
+    echo   [!] Node.js was not found, and the interface has never been built here.
+)
 echo.
 echo       The interface is built from source the first time this runs, and that
 echo       needs Node. Without it the app starts with no screens at all -- only
@@ -750,17 +808,26 @@ echo.
 echo   [●] Unpacking Node into .tools\node...
 if not exist ".tools" mkdir ".tools"
 if exist ".tools\node" rd /s /q ".tools\node"
-REM tar has shipped in Windows since 1803 and reads zip perfectly well. Expand-Archive is the
-REM fallback for anything older, and is slower rather than worse.
-if exist "%SystemRoot%\System32\tar.exe" (
-    "%SystemRoot%\System32\tar.exe" -xf "%NODE_ZIP%" -C ".tools"
-) else (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath $env:NODE_ZIP -DestinationPath '.tools' -Force"
-)
+call :unpack_node
 if exist ".tools\node-%NODE_VERSION%-win-%NODE_ARCH%" ren ".tools\node-%NODE_VERSION%-win-%NODE_ARCH%" "node"
 del /q "%NODE_ZIP%" >nul 2>&1
 echo.
 call :find_node
+goto :eof
+
+
+:unpack_node
+REM tar has shipped in Windows since 1803 and reads zip perfectly well. Expand-Archive is the
+REM fallback for anything older, and is slower rather than worse.
+if exist "%SystemRoot%\System32\tar.exe" (
+    "%SystemRoot%\System32\tar.exe" -xf "%NODE_ZIP%" -C ".tools"
+    goto :eof
+)
+if defined PS (
+    %PS% -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath $env:NODE_ZIP -DestinationPath '.tools' -Force"
+    goto :eof
+)
+echo   [X] Neither tar.exe nor a working PowerShell is here to unpack the archive.
 goto :eof
 
 
@@ -773,7 +840,11 @@ if exist "%SystemRoot%\System32\curl.exe" (
 )
 set "DL_URL=%~1"
 set "DL_OUT=%~2"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $env:DL_URL -OutFile $env:DL_OUT"
+if not defined PS (
+    echo   [X] Neither curl.exe nor a working PowerShell is here to download with.
+    goto :eof
+)
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $env:DL_URL -OutFile $env:DL_OUT"
 goto :eof
 
 
@@ -794,8 +865,15 @@ REM portal that rewrites downloads would otherwise be handed a run as this user.
 set "SIGNATURE_OK="
 set "SIG_FILE=%~1"
 set "SIG_PUBLISHER=%~2"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath $env:SIG_FILE; if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like ('*' + $env:SIG_PUBLISHER + '*')) { exit 0 } else { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "SIGNATURE_OK=1"
+REM Windows checks Authenticode only through PowerShell; with none that runs, the check cannot
+REM pass -- and an installer that cannot be checked is not run. Read as a number: a shell that
+REM crashed used to count as a valid signature here.
+if not defined PS (
+    echo   [!] No PowerShell runs on this machine, so the installer's signature cannot be checked.
+    goto :eof
+)
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$s = Get-AuthenticodeSignature -LiteralPath $env:SIG_FILE; if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -like ('*' + $env:SIG_PUBLISHER + '*')) { exit 0 } else { exit 1 }" >nul 2>&1
+if %errorlevel% EQU 0 set "SIGNATURE_OK=1"
 goto :eof
 
 
@@ -807,17 +885,34 @@ set "DIGEST_OK="
 set "DG_FILE=%~1"
 set "DG_SUMS=%~2"
 set "DG_NAME=%~3"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$line = Select-String -LiteralPath $env:DG_SUMS -Pattern ('\s' + [regex]::Escape($env:DG_NAME) + '$') | Select-Object -First 1; if (-not $line) { exit 1 }; $want = ($line.Line -split '\s+')[0].ToLower(); $have = (Get-FileHash -LiteralPath $env:DG_FILE -Algorithm SHA256).Hash.ToLower(); if ($want -eq $have) { exit 0 } else { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "DIGEST_OK=1"
+REM certutil ships with every Windows and needs no PowerShell: the published line whose second
+REM token is exactly the file's name, against the digest certutil prints (older builds space the
+REM bytes out; the spaces go). The PowerShell line is the fallback for a machine without it.
+set "DG_WANT="
+set "DG_HAVE="
+for /f "usebackq tokens=1,2" %%A in ("%DG_SUMS%") do if /i "%%B"=="%DG_NAME%" if not defined DG_WANT set "DG_WANT=%%A"
+if exist "%SystemRoot%\System32\certutil.exe" (
+    REM The command string must not begin with a quote -- cmd strips the outer pair and breaks
+    REM the line -- so the two executables go unquoted; %SystemRoot% carries no space.
+    for /f "skip=1 tokens=*" %%H in ('%SystemRoot%\System32\certutil.exe -hashfile "%DG_FILE%" SHA256 ^| %SystemRoot%\System32\findstr.exe /v /i /c:"CertUtil"') do if not defined DG_HAVE set "DG_HAVE=%%H"
+)
+if defined DG_HAVE set "DG_HAVE=%DG_HAVE: =%"
+if defined DG_WANT if defined DG_HAVE (
+    if /i "%DG_WANT%"=="%DG_HAVE%" set "DIGEST_OK=1"
+    goto :eof
+)
+if not defined PS goto :eof
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$line = Select-String -LiteralPath $env:DG_SUMS -Pattern ('\s' + [regex]::Escape($env:DG_NAME) + '$') | Select-Object -First 1; if (-not $line) { exit 1 }; $want = ($line.Line -split '\s+')[0].ToLower(); $have = (Get-FileHash -LiteralPath $env:DG_FILE -Algorithm SHA256).Hash.ToLower(); if ($want -eq $have) { exit 0 } else { exit 1 }" >nul 2>&1
+if %errorlevel% EQU 0 set "DIGEST_OK=1"
 goto :eof
 
 
 :unverified_download
 echo.
-echo   [X] The download does not carry its maker's signature, so it was not run and has
-echo       been deleted. A proxy or a captive portal that rewrites downloads does this;
-echo       so does a download cut short. Try again on another connection, or install by
-echo       hand from the address below.
+echo   [X] The download does not carry its maker's signature -- or no PowerShell runs here
+echo       to check it -- so it was not run and has been deleted. A proxy or a captive
+echo       portal that rewrites downloads does this; so does a download cut short. Try
+echo       again on another connection, or install by hand from the address below.
 echo.
 del /q "%SIG_FILE%" >nul 2>&1
 goto :eof
@@ -871,7 +966,11 @@ exit /b 1
 
 :no_node
 echo.
-echo   [X] Node.js is not installed, and the interface has never been built here.
+if defined NODESEEN (
+    echo   [X] Node %NODESEEN% is installed, and the interface build needs 20.19+ or 22.12+.
+) else (
+    echo   [X] Node.js is not installed, and the interface has never been built here.
+)
 echo.
 echo       Download Node.js LTS:  https://nodejs.org
 echo       The default options are correct; nothing needs changing in that installer.

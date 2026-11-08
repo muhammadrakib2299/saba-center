@@ -438,7 +438,13 @@ first start the same day — five of them downloaded for real into a scratch fol
    Authenticode signature on it; Node 22 as a portable copy from nodejs.org, unpacked into
    `.tools\node` only when its SHA-256 matches the `SHASUMS256.txt` published beside it. A download
    that fails its check is deleted, never run, and the address to install by hand is shown.
-   `TGSELL_AUTO_INSTALL=false` asks before each download, as the file did before.
+   `TGSELL_AUTO_INSTALL=false` asks before each download, as the file did before. A Node already
+   on the machine is used only if the interface build can run on it — 20.19+ or 22.12+ (Vite 8);
+   an older one is named and the portable copy is unpacked beside it. The checks need no
+   working Windows PowerShell: the Node digest goes through `certutil`, and the Administrator
+   prompt, the port probe and the installer's signature use PowerShell 7 when 5.1 cannot load
+   (found on a machine on 2026-11-09). With neither PowerShell the app still starts, with
+   standard rights, and says what it could not check.
 2. **The Python packages**, **the web packages**, **the interface**, **the database**.
 3. **TG Lab's tools** (`app/server/tools_setup.py`, run by `run.cmd` before the server) — each from its
    maker, and **checked before it is used**:

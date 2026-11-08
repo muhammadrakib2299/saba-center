@@ -235,13 +235,25 @@ def _signed_by(path: Path, publishers: tuple[str, ...]) -> str:
     the publisher is one of ``publishers``; otherwise :class:`SetupError`."""
     if sys.platform != "win32":
         raise SetupError("a signature can only be checked on Windows")
+    from .infra.shell import powershell_exe
+
+    # Windows gives the Authenticode verdict only through PowerShell. A machine whose Windows
+    # PowerShell cannot load (2026-11-09) used to make every signed tool read "not validly
+    # signed (Windows did not say)"; PowerShell 7 is tried first now, and no shell at all is
+    # said plainly rather than blamed on the download.
+    shell = powershell_exe()
+    if shell is None:
+        raise SetupError(
+            "no PowerShell runs on this machine, so the signature cannot be checked "
+            "(https://aka.ms/powershell installs PowerShell 7)"
+        )
     literal = str(path).replace("'", "''")
     script = (
         f"$s = Get-AuthenticodeSignature -LiteralPath '{literal}'; "
         '"$($s.Status)|$($s.SignerCertificate.Subject)"'
     )
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        [shell, "-NoProfile", "-NonInteractive", "-Command", script],
         capture_output=True,
         text=True,
         timeout=180,

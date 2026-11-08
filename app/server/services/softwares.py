@@ -30,6 +30,7 @@ from typing import Any
 from ..config import REPO_ROOT, get_settings
 from ..domain.errors import ValidationError
 from ..infra.logging import get_logger
+from ..infra.shell import powershell_exe
 from . import device_permissions
 
 log = get_logger("softwares")
@@ -196,10 +197,13 @@ def _read_pe_file_version(path: Path) -> str | None:
     """Read Windows PE Product/File Version string via PowerShell if on Windows."""
     if sys.platform != "win32" or not path.is_file():
         return None
+    shell = powershell_exe()
+    if shell is None:
+        return None
     try:
         cmd = f"(Get-Item '{path}').VersionInfo.ProductVersion"
         res = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", cmd],
+            [shell, "-NoProfile", "-Command", cmd],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=2,
@@ -843,13 +847,17 @@ def _telegram_processes() -> list[tuple[int, str]]:
     """
     if sys.platform != "win32":
         return []
+    shell = powershell_exe()
+    if shell is None:
+        log.warning("tglab.process_list_failed", error="no PowerShell runs on this machine")
+        return []
     script = (
         "Get-CimInstance Win32_Process -Filter \"Name='Telegram.exe'\" | "
         'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
     )
     try:
         out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            [shell, "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
             text=True,
             timeout=20,

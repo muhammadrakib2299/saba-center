@@ -510,3 +510,23 @@ assumed, and what to do differently next time.
   2026-11-01; it survived eight more days and two more regenerations. A finding with a verb in
   it is work, not commentary.
 
+## 31. `start.bat` on a machine whose PowerShell does not load
+
+- **A negative exit code passes `if not errorlevel 1`.** cmd's `errorlevel N` means *at least
+  N*; a process that crashes with -65536 is below 1, so every "did it fail?" written that way
+  read the crash as success — a running server, a valid signature, a matching digest, a window
+  handed to Administrator. Compare `%errorlevel%` as a number (`EQU 0`, `NEQ 0`) after anything
+  that can die, and prove a helper runs before trusting what it says.
+- **Click the file before saying the file works.** Reading `start.bat` found nothing; running
+  its harmless `status` verb found the false *running* verdict and the stray `ode` command in
+  one second. Everything a launcher does on a machine is the machine's business, not the file's.
+- **Test cmd routines in isolation.** The `:try_node` and `:verify_sha256` blocks were cut out of
+  the file with the tests' own section regex, given a driver and run against nine fake Node
+  versions and the real nodejs.org archive, a corrupted copy and an unknown name. That is what
+  caught the `for /f` quoting fault the first fix had — not the suite, which reads the file.
+- **A batch file called from another batch file without `call` never returns.** The first
+  probe used a fake `node.cmd`; cmd transferred control to it and the probe ended silently. Fake
+  an executable with `cmd /c echo …`, or `call` it.
+- **This Bash tool collapses `\\` to `\` inside heredocs.** A Python edit whose anchor held a
+  backslash matched nothing (`AssertionError: 0`). Write edit scripts to a file first when a
+  string carries a backslash; the Write tool keeps them.

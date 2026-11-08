@@ -13,7 +13,7 @@ that were alive and sellable through the exit they actually had.
 The rule now:
 
 * **NodeMaven** decides by port, because the provider does: HTTP on any port 8080–9080, SOCKS5
-  on any port 1080–2080 (docs/nodemaven-Proxy Provider/DYNAMIC_PROXY.md). Registrators write
+  on any port 1080–2080 (docs/nodemaven/DYNAMIC_PROXY.md). Registrators write
   ``proxy_type: 2`` on 8080 regardless, so here the port outranks the label.
 * **Every other exit** speaks what its sidecar or its operator declared. Only an exit that
   declares nothing is guessed from its port.

@@ -8,15 +8,27 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-10-04): the automated path sells, it runs itself, and all four buyers are now
-> reachable by a run.** Accounts are offered, handed over, signed out and settled by **live
-> automated runs** — not by hand — and every one is on the books. This installation's ledger
-> holds **1,049 sales / $648.67**, 1,028 of them verified against the buyer's own chat. Real
-> operator accounts sign in; prices and each buyer's own books are read live —
-> **near-real-time from buyer channels (every minute), hourly from the bots** — and **ninety
-> days of every buyer's bot conversation and channel posts are kept per connected account**,
-> topped up every five minutes, with every screen following the record live. The engine is
-> exercised by **300 tests** against an in-memory Telegram.
+> **Status (2026-11-09, `main`): the automated path sells, it runs itself, and all four buyers
+> are reachable by a run.** Accounts are offered, handed over, signed out and settled by **live
+> automated runs** — not by hand — and every one is on the books: the operator's ledger held
+> **1,054 sales** on 2026-10-20 (`SESSION.md`, *Where this stands*). Real operator accounts sign
+> in; prices and each buyer's own books are read live — **near-real-time from buyer channels
+> (every minute), hourly from the bots** — and **ninety days of every buyer's bot conversation
+> and channel posts are kept per connected account**, topped up every five minutes, with every
+> screen following the record live. The engine is exercised by **465 tests** against an
+> in-memory Telegram (463 passed, 2 skipped for tools this machine lacks) and the interface by
+> **94 node tests**, a typecheck, a build, a contrast check and a style gate — all green on
+> 2026-11-09, with `ruff`, the secret scan and both dependency audits (`python scripts/check.py`
+> runs the same gate CI does). 657 commits, 51 merged pull requests; this pass is the one
+> commit `dev` carries beyond `main`, for the next pull request.
+>
+> **Since 2026-11-01:** the repository review (`docs/REVIEW-2026-11-01.md`) and its first
+> fixes — one CI run per ref, blocking `pip-audit` and `npm audit`, Dependabot weekly, a PR
+> template; the 2026-11-03 alignment pass (60 defects, 122 tests, `bugs.md`); device access
+> verified for real rather than ticked; the UI redesign on one neutral token set with a gate
+> that holds it (**D96**, 2026-11-04); the 2026-11-08 dependency groups — Python, Vite 8 /
+> TypeScript 7, Electron 45 — verified on this machine before they merged; and, on 2026-11-09,
+> every document below brought back to the code (`SESSION.md`, *Session 2026-11-09*).
 >
 > **NewOne Receiver, the mini-app buyer, became sellable on 2026-10-04 (§275).** Its pipeline
 > was built in §272 and verified against the live backend in §274, but it had never been usable:
@@ -228,22 +240,24 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | API | **FastAPI** | Typed request/response, loopback-only, async where it counts. |
 | ORM / schema | **SQLAlchemy 2.0** + **Alembic** | Typed models; migrations run at startup (desktop tool, no DBA). |
 | Database | **SQLite (WAL)** | One machine, file-local, one writer + concurrent readers. |
-| Telegram | **Telethon 1.43** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. |
+| Telegram | **Telethon 1.45** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 1,806 | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 465 (81 files) | The whole engine against an in-memory Telegram; 463 passed, 2 skipped where a machine has no portable Chromium or Telegram APK. |
 
 **Frontend**
 
 | Layer | Choice | Why |
 |-------|--------|-----|
 | UI | **React 19** | Component model for ten data-dense screens. |
-| Build | **Vite 6** | Fast build to `app/web/dist/` (gitignored; served by the app). |
-| Language | **TypeScript** | The API's types, end to end. |
+| Build | **Vite 8** | Fast build to `app/web/dist/` (gitignored; served by the app). Needs Node 20.19+ or 22.12+; `start.bat` ships 22.20.0. |
+| Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
-| Styling | **Tailwind** (v4 tokens) | Theme-aware, dense, consistent. The look is a ledger — green paper by day and the same sheet in ink-black by night, IBM Plex with every figure in the mono, states as stamps ([`docs/UI-UX.md §10`](docs/UI-UX.md)). |
+| Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
+| Tests and gates | **node --test** — 94 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
+| Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 
@@ -389,8 +403,24 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 11 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model, the vault, secrets, audit trail. |
 | 12 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | The runbook: rituals, incidents, jobs, backups. |
 | 13 | [`docs/MIGRATION.md`](docs/MIGRATION.md) | Legacy folders and ledgers → this database, with acceptance numbers. |
-| 14 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Five phases, and what must not be built. |
-| 15 | [`docs/TODO.md`](docs/TODO.md) | The live worklist: what's done, what's next. |
+| 14 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Eight phases (P0–P7, shipped), what came after them, and what must not be built. |
+| 15 | [`docs/TODO.md`](docs/TODO.md) | The live worklist: what is open right now, in order. |
+| 16 | [`docs/env.md`](docs/env.md) | Every setting the app reads, its default, and the two that are secret; [`.env.example`](.env.example) is the template. |
+| 17 | [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md) | The 2026-09-15 whole-project assessment, every recommendation classified. |
+| 18 | [`docs/REVIEW-2026-11-01.md`](docs/REVIEW-2026-11-01.md) | The 2026-11-01 repository review: git and CI, security, worker, frontend, hygiene, a better workflow, and what it fixed. |
+| 19 | [`docs/MANUAL-WORK.md`](docs/MANUAL-WORK.md) | Where the manual work is, measured (2026-09-18 snapshot). |
+| 20 | [`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) | The Windows installer: what it bundles, where it keeps data, how to build it. |
+| 21 | [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](docs/ARCHIVE_CLEANUP_SYSTEM.md) | The permanent account archive and the 7-day cleanup — the design record, implemented 2026-10-11. |
+| 22 | [`docs/kookeey/`](docs/kookeey/README.md) · [`docs/nodemaven/`](docs/nodemaven/README.md) | The two proxy providers: credential grammar, API, account state, troubleshooting, security. |
+| 23 | [`docs/capture/newone-miniapp.md`](docs/capture/newone-miniapp.md) | The NewOne mini app, observed — the API its sell path is written against (**D20**). |
+| 24 | [`docs/design/`](docs/design/) · [`docs/superpowers/`](docs/superpowers/) | Dated design notes: the TG Lab restricted-account review and pitch (2026-10-24), the workflow roadmap and research brief (2026-11-03), the UI redesign spec and plan (2026-11-04). |
+| 25 | [`docs/audit/2026-08-23/`](docs/audit/README.md) | The frozen audit of the predecessor. Evidence, not design. |
+
+At the root: [`SESSION.md`](SESSION.md) (the build log, every session, newest last — read its
+*Where this stands* block first), [`bugs.md`](bugs.md) (every defect, with how it was reproduced
+and fixed), [`todo.md`](todo.md) and [`TODO-NOW.md`](TODO-NOW.md) (per-task checklists and the
+live checkpoint), [`lessons.md`](lessons.md) (what each fix taught), [`SECURITY.md`](SECURITY.md)
+(how to report a vulnerability).
 
 ## Running it
 
@@ -420,6 +450,21 @@ Lost the vault key? `python scripts/check_vault_key.py` tries a candidate agains
 key in a process of its own — it spends none of the five attempts the sign-in screen allows and
 writes nothing down.
 
+### Checking it
+
+```bash
+python scripts/check.py            # everything CI runs, in CI's order
+python scripts/check.py --no-web   # the Python half only (no Node on this machine)
+```
+
+Secret scan, `ruff check`, `ruff format --check`, `pytest`, then `npm test`, `npm run typecheck`,
+`npm run gate` and `npm run build` in `app/web`. The pre-commit hook in `.githooks/` runs the
+first three on what is staged (`run.cmd` points the clone at it on every start); CI
+(`.github/workflows/ci.yml`) runs all of it on Python 3.12 and 3.14 plus the two blocking
+dependency audits, and Dependabot opens grouped weekly bumps that merge only when it is green.
+On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2 skipped;
+94 node tests; typecheck, build, style gate, `npm audit`, `ruff` and the secret scan all clean.
+
 ### On a machine that has never run it
 
 ```bat
@@ -447,12 +492,14 @@ that advertise the Microsoft Store and exit. The first version of this file aske
 that silence as *Python is not installed*, and so told a machine with a working Python 3.12 in
 `%LOCALAPPDATA%\Programs\Python\Python312` to go and install Python.
 
-When one of them is genuinely absent it offers to fetch it, and waits for a keypress before it
-does. Python comes from python.org and installs for the current user only — no administrator
-rights, nothing outside your own account changes — with *Add python.exe to PATH* ticked this time.
-Node is unpacked into `.tools\node` inside the project rather than installed, so deleting the
-project removes every trace; `run.cmd` puts that folder on PATH as well. Declining either leaves
-the machine exactly as it was, with the download link and nothing else.
+When one of them is genuinely absent it fetches it — without asking, since 2026-11-03
+(`TGSELL_AUTO_INSTALL=false` restores the question). Python 3.12 comes from python.org, is run
+only with the Python Software Foundation's Authenticode signature on it, and installs for the
+current user only — no administrator rights, nothing outside your own account changes — with
+*Add python.exe to PATH* ticked this time. Node 22.20.0 is unpacked into `.tools\node` inside
+the project rather than installed, only when it matches the `SHASUMS256.txt` nodejs.org publishes,
+so deleting the project removes every trace; `run.cmd` puts that folder on PATH as well. A
+download that fails its check is deleted, never run.
 
 Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
 the Imports drag-and-drop workflow and the upload link on Settings → API keys), the `data/`
@@ -492,16 +539,17 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 300 tests (run chunked; see below)
-python scripts/run_suite_chunked.py                   # ...the same, in several processes
+.venv/Scripts/python.exe -m pytest                    # 465 tests, ~5 minutes
+python scripts/run_suite_chunked.py                   # ...the same, in several processes (see below)
 cd app/web && npm run build                           # rebuild the UI
 ```
 
-`run_suite_chunked.py` runs the suite in groups of thirty files, one process each. On a
-**machine with 8 GB** a single pytest walking all 162 files is killed for memory around a
-fifth of the way through — not a test problem, just a long-lived process holding every
-module it imported and every engine a fixture built. Same tests, same order, a fraction of
-the peak. CI has the memory and runs `pytest` plainly.
+`run_suite_chunked.py` runs the suite in groups of thirty files, one process each. It was
+written when the suite was 1,806 tests across 162 files and a single pytest was killed for
+memory on an 8 GB machine around a fifth of the way through — not a test problem, just a
+long-lived process holding every module it imported and every engine a fixture built. The
+suite is 81 files now (the 2026-10-08 purge, `docs/REVIEW-2026-11-01.md` §7.1, and everything
+rebuilt since) and `pytest` runs plainly here and in CI; the script stays for a small machine.
 
 The database and the vault live in `data/`, which is gitignored — one committed `.session`
 file would publish a live account.
@@ -543,19 +591,25 @@ Making the repository public would enable real branch protection, and **must not
 ```
 .
 ├── app/
-│   ├── server/               # FastAPI + worker: api · services · domain · infra
-│   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states
-│   │   ├── infra/            # db, models, vault, secrets, telegram gateway, logging
-│   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
-│   │   └── migrations/       # alembic (run at startup)
-│   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 300 tests, incl. acceptance against the real folders
-├── docs/                     # the 15 documents above
-│   └── audit/2026-08-23/     # frozen audit of the predecessor
-├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
-├── scripts/                  # secret scan, merge gate, benchmarks, the demo instance
-├── start.bat  desktop.bat  run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
-├── SESSION.md                # the running build log, newest section last
+│   ├── server/               # FastAPI + worker: api · services · domain · infra (docs/ARCHITECTURE.md §11)
+│   │   ├── api/routes/       # 19 route modules under /api/v1
+│   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
+│   │   ├── infra/            # db, 36 models, vault, secrets, the Telegram and mini-app gateways, logging
+│   │   ├── services/         # 72 modules: importing, inventory, selling, settlement, prices, buyers, …
+│   │   └── migrations/       # alembic — 72 revisions, run at startup
+│   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
+│       └── scripts/          # the contrast check and the style gate
+├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
+├── tests/                    # 81 files · 465 tests; fixtures/ holds the captured buyer messages
+├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
+├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
+│                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture
+├── .github/                  # ci.yml · windows-desktop.yml · dependabot.yml · the PR template
+├── .githooks/pre-commit      # the secret scan and the formatter on what is staged
+├── data/                     # runtime: app.db, vault, quarantine, logs, backups (gitignored, never travels)
+├── start.bat  run.cmd  desktop.bat  tunnel.bat        # the launchers (start.bat is the front door)
+├── requirements.txt  alembic.ini  ruff.toml  pytest.ini  .env.example  .python-version  .nvmrc
+├── SESSION.md  bugs.md  todo.md  TODO-NOW.md  lessons.md  SECURITY.md
 └── README.md
 ```
 

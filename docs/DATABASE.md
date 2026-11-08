@@ -736,6 +736,39 @@ client polling a price feed a memory problem.
 and stays. `calls` is what makes revoking possible at all: nobody turns off a credential they
 cannot tell is unused.
 
+### 3.29 `account_archives` · 3.30 `archive_files`
+
+The permanent record of an account, written when its sale is confirmed and kept after the
+vault copy is cleaned up (SESSION §282, `docs/ARCHIVE_CLEANUP_SYSTEM.md`; the retention job
+that deletes nothing the archive has not preserved is bugs.md §14). One row per phone, ever.
+
+| Table | Columns, in short |
+|---|---|
+| `account_archives` | `id`, `phone` (unique, indexed), `telegram_user_id`, `country_iso`, `dial_code`, `country_source`, `first_name`, `last_name`, `username`, `reg_provider`, `reg_outcome`, `register_time`, `device_fingerprint` (JSON), `sidecar_metadata` (JSON, **no secret in it**), `cost_cents`, `currency`, `import_id`, `import_source_path`, `imported_at`, `import_history` (JSON), `lifecycle_history` (JSON), `diagnostics` (JSON), `sale_id`, `buyer_id`, `buyer_name`, `price_cents`, `quoted_price_cents`, `price_source`, `raw_price_line`, `sold_at`, `payment_verified_at`, `sale_adjustments_cents`, `net_proceeds_cents`, `offers_summary` (JSON), `cleanup_status` (`archived` → cleaned), `folder_cleaned_at`, `cleanup_job_id`, `created_at`, `updated_at` |
+| `archive_files` | `id`, `archive_id` → `account_archives`, `phone`, `filename`, `file_size_bytes`, `sha256_checksum` (indexed), `is_encrypted`, `encrypted_payload` (the sealed bytes of the `.session` and sidecar), `archived_at` |
+
+Read by `GET /archive/{phone}`; `POST /archive/{phone}/restore` rebuilds the folder on disk from
+`archive_files` (`settings.manage`).
+
+### 3.31 `cleanup_jobs` · 3.32 `cleanup_logs`
+
+One row per run of the sold-account cleanup — the `cleanup_sold_accounts` job (daily) or
+`POST /cleanup/run` — and one `cleanup_logs` row per account it looked at, with the decision and
+the reason, so a deletion can always be traced to the archive row that made it safe.
+
+| Table | Columns, in short |
+|---|---|
+| `cleanup_jobs` | `id`, `job_type` (`scheduled_7day` · manual), `dry_run`, `started_at`, `finished_at`, `accounts_scanned`, `accounts_eligible`, `accounts_cleaned`, `accounts_skipped`, `accounts_failed`, `reclaimed_bytes`, `error_summary` |
+| `cleanup_logs` | `id`, `job_id` → `cleanup_jobs`, `phone`, `decision` (indexed), `reason`, `sale_id`, `sold_at`, `payment_verified_at`, `archive_verified`, `files_removed` (JSON), `created_at` |
+
+### 3.33 `twofa_recovery_batches`
+
+A guarded batch of seven-day password resets (PR #43, 2026-11-01): the operator previews the
+accounts, the preview expires, and a confirmation turns it into one task per account. The row
+carries account ids, masked phones, reasons and task ids — **never a password, a session file or
+any authentication material.** `id` (32-char), `created_by`, `state` (`preview` → confirmed),
+`created_at`, `expires_at`, `confirmed_at`; indexed on (`state`, `created_at`).
+
 ## 4. The three queries that matter
 
 **Buyer × country matrix with prices** — one aggregate, no N+1:
@@ -790,8 +823,10 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`f3a8b2c9d4e1`** as of 2026-09-06, over **46**
-  revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
+  column ships and applies in one boot. Head is **`e1f6a9c3b7d2`** (*the buyers' books name their
+  account*) as of 2026-11-09, over **72** revisions; `tests/test_the_models_and_the_migrations_agree.py`
+  runs Alembic's own comparison so the models and the chain cannot drift apart again (2026-11-03).
+  The chain to 2026-09-06 (head `f3a8b2c9d4e1`, 46 revisions): The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
   `d4a7f1b60e29` (`accounts.other_sessions`) → `a7f3c81e40d2` (BOT - STAR becomes a working
@@ -825,7 +860,9 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   the archive copy and `log_out()` are filesystem and network effects that cannot sit inside a
   database transaction. They are ordered and journaled instead
   ([`WORKFLOWS.md §6`](WORKFLOWS.md#6-the-one-way-door)).
-- Backups use `VACUUM INTO` (consistent, no torn copy), nightly, encrypted. **There is no
-  weekly tier**: `backup_keep` (default 14, settable 1–365 from Site Settings) keeps the newest
-  N of each artefact and prunes the rest. The daily job itself can be switched off from the
-  same page — the only job that can.
+- Backups use `VACUUM INTO` (consistent, no torn copy), **hourly** since §226
+  (`backup_interval_seconds`, 3600), encrypted. **There is no weekly tier**: `backup_keep`
+  (default 72 — three days at the hourly cadence; settable from Site Settings) keeps the newest
+  N of each artefact and prunes the rest. The job itself can be switched off from the same page
+  (`backup_daily_enabled` keeps its historical name) — one of two jobs that can, the other being
+  the automatic cloud-password sweep.

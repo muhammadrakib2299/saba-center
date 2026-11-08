@@ -196,7 +196,7 @@ password  <proxy_password>
 ```
 
 - **One `sid` per account, minted once and stored with the account.** That matches the Kookeey model
-  in [`../kookeey - Proxy Provider/DYNAMIC_PROXY.md`](../kookeey%20-%20Proxy%20Provider/DYNAMIC_PROXY.md)
+  in [`../kookeey/DYNAMIC_PROXY.md`](../kookeey/DYNAMIC_PROXY.md)
   and keeps each account on a stable, private exit.
 - **Sticky without `-ttl-`**, not "No rotating". Sticky replaces a dead IP with another in the same
   targeting, so the account survives. No-rotating would strand the account until a new `sid` is

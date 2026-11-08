@@ -14,3 +14,10 @@ credentials and money; a report that names the credential at risk gets fixed fir
 a private key, a recorded browser session. `scripts/scan_secrets.py` refuses them in the
 pre-commit hook and in CI; if one has already been pushed, the only fix is rotation at the
 provider, not a history rewrite.
+
+**Dependencies.** Every pin is exact. CI blocks on `pip-audit --strict` and `npm audit
+--audit-level=high`, and Dependabot proposes grouped weekly bumps that merge only when that gate
+is green (`.github/dependabot.yml`, `ci.yml`). `python scripts/check.py` runs the same gate on a
+desk. The 2026-11-01 review's open security items are tracked in
+[`docs/TODO.md`](docs/TODO.md) — chiefly whether the app should run as Administrator at all
+(§4.5/§4.6) and the plaintext LAN delivery link (§4.2), both the operator's decisions.

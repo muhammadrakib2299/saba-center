@@ -2,7 +2,9 @@
 
 Every setting the application reads, what it does, what it defaults to, and where the two
 that are secret come from. Written 2026-09-01 against `app/server/config.py`, which is the
-only authority — if this file and that one disagree, the code is right.
+only authority — if this file and that one disagree, the code is right. Re-checked against it
+on 2026-11-09: 55 settings in the code, every one in the tables below and in `.env.example`
+(the template had gone missing in `b8cbf50` on 2026-10-13 and was rebuilt that day).
 
 ## How configuration reaches the app
 
@@ -12,8 +14,8 @@ environment first and then from a `.env` file at the repository root. A field na
 keys are ignored rather than rejected (`extra="ignore"`), which is worth remembering: a
 misspelled variable is silently no variable at all.
 
-**Seven of them are no longer read only at startup.** Safety, security and backup have a
-**Site Settings** page (Settings → Site Settings), and a value changed there is written to
+**Most of them are no longer read only at startup.** Safety, selling, prices, the lanes,
+retention, backup and sign-in have a **Site Settings** page (Settings → Site Settings), and a value changed there is written to
 the `settings` table and outranks this file from then on. The resolution order is:
 
 ```text
@@ -116,6 +118,7 @@ nobody — `run.cmd` and the bell say so.
 | `TGSELL_TOOLS_AUTOSETUP` | `true` | `run.cmd` downloads and sets up TG Lab's missing tools before the server starts — Telegram Portable and its APK, ADB, scrcpy, and Chromium (skipped if system Edge/Chrome/Brave is present) — each from its maker and checked before use. What is there is skipped. `false` leaves `tools\` alone (OPERATIONS §11). |
 | `TGSELL_TOOLS_EMULATOR` | `false` | Include the Android emulator (LDPlayer 9, 809 MB) in that setup. Off by default to keep the project lightweight and avoid 4–8 GB of virtual machine disk storage. Set `true` if Android emulation is required on this PC. |
 | `TGSELL_CHROMIUM_PATH` | *(unset)* | Explicit absolute path to a Chromium binary (e.g. `C:\path\to\chrome.exe` or `D:\chromium\chrome.exe`). Overrides automatic detection when set. |
+| `TGSELL_SOFTWARES_DIR` | *(unset)* | Explicit folder holding TG Lab's `Telegram-portable`, `td-setup` and `Telegram.apk`. Unset, `tools/softwares` is used (and, on the office machine, the Saba Center `Softwares` folder beside the project). |
 | `TGSELL_WORKER_ENABLED` | `true` | Run the durable worker in this process. **Only the test suite turns it off** — a background loop polling the same lease table turns an explicit `run_once` into a race, which is how CI once failed on a slow runner while every workstation stayed green. |
 | `TGSELL_SESSION_TTL_MINUTES` | `60` | **UI.** How long an authenticated UI session lasts. |
 
@@ -150,7 +153,7 @@ nobody — `run.cmd` and the bell say so.
 | `TGSELL_CHAT_EXPORT_DAYS` | `90` | How far back the drawer's download reads one chat, live, when the request names no window. |
 | `TGSELL_CHAT_EXPORT_MAX_MESSAGES` | `20000` | The most messages one download reads before it stops and says so at the foot of the file. |
 | `TGSELL_RETENTION_DAYS` | `30` | **UI.** How long a revoked session copy is kept after a sale. |
-| `TGSELL_BACKUP_KEEP` | `14` | **UI.** How many of each backup artefact — database and vault — survive a prune. Was a literal in `run_backup`'s signature that neither caller passed, so it was unreachable configuration. |
+| `TGSELL_BACKUP_KEEP` | `72` | **UI.** How many of each backup artefact — database and vault — survive a prune. 72 is three days at the hourly cadence (`TGSELL_BACKUP_INTERVAL_SECONDS`); it was 14 when the backup was daily. Was a literal in `run_backup`'s signature that neither caller passed, so it was unreachable configuration. |
 | `TGSELL_BACKUP_DAILY_ENABLED` | `true` | **UI.** Whether the daily backup job is scheduled at all. The only job in `jobs.SWITCHES`: everything else is unconditional, because a stopped price sync is indistinguishable from a broken one. |
 
 > **Expect the first history sync to book old sales.** Reading ninety days of a newly
@@ -358,7 +361,7 @@ configured.
 
 | Document | What it adds |
 |---|---|
-| [`../.env.example`](../.env.example) | The template to copy. Commented placeholders only. |
+| [`../.env.example`](../.env.example) | The template to copy. Commented placeholders only; rebuilt from `config.py` on 2026-11-09 with every setting in it. |
 | [`kookeey/ACCOUNT_CONFIGURATION.md`](kookeey/ACCOUNT_CONFIGURATION.md) | The live kookeey account: plan, gateway, where each value sits in the UI. |
 | [`kookeey/SECURITY.md`](kookeey/SECURITY.md) | What is secret, the known git exposure, rotation, masking rules. |
 | [`kookeey/PROJECT_INTEGRATION.md`](kookeey/PROJECT_INTEGRATION.md) | Every file in this codebase that knows kookeey exists. |

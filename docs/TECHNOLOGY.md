@@ -15,8 +15,12 @@ Every choice justified against this project's constraints, not against a generic
    than it protects is a bug.
 7. **One step is irreversible.** Correctness and auditability outrank throughput.
 
-Versions below are the current major lines as of August 2026; pin exact versions at scaffold
-time.
+Versions below were the current major lines in August 2026; the exact pins are in
+`requirements.txt`, `app/web/package.json` and `desktop/package.json`, moved weekly by Dependabot
+behind the CI gate since 2026-11-01. As of 2026-11-09: Python 3.12 / 3.14, FastAPI 0.162, SQLAlchemy
+2.1, Alembic 1.20, Pydantic 2.14, **Telethon 1.45.0**, cryptography 50; React 19.3, **Vite 8.3**,
+**TypeScript 7.0**, Tailwind 4.3, TanStack Query 5.106, React Router 7.18; Electron 45.2 for the
+installer wrapper.
 
 ---
 
@@ -40,7 +44,8 @@ There is no v2. Pyrogram is unmaintained; **Kurigram** is its actively maintaine
 
 **Three mitigations make maintenance mode acceptable:**
 
-1. **Pin and mirror.** `telethon==1.43.2` is pinned by version in `requirements.txt`. It is
+1. **Pin and mirror.** `telethon==1.45.0` (the 2026-09-10 release; pinned since the
+   2026-11-08 group bump, 1.43.2 before it) is pinned by version in `requirements.txt`. It is
    **not** pinned by hash and **not** vendored, though this line said both for months — so
    the mitigation is currently half of what it claims. The GitHub mirror may be deleted;
    never depend on a URL you do not control, and a version pin against PyPI is not the same
@@ -78,7 +83,7 @@ the `/start <payload>` message the client would have sent, and logs
 | Price parsing | **Hand-written pure functions + fixtures** | Three known formats, each a few lines, each with real sample lines as tests. A mis-parsed price mis-routes every account (**B29**). | A generic "smart" parser: unauditable, and wrong silently. |
 | Logging | **structlog → JSON lines + rotation** | Greppable per run and per offer; one scrubber processor enforces **I7**. | — |
 | Secrets | **`cryptography` (AES-GCM) + Windows DPAPI via `keyring`** | Encrypts 2FA passwords, `api_hash` and proxy credentials so a copied vault is not an instant dump (**R6**). | OS disk encryption alone is weaker: any local process can read the files. |
-| Testing | **pytest + pytest-asyncio** | **188 tests** against an in-memory Telegram (2026-10-19). **Every test gets a throwaway data directory** from an autouse `tests/conftest.py` that points `TGSELL_DATA_DIR` at a temp dir and resets the engine/settings cache — added 2026-10-19 after the WiFi-import tests were caught minting real API keys into the live `data/app.db`. (Rigs that build their own temp DB — the archive, run-offers and emergency-stop fixtures — still do, and are unaffected.) The earlier lesson still holds (§275): before the autouse guard, seven NewOne mini-app tests opened production and passed for the worst reason — the live database already held the rows they needed. The classifier, parsers and routing are pure with a real corpus of captured replies, which is where the value is. | **Hypothesis is named here and not installed** — the property that would earn it ("no reply is `sold` unless a `sold` marker matched") is currently an example-based test. |
+| Testing | **pytest + pytest-asyncio** | **465 tests** against an in-memory Telegram — 463 passed, 2 skipped for tools this machine lacks, on 2026-11-09 (188 on 2026-10-19, after the 2026-10-08 purge the review records). **Every test gets a throwaway data directory** from an autouse `tests/conftest.py` that points `TGSELL_DATA_DIR` at a temp dir and resets the engine/settings cache — added 2026-10-19 after the WiFi-import tests were caught minting real API keys into the live `data/app.db`. (Rigs that build their own temp DB — the archive, run-offers and emergency-stop fixtures — still do, and are unaffected.) The earlier lesson still holds (§275): before the autouse guard, seven NewOne mini-app tests opened production and passed for the worst reason — the live database already held the rows they needed. The classifier, parsers and routing are pure with a real corpus of captured replies, which is where the value is. | **Hypothesis is named here and not installed** — the property that would earn it ("no reply is `sold` unless a `sold` marker matched") is currently an example-based test. |
 | Quality | **Ruff** (lint + format), both gated in CI | Every module is annotated and `from __future__ import annotations` is universal, but **mypy is named here and not installed**, so nothing checks the annotations. Turning it on for `domain/` and `services/` — where the money and the destruction live — is the version of this row that would be true. | — |
 | Packaging | **pip + `requirements.txt`, pinned by version** | Every dependency is pinned to an exact version, which is most of what reproducibility needs on one machine. **There is no lockfile and no hashes**, so **T7**'s stated control is weaker than SECURITY.md claimed: a version pin trusts PyPI to keep serving the same artefact. | uv or Poetry with a hash-pinned lock, which is the fix if this ever matters. |
 
@@ -99,7 +104,7 @@ irreversible button feel deliberate.
 
 | Concern | Choice | Why | Alternative |
 |---------|--------|-----|-------------|
-| Framework | **React 19 + TypeScript + Vite** | The run console, the price matrix and the confirmation flows are genuinely stateful; the component ecosystem for exactly this is unmatched; Vite keeps the build boring. | Svelte 5 (less code, smaller table ecosystem). HTMX + Jinja is the serious contender and loses on the streaming run console and the live matrix. |
+| Framework | **React 19 + TypeScript 7 + Vite 8** | The run console, the price matrix and the confirmation flows are genuinely stateful; the component ecosystem for exactly this is unmatched; Vite keeps the build boring. Vite 8 wants Node 20.19+ or 22.12+; `start.bat` ships 22.20.0. | Svelte 5 (less code, smaller table ecosystem). HTMX + Jinja is the serious contender and loses on the streaming run console and the live matrix. |
 | Meta-framework | **None** | No SEO, no SSR. A static SPA served by FastAPI is one artefact and one process. | Next.js would add a Node runtime to a Python desktop app. |
 | Routing | **React Router (data router)** | Eight routes with typed loaders. | TanStack Router if typed params matter later. |
 | Server state | **TanStack Query** ✅ | Caching, background refetch, and one place to invalidate from. It is also what stands in for the unbuilt WebSocket: every live screen carries a `refetchInterval`. | — |
@@ -135,12 +140,14 @@ toast was tedious and got 120.
 
 | Option | Verdict |
 |--------|---------|
-| **Browser at `http://127.0.0.1:8765`** ✅ MVP | Zero extra dependency, real devtools, and remote access later is auth plus a tunnel. |
-| **pywebview wrapper** | 30 lines, add whenever a window and a taskbar icon are wanted. Changes nothing architecturally. |
-| Electron / Tauri | A second runtime and update mechanism for a local tool. No. |
+| **A Chromium window in application mode** (`--app=http://127.0.0.1:8765`) ✅ since 2026-10-20 | What `start.bat` opens: the project's portable Chromium, else an installed Chrome, Edge or Brave, frameless (§290), with the window controls in the app's own top bar. Zero extra runtime; a plain browser tab is the fallback on a machine with no Chromium (`TGSELL_OPEN_BROWSER`). |
+| **Browser at `http://127.0.0.1:8765`** | The MVP delivery and still the developer's: real devtools, and remote access later is auth plus a tunnel. |
+| **Electron wrapper + PyInstaller backend** (`desktop/`, `desktop_backend.py`) | Exists, for an installer a user can run with no Python or Node (`docs/DESKTOP_BUILD.md`, the *Windows desktop installer* workflow). Built only by hand or on a `v*` tag; the workflow has never produced a release (REVIEW §7.5), and `ci.yml` does not exercise `desktop/`, so a bump there is verified by launching it locally. Not the day-to-day path. |
+| pywebview / Tauri | Not used. The Chromium window above does the job with nothing to install. |
 
-One command starts everything (`run.cmd`: Uvicorn + open browser). The frontend builds to
-static files served by FastAPI — one process, one port, one log.
+One click starts everything (`start.bat`: the toolchain if missing, the venv, the UI build,
+Uvicorn, the window). The frontend builds to static files served by FastAPI — one process, one
+port, one log.
 
 ## 5. Infrastructure
 

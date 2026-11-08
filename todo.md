@@ -820,3 +820,31 @@ Asked: *"i started import workflows track them and find the gaps, bugs, errors, 
   enabled and a password is required"* is a verdict, not a transient, yet each scan spent all
   three attempts on it. The queued-side fix above stops these being queued at all; the
   complementary fix is for the failure to be classified terminal wherever it still arises.
+
+# todo — the documents against the code, 2026-11-09
+
+Asked: review the git history against the structure and the working state, update every
+document, delete the unnecessary and the duplicated. Branch `main` (a fresh clone; `dev` is
+behind it, then fast-forwarded onto it). Committed on `dev` and pushed at the operator's word.
+
+## 26. Every claim checked against the tree, then fixed
+
+1. `[x]` **The gate first**, on this machine, before a word changed: a scratch venv on Python
+   3.14.10 with the exact pins → 463 passed, 2 skipped; ruff and the secret scan clean; the
+   portable Node 22.20.0 `start.bat` ships, fetched and checked → 94 node tests, tsc, build,
+   style gate, `npm audit` clean.
+2. `[x]` **The counts** — tests, files, migrations, routes, tables, handlers, jobs, settings —
+   read from the tree with scripts, then compared with every document that quoted one.
+3. `[x]` **Three drift checks written as scripts**: every route decorator against `docs/API.md`
+   (22 missing → 0), every `__tablename__` against `docs/DATABASE.md` (5 → 0), every setting in
+   `config.py` against `docs/env.md` and `.env.example` (1 and *file absent* → 0).
+4. `[x]` **A link checker** over every tracked markdown file: 15 broken relative links; the four
+   that pointed at wrong places fixed, the eleven that point at history left and named.
+5. `[x]` **Duplicates by content** (`git ls-files -s` blob hashes): one — the brand SVG twice.
+   Deleted the unused copy. `gitcommits.md` deleted on the review's own recommendation.
+6. `[x]` **The NodeMaven folder** renamed to `docs/nodemaven/`; its two registrator documents
+   say so at the top.
+7. `[x]` **The documents**, as listed in `SESSION.md` → *Session 2026-11-09*.
+8. `[x]` **Verified after**: the link checker again, `scan_secrets --tracked` and `--staged`,
+   ruff on the two touched Python files, tsc, the suite.
+

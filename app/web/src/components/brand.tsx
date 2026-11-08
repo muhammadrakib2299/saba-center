@@ -3,8 +3,8 @@
  *
  * Drawn on a 24 × 24 grid with `currentColor`, so it takes the colour of the text around it
  * (the rail's accent, the gate's ink). The visor is cut out in the surface colour. No gradient,
- * no glow, no animation: the mark is a signature, not a show. `public/favicon.svg` and
- * `public/saba_logo.svg` repeat these shapes by hand, because a file cannot read a token.
+ * no glow, no animation: the mark is a signature, not a show. `public/favicon.svg`
+ * repeats these shapes by hand, because a file cannot read a token.
  */
 
 import { cx } from "./cx";

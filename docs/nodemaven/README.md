@@ -1,8 +1,17 @@
 # NodeMaven
 
-The second proxy vendor, after Kookeey. The proxy registry already expects it: `src/proxy/__init__.py`
-names `from .nodemaven import Nodemaven` as "the one place a vendor is added". This folder is what
-has to be true about NodeMaven before that line is written.
+The second proxy vendor, after Kookeey. This folder is the vendor reference — the gateway, the
+credential grammar, the API, the locations, the prices, the account's live state — and it is
+what both halves of the operation rely on. **Two of its documents describe the registrator, not
+this app:** [`PROJECT_INTEGRATION.md`](PROJECT_INTEGRATION.md) and
+[`PROXY_WORKFLOW.md`](PROXY_WORKFLOW.md) were written for `saba-mobela` (its `src/proxy/`
+registry), and each now says so at the top. In **this** repository NodeMaven is connected on
+*Connects → Proxy* and lives in `app/server/services/proxy_provider.py`, `provider_exits.py`,
+`proxies.py` and `domain/proxy_kind.py`; the routes are under *Operations* in
+[`../API.md`](../API.md). Connected and dialable since 2026-10-19 (the *Start* subscription);
+the 2026-10-21 "dead accounts" after moving stock from kookeey were a port rule, not the vendor
+(`SESSION.md`, *Session 2026-10-21 (cont.)*). The folder was renamed from
+`nodemaven-Proxy Provider` to `nodemaven` on 2026-11-09 to match `kookeey/`.
 
 Written **2026-09-18** from the operator's live account. Sources were the dashboard and its own
 JavaScript, the help centre, the OpenAPI schema, and calls and dials made that day. **A second

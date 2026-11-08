@@ -9,6 +9,26 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-11-09 — the documents brought back to the code, on `main`
+
+`[x]` **Asked.** Review the git history against the project as it is, update every document and
+`.md` file, delete what is unnecessary or duplicated.
+`[x]` **Measured first.** Fresh clone of `main` at `e66883f` (the 2026-11-08 Dependabot groups
+merged). Full gate on this machine: pytest 463 passed / 2 skipped, 94 node tests, tsc, build,
+style gate, `npm audit`, ruff, secret scan — all clean. 72 migrations, head `e1f6a9c3b7d2`; 258
+routes; 36 tables; 55 settings. `origin/dev` nine behind `main`.
+`[x]` **Fixed.** README, SESSION (standing block + entry), bugs.md, docs/TODO.md, API.md (+22
+routes), DATABASE.md (+5 tables), ARCHITECTURE.md §11, TECHNOLOGY.md, DECISIONS.md, both
+SECURITY files, ROADMAP.md, env.md, OPERATIONS.md, ARCHIVE_CLEANUP_SYSTEM.md, the NodeMaven
+folder (renamed to `docs/nodemaven/`, banners, links), `.env.example` rebuilt.
+`[x]` **Deleted.** `gitcommits.md`; `app/web/public/saba_logo.svg` (identical to `favicon.svg`).
+`[x]` **Verified after.** Link checker (the 11 broken links left are historical, named in
+bugs.md), secret scan, ruff on the two commented Python files, tsc, the suite again.
+`[x]` **Committed on `dev` and pushed** (the operator: *"push all in dev branch"*). `dev` is `main`
+plus this one commit; the pull request to `main` is the operator's.
+
+---
+
 ## 2026-11-04 — the UI redesign, on `dev`
 
 `[x]` **Asked.** One flat neutral design on every screen — no gradients, Frozen and Banned as one

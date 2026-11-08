@@ -1,5 +1,16 @@
 # NodeMaven integration in saba-mobela
 
+> **Provenance (noted 2026-11-09).** This document describes the **registrator** — the
+> `saba-mobela` codebase with its `src/proxy/` registry and `settings/geo-proxy.db` — not this
+> repository. It was carried over with the rest of the vendor folder because the accounts this
+> app imports arrive from that registrator, so how it mints NodeMaven exits is still worth
+> knowing. **In this repository** NodeMaven lives in `app/server/services/proxy_provider.py`
+> (connect, test, disconnect, the sealed key), `services/provider_exits.py` (one exit per
+> account from the connected provider), `services/proxies.py` and `domain/proxy_kind.py` (the
+> port rule: 8080 HTTP, 1080 SOCKS5, every protocol declared and never guessed), and the
+> routes `POST|DELETE /api/v1/proxy-provider/nodemaven` and `POST …/nodemaven/test`
+> (`docs/API.md`, *Operations*). Nothing below names a file that exists here.
+
 The provider is registered in `src/proxy/` and is wired through the account, pool, run, import,
 and sidecar paths described below. NodeMaven remains the single active proxy vendor for a run:
 having multiple accounts does not imply per-country vendor failover.
@@ -93,7 +104,7 @@ When submitted:
 ### Original integration sketch (superseded)
 
 The following sketch predates the implementation. The source of truth is
-[`src/proxy/nodemaven.py`](../../src/proxy/nodemaven.py); it includes validation and
+`src/proxy/nodemaven.py` (in the registrator's repository, not this one); it includes validation and
 credential-cache handling not represented by this draft.
 
 ```python

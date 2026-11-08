@@ -1269,3 +1269,69 @@ change, not a fix; the Administrator launch (§4.5/§4.6) needs a Windows runtim
 same-origin download digests (§4.11) have no cheap improvement (the privileged binaries are
 Authenticode-checked); ESLint, memoisation and request cancellation (§6.5/§6.6/§6.8) are
 tooling and performance work, not defects; §5.5 and §5.7 stand as recorded on 2026-11-01.
+
+## 2026-11-09 — found by reading the documents against the code
+
+A fresh clone of `main`, the whole gate run first (463 passed, 2 skipped; 94 node tests; every
+check clean), then every claim in `README.md`, `SESSION.md`, `docs/` and the task files checked
+against the tree. None of these is a code defect; each was measured before it was written down,
+and each is fixed in the same pass unless the line says otherwise.
+
+- **Medium — `.env.example` did not exist, and six places said to copy it.** `b8cbf50`
+  (2026-10-13, *"add multi-proxy provider support …"*, 40 files) deleted it along with the
+  feature work; `.gitignore` still whitelisted it, `config.py`, `lanes.py` and
+  `scan_secrets.py` still cited it, README said *"every value in `.env.example` is commented
+  out"*, and `docs/env.md` linked to it. *Evidence:* `git log --diff-filter=D -- .env.example`;
+  `test -f .env.example` → absent. *Fixed:* rebuilt from `config.py` — 55 settings plus the two
+  launcher-only ones; a script diffs it against the settings class (0 missing, 0 extra).
+- **Medium — 22 routes were not in `docs/API.md`.** The NodeMaven provider (`POST|DELETE
+  /proxy-provider/nodemaven`, `POST …/test`), the archive (`GET /archive/{phone}`, `POST
+  …/restore`), the cleanup (`POST /cleanup/run`, `GET /cleanup/jobs`, `GET …/{id}/logs`),
+  `POST /sell/runs/{id}/emergency-stop`, `GET /buyers/templates`, `GET /buyers/{key}/health`,
+  the six `/system/window/*` routes and the four `/system/network/*` routes. *Evidence:* every
+  `@router.<verb>("…")` in `api/routes/*.py` (258) matched, with path parameters normalised,
+  against every path in the document: 22 absent. *Fixed:* documented, under Buyers, Selling,
+  Operations and a new *The window and the network*; the same script now finds 0.
+- **Medium — five tables were not in `docs/DATABASE.md`**: `account_archives`,
+  `archive_files`, `cleanup_jobs`, `cleanup_logs`, `twofa_recovery_batches`. §5 also named a
+  head (`f3a8b2c9d4e1`, 46 revisions) from 2026-09-06 and a *nightly* backup with `backup_keep`
+  14, where the job is hourly and the default 72. *Evidence:* `__tablename__` in `models.py`
+  (36) against the document; the migration chain (72, head `e1f6a9c3b7d2`); `config.py`.
+  *Fixed:* §3.29–3.33 and §5.
+- **Medium — the counts the documents led with were wrong in every one of them.** README:
+  *300 tests* and *1,806 tests* on the same page, *162 files*; TECHNOLOGY: *188 tests*;
+  ROADMAP: *1,098 now*; SESSION's standing block: *276 passed, 69 revisions*; DECISIONS and
+  ARCHITECTURE: *62 revisions*. *Evidence:* `pytest` 465 collected / 463 passed / 2 skipped,
+  81 files; 72 revisions. *Fixed* everywhere but the two historical sentences that quote the old
+  figures as history.
+- **Low — the versions.** README *Vite 6*, *Telethon 1.43*; TECHNOLOGY `telethon==1.43.2`
+  and no TypeScript version; the 2026-11-04 plan *Vite 6* (left: a dated plan). *Evidence:*
+  `requirements.txt` 1.45.0, `app/web/package.json` vite ^8.3.5, typescript ^7.0.2 after #58/#59.
+  *Fixed.*
+- **Low — README contradicted itself about `start.bat`**: *"offers to fetch it, and waits for a
+  keypress"* two paragraphs above *"nothing asked, since 2026-11-03"*. *Fixed:* one account.
+- **Low — `docs/TECHNOLOGY.md` §4 ruled Electron out while `desktop/` is an Electron
+  wrapper** with its own workflow and a Dependabot stream. *Fixed:* the table says what exists
+  and that the workflow has never produced a release (REVIEW §7.5).
+- **Low — `docs/SECURITY.md` §10 and T7 said `pip-audit` was non-blocking and `npm audit`
+  triaged by hand**; both have been blocking CI steps since 2026-11-01 and Dependabot has run
+  since the same day. *Fixed*, in both SECURITY files.
+- **Low — two documents in `docs/nodemaven-Proxy Provider/` describe another codebase.**
+  `PROJECT_INTEGRATION.md` (*"NodeMaven integration in saba-mobela"*, `src/proxy/`,
+  `geo-proxy.db`) and `PROXY_WORKFLOW.md` are the registrator's; two links in the folder
+  pointed at `../kookeey - Proxy Provider/`, a folder that never existed in this repository,
+  and one at `../../src/proxy/nodemaven.py`. *Evidence:* the link checker (15 broken relative
+  links in the set, 4 here); `git grep src/proxy -- app` → nothing. *Fixed:* folder renamed to
+  `docs/nodemaven/` (six references updated), provenance banners on both files and the README,
+  links repaired. The other eleven broken links — six in this file's §1–§10 to tests the
+  2026-10-08 purge deleted, five `file:///` links in SESSION to the operator's old checkout path
+  — are left: they are the record of where things were.
+- **Low — `gitcommits.md` was a 534 KB snapshot of 475 commits as of 2026-10-13** (the tree
+  has 657), regenerated by hand twice and never again; REVIEW §8.4 had said to delete it.
+  *Fixed:* deleted. `app/web/public/saba_logo.svg` was byte-identical to `favicon.svg` and
+  loaded by nothing — *Evidence:* `git ls-files -s` blob hashes equal; `git grep saba_logo --
+  app` → two comments. *Fixed:* deleted, comments corrected.
+- **Low — `docs/env.md` lacked `TGSELL_SOFTWARES_DIR`, said `TGSELL_BACKUP_KEEP` defaults to
+  14 (72), and *seven* settings were on Site Settings (most are).** `docs/OPERATIONS.md` had two
+  *§8*s. `docs/ARCHIVE_CLEANUP_SYSTEM.md` still read *Awaiting User Review Before
+  Implementation* a month after it shipped. *Fixed.*

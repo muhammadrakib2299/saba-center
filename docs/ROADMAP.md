@@ -30,8 +30,9 @@ already exists.
 **Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
 quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
 Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
-orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (1,098
-now), including a
+orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (465 now —
+the 1,806-test suite of 2026-10-07 was cut to 188 on 2026-10-08, REVIEW §7.1, and has been
+rebuilt defect by defect since), including a
 redaction test that walks the generated OpenAPI document and asserts no response body can
 carry a secret. `cli doctor` clean.
 
@@ -415,6 +416,19 @@ One neutral design system on every screen, held by a contrast check and a style 
 superseding D47); Frozen and Banned as one Inventory tab; one line of copy per control, and the
 explanations in tooltips; Settings and Audits & Logs pinned to the rail's foot. Frontend only.
 Windowed tables (plan Task 30) wait for a page that needs them.
+
+## Since the phases — the gate, the pins and the record · 2026-11-01 → 2026-11-09
+
+The 2026-11-01 repository review (`docs/REVIEW-2026-11-01.md`) found the suite cut by 88 %,
+the audit step unable to fail, the secret gate looking only at HEAD and the Actions allowance
+spent on double runs; its first phase is done: one run per ref, blocking `pip-audit` and `npm
+audit`, Dependabot weekly, `scripts/check.py` as the one gate on a desk, a PR template, the
+root `SECURITY.md`. The 2026-11-03 alignment pass closed 60 defects with 122 tests; the UI
+redesign (D96) followed on 2026-11-04; the 2026-11-08 dependency groups (Python, Vite 8 /
+TypeScript 7, Electron 45) were verified locally and merged. On 2026-11-09 the documents were
+brought back to the code — the counts, the versions, the routes and tables nobody had written
+down, the template that had gone missing — and the tree lost its stale generated commit ledger.
+What the review left open is in `docs/TODO.md`.
 
 ## Later, only when a real need appears
 

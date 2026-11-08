@@ -7,6 +7,35 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-09 — the documents brought back to the code; the tree pruned.** Every count, version,
+route and table in the document set was checked against `main` at `e66883f` after the 2026-11-08
+dependency merges; what was wrong is listed in `bugs.md` → *2026-11-09* and fixed in `SESSION.md`
+→ *Session 2026-11-09*. `.env.example` is back, `gitcommits.md` and a duplicate SVG are gone,
+`docs/nodemaven-Proxy Provider/` is `docs/nodemaven/`. What that pass leaves open — none of it
+urgent, all of it small:
+
+- `[ ]` **Two stale `allowScripts` pins.** `desktop/package.json` allow-lists `electron@44.7.0`
+  (now 45.2.3) and `app/web/package.json` `esbuild@0.25.12` (Vite 8 no longer installs esbuild).
+  Harmless today; the Electron one means a fresh `npm ci` in `desktop/` runs no install script
+  unless npm ignores the version. Update both when the next bump lands.
+- `[ ]` **A Node floor in `start.bat`.** It accepts any Node on the machine; Vite 8 needs
+  20.19+ or 22.12+. The portable one it ships (22.20.0) is fine; an older installed one is not.
+- `[ ]` **A cheap `desktop/` job in `ci.yml`** — `npm ci` + `node --check main.cjs` — so an
+  Electron bump is at least loaded in CI; today only the manual installer workflow touches it,
+  and it has never run to a release (REVIEW §7.5).
+- `[ ]` **The desktop wrapper's electron-builder tree carries npm advisories** (undici, high);
+  an electron-builder bump clears them. Not in CI's audit, which covers `app/web` only.
+- `[ ]` **Rebuild `test_the_ui_reaches_the_backend.py`** — every path and verb in
+  `api/client.ts` asserted against the OpenAPI document. It went with the 2026-10-08 purge; the
+  2026-11-03 pass checked the calls by hand, and nothing holds them now.
+- `[ ]` **The journal split** (REVIEW §8.4): `SESSION.md` is 1.6 MB and `ruff.toml` excludes
+  `*.md` because of it. Move the four running logs to `docs/journal/` and cut `SESSION.md` by
+  month; keep `docs/DECISIONS.md` where it is.
+- `[ ]` **Vendor Telethon** or hash-pin the Python side (TECHNOLOGY §1, SECURITY T7) — the
+  mitigation D2 still half-claims.
+- `[!]` **The review's open decisions**, unchanged: run as Administrator or not (§4.5/§4.6);
+  the plaintext LAN delivery link (§4.2); the NodeMaven password in git history (rotate).
+
 **2026-11-04 — three imports watched live; one defect, found in the queue.** A 377-pair import
 of cloud-password-wall sessions queued 292 conversation scans that could not succeed — the
 post-verify hook read `liveness == "alive"` and could not tell *signed in with two-step* from

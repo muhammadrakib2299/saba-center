@@ -16,7 +16,7 @@ generic checklist.
 | **T4** | Secrets leak into logs, exports, screenshots, error responses | **High** | Medium–High | Redaction layer, log scrubber, masked phones, no external error reporting |
 | **T5** | A web page in the operator's browser reaches `127.0.0.1` (CSRF / DNS rebinding) | Medium | High — it could start a live run | Cookie auth + `SameSite=Strict` + custom header + `Host` validation |
 | **T6** | A backup or archive leaves the machine unencrypted | Medium | **Total** | Encrypt before writing; never plaintext outside the vault |
-| **T7** | Supply chain: a malicious dependency update | Low | **Total** | **Partly implemented.** Every dependency is pinned to an exact version and `pip-audit` runs in CI — but there is no lockfile, no hashes and no vendored wheel, all three of which this row claimed. A version pin trusts PyPI to keep serving the same artefact |
+| **T7** | Supply chain: a malicious dependency update | Low | **Total** | **Partly implemented.** Every dependency is pinned to an exact version; `pip-audit --strict` and `npm audit --omit=dev --audit-level=high` are **blocking** CI steps since 2026-11-01, and Dependabot proposes grouped weekly bumps that only merge green (the 2026-11-08 groups were also run locally before merging) — but there is no lockfile on the Python side, no hashes and no vendored wheel, all three of which this row once claimed. A version pin trusts PyPI to keep serving the same artefact |
 | **T8** | Physical theft of the machine | Low | **Total** | BitLocker + a vault key that needs the passphrase |
 | **T9** | Coercion, or compromise at Telegram's end | Low | Business-ending | Out of scope technically; keep the exposure window short — sell stock rather than hoard it (**M9**) |
 | **T10** | A buyer credential leaks (plaintext note, log, screenshot) | **Happened** — the TG-Lion key (**N8**) | Buyer-account takeover, balance theft | The app holds no buyer API keys at all (**D25**); anything that must persist is encrypted and write-only, logs are scrubbed, `/*.txt` gitignored — **and the exposed key rotated** |
@@ -293,9 +293,15 @@ to include rows that no screen shows any more.
 
 ## 10. Dependencies
 
-- Exact version pins in `requirements.txt` and `package-lock.json`. **No hash-pinned
-  lockfile on the Python side** — that is the gap in **T7**, stated rather than implied.
-  `pip-audit` runs in CI (non-blocking); `npm audit` is triaged by hand, not auto-merged.
+- Exact version pins in `requirements.txt` and the two `package-lock.json` files. **No
+  hash-pinned lockfile on the Python side** — that is the gap in **T7**, stated rather than
+  implied. Since 2026-11-01 `pip-audit --strict` and `npm audit --omit=dev --audit-level=high`
+  are **blocking** steps in `ci.yml` (the Python one found nine advisories the day it was made
+  able to fail), and Dependabot opens grouped weekly pull requests for pip, the web app, the
+  desktop wrapper and the Actions themselves; the gate decides. The 2026-11-08 groups (Python,
+  web — Vite 8, TypeScript 7 — and Electron 45) were additionally run on this machine before
+  the operator merged them. `desktop/`'s own `npm audit` is not in CI and still carries
+  electron-builder advisories (`docs/TODO.md`).
 - **Telethon is pinned; it is not vendored.** The GitHub mirror is archived with a notice
   that it may be deleted and the project now lives on Codeberg, so depending on a URL you do
   not control is a real risk with a trivial fix — and the fix has not been applied. This bullet

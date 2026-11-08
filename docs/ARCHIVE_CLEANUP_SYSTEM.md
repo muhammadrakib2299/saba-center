@@ -6,6 +6,16 @@
 **Date:** October 11, 2026  
 **Status:** Design Proposal & Audit Complete (Awaiting User Review Before Implementation)
 
+> **Implemented** the same day (SESSION.md §282, migration `a8e4c1f92b70`): the tables are
+> `account_archives`, `archive_files`, `cleanup_jobs` and `cleanup_logs` (`docs/DATABASE.md`
+> §3.29–3.32), the routes are `GET /archive/{phone}`, `POST /archive/{phone}/restore`,
+> `POST /cleanup/run`, `GET /cleanup/jobs` and `GET /cleanup/jobs/{id}/logs` (`docs/API.md`,
+> *Operations*), and the daily `cleanup_sold_accounts` job runs it. The counts in Phase A are a
+> 2026-10-11 snapshot. One defect in the first implementation — the cleanup could delete a sold
+> account the archive had never preserved while the vault was locked — is `bugs.md` §14, fixed.
+> Since 2026-11-02 the job also removes a sold account's TG Lab portable profile. This file is
+> kept as the design record; the code is the authority.
+
 ---
 
 ## Executive Summary

@@ -485,3 +485,28 @@ assumed, and what to do differently next time.
 - **One worktree, one session.** Two sessions resumed this plan in the same worktree and edited
   the same files minutes apart. Before resuming someone's run, check `git log` and the ledger's
   last write time, and ask the other session before touching its tree.
+
+## 30. The documents against the code
+
+- **Measure before you edit a number.** Six documents quoted six different test counts, three
+  different migration heads and two Vite versions, all once true. A script that reads the tree
+  (routes, tables, settings, migrations) and diffs it against the document finds every drift in
+  a minute and leaves a check that can be re-run; reading the documents finds only the ones you
+  happen to notice.
+- **A deletion inside a feature commit is invisible.** `.env.example` went in a 40-file
+  *"add multi-proxy provider support"* commit and nothing noticed for four weeks because nothing
+  loads it — only people and documents do. When a commit's `--stat` shows a deletion in a file
+  the commit message does not mention, ask why.
+- **A quoted path with a colon splits `PATH` in Git Bash.** `export PATH="C:/…/node:$PATH"`
+  silently yields `node: command not found`; the entry has to be `/c/…/node`. The first
+  background run reported every web check as *exit 127* and looked like a broken toolchain.
+- **`-q` twice hides the summary line.** `pytest.ini` already passes `-q`; adding another on the
+  command line made the run print dots and no *N passed*. Count the dots, or drop the flag.
+- **A docs folder can belong to another repository.** The NodeMaven folder's integration and
+  workflow documents described the registrator's `src/proxy/` — a path that exists nowhere
+  here — and had been read as this app's for seven weeks. When a document names a file, check
+  the file exists before trusting the document.
+- **Delete what a review already sentenced.** REVIEW §8.4 said to delete `gitcommits.md` on
+  2026-11-01; it survived eight more days and two more regenerations. A finding with a verb in
+  it is work, not commentary.
+

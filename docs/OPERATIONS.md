@@ -371,7 +371,7 @@ read, and `expects_otp` stays derived from the script rather than asserted. Unti
 sold to by hand from Inventory, which the drawer already explains in the buyer's own words:
 *Open @Virtual_Nuumberr_bot → Open App → "＋ Sell account", then enter the number.*
 
-## 8. Decommissioning the predecessor
+## 8b. Decommissioning the predecessor
 
 Before `D:\Saba Mobela working` is switched off — the only chance:
 

@@ -866,6 +866,15 @@ PATCH  /buyers/{key}                 {active, live_runs_enabled,
                                      *use the display name* rather than *show nothing*
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
 POST   /buyers/seed                  insert the four observed buyers; never overwrites
+GET    /buyers/templates             the pre-configured buyer templates the guided *Add
+                                     buyer* flow offers: {key, name, description, transport,
+                                     commands{}, requires_sign_out, verification_seconds}
+                                     (2026-10-11)
+GET    /buyers/{key}/health          one buyer's connectivity, read live: {key, display_name,
+                                     bot_handle, peer_id, peer_pinned, peer_pinned_at,
+                                     connected, reachable_accounts_count, reachable_accounts[],
+                                     last_message_at, last_price_update_at, status} — the
+                                     card's Health icon
 GET    /buyers/{key}/markers         ?include_retired=
 POST   /buyers/{key}/markers         {kind, pattern, is_regex}
 DELETE /buyers/{key}/markers/{id}    retires (never deletes)                        (N4)
@@ -1009,6 +1018,12 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  the fact that tells two open consoles apart now that runs
                                  overlap one per account
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
+POST   /sell/runs/{id}/emergency-stop  the run in RunOut shape, `emergency_stopped` set:
+                                 abort now, skip every account not yet handed over. The
+                                 account inside the one-way door still finishes its
+                                 settlement; nothing is left half signed out (bugs.md §15;
+                                 since 2026-11-03 a stop that lands during the batch sign-out
+                                 is finalised as *stopped*, not *completed*). Needs `sell.run`
 GET    /sell/recovery            what the last recovery pass found; a read, never a pass
                                  (it used to *run* the pass, which aborted whatever offer
                                  was in flight — 2026-11-01)
@@ -1192,6 +1207,38 @@ POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for eve
                                  kookeey exit left *unreachable* — the same door as *Verify*, so
                                  a row that cannot be dialled is skipped with its reason. Needs
                                  `inventory.write`
+POST   /proxy-provider/nodemaven/test
+                                 {api_key, proxy_username?, proxy_password?, gateway_host
+                                 (gate.nodemaven.com), gateway_port (1080), gateway_scheme
+                                 (socks5 | http — 8080), ip_type (residential | mobile),
+                                 filter (low | medium | high)} → {ok, code, detail, ms}: ask
+                                 NodeMaven's API whether the key is real and the account can
+                                 dial, then dial Telegram through the gateway once. Writes
+                                 nothing; since 2026-11-03 an exception is a failure, not a
+                                 pass (`tests/test_the_nodemaven_probe_does_not_invent_a_pass.py`).
+                                 Needs `settings.manage` and the *API Access* capability
+POST   /proxy-provider/nodemaven the same body → the provider card (ProviderOut, as for
+                                 kookeey). Tested first; the key and the proxy password are
+                                 sealed under the vault key, and from the next dial every
+                                 NodeMaven exit is composed from them (`provider_exits`).
+                                 Needs `settings.manage`
+DELETE /proxy-provider/nodemaven forget the sealed NodeMaven identity → the card. Exits already
+                                 minted keep their rows; nothing re-dials. Needs `settings.manage`
+GET    /archive/{phone}          the permanent record of a sold account — identity, import,
+                                 lifecycle, sale and payment facts, cleanup status, and the
+                                 preserved files' names, sizes and SHA-256 (never their bytes)
+                                 (`account_archives`, `archive_files`; DATABASE.md §3.29)
+POST   /archive/{phone}/restore  rebuild the account's folder on disk from the sealed archive
+                                 → {phone, restored[], path}. Needs `settings.manage`
+POST   /cleanup/run              {dry_run (default true), cooldown_days (7), target_phones?}
+                                 → one `cleanup_jobs` row with its counts: the sold-account
+                                 cleanup the daily job runs, by hand. Deletes only a sold,
+                                 payment-verified account whose archive row and files exist
+                                 and verify (bugs.md §14) — a dry run reports and removes
+                                 nothing. Needs `settings.manage`
+GET    /cleanup/jobs             the recent jobs with scanned · eligible · cleaned · skipped ·
+                                 failed counts and bytes reclaimed
+GET    /cleanup/jobs/{id}/logs   one job's per-account decisions and reasons
 GET    /lanes                    → {lanes[], sellers, worker_running}. What each pool of
                                  workers is doing right now (**D74**): `configured` (the
                                  width the operator set) beside `width` (what the balancer
@@ -1546,6 +1593,40 @@ DELETE /api-keys/{key_id}        ?purge=(true|false)
                                  Turn a key off or permanently delete it. `purge=false` (default) revokes the key
                                  while preserving audit history; `purge=true` permanently deletes the key row from
                                  the database (`apikey.deleted` audit event). Needs `settings.manage` and signed-in person.
+```
+
+### The window and the network
+
+The app's own window, and the public tunnel that lets a partner deliver accounts. Local-only,
+like the device-access routes: `start.bat`, the top bar's window controls and the Settings page
+are the only callers.
+
+```
+POST   /system/window/open       open the app's Chromium window from the server — what
+                                 `start.bat` asks when the app already runs (`start.bat open`).
+                                 503 when no Chromium window could open, so `curl -f` fails and
+                                 the launcher falls back to its own browser lookup
+POST   /system/window/strip-frame  take the native caption (WS_CAPTION) off the running
+                                 window; the border that resizes it stays (§290)
+POST   /system/window/minimize   the three controls the top bar draws in application mode
+POST   /system/window/maximize   (toggle maximize / restore)
+POST   /system/window/close      close the window; the server keeps running
+POST   /system/window/stop       stop the server and its workers, then close the window — the
+                                 same thing `start.bat stop` does, from the Close confirmation
+GET    /system/network/info      {lan: {host, port, url}, tunnel: {kind, url, configured_at,
+                                 reachable?}} — where a device on the WiFi, or a partner on
+                                 the Internet, reaches the delivery routes. `/system/network-info`
+                                 is the same answer under the older spelling, kept for the
+                                 launchers and hidden from the schema
+PUT    /system/network/tunnel    {url, kind? (cloudflare | ngrok)} → the stored tunnel. Public
+                                 `https://` names only (2026-11-03): `http://`, a private address
+                                 and a bare host are 422. Needs `settings.manage`
+DELETE /system/network/tunnel    forget it; the app lets no tunnel in again until one is set.
+                                 Needs `settings.manage`
+POST   /system/network/tunnel/test  {url?} → {ok, status, detail}: fetch the tunnel's own
+                                 `/api/v1/health` from the Internet side, no redirects, no
+                                 exception text in the answer (REVIEW §4.8). Needs
+                                 `settings.manage`
 ```
 
 ### Device access

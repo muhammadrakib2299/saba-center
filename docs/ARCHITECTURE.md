@@ -476,44 +476,53 @@ class AppError(Exception):
 
 ### Backend — `app/server/`
 
+*Regenerated from the tree on 2026-11-09 (`git ls-files app/server`). 19 route modules, 72
+services, 39 worker handlers, 21 scheduled jobs, 72 migrations.*
+
 ```
 app/server/
-├── main.py                  # FastAPI app + lifespan (db, vault, worker, scheduler)
-├── config.py                # pydantic-settings
-├── worker.py                # one asyncio consumer + one @handler per task kind (23)
-├── jobs.py                  # scheduled work; each job's last run is a row in `settings`
-├── schema.py                # ensure_schema() — what every test builds against
-├── cli.py                   # doctor import accounts stats proxy-refresh verify
-│                            # buyers reconcile sales backup serve
+├── main.py                  # FastAPI app + lifespan (db, vault, worker, scheduler), ActorContext,
+│                            # the loopback/remote guard, 18 routers mounted under /api/v1
+├── serving.py  banner.py    # uvicorn with the proxy-header options pinned; the start banner
+├── preflight.py             # what run.cmd checks before serve (python-socks, cryptg, the venv)
+├── config.py                # pydantic-settings — 55 settings, every one in .env.example and docs/env.md
+├── worker.py                # the durable consumer + one @handler per task kind (39)
+├── lanes.py  jobs.py        # the lane widths and balancer (D74); 21 scheduled jobs, each one's
+│                            # last run a row in `settings`
+├── schema.py                # ensure_schema() — upgrade to head at startup, FK enforcement off for the run
+├── cli.py                   # doctor · import · accounts · stats · verify · proxy-refresh · buyers ·
+│                            # reconcile · sales · backup · users · serve
+├── tools_setup.py           # TG Lab's tools fetched from their makers and checked (D95)
 ├── api/
-│   ├── deps.py  errors.py  schemas.py
-│   └── routes/  accounts.py  auth.py  buyers.py  health.py  imports.py
-│                me.py  ops.py  sales.py  sellers.py  selling.py  site_settings.py
-│                users.py
-├── services/
-│   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py  price_sync.py
-│   ├── manual_sales.py  settlement.py  verification.py  conversations.py
-│   ├── conversation_export.py  chat_export.py   # files out: metadata rows · one chat, live
-│   ├── readiness.py  possession.py  proxies.py  proxy_refresh.py  sellers.py  reconciliation.py
-│   ├── reporting.py  notifications.py  onboarding.py  safety.py  retention.py
-│   ├── backup.py  auth.py  audit.py  app_settings.py
-│   ├── twofa.py  cloud_password.py  refusals.py   # TOTP · Telegram password (D59) · a refusal after the hand-over (D62)
-│   ├── task_triage.py  consistency.py   # work that died gets an answer (§224) · does the database still agree with itself (§225)
-│   └── users.py  permissions.py  passwords.py  login_history.py   # people (D55)
+│   ├── deps.py  errors.py  schemas.py  reference.py  downloads.py  delivery_guard.py
+│   └── routes/  accounts  api_keys  auth  buyers  cleanup  device_permissions  health  imports
+│                me  network  ops  sales  sellers  selling  site_settings  tglab  users  window
+├── services/                # 72 modules; the ones a reader meets first:
+│   ├── inventory  importing  incoming_deliveries  upload_portal  verification  readiness  possession
+│   ├── selling  settlement  manual_sales  hand_sale_watch  outcomes  refusals  ledger  balancer
+│   ├── buyers  buyer_links  buyer_history  pricing  price_sync  price_history  miniapp_selling
+│   ├── sellers  seller_health  sync_runs  conversations  conversation_export  chat_export  live
+│   ├── proxies  proxy_provider  provider_exits  proxy_refresh  reproxy  unreachable  exit_bridge
+│   ├── twofa  twofa_recovery  cloud_password  passwords  login_codes  login_history  auth  users
+│   ├── permissions  device_permissions  api_keys  app_settings  safety  audit  notifications
+│   ├── archive  cleanup  retention  backup  consistency  task_triage  reconciliation  reporting
+│   ├── tglab_prepare  softwares  window  onboarding  account_files  account_recovery  scrubbing
+│   └── …                    # the rest are one job each; read the module docstring
 ├── domain/                  # PURE — no I/O, no session, no Telethon
 │   ├── classifier.py        # markers → verdict, fixed kind order (B10)
 │   ├── states.py            # every StrEnum: availability, liveness, verdicts, scan states
-│   ├── price_parsers.py     # the three observed formats → cents (B26, B29)
+│   ├── price_parsers.py     # the five observed formats → cents (B26, B29)
 │   ├── routing.py           # best buyer + reason (B30)
-│   ├── sidecar.py           # the 37-key sidecar → Proxy/credential (C4, V3)
-│   ├── credential.py  buyer_messages.py  phones.py  money.py  errors.py
-│   ├── user_agents.py       # a User-Agent → browser · os · device, for the sign-in record
+│   ├── sidecar.py           # the 37–46-key sidecar → Proxy/credential (C4, V3)
+│   ├── proxy_kind.py        # a declared protocol is never guessed: 8080 HTTP, 1080 SOCKS5
+│   └── credential.py  buyer_messages.py  phones.py  money.py  errors.py  user_agents.py
 ├── infra/
-│   ├── db.py  models.py     # engine, session, ORM — one module each
+│   ├── db.py  models.py     # engine, session, ORM — 36 tables, one module each
 │   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
 │   │                        #   ← the ONLY place Telethon is imported
-│   ├── vault.py  secrets.py  logging.py
-└── migrations/              # alembic — 62 revisions, head 6e2156a08d53
+│   ├── miniapp/             # gateway.py (port) · http_gateway.py · fake.py — NewOne's API (D20)
+│   └── vault.py  secrets.py  logging.py
+└── migrations/              # alembic — 72 revisions, head e1f6a9c3b7d2
 ```
 
 ### Two contracts that live below every layer
@@ -552,31 +561,42 @@ earlier version of this file described a structure that was never built.
 
 ### Frontend — `app/web/`
 
+*Regenerated on 2026-11-09. Vite 8, TypeScript 7, React 19; 94 node tests run by `npm test`,
+and two gates of the redesign (D96): `scripts/check-contrast.mjs` inside the tests and
+`scripts/style-gate.mjs` behind `npm run gate`, its allow-list empty.*
+
 ```
-app/web/src/
-├── main.tsx  App.tsx        # App.tsx holds the rail, the routes and the command palette
-├── styles.css               # tokens + Tailwind layer
-├── api/client.ts            # ONE hand-written typed client; every path in it is pinned
-│                            # by tests/test_the_ui_reaches_the_backend.py
-├── components/              # ui.tsx (primitives) table.tsx charts.tsx command.tsx
-│                            # theme.tsx toast.tsx tour.tsx notifications.tsx
-│                            # boundary.tsx flag.tsx icons.tsx countries.ts cx.ts
-└── features/                # one folder per screen
-    ├── dashboard/  inventory/  sell/  prices/  sales/  buyers/
-    ├── imports/  activity/  profile/  settings/  onboarding/  lab/
-    ├── account/                 # the signed-in person: AccountPage, Claim (the owner form and
-    │                            # dialog), TwoFactor, Avatar, LoginEventsTable, session.ts
-    │                            # (the permissions the rail reads)
-    └── people/                  # UsersPage (people + the sign-in log)
+app/web/
+├── index.html  public/      # favicon.svg (the brand mark), manifest.json, theme.js (pre-paint)
+├── scripts/                 # check-contrast.mjs · style-gate.mjs (+ their tests) · style-gate-allow.txt
+└── src/
+    ├── main.tsx  App.tsx    # App.tsx holds the rail, the routes and the command palette
+    ├── styles.css           # the tokens (one neutral set under both themes) + Tailwind layer
+    ├── api/client.ts  live.ts   # ONE hand-written typed client; the server-sent stream
+    ├── components/          # ui.tsx (vocabulary) table.tsx charts.tsx PriceChart.tsx command.tsx
+    │                        # stepper.tsx StatusStrip.tsx theme.tsx toast.tsx tooltip.tsx tour.tsx
+    │                        # notifications.tsx boundary.tsx brand.tsx flag.tsx icons.tsx sale.tsx
+    │                        # provider.tsx clock.tsx — and the pure helpers beside them, each with
+    │                        # a .test.mjs: format, overlayStack, stepperState, statusStripText,
+    │                        # tooltipClip, uniqueKeys, navSplit, clipboard, readiness, notes, cx
+    └── features/            # one folder per screen
+        ├── dashboard/  inventory/ (the table, drawers, Sell dialog, run console, runs board)
+        ├── prices/  sales/  buyers/  imports/ (wizard, deliveries, exits, health scan)
+        ├── profile/   # Connects: the accounts you sell from, the provider card, the exits
+        ├── tglab/  activity/  people/  settings/ (site settings, lanes, API keys)
+        ├── account/   # the signed-in person: AccountPage, Claim, TwoFactor, ScreenLock,
+        │              # DevicePermissionsTab, LoginEventsTable, session.ts
+        ├── setup/     # the first-run permission screen
+        └── onboarding/   # GettingStarted, HelpMenu, the tour's steps
 ```
 
 Layers are directories, so an illegal import shows up in a diff. The frontend is
 feature-sliced, so a change to selling touches one folder.
 
-**The client is hand-written, not generated**, and that is the one place drift could hide —
-so `test_the_ui_reaches_the_backend.py` extracts every path and verb from `client.ts` and
-asserts each one exists in the OpenAPI document. A renamed route fails the build rather than
-404-ing in front of the operator.
+**The client is hand-written, not generated.** The test that once pinned every path in it to
+the OpenAPI document (`test_the_ui_reaches_the_backend.py`) went with the 2026-10-08 suite
+purge (REVIEW-2026-11-01 §7.1) and has not been rebuilt; the 2026-11-03 alignment pass checked
+every call by hand instead (`bugs.md`). Rebuilding that test is on `docs/TODO.md`.
 
 ## 12. MVP versus scale
 

@@ -1,6 +1,6 @@
 """Saba TG Sell Automations - Console Brand Banner.
 
-Renders the official robot mascot logo from `saba_logo.svg` in ANSI true-color
+Renders the official robot mascot logo (the shapes of `app/web/public/favicon.svg`) in ANSI true-color
 and displays system environment telemetry.
 """
 
@@ -52,7 +52,7 @@ def get_banner_text(
     py_name: str | None = None, node_ver: str | None = None, port: str | None = None
 ) -> str:
     """Generate the formatted ASCII/Unicode brand banner in a clean card box."""
-    # Terminal colors matching official saba_logo.svg brand gradients
+    # Terminal colors matching the brand mark (favicon.svg)
     CYAN = "\033[38;2;0;229;255m"  # #00e5ff
     TEAL = "\033[38;2;29;233;182m"  # #1de9b6
     PURPLE = "\033[38;2;200;96;255m"  # #c860ff

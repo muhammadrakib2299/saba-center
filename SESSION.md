@@ -10,43 +10,43 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-10-20
+## Where this stands · 2026-11-09
 
-*Read from `data/app.db` (read-only, app not running), from `git`, and from the migration files —
-not from memory. Replace this block each session rather than appending to it; the dated entries
-below are the history.*
+*Read from `git`, the migration files and the gates run on this machine — not from memory.
+Replace this block each session rather than appending to it; the dated entries below are the
+history.*
 
-> **This machine is `D:\Saba Center\SB Projects\Saba Master TG-Sell\TG_Sell_Automation`.**
-> §194's rule still holds: **code travels between machines, data and `.env` do not.**
+> **This machine is `D:\09-11-2026\TG_Sell_Automation`** — a fresh clone of `main` with no
+> `data/`, no `.env` and no tools fetched. §194's rule still holds: **code travels between
+> machines, data and `.env` do not.** The data figures below are therefore the last read of the
+> operator's machine, 2026-10-20, and will have moved.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev` and `origin/dev` in sync after the 2026-10-20 push — the commit that wrote this block. `main` is behind `dev`: the next pull request, when the operator asks. GitHub Actions does not run (no balance on the account), so every gate below was run here |
-| **Tests** | **276 passed** (full suite), 0 failed |
-| **Gates** | `ruff check` / `ruff format --check` clean; `tsc -b`, `npm run build`, `npm test` clean |
-| **Schema** | **69 revisions, head `b3d9e2f47a61`** — `data/app.db` is at it; nothing to upgrade |
-| **Dependencies** | No change |
-| **Secrets** | `.env`, `data/` and logs untracked and gitignored. **Owed to the operator:** the NodeMaven proxy password is in git history — rotate it |
+| **Branch** | `main` at `e66883f` — the three 2026-11-08 Dependabot groups merged by the operator on 2026-11-09 (#57 Electron 45.2.3, #58 Python, #59 web: Vite 8.3.5, TypeScript 7.0.2). `dev` was nine commits behind `main` with nothing `main` lacked; it was fast-forwarded onto `main` and carries this pass as one commit, pushed 2026-11-09, for the next pull request. 657 commits; 51 merged pull requests, #45–#52 (the first Dependabot batch) closed unmerged |
+| **Tests** | **463 passed, 2 skipped** (`pytest`, 81 files, 465 collected; the skips want a portable Chromium and a Telegram APK this machine does not have) · **94 node tests** |
+| **Gates** | `ruff check` and `ruff format --check` clean (215 files) · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities. Run on Python **3.14.10** and the portable Node **22.20.0** `start.bat` ships |
+| **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; 36 tables, every one in `docs/DATABASE.md` |
+| **Surface** | 18 routers, 258 routes, every one in `docs/API.md`; 39 worker handlers; 21 scheduled jobs; 55 settings, every one in `docs/env.md` and `.env.example` |
+| **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking |
+| **Secrets** | `.env`, `data/` and logs untracked and gitignored; `.env.example` is back (it had been deleted in `b8cbf50`). **Still owed to the operator:** the NodeMaven proxy password is in git history — rotate it |
 
-**This machine's data, 2026-10-20.**
+**The operator's machine, last read 2026-10-20** (`D:\Saba Center\SB Projects\Saba Master TG-Sell\TG_Sell_Automation`).
 
 | | |
 |---|---|
-| **Stock** | **1,623 accounts** — 12 sellable, 216 *2FA*, 1,289 set aside, 106 sold |
-| **Exits** | 1,275 accounts on kookeey, 37 on NodeMaven, 35 on other exits, 276 with none. NodeMaven is the connected proxy account; kookeey is not connected in the app |
-| **People · buyers · money** | 1 user, 4 buyers, 1,054 sales, 77 imports |
-| **TG Lab** | Two per-account Portable profiles in `data/telegram_portable/`; the port record `data/tglab/bridges.json` is written on the first *Open* |
+| **Stock** | 1,623 accounts — 12 sellable, 216 *2FA*, 1,289 set aside, 106 sold; then +392 imported on 2026-11-04 (310 of them unrecoverable wall sessions in `locked_2fa`, awaiting the operator's fate) |
+| **Exits** | 1,275 accounts on kookeey, 37 on NodeMaven, 35 on other exits, 276 with none. NodeMaven is the connected proxy account |
+| **People · buyers · money** | 1 user, 4 buyers, 1,054 sales, 77 imports (80 after 2026-11-04) |
 | **The machine** | Windows 11, Python 3.12.10, Node v26.10.0 |
 
 **Next, in order (needs the operator):**
-1. **Run the project and try TG Lab** — one account in Portable, one on Android; watch the light.
-2. **Move the active stock to NodeMaven** (Inventory → *Change proxy → From a proxy account*) — Fresh
-   exit no longer moves an account back to kookeey.
+1. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk fate) — stock, not cleanup.
+2. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6); until then three device capabilities read *Needs admin*.
 3. Rotate the NodeMaven proxy password; remove the test import rows #52–#74 from `data/app.db`.
-4. Say what TG Lab still needs — the P2 proposals (batch open, signing the GUI session out, a default
-   filter) wait on that list.
+4. The small follow-ups in `docs/TODO.md` → *2026-11-09*: the two stale `allowScripts` pins, a Node floor in `start.bat`, a cheap `desktop/` CI job, the electron-builder advisories.
 
 ---
 
@@ -23689,7 +23689,7 @@ Modernize the Buyers dashboard (`/buyers`), clean up technical clutter (moving r
 ### 1. Context & User Request
 * The operator requested two updates on the Proxy Account Connect page (`/profile` Connects $\rightarrow$ Proxy tab):
   1. Add dedicated input fields in the NodeMaven Connect modal for **Proxy Username** and **Proxy Password**, alongside the existing API Key field.
-  2. Analyze the difference between proxy port rotations (ports 1080–2080 vs 8080–9080) and session IP rotations (`-sid-`) based on `docs/nodemaven-Proxy Provider/`.
+  2. Analyze the difference between proxy port rotations (ports 1080–2080 vs 8080–9080) and session IP rotations (`-sid-`) based on `docs/nodemaven/`.
   3. Validate against live credentials: the operator's proxy username, proxy password and API JWT key (values not recorded here).
 * Additionally, the operator noted the Windows PowerShell execution policy restriction (`about_Execution_Policies`) and asked to ensure the project has no unnecessary scripts or blockers.
 
@@ -24763,3 +24763,84 @@ and the Audits & Logs entity filter was built from one page of rows.
 - **The gate, lock and first-run screens** were not viewed on the demo: signing out there would
   have signed out the operator's own tab on the same origin.
 - **Task 30** waits for a real 2,000-row page that scrolls badly.
+
+
+---
+
+## Session 2026-11-09: the documents brought back to the code, and the tree pruned
+
+**Asked:** *"explore and review git history based on project structure, working status update
+all docs and md files … also remove if in this project have unnecessary and duplicate files and
+folder have delete them."*
+
+**Found.** A fresh clone of `main` at `e66883f`, clean, with the three 2026-11-08 Dependabot
+groups merged on top of the last documented commit (`9f8eecb`, 2026-11-04). `origin/dev` nine
+behind. Nothing in the documents had been touched since those merges, and most had drifted
+earlier: every count, version and head was read against the tree before a line was changed.
+
+| Claimed | True on 2026-11-09 |
+|---|---|
+| README: *300 tests* · *pytest — 1,806* · *162 files* | 465 collected (463 passed, 2 skipped), 81 files |
+| README · ui-redesign plan: *Vite 6*; README: *Telethon 1.43*; TECHNOLOGY: `telethon==1.43.2`, *188 tests* | Vite 8.3.5, TypeScript 7.0.2, Telethon 1.45.0 |
+| SESSION *Where this stands*: *69 revisions, head `b3d9e2f47a61`, 276 passed* (2026-10-20); DECISIONS: *62, `6e2156a08d53`*; ARCHITECTURE: *62, `6e2156a08d53`*; DATABASE: *46, `f3a8b2c9d4e1`* | 72 revisions, head `e1f6a9c3b7d2` |
+| ARCHITECTURE §11: 12 route modules, ~45 services, a test (`test_the_ui_reaches_the_backend.py`) deleted 2026-10-08 | 19 route modules, 72 services, 39 handlers, 21 jobs |
+| API.md | **22 routes** had never been written down: the NodeMaven provider (3), the archive (2), the cleanup (3), the emergency stop, buyer templates and health, the window (6) and the tunnel (4) |
+| DATABASE.md | **5 tables** absent: `account_archives`, `archive_files`, `cleanup_jobs`, `cleanup_logs`, `twofa_recovery_batches` |
+| env.md: `BACKUP_KEEP` default *14*; `TGSELL_SOFTWARES_DIR` absent; *Seven* settings on Site Settings | 72; present; most of them |
+| README, config.py, lanes.py, scan_secrets.py, env.md, kookeey docs: *`.env.example`* | **The file did not exist.** Deleted in `b8cbf50` (2026-10-13) inside a 40-file feature commit; nothing noticed because nothing reads it |
+| README: `start.bat` *offers to fetch it, and waits for a keypress* | It has downloaded without asking since 2026-11-03 — the same README said so two paragraphs later |
+| README: *docs/ — the 15 documents above*; ROADMAP *Five phases* | 57 files under `docs/` in nine folders; eight phases |
+| TECHNOLOGY §4: *Electron / Tauri — No* | `desktop/` is an Electron wrapper with its own workflow (never released) |
+| SECURITY §10 / T7: *pip-audit non-blocking, npm audit by hand* | Both blocking since 2026-11-01; Dependabot weekly |
+| `docs/nodemaven-Proxy Provider/` | Two of its documents (`PROJECT_INTEGRATION.md`, `PROXY_WORKFLOW.md`) describe the **registrator** (`saba-mobela`, `src/proxy/`), not this app; two links pointed at a `kookeey - Proxy Provider/` folder that never existed here |
+| 15 broken relative links across the set | 6 in `bugs.md` to tests the 2026-10-08 purge deleted, 5 `file:///` links in SESSION to the operator's old path, the four above |
+| `gitcommits.md` | A 534 KB generated ledger of *475* commits as of 2026-10-13, which REVIEW §8.4 had already said to delete |
+| `app/web/public/saba_logo.svg` | Byte-identical to `favicon.svg`; loaded by nothing (two comments named it) |
+
+**Done.**
+
+- **Deleted** `gitcommits.md` (the git log is the ledger; `git log --stat` answers what it did)
+  and `app/web/public/saba_logo.svg` (the two comments in `banner.py` and `brand.tsx` now name
+  `favicon.svg`). The ignored `.ruff_cache/` and `__pycache__/` folders were cleared from the
+  working tree. Nothing else was a duplicate: the three task files (`todo.md`, `TODO-NOW.md`,
+  `docs/TODO.md`) have different jobs and `todo.md` is cited from thirty code comments, so they
+  stay — REVIEW §8.4's journal split is still the right next step and is on `docs/TODO.md`.
+- **Renamed** `docs/nodemaven-Proxy Provider/` → `docs/nodemaven/`, to match `kookeey/` and to
+  lose the space (six references updated, two of them code comments). Its two registrator
+  documents carry a provenance banner naming where NodeMaven actually lives here; its README
+  says the same; the two dead `kookeey - Proxy Provider` links point at `../kookeey/`.
+- **Rebuilt `.env.example`** from `config.py`: all 55 settings plus the two launcher-only ones,
+  every line commented, placeholders in angle brackets, checked by a script that diffs it
+  against the settings class and by `scan_secrets`.
+- **Rewrote where the documents were wrong**, nothing where they were right: README (the status
+  block, the two technology tables, a complete documentation map, a *Checking it* section with
+  `scripts/check.py`, the launcher paragraph, the layout tree); `docs/API.md` (the 22 routes,
+  in a new *The window and the network* subsection and under Buyers, Selling and Operations —
+  a script now finds **0** routes missing); `docs/DATABASE.md` (§3.29–3.33 and §5);
+  `docs/ARCHITECTURE.md` §11 (both trees regenerated from `git ls-files`); `docs/TECHNOLOGY.md`
+  (the pins, the test row, §4 Delivery as it is); `docs/DECISIONS.md` (the intro, and D2 no
+  longer says *vendored*); `docs/SECURITY.md` and the root `SECURITY.md` (the gate and
+  Dependabot); `docs/ROADMAP.md` (P0's count, a *since the phases* note for 2026-11-01 →
+  2026-11-09); `docs/env.md`; `docs/OPERATIONS.md` (two sections were both *§8*);
+  `docs/ARCHIVE_CLEANUP_SYSTEM.md` (an *implemented* banner over a design that still read
+  *awaiting review*). This block, `bugs.md`, `docs/TODO.md`, `TODO-NOW.md`, `todo.md` §26 and
+  `lessons.md` §30 record it.
+
+**Verified.** Before any edit, the whole gate on this machine — a scratch venv on Python
+3.14.10 with the exact pins, and the portable Node 22.20.0 `start.bat` ships, fetched from
+nodejs.org and checked against `SHASUMS256.txt`: `pytest` **463 passed, 2 skipped**; `ruff
+check` / `ruff format --check` clean; `scan_secrets --tracked` clean; `npm ci` · `npm test`
+**94/94** · `tsc -b` · `vite build` · `npm run gate` (allow-list empty) · `npm audit` 0. After the
+edits: the link checker over every tracked markdown file, `scan_secrets` on the tracked and the
+staged set, `ruff` on the two Python files whose comments changed, `tsc` on the one TypeScript
+file, and the suite again (see the figures in *Where this stands*). Nothing under `app/`
+changed in behaviour — three comments.
+
+**Left open.** In `docs/TODO.md` → *2026-11-09*: `desktop/package.json` still allow-lists
+`electron@44.7.0` and `app/web/package.json` `esbuild@0.25.12` (Vite 8 no longer installs it);
+`start.bat` accepts any Node while Vite 8 needs 20.19+ / 22.12+; `ci.yml` has no `desktop/`
+job; the desktop wrapper's electron-builder tree carries npm advisories; the deleted
+client-to-OpenAPI test has not been rebuilt; `bugs.md` §1–§10 still link to tests the purge
+removed (left as the record they are). Not changed on purpose: the PR template and the dated
+design notes (orphans by design), and `docs/REVIEW-2026-11-01.md`, which is a dated record and
+still describes `gitcommits.md` as present.

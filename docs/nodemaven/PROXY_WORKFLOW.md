@@ -1,5 +1,12 @@
 # The proxy lifecycle
 
+> **Provenance (noted 2026-11-09).** The run below is the **registrator's** (`saba-mobela`): a
+> registration rents an exit, dials, and writes the sidecar this app later imports. This app
+> never registers. Its own NodeMaven lifecycle — connect the account on *Connects → Proxy*, mint
+> one exit per imported account (*Change proxy → From a proxy account*, or *Fresh exit* for an
+> unreachable one), dial every verify, sale and TG Lab session through it — is in
+> `docs/WORKFLOWS.md` and `docs/API.md`, with the code in `app/server/services/provider_exits.py`.
+
 How one NodeMaven exit would travel through a registration run, step by step. Each step shows the
 code that does it for Kookeey today [P] and what NodeMaven needs instead. None of the NodeMaven half
 exists yet. The code changes are itemised in [`PROJECT_INTEGRATION.md`](PROJECT_INTEGRATION.md).

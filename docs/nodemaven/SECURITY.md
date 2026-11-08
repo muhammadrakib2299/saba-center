@@ -1,7 +1,7 @@
 # Security: NodeMaven credentials
 
 Scoped to this vendor. Kookeey's equivalent is
-[`../kookeey - Proxy Provider/SECURITY.md`](../kookeey%20-%20Proxy%20Provider/SECURITY.md).
+[`../kookeey/SECURITY.md`](../kookeey/SECURITY.md).
 
 ## What is secret
 

@@ -3,10 +3,11 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
-handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
-**$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-62 migrations, schema head `6e2156a08d53`; the test count is in `README.md`.
+All **Accepted**, D1–D96. P0–P7 are shipped and the automated path has sold: **17 accounts**
+offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
+worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
+operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
+`e1f6a9c3b7d2` (2026-11-09); the test count is in `README.md`.
 
 ---
 
@@ -22,8 +23,9 @@ different failure model, and it already works. This app starts at a finished `.s
 
 The 1,000+ existing sessions are Telethon SQLite v8, and the `log_out()` semantics this design
 is written against are Telethon's. Telethon moved from GitHub (archived 2026-02-21) to
-Codeberg and is in maintenance mode — so it is pinned, vendored, reachable only through
-`infra/telegram/`, and the credential is also stored in a library-neutral canonical form.
+Codeberg and is in maintenance mode — so it is pinned (1.45.0; **not yet vendored** — see
+TECHNOLOGY.md §1, which records that gap), reachable only through `infra/telegram/`, and the
+credential is also stored in a library-neutral canonical form.
 Telethon also provides `requestWebView`, which the mini-app buyer needs.
 **Cost:** an interface layer and a conversion step if the library ever changes.
 **Reconsider if:** MTProto changes break v1 — then Kurigram or TDLib behind the same port.

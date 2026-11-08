@@ -9,7 +9,7 @@ exists to avoid.
 
 A provider account is not an exit. It is the right to **compose** one per account: the exit
 country and the sticky IP are in the credential, not allocated by a call
-(docs/nodemaven-Proxy Provider/DYNAMIC_PROXY.md, docs/kookeey/DYNAMIC_PROXY.md). So moving an
+(docs/nodemaven/DYNAMIC_PROXY.md, docs/kookeey/DYNAMIC_PROXY.md). So moving an
 account onto a provider is ``reproxy``'s recipe with a different source:
 
 1. compose a handful of fresh sticky sessions **in the account's own country**;

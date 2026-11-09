@@ -25396,7 +25396,9 @@ finished, so this commit went up while it ran. What had passed by then:
 - `npm audit`: 0 vulnerabilities;
 - `pytest --collect-only`: 559 tests in 94 files.
 
-The final run's result goes in the next commit.
+**Then the final run finished:** `scripts/check.py` end to end, on the code as pushed, exit 0.
+**558 passed, 1 skipped** (559), **118 node tests**; secret scan, ruff, `tsc`, the style gate
+and `vite build` all clean — the figures this entry and *Where this stands* already gave.
 
 **Pushed.** `dev` went to `origin` at the operator's word. `main` is untouched: the pull request is
 the operator's to open, and to merge with `scripts/merge_when_green.py`.

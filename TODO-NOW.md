@@ -2540,4 +2540,5 @@ validation, safe failure and an obvious UI state.
 ## 2026-11-09 (cont.) — first-run setup as an installer; LDPlayer removed
 `[x]` Four-step wizard, widgets only, workstation view, group checkboxes, live verification.
 `[x]` LDPlayer removed everywhere (code, routes, config, tests, docs).
-`[ ]` Light-theme and narrow-window screenshots of the wizard — not taken (usage limit).
+`[x]` Light theme, 700-wide and 600-high windows checked in headless Chrome; no overflow.
+`[x]` The dashboard test that failed in the first five minutes after midnight UTC runs on a fixed clock.

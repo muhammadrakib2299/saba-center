@@ -24949,5 +24949,12 @@ horizontal stepper. `Gate.tsx` holds the wizard open after the grant is saved. T
 suite (see the line in the commit); the wizard clicked through on a fresh instance: 21 of 25
 verified, 2 need Administrator, 2 not available, the Ready step, then the owner form.
 
-**Left open.** Light-theme screenshots of the wizard and a narrow-window pass were not taken (the
-usage limit was reached); the layout is token-only and the stepper fallback is in place.
+**Then checked by eye** in a headless Chrome driven over the DevTools protocol (the browser
+extension had stopped connecting after an account change): light theme at 1440×900 through all
+four steps, 700×820 (the rail gives way to the step strip), and 1280×600 in dark (header and footer
+stay in view, the body scrolls). No page-level overflow at any of the three sizes.
+
+**And one test fixed.** The full suite had one failure, `test_the_dashboard_nets_only_its_own_corrections`
+— red at 00:04 UTC, green at 00:11. It made each sale "five minutes ago", so in the first five
+minutes after midnight UTC the sales fell into yesterday's window. The app was right; the test now
+runs on a fixed noon clock (`reporting.utcnow` pinned) and passes at any hour.

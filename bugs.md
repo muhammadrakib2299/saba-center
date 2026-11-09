@@ -1379,6 +1379,11 @@ called `powershell` in seven places and assumed it ran.
   filename, directory name, or volume label syntax is incorrect."* — caught by the same probe.
   *Fixed:* the two executables go unquoted (`%SystemRoot%` carries no space).
 
+- **Low — a test failed in the first five minutes after midnight UTC.**
+  `test_the_dashboard_nets_only_its_own_corrections` sold its accounts at `utcnow() − 5 min`
+  against a *today* window that starts at midnight. *Evidence:* red at 00:04 UTC, green at 00:11
+  with no change. *Fixed:* the test pins `reporting.utcnow` to noon and sells at noon − 5 min.
+
 **Also measured, and fine:** `curl.exe`, `tar.exe`, `certutil.exe` and `whoami.exe` present;
 Python 3.14.10 found on PATH (and every pin has a 3.14 wheel, `cryptg` and `PyYAML` included);
 no Node on the machine (the portable one is fetched); Chrome and Edge present (Chromium not

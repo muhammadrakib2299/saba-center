@@ -25213,3 +25213,75 @@ wait, and skipping the per-account chat read-back for a buyer whose verdicts com
 and its mid-run refusal); the 89 selling tests green; `tsc`, the style gate and the 113 node
 tests clean; then `scripts/check.py` end to end. Docs: `docs/WORKFLOWS.md` §4.4,
 `docs/UI-UX.md` §270, `docs/TODO.md`, `bugs.md`, `todo.md`. Pushed to `dev`.
+
+## Session 2026-11-09 (evening, machine *Combosoft*): the project read whole; BOT - STAR's arrow prices; NodeMaven's two doors
+
+**Where.** A different PC from the entries above: `D:\Software\SBpro\TG_Sell_Automation` on host
+*Combosoft*, its own installation since 2026-11-04. It has its own `data/`: 10 accounts (8
+dead, 2 sold to TG-Lion by run #1 on 2026-11-05), one seller account and NodeMaven connected.
+It has no `.env`. `.venv` runs Python 3.12.10, Node 24.21 is on PATH, and Windows PowerShell
+5.1 works. `main` had just been pulled to `7718b79` (PR #62); `dev` was made from it.
+
+**Asked.** *"explore all folder files, read all docs and review git history … tell what you
+understood and now where we should start today"*. Then *"yes"* to the first recommendation.
+Then: *"when i connected nodemaven account that modal need select — SOCKS5 · 1080 / HTTP ·
+8080 — why … our system must be capable both ports … when account will imports … both ports
+… must be capable to handle both"*.
+
+**Read.** Read in full: README, the `todo.md` checkpoint, *Where this stands* and the newest
+entries here, `lessons.md`, `docs/TODO.md`, the latest `bugs.md`, the roadmap and this
+machine's `run.logs`. Five read-only readers covered the rest of `docs/` (2.5 MB); their
+claims were checked before use. `data/app.db` was opened read-only with `immutable=1`, for
+aggregates only. Three findings were in no document:
+1. BOT - STAR's `/cap` had changed to `🇫🇰+500 FK → $8`, and nothing read it: 0 prices and 245
+   alerts here. The lines out-paid every other buyer in sixteen countries (built, below).
+2. No test read a price line (built, below).
+3. The buyer-history sync reads on into a flood wait (left open in `docs/TODO.md`).
+
+One claim was corrected. The `credentials.txt` note in `docs/nodemaven/SECURITY.md` is about
+the registrator's repository; `git log --diff-filter=A` finds no such file here. The NodeMaven
+exposure in this repository is the proxy password: a UI placeholder that also appeared in four
+docs (*Session 2026-10-19*). Its rotation is still owed.
+
+**Built — BOT - STAR's arrow `/cap`** (`385860f`).
+- `_BOTSTAR_ARROW` in `domain/price_parsers.py`, read by `_TGGET_CAP`'s branch with the same
+  dial-and-letters agreement. All 245 lines stored here now read; Israel's `💩` in place of a
+  flag is taken off by the leading-glyph rule, as for TG GET.
+- `pricing._retire_learned` also retires an alert whose line the parser reads on its own. 33
+  of the 245 were lines the buyer had repriced since, which never come back verbatim.
+- `tests/test_every_buyers_price_list_is_read.py` (10): every captured list is read whole.
+  `botstar_cap.txt` holds the 212 lines verbatim from the stored alerts.
+- Docs: `docs/BUYERS.md`, README (six formats; BOT - STAR is not *dormant*, it has 145 sales on
+  the ledger) and the fixtures' README.
+
+**Built — NodeMaven's two doors** (`5422a25`).
+- The dialog's *Protocol* field is gone. `NodeMavenIn` ignores `gateway_port`/`gateway_scheme`
+  from an older client.
+- `proxy_provider.NODEMAVEN_DOORS` (SOCKS5 1080, HTTP 8080): the connect test and the connect
+  dial both doors at once. The first that answers is used, and each door's answer is kept as
+  `gateways`.
+- *Check gateway* moves to the door that answers when the one in use did not.
+- A move whose fresh exits all miss looks at the doors once. It goes through the other door
+  only when the door in use is shut; a dry country is not dialled twice.
+- The card reads *SOCKS5 + HTTP*.
+- Imports were never part of the choice: each exit's own port is its protocol (`kind_for`),
+  and a guard now pins that.
+- `tests/test_a_nodemaven_account_uses_either_gateway.py` (16) and a node test. Two older tests
+  changed on purpose.
+- Docs: `docs/API.md`, `docs/UI-UX.md`, `bugs.md`.
+
+**Verified.** `scripts/check.py` end to end on this machine (Python 3.12.10, Node 24.21):
+secret scan clean · `ruff check` and `ruff format --check` clean · **539 passed, 1 skipped**
+(540 collected, 90 files; the skip wants a portable Chromium in `browser\`, which this machine
+does not have) · **114 node tests** · `tsc` clean · style gate clean, allow-list empty ·
+`vite build` clean. Separately, read-only against this machine's `data/app.db`: all 245 stored
+BOT - STAR lines read under the new parser.
+
+**Left open.** The flood-wait finding (`docs/TODO.md`). For the operator:
+1. Click `start.bat` here. The server is now older than its folder, so it is restarted with
+   this code.
+2. Sign in. The next hourly price sync reads BOT - STAR (`prices.ingested buyer=botstar` with
+   prices and 0 unreadable), and the 245 alerts retire themselves.
+3. *Check gateway* on the NodeMaven card dials both doors.
+
+Nothing is pushed.

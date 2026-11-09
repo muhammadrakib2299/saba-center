@@ -40,8 +40,16 @@ not. A move whose exits all miss at a shut door goes through the other door once
 now pins it. 16 pytest (11 red first) + 1 node test; 2 older tests updated on purpose; the
 neighbouring proxy suites, 75 passed; tsc, 114 node tests, style gate clean. `bugs.md`,
 `docs/API.md`, `docs/UI-UX.md`. Committed on `dev`.
-`[~]` **Docs, gate, commit** — `SESSION.md`, `lessons.md`, `docs/TODO.md` (the flood-wait finding
-goes there, open); `scripts/check.py` end to end; a local commit on `dev`. Push on the word.
+`[x]` **Docs, gate, commit** — `SESSION.md` (*Session 2026-11-09 (evening)*), `lessons.md` §32,
+`docs/TODO.md` (the flood-wait finding, open). `scripts/check.py` end to end: 539 passed, 1
+skipped (540, 90 files), 114 node tests, every gate clean. Committed on `dev`.
+`[ ]` **A default proxy account** — asked mid-way: *"also in proxy account user can set default proxy
+account also"*. Read first: only one place picks a proxy account today, *Change proxy → From a
+proxy account*, and with two usable it preselects nothing (`AccountActions.tsx`); *Fresh exit*
+rotates inside the account's own provider and picks none. So the default is an **ordering**, the
+Telegram default's rule (D56): marked on its card (*default*, shown when both are connected), set
+by *Make default* in the card's menu, preselected by *Change proxy*, cleared by *Disconnect*, kept
+across *Edit*. It moves no account and composes no exit by itself.
 `[!]` **Operator, after:** `start.bat`, sign in — the next price sync should read BOT - STAR's list
 (the log line `prices.ingested` for `botstar`).
 

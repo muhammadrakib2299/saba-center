@@ -7,6 +7,19 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-09 (evening, machine *Combosoft*) — the project read whole; BOT - STAR's arrow prices
+and NodeMaven's two doors built.** Recorded in `SESSION.md` → *Session 2026-11-09 (evening)* and
+`bugs.md`. One finding from the same read is left open:
+
+- `[ ]` **The buyer-history sync reads on into a flood wait.** `buyer_history.sync_seller_history`
+  catches a `FLOOD_WAIT` per chat and `continue`s to the next buyer, and `flood_sleep_threshold=0`
+  (`telethon_gateway.py`) makes every wait an exception. So after the first wait, every remaining
+  buyer and channel read goes into the same wait on the operator's own account. It happened at
+  every start in this machine's `run.logs`: 2026-11-05 twice (0 messages stored), 2026-11-09
+  (TG-Lion 2,914 messages, then the other three and the channel all refused). Stop the pass at
+  the first wait, or wait out a short one and go on, as the price channels have since
+  `bugs.md` §12. The next five-minute top-up already carries on from the cursor.
+
 **2026-11-09 — the documents brought back to the code; the tree pruned.** Every count, version,
 route and table in the document set was checked against `main` at `e66883f` after the 2026-11-08
 dependency merges; what was wrong is listed in `bugs.md` → *2026-11-09* and fixed in `SESSION.md`

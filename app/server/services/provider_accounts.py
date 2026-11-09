@@ -327,6 +327,63 @@ def status(session: Session, *, refresh: bool = False) -> dict[str, Any]:
     }
 
 
+# --------------------------------------------------------------------------- the balance, said
+
+#: Under this much traffic left, a proxy account is running low — the line the card draws amber
+#: at (`providerCardState.ts`, `LOW_TRAFFIC_BYTES`). One line, so the card and the bell agree.
+LOW_TRAFFIC_BYTES = 200_000_000
+
+
+def balance_state(read: dict[str, Any] | None) -> tuple[str, str] | None:
+    """``("empty" | "low", words)`` when a read says the account cannot carry traffic, or is
+    close to it; ``None`` when it can, or when nothing is known — an unknown is not news."""
+    if not read or not read.get("ok"):
+        return None
+    left = (read.get("traffic") or {}).get("left_bytes")
+    if read.get("can_dial") is False or (left is not None and left <= 0):
+        reason = read.get("reason") or "no traffic left"
+        return "empty", str(reason)
+    if left is not None and left < LOW_TRAFFIC_BYTES:
+        return "low", f"{left / 1e6:.0f} MB left"
+    return None
+
+
+def last_read(provider: str) -> dict[str, Any] | None:
+    """The last account read kept in memory, however old — no network."""
+    with _lock:
+        cached = _cache.get(provider)
+    return cached[1] if cached else None
+
+
+def balance_warnings() -> list[tuple[str, str, str]]:
+    """``(provider, "empty" | "low", words)`` for each **connected** proxy account whose last read
+    says it has no balance, or little. Memory only, so the bell and an import's Review never
+    wait on a provider's API; :func:`read_balances` keeps the memory fresh."""
+    out = []
+    for provider in proxy_provider.PROVIDERS:
+        if not proxy_provider.is_connected(provider):
+            continue
+        said = balance_state(last_read(provider))
+        if said is not None:
+            out.append((provider, *said))
+    return out
+
+
+def read_balances(session: Session) -> dict[str, str]:
+    """Ask each connected proxy account afresh what it has left — the scheduled read
+    (``read_proxy_balances``: every thirty minutes, and as the vault opens), so the bell knows
+    without Connects → Proxy being open (2026-11-09). → ``{provider: empty | low | ok |
+    unread}`` for the log. Reads only; dials nothing."""
+    out: dict[str, str] = {}
+    for provider in proxy_provider.PROVIDERS:
+        if not _connected(provider) or _sealed_but_locked(provider):
+            continue
+        read = account(session, provider, refresh=True)
+        said = balance_state(read)
+        out[provider] = said[0] if said else ("ok" if read.get("ok") else "unread")
+    return out
+
+
 # --------------------------------------------------------------------------- the gateway
 
 

@@ -652,6 +652,16 @@ def _consistency_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
         return sweep(session)
 
 
+@handler("read_proxy_balances")
+def _read_proxy_balances(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every thirty minutes, and as the vault opens: what each connected proxy account has left,
+    kept in memory for the bell and an import's Review (2026-11-09)."""
+    from .services.provider_accounts import read_balances
+
+    with session_scope() as session:
+        return read_balances(session)
+
+
 @handler("triage_dead_tasks")
 def _triage_dead_tasks(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: file the verdicts, retry the transient, leave the rest (§224)."""

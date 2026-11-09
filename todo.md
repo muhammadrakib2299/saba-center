@@ -53,7 +53,10 @@ rotates inside the account's own provider and picks none. So the default is an *
 Telegram default's rule (D56): marked on its card (*default*, shown when both are connected), set
 by *Make default* in the card's menu, preselected by *Change proxy*, cleared by *Disconnect*, kept
 across *Edit*. It moves no account and composes no exit by itself.
-`[ ]` **Imports use each file's own proxy account, and an empty proxy account is said** — asked next:
+`[x]` **Imports use each file's own proxy account, and an empty proxy account is said** (built:
+the `read_proxy_balances` job, every 30 min and on unlock; `provider_accounts.balance_state` on
+the card's 200 MB line; the bell's `proxy_balance_<provider>`; `importing._say_proxy_accounts` in
+the Review; the mixed-folder guard. 10 pytest, 6 red first; 58 neighbours green) — asked next:
 *"some accounts files are kookey proxy and some are nodemaven and also nodemaven have both ports,
 user selected as default kookey proxy then when accounts will be imports … our system use both
 proxy accounts based on accounts files … if don't have balance then also notify to add balance in

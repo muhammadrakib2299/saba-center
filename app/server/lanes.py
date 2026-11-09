@@ -179,6 +179,9 @@ LANES: tuple[Lane, ...] = (
                 "clear_sweep",
                 "triage_dead_tasks",
                 "consistency_sweep",
+                # Two or three HTTP reads of the providers' own APIs every half hour (2026-11-09);
+                # nothing dials, so it waits its turn here rather than in a Telegram lane.
+                "read_proxy_balances",
                 "reconcile_buyer",
                 "reconcile_all",
                 # An aggregate over `offers` written to `buyers.sold_rate`; reads the ledger the

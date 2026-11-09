@@ -477,7 +477,7 @@ class AppError(Exception):
 ### Backend — `app/server/`
 
 *Regenerated from the tree on 2026-11-09 (`git ls-files app/server`). 19 route modules, 72
-services, 39 worker handlers, 21 scheduled jobs, 72 migrations.*
+services, 40 worker handlers, 22 scheduled jobs, 72 migrations.*
 
 ```
 app/server/
@@ -487,7 +487,7 @@ app/server/
 ├── preflight.py             # what start.bat checks before serve (python-socks, cryptg, the venv)
 ├── config.py                # pydantic-settings — 55 settings, every one in .env.example and docs/env.md
 ├── worker.py                # the durable consumer + one @handler per task kind (39)
-├── lanes.py  jobs.py        # the lane widths and balancer (D74); 21 scheduled jobs, each one's
+├── lanes.py  jobs.py        # the lane widths and balancer (D74); 22 scheduled jobs, each one's
 │                            # last run a row in `settings`
 ├── schema.py                # ensure_schema() — upgrade to head at startup, FK enforcement off for the run
 ├── cli.py                   # doctor · import · accounts · stats · verify · proxy-refresh · buyers ·

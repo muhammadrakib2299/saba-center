@@ -1663,3 +1663,40 @@ HTTP · 8080 — why … remove … our system must be capable both ports … wh
   the dial alike (`domain/proxy_kind.kind_for`; registrators write `proxy_type: 2` on 8080
   regardless). A folder holding both ports was already handled. A guard in the same test file
   now pins it for the array and the object sidecar forms.
+
+## 2026-11-09 (evening, machine *Combosoft*) — a proxy account that ran dry said nothing
+
+The operator: *"some accounts files are kookey proxy and some are nodemaven and also nodemaven
+have both ports, user selected as default kookey proxy then when accounts will be imports … our
+system use both proxy accounts based on accounts files … if don't have balance then also notify
+to add balance in proxy account"*.
+
+- **Medium — a proxy account's balance was read only while its card was on screen.**
+  `provider_accounts.account` asks the provider on demand and keeps the answer two minutes,
+  and only the Connects → Proxy cards asked. An account that ran dry overnight therefore said
+  nothing in the bell, on the Dashboard or at an import. Every dial through it was refused,
+  and at the import's probe and the health scan the refusal read like a bad password
+  (*"the exit rejected the credentials"*). *Evidence:* `notifications.collect` had
+  `no_proxy_account` and the exit outages, and nothing about a balance; the only caller of
+  `account()` was `GET /proxy-provider/accounts`. *Fixed:*
+  - A scheduled job, `read_proxy_balances`: every thirty minutes in *Housekeeping*, and
+    re-armed as the vault opens. It asks each connected account afresh, reads only, and dials
+    nothing.
+  - `provider_accounts.balance_state`, on the card's own line: *empty* when it cannot carry
+    traffic or has none left, *low* under 200 MB.
+  - A bell notice per account, `proxy_balance_<provider>`: *critical* "NodeMaven has no balance
+    left" with the provider's reason, or *warning* "Kookeey is running low". Both say "add
+    balance" and point at Connects → Proxy. The bell reads memory only; a balance never read
+    is not news, and a disconnected account's last read is not said.
+- **Medium — the import's Review said nothing about the proxy accounts the folder needs.**
+  *Fixed:* `importing._say_proxy_accounts` counts the folder by provider and adds a warning
+  per account that has no balance left, is running low, or is not connected here when the
+  exits need it. Every kookeey exit needs it; a NodeMaven exit needs it when it carries the
+  password template rather than its own.
+- **Not a bug — each account imports on its own file's proxy account.** With kookeey made the
+  default, a folder of kookeey, NodeMaven 1080 and NodeMaven 8080 pairs imported each onto its
+  own provider and port, NodeMaven's port deciding its protocol, and queued no move. The
+  default is an ordering (**D97**). Pinned as a guard.
+- Tests: `tests/test_a_proxy_account_with_no_balance_is_said.py` (5) and
+  `tests/test_an_import_keeps_each_files_own_proxy_account.py` (5). 6 were red first; the 4
+  guards were already true.

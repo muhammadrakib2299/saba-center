@@ -525,6 +525,32 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # A proxy account with no balance left (2026-11-09: "if don't have balance then also notify
+    # to add balance in proxy account"). Every dial through it is refused, and at an import's
+    # probe or the health scan the refusal reads like a bad password. Read from what the last
+    # balance check found — the scheduled one, or the Proxy tab's — never from the provider's
+    # API here, and an account nobody has read yet is not news.
+    from . import provider_accounts
+
+    for provider, said, words in provider_accounts.balance_warnings():
+        name = proxy_provider.PROVIDER_NAMES.get(provider, provider)
+        empty = said == "empty"
+        out.append(
+            Notice(
+                key=f"proxy_balance_{provider}",
+                severity="critical" if empty else "warning",
+                title=f"{name} has no balance left" if empty else f"{name} is running low",
+                detail=(
+                    f"{words}. Add balance on {name}'s own site — until then every exit through "
+                    "it is refused, and its accounts read unreachable."
+                    if empty
+                    else f"{words}. Add balance on {name}'s own site before it runs out."
+                ),
+                to="/profile?tab=proxy",
+                count=1,
+            )
+        )
+
     # In use only: in service, which is the flag the sweep dials by, less a saved spare nothing
     # dials through yet — the same set `breaker_open` judges, so the bell and the breaker can
     # never disagree. A number Telegram refused leaves its exit row behind (**D41**) and 157

@@ -168,6 +168,15 @@ JOBS: tuple[Job, ...] = (
         "deciding here (D41, D69).",
     ),
     Job(
+        kind="read_proxy_balances",
+        every=timedelta(minutes=30),
+        payload={},
+        needs_vault=True,
+        description="Ask each connected proxy account what it has left — traffic, whether it may "
+        "carry traffic — so the bell can say when one runs dry without Connects → Proxy being "
+        "open (2026-11-09). Reads the providers' own APIs with the sealed keys; dials nothing.",
+    ),
+    Job(
         kind="triage_dead_tasks",
         every=timedelta(hours=1),
         payload={},

@@ -388,9 +388,71 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
 
     if check_proxies and sidecars:
         _attach_proxy_health(report, sidecars)
+    if sidecars:
+        _say_proxy_accounts(report, sidecars)
 
     report.by_country = dict(counts.most_common())
     return report
+
+
+def _say_proxy_accounts(report: ImportPreview, sidecars: dict[str, Sidecar]) -> None:
+    """Say, before a byte is copied, when the folder's exits go through a proxy account that
+    cannot carry them — no balance left, little left, or not connected here when they need it.
+
+    Asked on 2026-11-09: *"our system must be handle and import properly all proxy accounts files
+    if the connected proxy accounts have balance, if don't have balance then also notify"*. Each
+    account keeps the provider and port its own file names, whatever the default is (**D97**).
+    So this counts the folder by provider, and asks each one what the last balance check found
+    (memory only: no provider API is called from a preview). One proxy account per provider is
+    the operator's case, so every exit on a provider is counted against the account connected
+    for it. "Not connected" is said only for exits that need it: every kookeey exit (its login is
+    resolved from the identity connected here), and a NodeMaven exit carrying the password
+    *template* rather than a password of its own.
+    """
+    from . import provider_accounts, proxy_provider
+    from . import proxies as proxy_service
+
+    on: dict[str, int] = {}
+    needs: dict[str, int] = {}
+    for sidecar in sidecars.values():
+        exit_ = sidecar.proxy
+        provider = proxy_service.provider_of(exit_.host) if exit_ is not None else None
+        if provider not in proxy_provider.PROVIDERS:
+            continue
+        on[provider] = on.get(provider, 0) + 1
+        templated = (exit_.password or "").startswith(proxy_service._NODEMAVEN_PASSWORD_TEMPLATE)
+        if provider == proxy_provider.PROVIDER or templated:
+            needs[provider] = needs.get(provider, 0) + 1
+
+    for provider in sorted(on):
+        name = proxy_provider.PROVIDER_NAMES[provider]
+        if not proxy_provider.is_connected(provider):
+            count = needs.get(provider, 0)
+            if count:
+                report.warnings.append(
+                    f"{_accounts(count)} through {name}, which is not connected here — connect "
+                    "it on Connects → Proxy, or every dial through it is refused."
+                )
+            continue
+        said = provider_accounts.balance_state(provider_accounts.last_read(provider))
+        if said is None:
+            continue
+        state, words = said
+        if state == "empty":
+            report.warnings.append(
+                f"{_accounts(on[provider])} through {name}, which has no balance left ({words}) "
+                f"— add balance on {name}'s own site, or every dial through it is refused."
+            )
+        else:
+            report.warnings.append(
+                f"{_accounts(on[provider])} through {name}, which is running low ({words}) — "
+                "add balance before it runs out."
+            )
+
+
+def _accounts(count: int) -> str:
+    """``1 account dials`` · ``3 accounts dial``."""
+    return f"{count} account dials" if count == 1 else f"{count} accounts dial"
 
 
 def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) -> None:

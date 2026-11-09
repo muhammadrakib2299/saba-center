@@ -9,6 +9,35 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-11-09 (cont.) — the proxy accounts: verified, the balance on the cards, shared components; `start.bat` loads an update
+
+`[x]` **Asked.** Verify the two connected proxy accounts; show each account's balance (GB, MB or
+money) on an informative card; make the proxy connect flow share the Telegram account's
+components; update `start.bat`; commit locally.
+`[x]` **Verified.** Both pass the connect test; kookeey's gateway dial was real; NodeMaven's key was
+proven but its gateway dial was not — the probe passed any non-auth failure as *reachable*
+(fixed: `api_only`, a warning). Both gateways answer from here. `bugs.md` → *2026-11-09 (cont.) —
+the proxy accounts verified*.
+`[x]` **Built.** `services/provider_accounts.py` behind `GET /proxy-provider/accounts` and
+`POST /proxy-provider/{provider}/check`; `components/connectionCard.tsx` and
+`components/flowModal.tsx`, shared by the Telegram card and dialog and the provider cards and
+dialog (`ProviderCard.tsx`, `ProxyModals.tsx`, `providerCardState.ts` rewritten). 15 pytest + 13
+node tests.
+`[x]` **Looked at** in headless Chrome: three sizes, both themes, healthy and failing data.
+`[x]` **`start.bat`.** `GET /system/code` (`services/code_freshness.py`); `:check_code` restarts a
+server older than its folder and asks before ending a live sell run; `start.bat restart`; `status`
+names a waiting update; `run.cmd` defers to `start.bat`. Driven under real `cmd.exe` against a
+stand-in server in every state; 13 tests.
+`[x]` **Checked.** `scripts/check.py` end to end, exit 0.
+`[x]` **Docs.** API, kookeey, nodemaven, OPERATIONS §9, README, UI-UX §4.8, bugs, SESSION.
+`[x]` **Committed locally** on `dev`; not pushed — the operator said *commit locally*.
+`[!]` **Operator.** The app on 8765 is not running (its log: a clean shutdown at 00:49 UTC, not from
+here). Click `start.bat`: the new code starts; sign in, unlock the vault. On the kookeey card press
+*Edit* and add the developer ID and token to read its balance — the first real read also settles
+which kookeey base URL is live (`docs/kookeey/API_REFERENCE.md`, *Not verified*).
+
+---
+
 ## 2026-11-09 (cont.) — `start.bat` on this machine: read, probed, fixed, clicked
 
 `[x]` **Asked.** Is `start.bat` up to date, and will a click download, install and run everything?

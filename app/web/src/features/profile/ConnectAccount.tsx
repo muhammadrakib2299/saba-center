@@ -35,7 +35,6 @@ import {
   EmptyState,
   Field,
   Loading,
-  Modal,
   Pill,
   Progress,
   SearchInput,
@@ -46,7 +45,7 @@ import {
   problemOf,
   selectClass,
 } from "../../components/ui";
-import { Stepper } from "../../components/stepper";
+import { FlowModal } from "../../components/flowModal";
 
 type Phase = "phone" | "code" | "password" | "syncing" | "done";
 
@@ -168,12 +167,15 @@ export function ConnectAccountModal({
   const current = titles[phase];
 
   return (
-    <Modal
+    <FlowModal
       title={current.title}
       subtitle={current.subtitle}
       icon={current.icon}
       onClose={cancel}
       width={phase === "done" ? "lg" : "md"}
+      steps={CONNECT_STEPS}
+      current={stepOf(phase)}
+      error={error}
       footer={
         phase === "phone" ? (
           <>
@@ -229,15 +231,6 @@ export function ConnectAccountModal({
         )
       }
     >
-      <Steps phase={phase} />
-
-      {error && (
-        <p className="mb-4 flex items-start gap-2 rounded-control bg-bad-soft px-3 py-2 text-base text-bad">
-          <Icon.Alert size={14} {...ICON} className="mt-px shrink-0" />
-          <span>{error}</span>
-        </p>
-      )}
-
       {phase === "phone" && (
         <form
           className="space-y-4"
@@ -307,7 +300,7 @@ export function ConnectAccountModal({
       )}
 
       {phase === "done" && connected && <ConnectedSummary login={connected} phone={phone} />}
-    </Modal>
+    </FlowModal>
   );
 }
 
@@ -508,18 +501,13 @@ function StageMark({ state }: { state: StageStatus }) {
 
 /* ======================================================================= steps */
 
-function Steps({ phase }: { phase: Phase }) {
+const CONNECT_STEPS = ["Number", "Code", "Sync", "Done"];
+
+/** Where a phase sits on the strip. The password phase is not a step of its own: most accounts
+ *  skip it, and a step list that changes length halfway through is worse than one that stays put. */
+function stepOf(phase: Phase): number {
   const order: Phase[] = ["phone", "code", "syncing", "done"];
-  // The password phase is not a step of its own: most accounts skip it, and a step list
-  // that changes length halfway through is worse than one that stays put.
-  const index = phase === "password" ? 1 : order.indexOf(phase);
-  return (
-    <Stepper
-      className="mb-5"
-      steps={[{ label: "Number" }, { label: "Code" }, { label: "Sync" }, { label: "Done" }]}
-      current={phase === "done" ? order.length : index}
-    />
-  );
+  return phase === "done" ? order.length : phase === "password" ? 1 : order.indexOf(phase);
 }
 
 /* ================================================================== code input */

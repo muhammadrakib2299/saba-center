@@ -1981,17 +1981,32 @@ that reports what really happened. The header carries the tab's one line (*in se
 answering*) and **Connect proxy account** — *Replace proxy account* once one is connected here;
 `?provider=1` opens the flow, for the palette and the getting-started checklist.
 
-**The proxy account card** — kookeey's security identity, which every imported account's exit is
-built from. It says where the identity comes from (*connected here*, *from .env*, *not
-connected*, or *locked* while the vault is), a prefix…suffix hint of the security name, the
-developer id and the gateway, and four figures for the kookeey exits: in service, answering,
-failing, untested. When accounts sit *unreachable* behind a kookeey exit it says how many, with
-**Verify them now**. *Connect the proxy account* runs **account → test → exits → done**: the two
-halves and the developer id (read from the imported exits when there are any); a real dial
-through the gateway; then, once connected, every exit in service dialled again with it, and the
-unreachable accounts offered for verification. Connected here it is sealed in the vault and used
-from the very next dial — no file, no restart — and it outranks `.env`'s. *Disconnect* falls
-back to `.env`.
+**The proxy account cards** (redrawn 2026-11-09) — one for Kookeey, one for NodeMaven, each on
+the same `ConnectionCard` as the Telegram accounts on the other tab (the operator: *"make the
+proxy account connections workflows like telegram account workflows, use reusable components"*),
+so the two kinds of card cannot drift apart. Top to bottom: the provider's mark, name and state
+(*connected*, *from the environment*, *not connected*, *vault locked*); one line of where it
+dials and as whom — gateway · protocol · IP type · a prefix…suffix hint of the login, or the
+developer id — and on the right **what the account has left**, read from the provider itself
+every two minutes (`GET /proxy-provider/accounts`, `services/provider_accounts.py`): traffic in
+GB or MB as the providers sell it (decimal — `1.58 GB` *of 2.00 GB* with a bar of what is left;
+`−19 MB · overdrawn` in red; amber under 200 MB), or the money (`¥1.76`) when there is no traffic
+figure. Then the four exit counts — in pool, answering, failing, untested; a row of chips (the
+plan and how long it has, *Starter · 21 days left*; *Traffic allowed*, or *Traffic blocked* with
+the provider's reason on hover; *Funds*); the last gateway dial as the status line (*Gateway
+verified · 102 ms · 2m ago*, or what failed); the provider's error in one line when the read
+failed (*Add the developer token to read the balance*); and the actions along the foot — **Check
+gateway** (one dial through the gateway with the connected login,
+`POST /proxy-provider/{provider}/check`), **Refresh balance**, **Edit**, **Disconnect** (only for
+an identity connected here). Kookeey's balance needs the developer ID and token, taken in the
+connect dialog and sealed. *Connect* and *Edit* open the same four-step `FlowModal` as the
+Telegram connect dialog — **Account → Test → Exits → Done** beside its *Number → Code → Sync →
+Done*: the login (Kookeey: security name and pass, developer ID and token; NodeMaven: API key,
+gateway login, SOCKS5 · 1080 or HTTP · 8080); a real test (NodeMaven's answers `api_only`, a
+warning, when the key is good but the gateway did not answer — until 2026-11-09 that passed as
+*reachable*); then the exits re-dialled and the unreachable accounts offered for verification.
+Connected here the identity is sealed in the vault and used from the next dial — no file, no
+restart — and it outranks `.env`'s; *Disconnect* falls back to `.env`.
 
 **Saved proxies** were a third panel from 2026-10-07 until 2026-10-08, when the operator took
 them off the tab — *"this page remove this sections don't need"* (`todo.md` §8) — with *Add a

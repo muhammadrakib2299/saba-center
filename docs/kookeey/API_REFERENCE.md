@@ -5,16 +5,19 @@ Read from the developer documentation at `https://www.kookeey.net/apidoc` (versi
 
 ## Does this project use the API?
 
-**No.** Not one line of this codebase calls kookeey over HTTP. Verified: no HTTP client
-anywhere in `app/` targets a proxy provider, and there is no developer-token setting.
+**Yes — read-only, for the balance, since 2026-11-09.** `services/provider_accounts.py` calls
+two methods with the developer ID and token the operator enters in the connect dialog (sealed
+in the vault): `GET /package?t=2` for the residential traffic left and bought, the plan and its
+expiry, and `GET /info` for the money on the account (both under *Endpoints* below). They feed
+the proxy account card on Connects → Proxy (`GET /proxy-provider/accounts`, kept two minutes).
+Without the developer token the card says so and nothing is called. Nothing is provisioned or
+changed through the API.
 
-That is a deliberate fit, not an oversight. Proxies arrive **already composed inside each
-account's sidecar**, written by the registrator; the application's whole job is to substitute
-the two account-wide security segments and dial. Nothing needs provisioning, so nothing needs
-an API call. See [`DYNAMIC_PROXY.md`](DYNAMIC_PROXY.md).
-
-This document exists because two endpoints would let the application **detect** the failure
-class that broke it, and one would let it **repair** itself. See
+Dialling never needed it, and still does not. Proxies arrive **already composed inside each
+account's sidecar**, written by the registrator; the application substitutes the two
+account-wide security segments and dials. See [`DYNAMIC_PROXY.md`](DYNAMIC_PROXY.md). The two
+endpoints that would let the application **detect** a credential drift, and the one that would
+let it **repair** itself, are still unused — see
 [*What we would use it for*](#what-we-would-use-it-for).
 
 ## Request format
@@ -23,7 +26,11 @@ class that broke it, and one would let it **repair** itself. See
 https://kookeey.com/<method>?accessid=<developer id>&signature=<signature>&ts=<unix seconds>[&…]
 ```
 
-- **Base URL `https://kookeey.com/`** — note this is *not* the `www.kookeey.net` client area.
+- **Base URL** — the English documentation says `https://kookeey.com/`, the Chinese
+  `https://www.kookeey.com/clientapi/`, and the examples use a third spelling; none is the
+  `www.kookeey.net` client area. The app tries `https://www.kookeey.com/clientapi/`,
+  `https://kookeey.com/clientapi/` and `https://kookeey.com/` in that order and keeps, for the
+  process, the first that answers with kookeey's envelope (`provider_accounts.KOOKEEY_BASES`).
 - **All methods are HTTP GET.**
 - Three parameters are always required: `accessid`, `signature`, `ts`.
 - **Rate limit: 10 requests/second per account.**
@@ -48,6 +55,13 @@ base64.b64encode(
 )
 ```
 
+That form reproduces the documentation's own worked example — key `1234567ABCDEFG` over
+`g=433&ts=1609430400` gives `ZDQyNmExY2FiOWZhNDdiMjAzNTYyYmFhZDZmMWIyNzM4N2FjM2JmMA==` — so the
+hex-digest reading is the right one (`provider_accounts.sign`, pinned by
+`tests/test_proxy_accounts_show_their_balance.py`). The app signs the method's own parameters in
+URL order with `ts` last, then appends `accessid` and `signature` to the query — which are not
+part of the signed string.
+
 ## Response format
 
 ```json
@@ -63,8 +77,29 @@ base64.b64encode(
 
 ## Endpoints relevant to this integration
 
-Only the security/credential surface is listed; the full doc also covers orders, lines and
-static products, which this project does not use.
+The two balance reads the app makes, then the security/credential surface; the full doc also
+covers orders, lines and static products, which this project does not use.
+
+### `GET /package?t=2` — traffic left and the plan
+
+`u=<developer id>&t=2` (residential). Read for the card every two minutes. The fields it uses:
+
+| Field | Meaning | On the card |
+|---|---|---|
+| `traffic_left` | GB left on the package (decimal; the app keeps bytes × 10⁹) | the figure — `1.58 GB`; red at zero, amber under 200 MB |
+| `traffic_total` | GB bought | *of 2.00 GB*, and the bar under the figure |
+| `expire_time` | Unix seconds | *21 days left* · *expired* in the plan chip |
+| `package.name` | the plan | the plan chip |
+
+Zero left, or an expired package, reads as *Traffic blocked*. A refusal — a non-zero `code`,
+`10059 Signature error` or `40034 UserID and Developer-Token do not match` — is shown on the card
+as kookeey's own message; nothing is guessed from it.
+
+### `GET /info` — the balance
+
+`u=<developer id>`. `balance` is in **fen** (hundredths of a yuan; shown as `¥1.76`), `uncount`
+the amount not yet billed. The card's *Funds* chip — and its headline when `/package` gives no
+traffic figure.
 
 ### `GET /security` — read the security policy
 
@@ -147,20 +182,24 @@ Not implemented, in rough order of value:
    `auth_failed` on every account. This turns a three-session investigation into one line.
 2. **`/security` in the same check.** Distinguish "credentials are wrong" from
    "credential auth is switched off".
-3. **Traffic and expiry**, so the plan running out is visible before it bites [X — the
-   endpoint for this was not located; it is likely under *Order*].
+3. ~~**Traffic and expiry**, so the plan running out is visible before it bites~~ — **done
+   2026-11-09**: `/package?t=2` and `/info`, on the proxy account card.
 
-All three are **read-only** and would fit behind the existing `check_proxies` job. Adding them
-means adding `TGSELL_KOOKEEY_DEVELOPER_ID` and `TGSELL_KOOKEEY_DEVELOPER_TOKEN` — see
-[`ACCOUNT_CONFIGURATION.md`](ACCOUNT_CONFIGURATION.md#environment-variables).
+The first two are **read-only** as well and would sit beside the balance read. The developer ID
+and token are no longer a setting to add: the connect dialog takes them (*Edit* on the card)
+and seals them in the vault.
 
 ## Not verified [X]
 
-The API was **not called** during this investigation — an in-browser signed request was blocked
-by tooling policy, and signing from the shell would have put the developer token on a command
-line. Everything above is from the documentation, not from observed traffic. Before relying on
-it, confirm with one `/security` call:
+The API has not been called against the operator's own account from a shell — the token is
+sealed, and signing from a command line would put it on one. Settled since 2026-08-28:
 
-- whether `https://kookeey.com/` or `https://www.kookeey.com/` is the live host
-- whether the signature is over the hex digest (as the Python sample shows) or raw bytes
-- the actual `data` shape of `/resauth` on this account
+- the signature is over the **hex digest** — the documentation's own worked example is
+  reproduced (see *Signing*);
+- the shapes of `/package?t=2` and `/info` as the app reads them are the documentation's,
+  pinned by tests against documented answers, not observed traffic.
+
+Still open, and handled rather than assumed: which of the three base spellings is live (the
+app tries them in turn), and the actual `data` shape of `/resauth` on this account (unused). A
+host or signing fault shows on the card as kookeey's own message — `10059 Signature error` and
+the like — never as a blank. The first real read will settle both; note the answer here.

@@ -24966,3 +24966,87 @@ its built interface were not touched; the next `start.bat` rebuilds it.
 — red at 00:04 UTC, green at 00:11. It made each sale "five minutes ago", so in the first five
 minutes after midnight UTC the sales fell into yesterday's window. The app was right; the test now
 runs on a fixed noon clock (`reporting.utcnow` pinned) and passes at any hour.
+
+## Session 2026-11-09 (cont.): the proxy accounts verified, their cards redrawn, and `start.bat` after an update
+
+**Asked.** The operator connected a kookeey and a NodeMaven account on Connects → Proxy: verify
+them; make the proxy account card informative — *"current balance of accounts, like it should be
+GB or MB or direct dollar"*; make the proxy connect flow *"like telegram account workflows, use
+reusable components"*; the providers' documentation is `docs/kookeey` and `docs/nodemaven`. Then
+*"also update start.bat"*, and *"after complete must be commit locally"*.
+
+**Verified.** Both accounts passed the connect dialog's live test. kookeey's identity was proven
+by a real dial through its gateway at connect time (00:26 UTC). NodeMaven's API key was proven
+(traffic allowed, about 1.0 GB left) — its gateway dial was not: `try_nodemaven` passed any dial
+failure other than a refused login as *reachable* (`bugs.md`, Medium; the test is red on the
+committed probe). Dialled from here, both gateways answered — kookeey in about 102 ms, NodeMaven
+in about 382 ms, both SOCKS5 asking for a login. The pool held 0 exits and 0 accounts.
+
+**Built — the balance.** `services/provider_accounts.py` reads kookeey's `/package?t=2` (traffic
+left and bought in GB, the plan, its expiry) and `/info` (the balance in fen), signed HMAC-SHA1
+over the hex digest — the form the documentation's own worked example confirms — across kookeey's
+three base spellings, keeping the first that answers with its envelope; and NodeMaven's
+`/api/v2/base/account/` (traffic in bytes, the plan, `traffic_allowed` and its reason). Behind
+`GET /proxy-provider/accounts` (kept two minutes, `?refresh=`) and
+`POST /proxy-provider/{provider}/check` (one dial through the gateway with the connected login,
+its answer kept for the card). Connect and disconnect clear the cache. The NodeMaven probe answers
+`api_only` when the key is good and the gateway did not answer. 15 tests
+(`tests/test_proxy_accounts_show_their_balance.py`). The kookeey read is untried against the live
+API — the token is sealed — and shows kookeey's own message on the card if the host or the
+signature is wrong (`docs/kookeey/API_REFERENCE.md`, *Not verified*).
+
+**Built — the cards and the flow.** Two shared components: `components/connectionCard.tsx`
+(`ConnectionCard`, `StatGrid`, `StatusLine`, `ChipRow`, `CardChip`) and `components/flowModal.tsx`
+(`FlowModal` — Modal, Stepper, error line). The Telegram account card and connect dialog
+(`ProfilePage.tsx`; `ConnectAccount.tsx`, Number → Code → Sync → Done) and the two provider cards
+and their dialog (`ProviderCard.tsx`; `ProxyModals.tsx`, Account → Test → Exits → Done) are built
+on them, so the two kinds of card cannot drift apart. The provider card: the state pill; one line
+of where it dials and as whom (gateway · protocol · IP type · login hint, or the developer id);
+on the right what the account has left — traffic in decimal GB or MB with a bar of what was
+bought, or the money — red at zero, amber under 200 MB; the four exit counts; chips (the plan and
+its days left, *Traffic allowed* or *Traffic blocked* with the provider's reason on hover, *Funds*);
+the last gateway dial and when; the provider's error in one line; Check gateway · Refresh balance
+· Edit · Disconnect. `providerCardState.ts` holds the words and numbers (`traffic`, `funds`,
+`balanceFigure`, `planLine`, `dialChip`, `gatewayLine`, `accountNotice`; 13 node tests): 999.7 MB
+reads `1.00 GB`, −18,671,428 bytes `−19 MB` as NodeMaven's own dashboard says, the plan's days
+rounded so a 21-day plan read a minute after purchase says 21.
+
+**Checked by eye** in headless Chrome over the DevTools protocol against the throwaway demo on
+8766, the two provider reads answered in the browser with the figures from the providers'
+documentation (no credentials anywhere): light 1440×900 healthy; dark 1440×900 with a missing
+developer token, an overdrawn NodeMaven account and a failed gateway dial; light 1100×760. The
+welcome tour was marked seen first. The usage bar and the short *Traffic blocked* chip came from
+that look; the operator's running app and its built interface were not touched.
+
+**`start.bat` after an update.** With the app running, a click opened the window of the old server
+and did nothing else — after a pull or files changed in place, the new routes answered 404 and
+the new screens were never built (`bugs.md`, High). Now `GET /system/code`
+(`services/code_freshness.py`, local-only like the window routes) says whether the server is the
+code in its folder — `up_to_date` · `update_ready` (a file it runs, or `requirements.txt`, changed
+after it started; or since then the interface's source moved past its build) · `update_busy` (the
+same while a sell run is live) — and `start.bat :check_code` acts on it: an outdated server is
+stopped, its port waited for, and started again; a live run is the operator's to end (`choice`,
+No in 30 seconds and with no console); a 404 from a server whose health answers is a TG Sell older
+than the route and is restarted too; no clear answer opens the window as before. `start.bat
+restart` stops and starts on request (for `.env`, read once at start); `status` names a waiting
+update; `run.cmd` hands a running app to `start.bat` rather than opening its window. Driven under
+real `cmd.exe` against a stand-in server (health, the code question, open, stop; every request
+logged) in all four states, plus a server that refused to stop and nothing running; the live demo,
+started before the last edits, answered the real route with the two files changed since. 13 tests
+(`tests/test_start_bat_loads_the_code_in_its_folder.py`). One detour the full suite caught: the
+first `:check_code` read curl's status code with `set /p`, which the install-gate test counts as
+a prompt; it is a `for /f` now.
+
+**Verified.** `scripts/check.py` end to end — secret scan, ruff check and format, the full Python
+suite, the node tests, `tsc`, the style gate, `vite build` — exit 0.
+
+**Docs.** `docs/API.md` (the three routes), `docs/kookeey/API_REFERENCE.md` (now used read-only;
+the signing example reproduced; the base fallback; `/package` and `/info`), the NodeMaven
+reference and integration notes, `docs/OPERATIONS.md` §9, `README.md`, `docs/UI-UX.md` §4.8,
+`bugs.md`, `TODO-NOW.md`.
+
+**For the operator.** The app on 8765 was not running when this session's checks ran — its log
+shows a clean `shutdown.complete` at 00:49 UTC, before anything here touched a server (the stops
+here went to the demo on 8766 and the stand-in on 8767). The next click on `start.bat` starts the
+new code; sign in and unlock the vault as usual. The kookeey card reads its balance once the
+developer ID and token are added (*Edit*).

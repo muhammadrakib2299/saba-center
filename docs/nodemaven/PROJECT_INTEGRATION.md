@@ -100,6 +100,12 @@ When submitted:
 3. If traffic is allowed, the backend performs a live test dial to `api.telegram.org:443` through `gate.nodemaven.com` on the selected protocol and port using user credentials to confirm full gateway connectivity before sealing.
 4. If traffic is exhausted (`traffic_allowed: false`), it reports `code='quota_exhausted'` with the remaining balance, allowing the connection to complete while displaying guidance to top up data.
 5. All credentials are encrypted and sealed in the application vault (`secret_box`).
+6. Since 2026-11-09 the card re-reads `/account/` every two minutes (`GET /proxy-provider/accounts`)
+   and shows the traffic left in GB or MB — negative when overdrawn — with the plan and whether
+   traffic is allowed; *Check gateway* (`POST /proxy-provider/nodemaven/check`) dials once more.
+   A connect test whose gateway dial fails for a reason other than a refused login answers
+   `api_only` — the key is proven, the gateway is not — rather than a pass
+   (`tests/test_proxy_accounts_show_their_balance.py`).
 
 ### Original integration sketch (superseded)
 

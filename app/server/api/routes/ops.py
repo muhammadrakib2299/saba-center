@@ -19,6 +19,7 @@ from ...services import (
     device_permissions,
     notifications,
     onboarding,
+    provider_accounts,
     proxies,
     proxy_provider,
     reporting,
@@ -170,7 +171,9 @@ def connect_proxy_provider(
 ) -> ProviderOut:
     """Test the identity and keep it, sealed: the very next kookeey dial uses it, ahead of
     `.env`'s. Refused, with the exit's own reason, when the gateway turns it away."""
-    return ProviderOut(**proxy_provider.connect(session, **payload.model_dump(), actor=actor))
+    result = proxy_provider.connect(session, **payload.model_dump(), actor=actor)
+    provider_accounts.reset()
+    return ProviderOut(**result)
 
 
 @router.delete(
@@ -182,7 +185,38 @@ def disconnect_proxy_provider(
     session: Session = Depends(db_session), actor: str = Depends(require_operator)
 ) -> ProviderOut:
     """Forget the identity connected here; `.env`'s, if any, is what dials use next."""
-    return ProviderOut(**proxy_provider.disconnect(session, actor=actor))
+    result = proxy_provider.disconnect(session, actor=actor)
+    provider_accounts.reset()
+    return ProviderOut(**result)
+
+
+@router.get("/proxy-provider/accounts")
+def proxy_provider_accounts(
+    refresh: bool = False,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """What each connected proxy account has left — traffic, funds, plan — read from the
+    provider's own API with the sealed credentials, kept two minutes; ``refresh`` asks again.
+    Plus the last gateway check, if one was run. Nothing here is stored."""
+    return provider_accounts.status(session, refresh=refresh)
+
+
+@router.post(
+    "/proxy-provider/{provider}/check",
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def proxy_provider_gateway_check(
+    provider: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Dial Telegram once through the provider's gateway with the connected credentials — the
+    connect dialog's *Test connection*, for an account already connected. Spends a little of
+    the account's traffic, so it runs only when asked."""
+    if provider not in ("kookeey", "nodemaven"):
+        raise ValidationError(f"There is no proxy provider called {provider!r}.")
+    return provider_accounts.check_gateway(session, provider)
 
 
 @router.post(
@@ -212,9 +246,9 @@ def connect_nodemaven_provider(
     actor: str = Depends(require_operator),
 ) -> ProviderOut:
     """Connect and seal NodeMaven credentials in vault."""
-    return ProviderOut(
-        **proxy_provider.connect_nodemaven(session, **payload.model_dump(), actor=actor)
-    )
+    result = proxy_provider.connect_nodemaven(session, **payload.model_dump(), actor=actor)
+    provider_accounts.reset()
+    return ProviderOut(**result)
 
 
 @router.delete(
@@ -226,7 +260,9 @@ def disconnect_nodemaven_provider(
     session: Session = Depends(db_session), actor: str = Depends(require_operator)
 ) -> ProviderOut:
     """Disconnect NodeMaven provider."""
-    return ProviderOut(**proxy_provider.disconnect_nodemaven(session, actor=actor))
+    result = proxy_provider.disconnect_nodemaven(session, actor=actor)
+    provider_accounts.reset()
+    return ProviderOut(**result)
 
 
 @router.post(

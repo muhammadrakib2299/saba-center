@@ -1001,6 +1001,13 @@ export const api = {
     request<ProxyProvider>("/proxy-provider/nodemaven", { method: "POST", body: JSON.stringify(data) }),
   disconnectNodeMavenProvider: () =>
     request<ProxyProvider>("/proxy-provider/nodemaven", { method: "DELETE" }),
+  /** What each connected proxy account has left — traffic, funds, plan — read from the
+   *  provider itself with the sealed credentials, kept two minutes; `refresh` asks again. */
+  proxyProviderAccounts: (refresh = false) =>
+    request<ProviderAccounts>(`/proxy-provider/accounts${refresh ? "?refresh=true" : ""}`),
+  /** One dial of Telegram through a connected provider's gateway. Spends a little traffic. */
+  checkProviderGateway: (provider: "kookeey" | "nodemaven") =>
+    request<GatewayCheck>(`/proxy-provider/${provider}/check`, { method: "POST" }),
   /** Verify every account a kookeey exit left unreachable — the step after connecting. */
   reverifyProxyProvider: () =>
     request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
@@ -2260,6 +2267,8 @@ export type ProxyCode =
   | "quota_exhausted"
   // The NodeMaven probe's own words (services/proxy_provider.try_nodemaven).
   | "no_key"
+  // The API key is good; the gateway itself did not answer the test dial.
+  | "api_only"
   | "http_error"
   | "connection_failed";
 
@@ -3443,6 +3452,41 @@ export type ProxyInput = {
 
 /** What the far side of the exit answered when Telegram was dialled through it. */
 export type ProxyTest = { ok: boolean; code: ProxyCode; detail: string; ms: number };
+
+/** One gateway dial with a connected provider's credentials (`POST /proxy-provider/{p}/check`). */
+export type GatewayCheck = {
+  provider: "kookeey" | "nodemaven";
+  ok: boolean;
+  /** reachable · auth_failed · unreachable · locked · not_connected · no_credentials · … */
+  code: string;
+  detail: string;
+  ms: number;
+  checked_at: string;
+};
+
+/** What one connected proxy account has left, as its provider says (`services/provider_accounts`). */
+export type ProviderAccount = {
+  provider: "kookeey" | "nodemaven";
+  connected: boolean;
+  /** The read worked. False with `error` when the provider refused or could not be reached. */
+  ok: boolean;
+  checked_at?: string;
+  /** Bytes, decimal (1 GB = 10⁹ B). NodeMaven's may be negative: overdrawn. */
+  traffic?: { left_bytes: number | null; total_bytes: number | null; updated_at: string | null } | null;
+  /** Money on the account, in hundredths of `currency` (kookeey: CNY, fen). */
+  funds?: { cents: number; currency: string; unbilled_cents: number | null } | null;
+  plan?: { name: string | null; status: string | null; valid_until: string | null } | null;
+  /** Whether the provider will carry traffic right now; null when it did not say. */
+  can_dial?: boolean | null;
+  reason?: string | null;
+  error?: string;
+  warning?: string;
+  /** `developer_token` — kookeey reads nothing without it. */
+  needs?: string;
+  gateway_check: GatewayCheck | null;
+};
+
+export type ProviderAccounts = { providers: { kookeey: ProviderAccount; nodemaven: ProviderAccount } };
 
 /** kookeey's security identity as typed into *Connect the proxy account*. Both halves are
  *  secret; they are sent once and never come back. */

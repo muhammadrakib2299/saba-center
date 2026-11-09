@@ -528,6 +528,7 @@ def create_app() -> FastAPI:
     app.include_router(me.router, prefix=api_prefix)
     app.include_router(tglab.router, prefix=api_prefix)
     app.include_router(window.router, prefix=api_prefix)
+    app.include_router(window.launcher, prefix=api_prefix)
     app.include_router(device_permissions.router, prefix=api_prefix)
     app.include_router(network.router, prefix=api_prefix)
 

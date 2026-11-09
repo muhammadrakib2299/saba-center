@@ -18,19 +18,16 @@ if not defined TGSELL_WINDOW_CONFIGURED (
 REM The port, by start.bat's rule: TGSELL_PORT from this window, else from .env, else 8765.
 call :resolve_port
 
-REM If the server is already running, open its window -- through start.bat, the one place the
-REM browser is looked for -- rather than starting a second one that would refuse.
+REM If the server is already running, start.bat decides what this start means -- its window
+REM opens, or, when this folder holds newer code than the server runs, the server is restarted
+REM first (start.bat :check_code, 2026-11-09). Never a second server, which would refuse.
 set "SERVER_UP="
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 if not defined SERVER_UP call :probe_port
 if defined SERVER_UP (
-    echo.
-    echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
-    echo   Opening existing running project window...
-    echo.
-    call "%~dp0start.bat" open
-    exit /b 0
+    call "%~dp0start.bat"
+    exit /b
 )
 
 REM A Node that start.bat fetched lives inside the project rather than on the machine, because

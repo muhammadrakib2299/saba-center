@@ -6,13 +6,29 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
-from ...services import window
-from ..deps import require_local
+from ...services import code_freshness, window
+from ..deps import db_session, require_local
 
 # No sign-in: the first-run screen draws these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
 router = APIRouter(prefix="/system/window", tags=["window"], dependencies=[Depends(require_local)])
+
+# What `start.bat` asks before it reopens a window. This machine only, like the window buttons.
+launcher = APIRouter(prefix="/system", tags=["window"], dependencies=[Depends(require_local)])
+
+
+@launcher.get("/code")
+def code_status(session: Session = Depends(db_session)) -> dict[str, Any]:
+    """Whether this server is the code in its folder: `{state, started_at, server_changed[], ui,
+    live_runs}`. `state` is `up_to_date` (`start.bat` opens its window), `update_ready` (a file
+    it runs changed after it started, or since then the interface's source moved past its build:
+    `start.bat` restarts it) or `update_busy` (the same, while a sell run is live: `start.bat` asks
+    first).
+    A server older than this route answers 404, and `start.bat` reads that as `update_ready`.
+    """
+    return code_freshness.status(session)
 
 
 @router.post("/open", response_model=None)

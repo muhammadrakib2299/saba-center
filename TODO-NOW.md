@@ -31,10 +31,14 @@ stand-in server in every state; 13 tests.
 `[x]` **Checked.** `scripts/check.py` end to end, exit 0.
 `[x]` **Docs.** API, kookeey, nodemaven, OPERATIONS §9, README, UI-UX §4.8, bugs, SESSION.
 `[x]` **Committed locally** on `dev`; not pushed — the operator said *commit locally*.
-`[!]` **Operator.** The app on 8765 is not running (its log: a clean shutdown at 00:49 UTC, not from
-here). Click `start.bat`: the new code starts; sign in, unlock the vault. On the kookeey card press
-*Edit* and add the developer ID and token to read its balance — the first real read also settles
-which kookeey base URL is live (`docs/kookeey/API_REFERENCE.md`, *Not verified*).
+`[x]` **Live.** The operator clicked `start.bat` at 01:27 UTC: the new code serves
+(`GET /system/code` → `up_to_date`) and both balance reads succeeded on the first look at the
+Proxy tab — kookeey's on the first base spelling, `https://www.kookeey.com/clientapi/`, the
+developer token already in place (`docs/kookeey/API_REFERENCE.md`, *Not verified*, settled).
+`[x]` **Found in that log.** `httpx` wrote the signed kookeey request URLs at INFO; it is quiet now,
+like Telethon and Alembic (`infra/logging.py`; `bugs.md`, Low). Committed locally.
+`[!]` **Operator.** Nothing to do by hand: the next click on `start.bat` loads the logging fix by
+itself — the running server is now older than its folder, the case built this session.
 
 ---
 

@@ -120,7 +120,10 @@ def configure_logging(settings: Settings | None = None) -> None:
     # SQLiteImpl* twice for every ``/health`` poll, because reading the schema revision
     # opens a migration context. Their warnings stay: *Server closed the connection* and
     # *authentication failure* are the lines that diagnosed the exit outage of 2026-09-07.
-    for noisy in ("telethon", "alembic.runtime.migration"):
+    # httpx joined them on 2026-11-09: it logs every request's full URL at INFO, and the
+    # kookeey balance reads carry their signature in the query string — the first live read
+    # put two signed URLs in the log. A log is no place for them (SECURITY.md, T4).
+    for noisy in ("telethon", "alembic.runtime.migration", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(max(level, logging.WARNING))
 
     renderer = (

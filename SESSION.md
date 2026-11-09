@@ -25050,3 +25050,13 @@ shows a clean `shutdown.complete` at 00:49 UTC, before anything here touched a s
 here went to the demo on 8766 and the stand-in on 8767). The next click on `start.bat` starts the
 new code; sign in and unlock the vault as usual. The kookeey card reads its balance once the
 developer ID and token are added (*Edit*).
+
+**Live, then.** The operator clicked `start.bat` at 01:27 UTC. The new code serves —
+`GET /system/code` answers `up_to_date` — and both balance reads succeeded on the first look at
+the Proxy tab: kookeey's on `https://www.kookeey.com/clientapi/`, the first spelling tried, both
+methods HTTP 200 with the envelope (`provider_accounts.read`, no `read_failed`); NodeMaven's
+too. The kookeey host and the signing are settled against the real API
+(`docs/kookeey/API_REFERENCE.md`, *Not verified*). The same log showed `httpx` narrating every
+request at INFO, kookeey's signed URLs included — quieted alongside Telethon and Alembic
+(`infra/logging.py`; `bugs.md`, Low). The next click on `start.bat` loads it: the server is now
+older than its folder, which is exactly the case built this session.

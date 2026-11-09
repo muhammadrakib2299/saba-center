@@ -191,15 +191,17 @@ and seals them in the vault.
 
 ## Not verified [X]
 
-The API has not been called against the operator's own account from a shell — the token is
-sealed, and signing from a command line would put it on one. Settled since 2026-08-28:
+The first live read happened on **2026-11-09 at 01:27 UTC**, from the app on the operator's
+machine with the sealed developer token (`provider_accounts.read` logged for kookeey, no
+`read_failed`). It settled what two sessions had only read about:
 
-- the signature is over the **hex digest** — the documentation's own worked example is
-  reproduced (see *Signing*);
-- the shapes of `/package?t=2` and `/info` as the app reads them are the documentation's,
-  pinned by tests against documented answers, not observed traffic.
+- **`https://www.kookeey.com/clientapi/` is the live host** — the first spelling the app
+  tries; the other two were never needed;
+- `/package?t=2` and `/info` both answered HTTP 200 with kookeey's envelope on this account,
+  so the signature over the **hex digest** is right against the real API, not only against
+  the documentation's worked example (see *Signing*);
+- the field names the card reads are the ones kookeey sends.
 
-Still open, and handled rather than assumed: which of the three base spellings is live (the
-app tries them in turn), and the actual `data` shape of `/resauth` on this account (unused). A
-host or signing fault shows on the card as kookeey's own message — `10059 Signature error` and
-the like — never as a blank. The first real read will settle both; note the answer here.
+Still open: the actual `data` shape of `/resauth` on this account (unused), and whether the
+other two base spellings answer at all. A host or signing fault would show on the card as
+kookeey's own message — `10059 Signature error` and the like — never as a blank.

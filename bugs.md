@@ -1438,3 +1438,14 @@ way, each reproduced before it was written down.
   and its own signing example; it tries kookeey's three base spellings in turn and shows the
   API's own message on the card when one answers with a code (`docs/kookeey/API_REFERENCE.md`,
   *Not verified*). The first real read on the operator's machine settles it.
+- **Low — the HTTP client wrote kookeey's signed request URLs into the app log.** `httpx`
+  narrates every request at INFO (*HTTP Request: GET https://www.kookeey.com/clientapi/package
+  ?u=…&ts=…&accessid=…&signature=…*), and `configure_logging` quieted Telethon and Alembic but
+  not it — so the first live balance read put two signed URLs in `data/logs/app.jsonl`. The
+  signature is an HMAC over the request keyed by the developer token: bound to its timestamp
+  and not the token itself, but a log is no place for it (SECURITY.md **T4**, *secrets leak
+  into logs*). The buyer-API cursors it also logged were harmless. *Evidence:* the live log
+  after the operator's click at 01:27 UTC. *Fixed:* `httpx` and `httpcore` join the quiet
+  list — their warnings stay (`tests/test_the_log_keeps_no_signed_urls.py`). The two lines
+  already written are in a log only the operator can read, and kookeey refuses their
+  timestamps already.

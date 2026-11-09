@@ -1,7 +1,7 @@
 """Prepare a real Telegram client for one account, routed through that account's exit.
 
 The operator picks an account in TG Lab and opens it in a **real** Telegram — Portable on the
-desktop, or the Android app in an emulator — to register or sign in by hand. "Prepare" means:
+desktop, or the Android app on a device over ADB — to register or sign in by hand. "Prepare" means:
 start the account's loopback exit bridge (``exit_bridge``), point the client at it so every
 connection leaves through the account's own exit, and hand the operator the account's own
 details (phone, country, the device the sidecar recorded) so the sign-in matches the number.
@@ -23,7 +23,6 @@ import json
 import subprocess
 import sys
 import threading
-import time
 from typing import Any
 
 from ..domain.errors import ConflictError
@@ -151,10 +150,10 @@ def prepare_portable(phone: str, *, resend_proxy: bool = False) -> dict[str, Any
 
 
 def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
-    """Prepare the Android Telegram in an emulator/device for this account, behind its exit.
+    """Prepare the Android Telegram on a device for this account, behind its exit.
 
     ``adb reverse`` maps the device's ``127.0.0.1:<port>`` back to the host's bridge, so the
-    deep link routes the emulator through the account's exit with nothing exposed on the LAN.
+    deep link routes the device through the account's exit with nothing exposed on the LAN.
     The link is sent every time: Android's Telegram keeps **one** proxy for every account in it,
     so each open has to switch it to this account's.
     """
@@ -167,21 +166,10 @@ def prepare_android(phone: str, serial: str | None = None) -> dict[str, Any]:
             code="tglab.no_adb",
         )
     target = serial or _pick_device(adb)
-    if not target and sw.find_emulator() is not None:
-        # Nothing attached, and the emulator is installed: start it and wait for it, rather than
-        # send the operator off to start it by hand — Open is the one click.
-        sw.start_emulator()
-        target = _wait_for_device(adb, EMULATOR_BOOT_S)
     if not target:
         raise ConflictError(
-            "No Android device or emulator is connected"
-            + (
-                f" — the emulator was started and did not come up within {EMULATOR_BOOT_S} s. "
-                "Open again once it has booted."
-                if sw.find_emulator() is not None
-                else ". Use *Download and install LDPlayer 9* on this page (or set "
-                "TGSELL_TOOLS_EMULATOR=true so the next start sets it up), or connect a device."
-            ),
+            "No Android device is connected over ADB. Connect one (USB, or Wi-Fi with "
+            "*Connect ADB*) and open again.",
             code="tglab.no_device",
         )
 
@@ -286,21 +274,6 @@ def client_status(phone: str) -> dict[str, Any]:
         },
         "android": {**bridges["android"], "serial": serial},
     }
-
-
-#: How long Open on Android waits for an emulator it started to show up on ADB. LDPlayer boots in
-#: 20–60 s on an ordinary PC; the first boot after an install takes longer.
-EMULATOR_BOOT_S = 150
-
-
-def _wait_for_device(adb, seconds: int) -> str | None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        found = _pick_device(adb)
-        if found:
-            return found
-        time.sleep(3)
-    return None
 
 
 def _pick_device(adb) -> str | None:

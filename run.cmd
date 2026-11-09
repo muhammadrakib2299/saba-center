@@ -96,7 +96,7 @@ if errorlevel 1 (
 )
 
 REM TG Lab's tools -- the portable Chromium for this window, Telegram Portable and its APK, ADB,
-REM scrcpy and the Android emulator -- are not in git. A missing one is downloaded from its maker
+REM scrcpy -- are not in git. A missing one is downloaded from its maker
 REM and checked (signature or checksum) before it is used; one that is here is skipped in a
 REM moment. It never stops a start: a tool that fails says why and is tried again next time.
 REM TGSELL_TOOLS_AUTOSETUP=false skips it all (docs/OPERATIONS.md section 11, docs/env.md).

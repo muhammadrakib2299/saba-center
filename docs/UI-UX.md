@@ -2255,8 +2255,8 @@ and the client's panel. *Portable*: Open through exit · Profile folder · **Clo
 Telegram only), and — when the bridge is up and nothing is on it for 10 s — *Send the proxy again*.
 *Android*: Open through exit · Live screen mirror · Sideload · Show APK; the auto-input rows (type
 the number, the code, the 2FA password into the focused field) with *Type the code into the app
-when it arrives*; the devices, *Connect ADB*, and — with none attached — *Start emulator* and the
-LDPlayer installer. After an open, a panel with the account's phone, country, recorded device, what
+when it arrives*; the devices, *Connect ADB*, and — with none attached — one line saying to connect one
+(no emulator since 2026-11-09). After an open, a panel with the account's phone, country, recorded device, what
 was done with the APK, and the steps.
 
 **From Inventory.** The account drawer's header has a flask button, *Open in TG Lab*: it selects the

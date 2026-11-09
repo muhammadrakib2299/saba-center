@@ -1,6 +1,6 @@
 """A loopback SOCKS5 front for one account's exit, so a GUI Telegram dials through that exit.
 
-TG Lab opens the **real** Telegram (Portable, or Android in an emulator) for the operator to
+TG Lab opens the **real** Telegram (Portable, or Android on a device over ADB) for the operator to
 register or sign in an account by hand. That client must reach Telegram through the account's
 own exit — opening it from this machine's own IP is the new-IP exposure that gets keys revoked —
 but two things stop us from just handing the exit to Telegram:
@@ -25,7 +25,7 @@ exit. Each bridge also says what it carries (the page's *connected through the e
 stops itself once nothing has used it for :data:`IDLE_STOP_S`.
 
 Loopback and ``CONNECT``-only by design. It is not a general proxy: the only client is the
-Telegram the operator just launched on the same machine (or the emulator on it), and the only
+Telegram the operator just launched on the same machine (or the device attached to it), and the only
 thing it does is carry that client to its account's exit.
 """
 

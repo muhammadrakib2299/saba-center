@@ -2536,3 +2536,8 @@ validation, safe failure and an obvious UI state.
       decisions and possible mistakes actually occur — measured against the running app and the
       real data, not guessed.
 - [ ] **2 · Then propose, then implement**, highest value first.
+
+## 2026-11-09 (cont.) — first-run setup as an installer; LDPlayer removed
+`[x]` Four-step wizard, widgets only, workstation view, group checkboxes, live verification.
+`[x]` LDPlayer removed everywhere (code, routes, config, tests, docs).
+`[ ]` Light-theme and narrow-window screenshots of the wizard — not taken (usage limit).

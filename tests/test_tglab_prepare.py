@@ -1,6 +1,6 @@
 """Preparing a real Telegram client for an account — routed through its exit, refused without one.
 
-The launch itself (Telegram Portable, the Android emulator) is a shell-out that cannot run here,
+The launch itself (Telegram Portable, the Android app over ADB) is a shell-out that cannot run here,
 so those are seams; what is tested is the contract that matters: a client is only ever prepared
 behind the account's exit, the account's own details are surfaced for the hand sign-in, and no
 exit means a refusal, never a direct-dial launch.
@@ -121,8 +121,6 @@ def test_android_refuses_when_no_device(db, monkeypatch, tmp_path):
     _seed(db, "15551230004", iso="GB", proxy=[2, "exit.example.net", 1080, True, "u", "p"])
     monkeypatch.setattr(softwares, "_find_adb_path", lambda: tmp_path / "adb.exe")
     monkeypatch.setattr(tglab_prepare, "_pick_device", lambda adb: None)
-    # No emulator installed either — with one, Open starts it and waits (test_tglab_opens_in_one_click).
-    monkeypatch.setattr(softwares, "find_emulator", lambda: None)
     with pytest.raises(ConflictError) as err:
         tglab_prepare.prepare_android("15551230004")
     assert err.value.code == "tglab.no_device"

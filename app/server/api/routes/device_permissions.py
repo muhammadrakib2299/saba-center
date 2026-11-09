@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ...services import device_permissions, window
+from ...services import device_permissions, setup_status, window
 from ..deps import require_local
 
 # Asked before sign-in (the first-run screen), so it cannot ask who — only where from.
@@ -36,6 +36,15 @@ def save_permissions(payload: SavePermissionsPayload) -> dict[str, Any]:
         permissions=payload.permissions,
         all_access=payload.all_access,
     )
+
+
+@router.get("/workstation")
+def workstation() -> dict[str, Any]:
+    """What this machine already has for the app, for the first-run screen: the interface
+    build, the Node that builds it, the browser the window opens in, TG Lab's tools (present,
+    still to fetch, or downloading), the Python and the device. Read-only; nothing is fetched,
+    installed or started here (``services/setup_status``)."""
+    return setup_status.workstation_status()
 
 
 @router.post("/reset")

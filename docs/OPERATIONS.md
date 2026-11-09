@@ -400,7 +400,7 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 1. **Find the account** — TG Lab's search takes any part of the number, a name, `@username`, or a
    country code (`mx`). From Inventory: open the account, then the flask button, *Open in TG Lab*.
 2. **Choose the client** with the two icons beside *Open* — Telegram Portable (this PC) or Android
-   (an emulator or a device on ADB). The choice is remembered.
+   (a device on ADB). The choice is remembered.
 3. **Open.** The number goes onto the clipboard and the code listener starts.
    - Portable, first time for this account: Telegram offers a proxy — **Enable** it. From then on
      it opens already on its proxy and asks nothing.
@@ -456,34 +456,24 @@ first start the same day — five of them downloaded for real into a scratch fol
    | Telegram Portable | telegram.org | `Telegram.exe` signed by Telegram FZ-LLC | 77 MB |
    | Telegram for Android | telegram.org | its manifest names Telegram | 71 MB |
    | Chromium — the app's window | Google's Chromium build store | Google's own MD5 (skipped if system Edge/Chrome/Brave is present) | 356 MB |
-   | LDPlayer 9.5.39.2 — the Android emulator | LDPlayer's CDN | the installer signed by publisher (opt-in via `TGSELL_TOOLS_EMULATOR=true`) | 809 MB |
 
-   **Lightweight by default.** To prevent consuming gigabytes of bandwidth and disk storage on a new PC, the
-   heavy Android emulator (809 MB download / 4–8 GB disk space) is **opt-in** (`TGSELL_TOOLS_EMULATOR=false` by
-   default), and Chromium download is skipped whenever Google Chrome, Microsoft Edge, or Brave is already
-   installed on the machine. TG Lab runs on the lightweight core (~77 MB Telegram Portable). Transient media
-   caches in `data/telegram_portable/<phone>` are automatically pruned upon closing TG Lab, and sold accounts
-   have their portable profiles removed during 7-day retention cleanup.
+   **Lightweight by default.** Chromium is skipped whenever Chrome, Edge or Brave is already installed;
+   TG Lab runs on the ~77 MB Telegram Portable. No Android emulator is fetched or installed: LDPlayer left
+   the project on 2026-11-09 (the operator: *"permanently remove"*), and *Open on Android* means a device
+   over ADB — USB, or Wi-Fi with *Connect ADB*. Transient media caches in `data/telegram_portable/<phone>`
+   are pruned when TG Lab closes an account, and sold accounts lose their portable profiles in the 7-day
+   retention cleanup.
 4. **The app opens** in its own Chromium window.
 
-**The one thing Windows asks.** LDPlayer installs a hypervisor driver, and Windows lets nothing do that
-without your consent: one *Yes* on the User Account Control prompt — the same prompt TG Sell's own
-*Restart as Administrator* shows. Nothing in the app can skip it, and nothing tries to: the app's
-*Device Permissions* are the app's own allow-list (honoured here — *Command Execution* and
-*Administrator Privilege*), not Windows rights. **Started as Administrator** — what `start.bat` asks
-Windows for on every start since 2026-10-21 (or *Restart as Administrator* in the app) — it installs
-with no second prompt. LDPlayer is installed with its own silent switch (`-silence`, read from LDPlayer's
-downloader); if a future version ignores it, LDPlayer's installer window appears instead — click
-*Install* once.
+**Nothing in the tool setup needs Administrator rights**: every tool unpacks into `tools\`. The one
+prompt a start shows is `start.bat`'s own request to run the app as Administrator (since 2026-10-21).
 
-**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* starts the emulator when none is
-attached and waits for it to boot (up to 150 s), installs Telegram into it when missing or older, and
-switches its proxy to the account's exit.
+**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* installs Telegram on the attached
+device when missing or older, and switches its proxy to the account's exit.
 
 **Switches** (`.env`): `TGSELL_AUTO_INSTALL=false` asks before Python or Node is downloaded;
-`TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone; `TGSELL_TOOLS_EMULATOR=false`
-skips only the emulator. Chromium is not updated by itself — delete `tools\browser\` and the next start
-fetches the current stable build.
+`TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromium is not updated by itself — delete
+`tools\browser\` and the next start fetches the current stable build.
 
 **What is still yours to copy** — your data never travels in git:
 

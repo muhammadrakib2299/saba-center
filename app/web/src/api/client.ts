@@ -1106,12 +1106,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ phone }),
     }),
-  /** Start the Android emulator installed here — the emulator only, never Telegram in it. */
-  tglabStartEmulator: () =>
-    request<{ ok: boolean; mode: string; path?: string; pid?: number; message: string }>(
-      "/tglab/android/emulator",
-      { method: "POST" },
-    ),
   tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
     request<{ ok: boolean; pid: number; serial?: string; message: string }>(
       "/tglab/android/scrcpy",
@@ -1131,11 +1125,6 @@ export const api = {
     request<{ ok: boolean; text: string; serial?: string; message: string }>(
       "/tglab/android/input-text",
       { method: "POST", body: JSON.stringify(payload) },
-    ),
-  tglabInstallEmulator: () =>
-    request<{ ok: boolean; path: string; message: string }>(
-      "/tglab/android/install-emulator",
-      { method: "POST" },
     ),
   tglabGetAdbDevices: () =>
     request<{ ok: boolean; devices: any[]; count: number }>("/tglab/android/devices"),
@@ -1174,6 +1163,9 @@ export const api = {
    *  filled in. Touches the disk and the network, so it runs only when asked — never on a GET. */
   verifyDevicePermissions: () =>
     request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" }),
+  /** What this machine already has for the app — the installer's view the first-run screen
+   *  shows before anything is granted. Read-only; local-only. */
+  getWorkstation: () => request<Workstation>("/system/permissions/workstation"),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
   networkInfo: () => request<NetworkInfo>("/system/network/info"),
@@ -1330,6 +1322,28 @@ export type DevicePermissionsResponse = {
   last_verification?: DeviceVerification | null;
 };
 
+/** One of TG Lab's tools as `tools_setup` sees it: in `tools\`, elsewhere on the machine, or
+ *  still to fetch. */
+export type WorkstationTool = {
+  key: string;
+  label: string;
+  approx_mb: number;
+  present: boolean;
+  where: "tools" | "machine" | null;
+  state: "present" | "missing";
+};
+
+/** `GET /system/permissions/workstation`: what the launchers have already put on this machine. */
+export type Workstation = {
+  checked_at: string;
+  app: { version: string; data_dir: string; python: string; executable: string };
+  device: DeviceInfo;
+  interface: { state: "missing" | "stale" | "fresh"; built_at: string | null };
+  node: { present: boolean; version: string | null; source: "portable" | "path" | null; path: string | null };
+  browser: { path: string | null; name: string | null; kind: "portable" | "installed" | null };
+  tools: WorkstationTool[];
+};
+
 export type TgLabPrepared = {
   ok: boolean;
   client: "portable" | "android";
@@ -1421,22 +1435,7 @@ export type TgLabSoftwaresResponse = {
       raw?: string;
     }>;
     devices_count?: number;
-    emulator_detected: boolean;
-    /** An `ldplayer9_setup.exe` the operator dropped into tools/softwares — run as is. */
-    emulator_installer_available?: boolean;
-    /** The emulator itself: installed, missing, or being downloaded and installed by
-     *  *Download and install LDPlayer 9* (poll this while it is). */
-    emulator?: TgLabEmulatorState;
   };
-};
-
-/** Where LDPlayer stands, as `softwares.emulator_state` tells it. */
-export type TgLabEmulatorState = {
-  state: "installed" | "missing" | "downloading" | "installing" | "failed";
-  /** Installed: its folder. Downloading: the megabytes so far. Failed: why. */
-  detail: string;
-  /** What *Download and install* fetches, about. */
-  download_mb: number;
 };
 
 

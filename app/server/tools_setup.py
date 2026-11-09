@@ -19,19 +19,14 @@ Telegram Portable      telegram.org                                 Telegram.exe
 Telegram.apk           telegram.org                                 its manifest names Telegram
 ADB (platform-tools)   dl.google.com                                adb.exe signed by Google LLC
 scrcpy                 Genymobile's GitHub releases                 the release's SHA-256
-LDPlayer 9 (emulator)  LDPlayer's CDN, a pinned version             the installer signed by
-                                                                    LDPlayer's publisher
 =====================  ===========================================  ================================
 
-**The emulator is the one thing Windows asks about.** It installs a hypervisor driver, and Windows
-lets nothing do that without the operator's consent: one User Account Control *Yes* — the same
-prompt TG Sell's own *Restart as Administrator* shows. A TG Sell already running as Administrator
-installs it with no prompt at all. Nothing here goes around UAC: the app's *Device Permissions* are
-its own allow-list of what it will attempt, not Windows rights, and they are honoured here too.
+Nothing here needs Administrator rights: every tool unpacks into ``tools\``. (LDPlayer, the Android
+emulator, was fetched and installed from here until 2026-11-09, when it left the project; Android
+in TG Lab means a device over ADB.)
 
 It never stops a start. A tool that cannot be set up is said in one line, and tried again on the
-next start. ``TGSELL_TOOLS_AUTOSETUP=false`` skips all of it; ``TGSELL_TOOLS_EMULATOR=false`` the
-emulator only.
+next start. ``TGSELL_TOOLS_AUTOSETUP=false`` skips all of it.
 """
 
 from __future__ import annotations
@@ -63,17 +58,6 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 #: never unpacked into place and never run.
 TELEGRAM = ("Telegram FZ-LLC",)
 GOOGLE = ("Google LLC",)
-#: LDPlayer's publisher has signed under two names: XUANZHI on the 9.1 builds, JUST OKAY on the
-#: downloader of 2026. A third name stops the install and says it, rather than run it.
-LDPLAYER = ("JUST OKAY LIMITED", "XUANZHI INTERNATIONAL CO., LIMITED")
-
-#: LDPlayer 9, pinned: 9.5.39.2 (2026-10-09, 809 MB) — the version this stock's own PC ran,
-#: signed by JUST OKAY LIMITED. Its own downloader starts this package with ``-silence``: the
-#: switch is LDPlayer's, read from the downloader (``XZModel::_threadInsPlayer``), not guessed.
-LDPLAYER_URL = "https://static.ldrescdn.com/download/package/LDPlayer_9.5.39.2.exe"
-LDPLAYER_FILE = "LDPlayer_9.5.39.2.exe"
-LDPLAYER_MB = 809
-
 TELEGRAM_PORTABLE_URL = "https://telegram.org/dl/desktop/win64_portable"
 TELEGRAM_APK_URL = "https://telegram.org/dl/android/apk"
 PLATFORM_TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
@@ -175,7 +159,7 @@ def _download(
     """``url`` to ``dest``, through a ``.part`` file so a cut download never looks finished.
     Three tries; a length the server announced and did not deliver is a failed try.
     ``on_progress(done, total)`` is told what the console is, for a caller with a page to
-    update (TG Lab's *Download and install LDPlayer 9*)."""
+    update."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     problem: Exception | None = None
@@ -449,134 +433,6 @@ def _install_scrcpy(layout: Layout) -> str:
     return f"scrcpy {release.get('tag_name', '')} (the screen mirror)".replace("  ", " ")
 
 
-def _is_admin() -> bool:
-    if sys.platform != "win32":
-        return False
-    with contextlib.suppress(Exception):
-        import ctypes
-
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    return False
-
-
-def _run_elevated(exe: Path, args: list[str], timeout_s: int) -> int:
-    """Run an installer with Administrator rights. Already elevated: straight away, no prompt. Not:
-    ``ShellExecuteEx`` with ``runas`` — Windows' own consent prompt, once — and wait for it."""
-    if _is_admin():
-        return subprocess.run([str(exe), *args], timeout=timeout_s).returncode
-    import ctypes
-    from ctypes import wintypes
-
-    class ShellExecuteInfo(ctypes.Structure):
-        _fields_ = [
-            ("cbSize", wintypes.DWORD),
-            ("fMask", ctypes.c_ulong),
-            ("hwnd", wintypes.HWND),
-            ("lpVerb", wintypes.LPCWSTR),
-            ("lpFile", wintypes.LPCWSTR),
-            ("lpParameters", wintypes.LPCWSTR),
-            ("lpDirectory", wintypes.LPCWSTR),
-            ("nShow", ctypes.c_int),
-            ("hInstApp", wintypes.HINSTANCE),
-            ("lpIDList", ctypes.c_void_p),
-            ("lpClass", wintypes.LPCWSTR),
-            ("hkeyClass", wintypes.HKEY),
-            ("dwHotKey", wintypes.DWORD),
-            ("hIconOrMonitor", wintypes.HANDLE),
-            ("hProcess", wintypes.HANDLE),
-        ]
-
-    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    info = ShellExecuteInfo()
-    info.cbSize = ctypes.sizeof(info)
-    info.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS: keep the handle, to wait on it
-    info.lpVerb = "runas"
-    info.lpFile = str(exe)
-    info.lpParameters = subprocess.list2cmdline(args)
-    info.lpDirectory = str(exe.parent)
-    info.nShow = 1
-    if not shell32.ShellExecuteExW(ctypes.byref(info)):
-        error = ctypes.get_last_error()
-        if error == 1223:  # ERROR_CANCELLED
-            raise SetupError(
-                "Windows asked for permission and it was declined — it asks again next start"
-            )
-        raise SetupError(f"the installer could not be started (Windows error {error})")
-    try:
-        if kernel32.WaitForSingleObject(info.hProcess, timeout_s * 1000) != 0:
-            raise SetupError(f"the installer was still running after {timeout_s // 60} minutes")
-        code = wintypes.DWORD()
-        kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
-        return int(code.value)
-    finally:
-        kernel32.CloseHandle(info.hProcess)
-
-
-def _emulator_present(_layout: Layout) -> bool:
-    from .services.softwares import find_emulator
-
-    return find_emulator() is not None
-
-
-def _install_emulator(layout: Layout, *, report: Callable[[str, str], None] | None = None) -> str:
-    """Download LDPlayer's installer, check its signature, run it silently, wait for it.
-
-    ``report(state, detail)`` — ``downloading`` with the megabytes so far, then ``installing`` —
-    is for TG Lab's *Download and install LDPlayer 9* button, which runs this on a thread and
-    shows the page where it stands; the console lines are for ``run.cmd``.
-    """
-    from .services import device_permissions
-    from .services.softwares import find_emulator
-
-    for capability in ("Command Execution", "Administrator Privilege"):
-        if not device_permissions.is_capability_granted(capability):
-            raise SetupError(f"'{capability}' is turned off in Device Permissions")
-    installer = layout.downloads / LDPLAYER_FILE
-    if not installer.is_file():
-        if report:
-            report("downloading", f"LDPlayer 9, about {LDPLAYER_MB} MB")
-            _download(
-                LDPLAYER_URL,
-                installer,
-                "LDPlayer 9",
-                on_progress=lambda done, total: report(
-                    "downloading",
-                    f"{done / 1e6:,.0f} of {total / 1e6:,.0f} MB ({done * 100 // total}%)"
-                    if total
-                    else f"{done / 1e6:,.0f} MB so far",
-                ),
-            )
-        else:
-            _download(LDPLAYER_URL, installer, "LDPlayer 9")
-    try:
-        publisher = _signed_by(installer, LDPLAYER)
-    except SetupError:
-        installer.unlink(missing_ok=True)
-        raise
-    if _is_admin():
-        _say("      Installing it (TG Sell runs as Administrator: no prompt).")
-    else:
-        _say("      Installing it. Windows asks once to let it install its driver — Windows' own")
-        _say("      prompt, the one TG Sell's Restart as Administrator shows: say Yes.")
-    if report:
-        report(
-            "installing",
-            f"signed by {publisher}; installing silently"
-            + ("" if _is_admin() else " — say Yes to Windows' prompt for its driver"),
-        )
-    _run_elevated(installer, ["-silence"], timeout_s=40 * 60)
-    deadline = time.monotonic() + 10 * 60
-    while find_emulator() is None:
-        if time.monotonic() > deadline:
-            raise SetupError(
-                f"the installer finished and LDPlayer was not found — it is kept at {installer}"
-            )
-        time.sleep(5)
-    installer.unlink(missing_ok=True)
-    return f"LDPlayer 9 (signed by {publisher}), at {find_emulator().parent}"
-
-
 TOOLS: tuple[Tool, ...] = (
     Tool(
         "adb",
@@ -597,13 +453,6 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool("telegram_apk", "Telegram for Android", 71, _apk_present, _install_telegram_apk),
     Tool("chromium", "Chromium", 356, _chromium_present, _install_chromium),
-    Tool(
-        "emulator",
-        "LDPlayer 9 (Android emulator)",
-        LDPLAYER_MB,
-        _emulator_present,
-        _install_emulator,
-    ),
 )
 
 
@@ -631,7 +480,6 @@ def setup(
     layout: Layout | None = None,
     *,
     only: set[str] | None = None,
-    emulator: bool = True,
     look_elsewhere: bool = True,
 ) -> dict[str, str]:
     """Set up every missing tool. ``{key: "present" | "installed: …" | "failed: …" | "skipped: …"}``.
@@ -641,9 +489,6 @@ def setup(
     missing = []
     results: dict[str, str] = {}
     for tool in wanted:
-        if tool.key == "emulator" and not emulator:
-            results[tool.key] = "skipped: TGSELL_TOOLS_EMULATOR is off"
-            continue
         try:
             here = tool.present(layout) or (look_elsewhere and _elsewhere(tool))
         except Exception:
@@ -688,16 +533,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from .config import get_settings
 
-        settings = get_settings()
-        if not settings.tools_autosetup:
+        if not get_settings().tools_autosetup:
             return 0
-        emulator = settings.tools_emulator
     except Exception:
-        emulator = True
+        pass
     layout = Layout(args.tools_dir) if args.tools_dir else None
     only = {key.strip() for key in args.only.split(",")} if args.only else None
     try:
-        setup(layout, only=only, emulator=emulator, look_elsewhere=args.tools_dir is None)
+        setup(layout, only=only, look_elsewhere=args.tools_dir is None)
     except Exception as exc:  # never the reason a start fails
         _say(f"[!] TG Lab's tools could not be checked: {exc}")
     return 0

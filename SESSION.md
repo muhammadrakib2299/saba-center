@@ -24922,3 +24922,32 @@ created are all gitignored and stay, so the operator's own first click here is a
 **Left for the operator.** Windows PowerShell 5.1 itself is broken on this PC (a Windows repair:
 `sfc /scannow`, or the .NET Framework repair tool); nothing in the project needs it now, but
 other tools may. Everything else a click needs is in place.
+
+---
+
+## Session 2026-11-09 (cont.): the first-run setup as an installer, and LDPlayer removed
+
+**Asked:** make the device permission page professional, like a desktop installer, dynamic and
+short — group titles with checkboxes, no detail lists, widgets — and remove the LDPlayer emulator
+from the project for good.
+
+**Built.** `FirstRunPermissionsScreen.tsx` is a four-step installer window (rail of steps · step ·
+Back/Continue): **Workstation** (a progress widget and one chip per tool, from the new local-only
+`GET /system/permissions/workstation`, `services/setup_status.py`), **Device access** (one switch,
+four group tiles with checkboxes; capabilities in the tooltip), **Verification** (a bar that rises
+while `POST …/verify` runs, three count tiles, chips that fill in as results are revealed, the
+Administrator restart where it applies), **Ready** (one card, three next-step tiles). The window
+fits the viewport (`min(720px, 100vh − 3rem)`), the body scrolls; below `md` the rail becomes the
+horizontal stepper. `Gate.tsx` holds the wizard open after the grant is saved. The view-model is
+`setupModel.ts` (13 node tests). **LDPlayer is gone:** `tools_setup` (constants, `_install_emulator`,
+`_run_elevated`), `softwares.py` (find/start/install), the two `/tglab/android/*emulator*` routes,
+`tglab_prepare` (no emulator start; "connect a device over ADB"), `config.tools_emulator`,
+`TGSELL_TOOLS_EMULATOR`, the TG Lab page's buttons, the client types, the emulator tests; docs
+(OPERATIONS §11, env.md, API.md, UI-UX.md, README, D95 note, run.cmd comment).
+
+**Verified.** `tsc`, 107 node tests, style gate clean, `vite build`; `ruff` clean; the full Python
+suite (see the line in the commit); the wizard clicked through on a fresh instance: 21 of 25
+verified, 2 need Administrator, 2 not available, the Ready step, then the owner form.
+
+**Left open.** Light-theme screenshots of the wizard and a narrow-window pass were not taken (the
+usage limit was reached); the layout is token-only and the stepper fallback is in place.

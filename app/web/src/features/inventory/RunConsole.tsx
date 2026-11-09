@@ -518,6 +518,18 @@ function Tally({
 
 /* ---------------------------------------------------------- the accounts */
 
+/** The buyer's reason for an account that is done without a sale — refused, failed, blocked,
+ *  a duplicate, a cloud password, a full country — cut to its fact. `null` while it is still
+ *  going, or sold, or when the run recorded no reason. */
+export function reasonOf(offer: Pick<LiveOffer, "stage" | "verdict" | "detail" | "sale">): string | null {
+  if (offer.stage !== "done" || !offer.detail) return null;
+  if (offer.sale || offer.verdict === "sold") return null;
+  if (!offer.verdict || offer.verdict === "rehearsed") return null;
+  // A settlement step is machinery, not the buyer's word; the Facts under the list read it.
+  if (offer.detail.startsWith("settlement:")) return null;
+  return shortReason(offer.detail);
+}
+
 /** Every account in the run: flag, masked number, where it stands, and its stamp. */
 function AccountList({
   offers,
@@ -557,7 +569,15 @@ function AccountList({
             >
               <Flag iso={offer.country_iso} />
               <span className="shrink-0 font-mono text-sm text-ink">{offer.phone_masked}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted">{label(offer.stage)}</span>
+              {/* A finished account says *why* here, not only on the Facts of the one picked:
+                  a run that reads "Done · Refused" eighteen times told the operator nothing
+                  about the eighteen refusals (2026-11-09). The buyer's own reason, cut to its
+                  fact; the whole sentence is on the row's Facts and in the conversation. */}
+              <Tooltip tip={reasonOf(offer) ?? undefined} whenClipped>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted">
+                  {reasonOf(offer) ?? label(offer.stage)}
+                </span>
+              </Tooltip>
               <Pill value={look.word} kind="plain" size="sm" tone={look.tone} />
             </button>
           </li>
@@ -713,37 +733,54 @@ const NOTE_TEXT: Record<ChatTone, string> = {
   neutral: "text-muted",
 };
 
-/** One line of the conversation. The short reading is drawn; the buyer's own words are on hover. */
+/** One line of the conversation: the words as they were sent, under the short reading.
+ *
+ *  Until 2026-11-09 only the short reading was drawn and the words sat on the hover — the
+ *  operator, watching a run refuse seventeen numbers: *"I need all real actual conversations
+ *  and text to show in that modal"*. So the whole line is in the bubble now, exactly as the
+ *  buyer or the app wrote it (numbers masked as the list masks them), and the short reading
+ *  with its emoji is the caption over it. The login code is still never shown (D44). */
 function Bubble({ line, at }: { line: ChatLine; at: string }) {
   const when = Number.isNaN(Date.parse(at)) ? "" : timeLabel(at);
   if (line.side === "note")
     return (
-      <Tooltip tip={line.original}>
-        <p className={cx("text-center text-xs", NOTE_TEXT[line.tone])}>{line.text}</p>
-      </Tooltip>
+      <p className={cx("whitespace-pre-wrap text-center text-xs", NOTE_TEXT[line.tone])}>
+        {line.emoji && <span className="mr-1">{line.emoji}</span>}
+        {line.original || line.text}
+      </p>
     );
   const mine = line.side === "out";
   return (
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
-      <Tooltip tip={line.original}>
-        <div
-          className={cx(
-            "max-w-[85%] break-words rounded-float px-3 py-2 text-sm",
-            mine ? "bg-accent-soft text-ink" : cx("border border-l-2 border-line bg-surface text-ink", IN_EDGE[line.tone]),
-          )}
-        >
-          <BubbleBody line={line} />
-          <span className="mt-0.5 block text-right font-mono text-2xs text-faint">{when}</span>
-        </div>
-      </Tooltip>
+      <div
+        className={cx(
+          "max-w-[85%] break-words rounded-float px-3 py-2 text-sm",
+          mine ? "bg-accent-soft text-ink" : cx("border border-l-2 border-line bg-surface text-ink", IN_EDGE[line.tone]),
+        )}
+      >
+        <BubbleBody line={line} />
+        <span className="mt-0.5 block text-right font-mono text-2xs text-faint">{when}</span>
+      </div>
     </div>
+  );
+}
+
+/** The short reading, as a caption over the words themselves. Drawn only when it adds
+ *  something — a bubble whose reading *is* its text does not say it twice. */
+function Caption({ line, className }: { line: ChatLine; className?: string }) {
+  if (!line.text || line.text === line.original) return null;
+  return (
+    <span className={cx("mb-0.5 block text-xs font-medium", className)}>
+      {line.emoji && <span className="mr-1">{line.emoji}</span>}
+      {line.text}
+    </span>
   );
 }
 
 function BubbleBody({ line }: { line: ChatLine }) {
   switch (line.kind) {
     case "command":
-      return <span className="font-mono font-semibold text-accent">{line.text}</span>;
+      return <span className="font-mono font-semibold text-accent">{line.original || line.text}</span>;
     case "number":
       return <span className="font-mono">{line.text}</span>;
     case "code":
@@ -755,18 +792,39 @@ function BubbleBody({ line }: { line: ChatLine }) {
     case "receipt":
       return (
         <span className="block">
-          <span className="font-medium text-good">{line.text}</span>
+          <span className="font-medium text-good">
+            {line.emoji && <span className="mr-1">{line.emoji}</span>}
+            {line.text}
+          </span>
           {(line.price || line.confirmsIn) && (
             <span className="mt-1 flex flex-wrap gap-1.5">
               {line.price && <Pill value={line.price} kind="plain" size="sm" tone="good" />}
               {line.confirmsIn && <Pill value={`confirms in ${line.confirmsIn}`} kind="plain" size="sm" tone="neutral" />}
             </span>
           )}
+          <span className="mt-1 block whitespace-pre-wrap text-xs text-muted">{line.original}</span>
         </span>
       );
     case "wait":
-      return <span className="italic text-muted">{line.text}</span>;
+      return (
+        <span className="block">
+          <Caption line={line} className="italic text-muted" />
+          <span className="block whitespace-pre-wrap">{line.original || line.text}</span>
+        </span>
+      );
     default:
-      return <span className={cx(line.kind === "paid" && "font-medium text-good")}>{line.text}</span>;
+      return (
+        <span className="block">
+          <Caption
+            line={line}
+            className={cx(
+              line.kind === "paid" && "text-good",
+              line.kind === "refusal" && "text-bad",
+              (line.kind === "duplicate" || line.kind === "full") && "text-warn",
+            )}
+          />
+          <span className="block whitespace-pre-wrap">{line.original || line.text}</span>
+        </span>
+      );
   }
 }

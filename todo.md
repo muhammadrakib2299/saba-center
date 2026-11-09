@@ -10,7 +10,7 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-09 (cont.): Stop importing, one launcher, one todo file
+## Now — 2026-11-09 (cont.): Stop importing, one launcher, one todo file; the Selling dialog and the mini-app sale
 
 `[x]` **The registrator's 2FA states, corrected and committed** (`03e25c0`): `timer_running` is the
 wall with the registrator's reset running from it — parked undialled with its date, not "verifies
@@ -27,11 +27,16 @@ reading its exit codes as numbers; every mention in code and docs retargeted; th
 follow. Clicked for real on a spare port with a scratch data folder.
 `[x]` **One todo file.** The checkpoint lives here; `TODO-NOW.md` is gone (its history is in git);
 README, `docs/TODO.md`, `docs/MANUAL-WORK.md`, one code comment and one test docstring point here.
-`[ ]` **Docs, gate, push.** `SESSION.md` (entry + *Where this stands*), `bugs.md`, `docs/API.md`,
-`docs/UI-UX.md`, `docs/OPERATIONS.md`, README; `scripts/check.py`; push `dev`.
-`[ ]` **Next, asked 2026-11-09.** Inventory page and the automatic selling workflow, end to end:
-a full audit of the Sell dialog and the run (18 of 57: 1 sold, 17 refused), the real conversation
-text shown in that dialog, faster and safer selling. Then docs and push again.
+`[x]` **Docs, gate, push** — `dev` at `2a1e2a8`.
+`[x]` **The Selling dialog and the mini-app sale, audited against the run of 57.** A refusal before
+any code no longer files the number deleted (`code_sent`); the transcript is published line by
+line; the list says the buyer's reason; the bubbles carry the whole text; one sign-in to the
+buyer's app per run (`MiniAppSessionCache`). 7 tests — the transport's first. `bugs.md` → *the
+Selling dialog, and the mini-app sale*.
+`[x]` **Docs, gate, push** for that: `SESSION.md`, `bugs.md`, `docs/WORKFLOWS.md` §4.4, `docs/UI-UX.md`
+§270, `docs/TODO.md`; `scripts/check.py` green end to end; pushed to `dev`.
+`[ ]` **Backlog, not built.** Overlap the next account's dial and possession with the current one's
+login-code wait; skip the per-account chat read-back for a mini-app buyer.
 `[!]` **Operator.** Nothing to do by hand: the next click on `start.bat` loads all of this; `run.cmd`
 can be forgotten.
 

@@ -1037,7 +1037,15 @@ animations"*). The three parts above are drawn again, and nothing they carried i
   `features/inventory/chat.ts` — *📲 Send a number*, *📱 66951…725*, *🔑 Send the code*, *🔑 ● ● ●
   ● ●*, *⏳ Please wait…*, a green **✅ Account received** card with *💵 $0.20* and *⏳ confirms in
   18h*, *🙅 Already has this number*, *🚧 Thailand is full*, *🚫 Refused — spam*, *📨 Code found in
-  the account's chat* — and the buyer's exact words are on the hover. Numbers are masked exactly
+  the account's chat* — and **the words themselves are in the bubble, under that reading**
+  (2026-11-09: they sat on the hover, and the operator watching a run refuse seventeen numbers
+  asked for *"all real actual conversations and text"* — so a bubble is the buyer's or the app's
+  whole line, as written, with the short reading and its emoji as the caption; a line whose
+  reading *is* its text says it once). The same day the account list started saying *why* an
+  account finished without a sale — the buyer's reason, cut to its fact, in place of *Done* —
+  where eighteen rows had read *Done · Refused* and said nothing more; and the exchange reaches
+  the row **line by line** rather than at each stage change, for the chat buyers and the mini-app
+  one alike, so *Sending number* no longer sits over *Nothing said yet*. Numbers are masked exactly
   as the list masks them (no `+`, since §271), everywhere including a rehearsal's note, and a date
   is not a number; **the login code is a masked bubble with a glint across it and never the code**
   (D44 — the transcript never held it, and a line that looks like one is drawn masked anyway).

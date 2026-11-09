@@ -25166,3 +25166,50 @@ then `scripts/check.py` end to end — see *Where this stands*. Pushed to `dev`.
 **Next, asked in the same breath.** The Inventory page and the automatic selling workflow, end to
 end: a full audit of the Sell dialog and a run that read *18 of 57 — 1 sold, 17 refused*, the real
 conversation text in that dialog, faster and safer selling. Then the documents and a push again.
+
+## Session 2026-11-09 (cont.): the Selling dialog says what was said, and the mini-app sale keeps the number until it is handed over
+
+**Asked.** *"go inventory page fully explore and end to analyze step by step all things, selling
+automatically workflows modal etc every full audit find the gaps, improve, find more faster and
+accurate workflows"* — with the dialog of a run to NewOne Receiver pasted: *18 of 57 · 1 sold ·
+17 refused*, every refused row *Done · Refused*, the number in flight *Sending number · Nothing
+said yet* — *"there i need all real actually conversations and text need to show in that modal"*.
+
+**Where the run lived.** Not here: this machine's `data/app.db` holds no accounts and no run
+rows (its offers and sales are the buyers' own chat history, reconciled); the run was on the
+operator's other machine. So the path was read against the code, the registrator's and buyers'
+own records on this machine, and the in-memory buyer — and it had no tests of its own: nothing
+in the suite drove `_offer_one_miniapp` or `run_exchange`.
+
+**Found and fixed** (`bugs.md` → *the Selling dialog, and the mini-app sale*):
+- A number the buyer refused **before any code** was filed *rejected and deleted by the buyer*
+  — the buyer holds nothing at `send-code`. 17 of 18 on that run would have left Inventory as
+  deleted while still ours. `MiniAppExchange.code_sent` now marks the hand-over; before it the
+  number stays, with the buyer's words on the row; `phone_number_banned` files banned.
+- The transcript reached the row only at stage changes — hence *Nothing said yet* over a
+  number mid-exchange. Every line is published as it is written now, both transports, with
+  the preparation's notes opening it.
+- The dialog: the account list says the buyer's reason in place of *Done* (`reasonOf`), and
+  each bubble is the whole line as written, the short reading as its caption (§270 clipped it
+  at the operator's request then; the operator now asks the opposite).
+- Four round trips per account before the number went over — a fresh `initData` blob through
+  Telegram, authenticate, membership, permissions. `MiniAppSessionCache`: one session per run,
+  reopened before the token's `expires_in` or when the buyer refuses it (the call is retried
+  once under a fresh token), closed at the run's end; `HttpMiniAppSession.expires_in` carries
+  the one fact about the token that may be kept.
+
+**The Inventory page, read end to end.** The tabs are URL state with their own tests
+(`inventoryTabs.test.mjs`); the Sell dialog and the run share one filter (`eligible`, **B15**),
+so *N ticked accounts not offered* names the same reasons the run would refuse with; the console
+lives in `?run=` and survives a reload; the pre-flight stops are free (**B14**) and the stop
+rules between accounts are the operator's (**D82**: a bad number is not a bad machine). No
+defect found there that a test could pin; the faults were all in the mini-app half of the run
+and in what the dialog showed of it. Two speed-ups are recorded for the backlog rather than
+built: overlapping the next account's dial and possession with the current one's login-code
+wait, and skipping the per-account chat read-back for a buyer whose verdicts come over HTTP.
+
+**Verified.** Seven tests in `tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`
+(the three filings, three sales signing in once, line-by-line publication, the token's expiry
+and its mid-run refusal); the 89 selling tests green; `tsc`, the style gate and the 113 node
+tests clean; then `scripts/check.py` end to end. Docs: `docs/WORKFLOWS.md` §4.4,
+`docs/UI-UX.md` §270, `docs/TODO.md`, `bugs.md`, `todo.md`. Pushed to `dev`.

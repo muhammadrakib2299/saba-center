@@ -146,12 +146,16 @@ class FakeMiniApp:
 
     calls: list[tuple[str, str]] = field(default_factory=list)
     opened: int = 0
+    token_expires_in: int = 300
+    """What the real buyer answers `authenticate` with — the run keeps one session for this
+    long, less its margin, before signing in again (`MiniAppSessionCache`)."""
 
 
 class FakeMiniAppSession:
     def __init__(self, app: FakeMiniApp) -> None:
         self._app = app
         self.closed = 0
+        self.expires_in = app.token_expires_in
 
     async def membership(self) -> Membership:
         self._app.calls.append(("membership", ""))

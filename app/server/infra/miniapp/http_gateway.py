@@ -67,9 +67,18 @@ class HttpMiniAppSession:
     and closes it.
     """
 
-    def __init__(self, client: httpx.AsyncClient, token: str, token_type: str) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        token: str,
+        token_type: str,
+        expires_in: int | None = None,
+    ) -> None:
         self._client = client
         self._auth = f"{token_type or 'Bearer'} {token}"
+        self.expires_in = expires_in
+        """How long the buyer said the token is good for, in seconds — the one fact about it
+        that may be kept (`MiniAppSessionCache` reopens before it runs out). Never the token."""
 
     async def _get(self, path: str) -> dict:
         try:
@@ -278,7 +287,13 @@ class HttpMiniAppGateway:
             raise MiniAppAuthError("The buyer's app returned no token.")
         # `expires_in` is logged; the token never is.
         log.info("miniapp.authenticated", expires_in=body.get("expires_in"))
-        return HttpMiniAppSession(client, token, str(body.get("token_type") or "Bearer"))
+        try:
+            expires_in: int | None = int(body.get("expires_in"))
+        except (TypeError, ValueError):
+            expires_in = None
+        return HttpMiniAppSession(
+            client, token, str(body.get("token_type") or "Bearer"), expires_in=expires_in
+        )
 
 
 def _sell_session(body: dict) -> SellSession:

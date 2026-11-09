@@ -1537,3 +1537,52 @@ the run and the workflow behind it undid the stop.
   and the verdict say *not dialled — stopped*; idempotent, so a second press answers zeros. The
   same words sit on both steps: **Stop importing**. Same test file; `scanWords.test.mjs` holds
   the caption and the toast to their exact words.
+
+## 2026-11-09 (cont.) — the Selling dialog, and the mini-app sale read against a run of 57
+
+The operator pasted the dialog of a run to NewOne Receiver — *18 of 57 · 1 sold · 17 refused*,
+every refused row reading *Done · Refused* and the number in flight reading *Sending number ·
+Nothing said yet* — and asked for the real conversation in the dialog and a faster, safer
+automatic sale. The run itself happened on the operator's other machine (this one holds no
+stock yet), so the path was read against the code and the in-memory buyer, and each finding
+reproduced in `tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py` —
+the first tests this transport has had: nothing in the suite drove `_offer_one_miniapp` or
+`run_exchange` before.
+
+- **High — a number the buyer refused *before any code* was filed deleted.**
+  `_file_miniapp_outcome` read `Verdict.REJECTED` and filed the account *rejected and deleted
+  by the buyer* — the buyer's sell screen says rejected accounts are deleted — without asking
+  whether the buyer had ever received the login code. `product_rejected` at `send-code` is the
+  buyer declining a number it never signed in as; it holds nothing and can delete nothing. On
+  that run, 17 refusals in 18 would each have left Inventory as `quarantined · deleted` while
+  still ours and sellable to the other three buyers. *Fixed:* `MiniAppExchange.code_sent` marks
+  the moment the code goes over; a refusal before it keeps the number where it was, with the
+  buyer's own words on the row (*refused the number before any code — it stays ours*); after
+  it, the filing is what it was. `phone_number_banned` is Telegram's word whenever it comes and
+  files the number banned, as the dial would.
+- **Medium — the dialog read *Nothing said yet* over a number mid-exchange.** The mini-app
+  exchange published its transcript only when the stage changed, and the lines between two
+  stages — the number going over, the buyer's answer to it — reached the row only when the
+  offer closed; the chat dialogue's `_log` did the same. *Fixed:* every line is published as it
+  is written, for both transports, with the preparation's own notes opening the transcript so
+  each publication carries them.
+- **Medium — eighteen rows read *Done · Refused* and the reason was one click away each.**
+  The account list showed the stage word; the buyer's reason lived on the Facts of the one row
+  picked. *Fixed:* a finished account without a sale shows the buyer's reason, cut to its fact
+  (`reasonOf`), in place of *Done*; the whole sentence is on the row's Facts and in the chat.
+- **Medium — the buyer's words were on the hover, not in the bubble.** §270 clipped every line
+  to a short reading at the operator's own request then; the operator now asks the opposite.
+  *Fixed:* the bubble is the whole line as written (numbers masked as the list masks them, the
+  login code never), with the short reading as its caption.
+- **Medium — four round trips per account before the number went over.** Each mini-app offer
+  minted a fresh `initData` blob through Telegram, authenticated, read the membership and read
+  the permissions — for a token the buyer says is good for 300 s and for facts about the
+  seller that do not change between accounts. *Fixed:* `MiniAppSessionCache` — one session per
+  run, reopened before the token expires or when the buyer refuses it (the refused call is made
+  once more under a fresh token), the membership and the permissions read once per session,
+  closed when the run ends. Three sales now sign in once.
+- **Not changed, recorded for the backlog.** The run is sequential by design (one seller
+  chat): the next account's dial and possession step could overlap the current account's
+  login-code wait (up to `code_attempts × code_wait_seconds`), which is the largest remaining
+  cost per account; and `_read_back` reads the seller's chat with the buyer after every account
+  even for a mini-app buyer whose verdicts come over HTTP. Both are in `docs/TODO.md`.

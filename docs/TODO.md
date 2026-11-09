@@ -28,6 +28,18 @@ urgent, all of it small:
   Node 22.20.0 drops the `libc` fields the Dependabot npm 11 wrote, so every first start leaves
   the lockfile modified (seen 2026-11-09 — it slipped into `723ffa9` and was put back). `npm ci`
   there would install exactly the lock and touch nothing.
+- `[ ]` **Overlap the next account's preparation with the current one's login-code wait**
+  (2026-11-09, from the selling audit). A run is sequential by design — one seller chat — but
+  the dial and the possession step of account N+1 do not touch that chat, and the wait for
+  account N's login code (up to `code_attempts × code_wait_seconds`, 40–120 s) is the largest
+  cost per account on a mini-app sale. Prepare N+1 under its own lease while N waits; keep the
+  hand-overs strictly one at a time. Needs its own tests on the lease and the safety window.
+- `[ ]` **Skip the per-account chat read-back for a mini-app buyer** (2026-11-09). `_read_back`
+  reads the seller's chat with the buyer after every account to catch a refusal edited into a
+  receipt (**D62**) — a chat buyer's habit. NewOne's verdicts come over HTTP; its chat carries
+  nothing the run needs, and the read is a `GetHistory` per account that the buyer-history sync
+  already meets flood waits on. Skip it when `buyer.transport is MINI_APP`, keep the end-of-run
+  one.
 - `[ ]` **A cheap `desktop/` job in `ci.yml`** — `npm ci` + `node --check main.cjs` — so an
   Electron bump is at least loaded in CI; today only the manual installer workflow touches it,
   and it has never run to a release (REVIEW §7.5).

@@ -31,13 +31,17 @@ tests (4 red first; the moved-on alert red again with only the parser fixed); ev
 list read whole; `botstar_cap.txt` the new fixture. Neighbouring price/routing files: 31 passed.
 Docs: `bugs.md`, `docs/BUYERS.md` (§1 table, the parsing list), README (six formats, the BOT -
 STAR row no longer *dormant*), the fixtures' README. Committed on `dev`.
-`[ ]` **NodeMaven: no protocol choice.** The modal's *SOCKS5 · 1080 / HTTP · 8080* goes. Connecting
-tests **both** gateways and keeps what each answered; the app dials SOCKS5 when it answers, else
-HTTP; *Check gateway* falls back to the other and remembers it; composed exits follow. Imports
-were never affected (`kind_for` reads each exit's own port) — pinned with a guard test of a
-folder holding both.
-`[ ]` **Docs, gate, commit** — `bugs.md`, `SESSION.md`, `docs/BUYERS.md`, `docs/API.md`, the README's
-stale *dormant*, `lessons.md`; `scripts/check.py`; a local commit on `dev`. Push on the word.
+`[x]` **NodeMaven: no protocol choice.** The modal's *SOCKS5 · 1080 / HTTP · 8080* is gone, and
+`NodeMavenIn` ignores both keys from an older client. `proxy_provider.NODEMAVEN_DOORS`: the test
+and the connect dial both doors at once; the first that answers is used (SOCKS5 before HTTP), each
+answer kept as `gateways`. *Check gateway* moves to the door that answers when the one in use did
+not. A move whose exits all miss at a shut door goes through the other door once. The card says
+*SOCKS5 + HTTP*. Imports were never affected (`kind_for` reads each exit's own port), and a guard
+now pins it. 16 pytest (11 red first) + 1 node test; 2 older tests updated on purpose; the
+neighbouring proxy suites, 75 passed; tsc, 114 node tests, style gate clean. `bugs.md`,
+`docs/API.md`, `docs/UI-UX.md`. Committed on `dev`.
+`[~]` **Docs, gate, commit** — `SESSION.md`, `lessons.md`, `docs/TODO.md` (the flood-wait finding
+goes there, open); `scripts/check.py` end to end; a local commit on `dev`. Push on the word.
 `[!]` **Operator, after:** `start.bat`, sign in — the next price sync should read BOT - STAR's list
 (the log line `prices.ingested` for `botstar`).
 

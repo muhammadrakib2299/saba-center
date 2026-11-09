@@ -331,10 +331,8 @@ def status(session: Session, *, refresh: bool = False) -> dict[str, Any]:
 
 
 def check_gateway(session: Session, provider: str) -> dict[str, Any]:
-    """Dial Telegram once through the provider's gateway with the connected credentials."""
-    from ..domain.sidecar import Proxy as ProxyValue
-    from . import proxies
-
+    """Dial Telegram through the provider's gateway with the connected credentials — once for
+    kookeey, and once through each of NodeMaven's two doors (SOCKS5 1080, HTTP 8080)."""
     device_permissions.require_capability("Network Access")
     at = iso_millis(utcnow())
     if _sealed_but_locked(provider):
@@ -360,18 +358,18 @@ def check_gateway(session: Session, provider: str) -> dict[str, Any]:
                 "ms": 0,
             }
         else:
+            # Both doors, together: one answering is a working gateway, and when the door in
+            # use is the one that did not, the account moves to the one that did (2026-11-09).
             host, port, scheme = proxy_provider.nodemaven_gateway()
-            probe = proxies.probe(
-                ProxyValue(
-                    kind=scheme,
-                    host=host,
-                    port=port,
-                    username=user if "-country-" in user else f"{user}-country-any",
-                    password=password,
-                ),
-                timeout_s=8.0,
-            )
-            result = {"ok": probe.ok, "code": probe.code, "detail": probe.detail, "ms": probe.ms}
+            dials = proxy_provider.dial_nodemaven_doors(user, password, host=host, timeout_s=8.0)
+            in_use = proxy_provider.remember_nodemaven_doors(session, dials) or (scheme, port)
+            used = next((d for d in dials if (d["scheme"], d["port"]) == in_use), dials[0])
+            result = {
+                "ok": any(d["ok"] for d in dials),
+                "code": used["code"],
+                "detail": proxy_provider.doors_said(dials),
+                "ms": used["ms"],
+            }
     result = {"provider": provider, **result, "checked_at": at}
     with _lock:
         _checks[provider] = result

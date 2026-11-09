@@ -2468,8 +2468,9 @@ class NodeMavenIn(BaseModel):
     proxy_username: str | None = Field(default=None, max_length=128)
     proxy_password: str | None = Field(default=None, max_length=128)
     gateway_host: str = Field(default="gate.nodemaven.com", max_length=128)
-    gateway_port: int = Field(default=1080)
-    gateway_scheme: str = Field(default="socks5", max_length=16)
+    # No `gateway_port` / `gateway_scheme` since 2026-11-09: both doors (SOCKS5 1080, HTTP
+    # 8080) are dialled and the one that answers is used (`proxy_provider.NODEMAVEN_DOORS`).
+    # An older client that still sends them is not refused — the fields are ignored.
     ip_type: str = Field(default="residential", max_length=32)
     filter: str = Field(default="medium", max_length=32)
 

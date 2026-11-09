@@ -3536,10 +3536,17 @@ export type NodeMavenInput = {
   proxy_username?: string | null;
   proxy_password?: string | null;
   gateway_host?: string;
-  gateway_port?: number;
-  gateway_scheme?: string;
   ip_type?: string;
   filter?: string;
+};
+
+/** What one NodeMaven gateway door answered when last dialled (SOCKS5 1080, HTTP 8080). */
+export type GatewayDoor = {
+  port: number;
+  ok: boolean;
+  code?: string | null;
+  ms?: number | null;
+  checked_at?: string | null;
 };
 
 export type ProviderSummaryItem = {
@@ -3562,7 +3569,10 @@ export type ProviderSummaryItem = {
   traffic_gb?: number | null;
   traffic_allowed?: boolean | null;
   traffic_reason?: string | null;
+  /** The door in use — the first of SOCKS5 1080 / HTTP 8080 that answered. */
   gateway_scheme?: string | null;
+  /** Each door's last answer, keyed by scheme; absent on an account connected before 2026-11-09. */
+  gateways?: Record<string, GatewayDoor> | null;
   ip_type?: string | null;
   filter?: string | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };

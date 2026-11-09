@@ -1250,18 +1250,29 @@ POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for eve
                                  `inventory.write`
 POST   /proxy-provider/nodemaven/test
                                  {api_key, proxy_username?, proxy_password?, gateway_host
-                                 (gate.nodemaven.com), gateway_port (1080), gateway_scheme
-                                 (socks5 | http — 8080), ip_type (residential | mobile),
+                                 (gate.nodemaven.com), ip_type (residential | mobile),
                                  filter (low | medium | high)} → {ok, code, detail, ms}: ask
                                  NodeMaven's API whether the key is real and the account can
-                                 dial, then dial Telegram through the gateway once. Writes
-                                 nothing; since 2026-11-03 an exception is a failure, not a
-                                 pass (`tests/test_the_nodemaven_probe_does_not_invent_a_pass.py`).
+                                 dial, then dial Telegram through **both** gateway doors at
+                                 once — SOCKS5 1080 and HTTP 8080. One answering is `reachable`
+                                 (`ms` is that door's); the detail names each door and what it
+                                 said; neither is `api_only`; a refused password is
+                                 `auth_failed`. No protocol is chosen since 2026-11-09:
+                                 `gateway_port` and `gateway_scheme` are gone from the body, and
+                                 an older client that still sends them is ignored, not refused.
+                                 Writes nothing; since 2026-11-03 an exception is a failure,
+                                 not a pass (`tests/test_the_nodemaven_probe_does_not_invent_a_pass.py`).
                                  Needs `settings.manage` and the *API Access* capability
 POST   /proxy-provider/nodemaven the same body → the provider card (ProviderOut, as for
-                                 kookeey). Tested first; the key and the proxy password are
-                                 sealed under the vault key, and from the next dial every
-                                 NodeMaven exit is composed from them (`provider_exits`).
+                                 kookeey). Both doors are dialled again; the door used is the
+                                 first that answers, SOCKS5 before HTTP (SOCKS5 when neither
+                                 does), and each door's answer is kept as `gateways` on the
+                                 card — {socks5|http: {port, ok, code, ms, checked_at}}. The
+                                 key and the proxy password are sealed under the vault key, and
+                                 from the next dial every NodeMaven exit is composed from them
+                                 through that door (`provider_exits`; a move whose exits all
+                                 miss at a shut door looks at both doors and, when the other
+                                 answers, moves to it and composes once more).
                                  Needs `settings.manage`
 DELETE /proxy-provider/nodemaven forget the sealed NodeMaven identity → the card. Exits already
                                  minted keep their rows; nothing re-dials. Needs `settings.manage`
@@ -1279,10 +1290,13 @@ GET    /proxy-provider/accounts  ?refresh= → {providers: {kookeey, nodemaven}}
                                  developer_token` without them). Any signed-in operator, and
                                  the *API Access* capability
 POST   /proxy-provider/{provider}/check
-                                 dial Telegram once through the kookeey or NodeMaven gateway with
-                                 the connected login → {provider, ok, code, detail, ms,
-                                 checked_at} — the card's *Check gateway*; the answer is kept
-                                 and shown as the card's status line. Spends a little traffic, so
+                                 dial Telegram through the kookeey gateway once, or through both
+                                 of NodeMaven's doors at once, with the connected login →
+                                 {provider, ok, code, detail, ms, checked_at} — the card's *Check
+                                 gateway*; the answer is kept and shown as the card's status
+                                 line. NodeMaven: `ok` when either door answers, `ms` the door in
+                                 use, and when the door in use did not answer and the other did,
+                                 the account moves to that door and keeps it. Spends a little traffic, so
                                  it runs only when asked. 422 for any other provider. Needs
                                  `settings.manage` and the *Network Access* capability
 GET    /archive/{phone}          the permanent record of a sold account — identity, import,

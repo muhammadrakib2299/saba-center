@@ -1623,3 +1623,43 @@ describes.
   *Evidence:* the same test, red on the moved-on line with only the parser fixed. *Fixed:* an
   alert also retires when the parser reads its line on its own; a line still unreadable keeps
   its alert.
+
+## 2026-11-09 (evening, machine *Combosoft*) — NodeMaven: a protocol the operator had to pick
+
+The operator, connecting NodeMaven on Connects → Proxy: *"that modal need select — SOCKS5 · 1080 /
+HTTP · 8080 — why … remove … our system must be capable both ports … when account will imports
+… if there have both ports accounts files then our system must be capable to handle both"*.
+
+- **Medium — the connect dialog asked for a protocol the app can find out for itself, and the
+  answer bound everything after it.** NodeMaven's two doors, SOCKS5 1080 and HTTP 8080, take
+  the same login into the same pool; the exit's country and sticky IP are in the username. The
+  dialog's `Segmented` choice was sealed as `gateway_scheme`/`gateway_port`. It decided the
+  connect test (one door dialled), the card's *Check gateway* (the same door) and the
+  transport of every exit the app composes (*Change proxy → From a proxy account*). A door
+  shut on this machine's network meant a failed test, a red card and moves that never
+  worked, with nothing to say the other door was open. *Evidence:* `ProxyModals.tsx` (the
+  `Protocol` field), `proxy_provider.try_nodemaven` / `connect_nodemaven` (one dial on the
+  chosen port), `provider_accounts.check_gateway`, `provider_exits._gateway`. *Fixed:*
+  - The field is gone. `NodeMavenIn` drops both keys; an older client that still sends them
+    is ignored, not refused.
+  - `proxy_provider.NODEMAVEN_DOORS`: the test and the connect dial both doors at once. The
+    door used is the first that answers, SOCKS5 before HTTP, and SOCKS5 when neither does. Each
+    door's answer is kept as `gateways`.
+  - *Check gateway* dials both and moves to the door that answers when the one in use did
+    not. Both answering moves nothing.
+  - When every fresh exit of a move misses and the login was not refused, the move looks at
+    both doors. If the door in use is shut and the other answers, it moves and composes once
+    more. If the door answers, the misses were the country's, and nothing is dialled again.
+  - The card says the doors that answer (*SOCKS5 + HTTP*). Code and wording are in
+    `tests/test_a_nodemaven_account_uses_either_gateway.py` (16; 11 red first) and
+    `providerCardState.test.mjs`.
+  - Two older tests changed on purpose (`test_proxy_accounts_show_their_balance.py`: two doors
+    dialled, the new wording); their files' other 57 neighbours passed unchanged.
+- **Low — a NodeMaven test that passed read *0 ms* in the dialog.** `try_nodemaven` never set
+  `ms` on its *reachable* answer, and the dialog prints `{gateway} · {ms} ms`. *Fixed:* the
+  door that will be used reports its own time.
+- **Not a bug — imports were never part of the choice.** An imported account dials through
+  its own exit, and for a NodeMaven host the port is the protocol at the parse, the probe and
+  the dial alike (`domain/proxy_kind.kind_for`; registrators write `proxy_type: 2` on 8080
+  regardless). A folder holding both ports was already handled. A guard in the same test file
+  now pins it for the array and the object sidecar forms.

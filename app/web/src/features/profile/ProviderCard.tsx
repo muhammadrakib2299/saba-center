@@ -21,6 +21,7 @@ import {
   balanceFigure,
   canDisconnect,
   dialChip,
+  doorsLabel,
   funds,
   gatewayLine,
   planLine,
@@ -205,7 +206,7 @@ function VendorMark({ vendor, on }: { vendor: "kookeey" | "nodemaven"; on: boole
 function metaLine(vendor: "kookeey" | "nodemaven", provider: ProviderView): string {
   const parts: string[] = [provider.gateway ?? ""];
   if (vendor === "nodemaven") {
-    parts.push((provider.gateway_scheme ?? "socks5").toUpperCase(), provider.ip_type ?? "residential");
+    parts.push(doorsLabel(provider), provider.ip_type ?? "residential");
     if (provider.proxy_username_hint) parts.push(`user ${provider.proxy_username_hint}`);
   } else {
     if (provider.developer_id) parts.push(`developer ${provider.developer_id}`);

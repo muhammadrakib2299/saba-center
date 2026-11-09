@@ -8,8 +8,10 @@
  * Asked by the operator on 2026-10-07 ("connect proxy account profile dynamically like telegram
  * account connection", todo.md §7) and again on 2026-11-09 ("like telegram account workflows,
  * use reusable components"): the dialog, the step strip and the error line are now literally the
- * Telegram flow's, the protocol choice is the app's `Segmented`, and the exits summary is the
- * cards' `StatGrid`. Every line of copy is one line.
+ * Telegram flow's, the vendor choice is the app's `Segmented`, and the exits summary is the
+ * cards' `StatGrid`. Every line of copy is one line. NodeMaven has no protocol to choose since
+ * 2026-11-09 ("our system must be capable both ports"): the server dials both of its doors,
+ * SOCKS5 1080 and HTTP 8080, and uses the one that answers.
  *
  * Nothing secret comes back from the server. A secret is sent once, and the field that held it
  * is emptied as soon as it is kept.
@@ -153,8 +155,6 @@ export function ConnectProviderModal({
   const [nmKey, setNmKey] = useState("");
   const [nmUser, setNmUser] = useState("");
   const [nmPass, setNmPass] = useState("");
-  const [nmScheme, setNmScheme] = useState<"socks5" | "http">("socks5");
-  const nmPort = nmScheme === "http" ? 8080 : 1080;
 
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,8 +162,6 @@ export function ConnectProviderModal({
 
   useEffect(() => {
     if (provider?.developer_id) setDeveloper((typed) => typed || provider.developer_id || "");
-    const nmSummary = provider?.providers?.find((p) => p.id === "nodemaven");
-    if (nmSummary?.gateway_scheme === "http" || nmSummary?.gateway?.includes(":8080")) setNmScheme("http");
   }, [provider]);
 
   const kookeeyIdentity = (): ProviderInput => ({
@@ -176,12 +174,10 @@ export function ConnectProviderModal({
     api_key: nmKey.trim(),
     proxy_username: nmUser.trim() || undefined,
     proxy_password: nmPass.trim() || undefined,
-    gateway_port: nmPort,
-    gateway_scheme: nmScheme,
   });
 
   const ready = vendor === "kookeey" ? name.trim().length > 0 && pass.trim().length > 0 : nmKey.trim().length > 0;
-  const through = vendor === "kookeey" ? (provider?.gateway ?? "gate.kookeey.info:1000") : `gate.nodemaven.com:${nmPort}`;
+  const through = vendor === "kookeey" ? (provider?.gateway ?? "gate.kookeey.info:1000") : "gate.nodemaven.com · SOCKS5 1080 · HTTP 8080";
   const vendorLabel = vendor === "nodemaven" ? "NodeMaven" : "Kookeey";
 
   const test = useMutation({
@@ -399,17 +395,6 @@ export function ConnectProviderModal({
                     />
                   </Field>
                 </div>
-                <Field label="Protocol">
-                  <Segmented
-                    ariaLabel="Gateway protocol"
-                    value={nmScheme}
-                    onChange={setNmScheme}
-                    options={[
-                      { value: "socks5", label: "SOCKS5 · 1080" },
-                      { value: "http", label: "HTTP · 8080" },
-                    ]}
-                  />
-                </Field>
               </Section>
             </>
           )}

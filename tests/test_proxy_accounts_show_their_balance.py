@@ -233,21 +233,22 @@ def test_the_nodemaven_gateway_check_dials_with_the_sealed_login(monkeypatch) ->
     monkeypatch.setattr(
         proxy_provider, "nodemaven_gateway", lambda: ("gate.nodemaven.com", 1080, "socks5")
     )
-    dialled = {}
+    dialled = []
 
     def probe(value, timeout_s):
-        dialled["value"] = value
+        dialled.append(value)
         return ProxyProbe(ok=True, code="reachable", detail="through", ms=382)
 
     monkeypatch.setattr(proxies, "probe", probe)
     result = provider_accounts.check_gateway(None, "nodemaven")
 
-    assert dialled["value"].username == "operator_user-country-any"
-    assert (dialled["value"].host, dialled["value"].port, dialled["value"].kind) == (
-        "gate.nodemaven.com",
-        1080,
-        "socks5",
-    )
+    # Both of NodeMaven's doors, with the sealed login — until 2026-11-09 it was the one door
+    # the connect dialog had the operator pick (tests/test_a_nodemaven_account_uses_either_gateway.py).
+    assert {value.username for value in dialled} == {"operator_user-country-any"}
+    assert sorted((value.host, value.port, value.kind) for value in dialled) == [
+        ("gate.nodemaven.com", 1080, "socks5"),
+        ("gate.nodemaven.com", 8080, "http"),
+    ]
     assert result["ok"] is True and result["ms"] == 382 and result["checked_at"]
     monkeypatch.setattr(provider_accounts, "_read", lambda session, provider: {"ok": True})
     assert provider_accounts.account(None, "nodemaven")["gateway_check"] == result
@@ -307,4 +308,6 @@ def test_the_nodemaven_test_says_when_the_gateway_did_not_answer(monkeypatch) ->
     result = proxy_provider.try_nodemaven(None, api_key="nm-key")
     assert result.ok is True, "the key is good; connecting is still allowed"
     assert result.code == "api_only"
-    assert "the gateway did not answer: timed out" in result.detail
+    assert "the gateway did not answer" in result.detail
+    # Each of the two doors is named with what it said (2026-11-09).
+    assert "SOCKS5 1080: timed out" in result.detail and "HTTP 8080: timed out" in result.detail

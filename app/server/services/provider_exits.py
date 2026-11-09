@@ -391,6 +391,43 @@ def queue(session: Session, phones: list[str], provider: str, *, actor: str) -> 
     return {"action": "provider_exit", "changed": len(queued), "skipped": skipped}
 
 
+def _first_answered(candidates: list[Candidate], probes: dict) -> Candidate | None:
+    """The first candidate, in the order composed, whose probe answered."""
+    return next(
+        (c for c in candidates if (p := probes.get(c.dialled.identity)) is not None and p.ok),
+        None,
+    )
+
+
+async def _through_the_other_door(
+    country_iso: str, tries: int
+) -> tuple[list[Candidate], dict] | None:
+    """Every fresh NodeMaven exit missed: ask the doors themselves, once.
+
+    NodeMaven's two doors (SOCKS5 1080, HTTP 8080) lead to one pool. When the door in use is
+    shut on this machine and the other answers, the account moves to that door — remembered,
+    so the next move starts there — and the exits are composed once more through it. When the
+    door in use answers, the misses were the country's: the same pool through the other door
+    would miss the same way, so nothing is dialled again. ``None`` means no second round.
+    """
+    user = proxy_provider.connected_nodemaven_user()
+    password = proxy_provider.connected_nodemaven_pass()
+    if not user or not password:
+        return None
+    host, port, scheme = proxy_provider.nodemaven_gateway()
+    dials = await asyncio.to_thread(proxy_provider.dial_nodemaven_doors, user, password, host=host)
+    with session_scope() as session:
+        door = proxy_provider.remember_nodemaven_doors(session, dials)
+        if door is None or door == (scheme, port):
+            return None
+        log.info("provider_exit.other_door", country=country_iso, door=f"{door[0]}:{door[1]}")
+        candidates = compose(session, NODEMAVEN, country_iso, count=tries)
+    probes = await asyncio.to_thread(
+        proxy_service.probe_many, [candidate.dialled for candidate in candidates]
+    )
+    return candidates, probes
+
+
 def _why_none_answered(provider: str, codes: set[str]) -> str:
     name = NAMES[provider]
     if "auth_failed" in codes:
@@ -431,16 +468,24 @@ async def move_and_verify(
                 account.availability.value,
                 exc.message,
             )
-        candidates = compose(session, provider, account.country_iso or "", count=tries)
+        iso = account.country_iso or ""
+        candidates = compose(session, provider, iso, count=tries)
         was = _provider_now(session, account)
 
     probes = await asyncio.to_thread(
         proxy_service.probe_many, [candidate.dialled for candidate in candidates]
     )
-    chosen = next(
-        (c for c in candidates if (p := probes.get(c.dialled.identity)) is not None and p.ok),
-        None,
-    )
+    chosen = _first_answered(candidates, probes)
+
+    if (
+        chosen is None
+        and provider == NODEMAVEN
+        and "auth_failed" not in {p.code for p in probes.values()}
+    ):
+        again = await _through_the_other_door(iso, tries)
+        if again is not None:
+            candidates, probes = again
+            chosen = _first_answered(candidates, probes)
 
     if chosen is None:
         detail = _why_none_answered(provider, {p.code for p in probes.values()})

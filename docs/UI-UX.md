@@ -2011,8 +2011,8 @@ the same `ConnectionCard` as the Telegram accounts on the other tab (the operato
 proxy account connections workflows like telegram account workflows, use reusable components"*),
 so the two kinds of card cannot drift apart. Top to bottom: the provider's mark, name and state
 (*connected*, *from the environment*, *not connected*, *vault locked*); one line of where it
-dials and as whom — gateway · protocol · IP type · a prefix…suffix hint of the login, or the
-developer id — and on the right **what the account has left**, read from the provider itself
+dials and as whom — gateway · the doors that answer (NodeMaven: *SOCKS5 + HTTP*, the one in
+use first, or the one alone) · IP type · a prefix…suffix hint of the login, or the developer id — and on the right **what the account has left**, read from the provider itself
 every two minutes (`GET /proxy-provider/accounts`, `services/provider_accounts.py`): traffic in
 GB or MB as the providers sell it (decimal — `1.58 GB` *of 2.00 GB* with a bar of what is left;
 `−19 MB · overdrawn` in red; amber under 200 MB), or the money (`¥1.76`) when there is no traffic
@@ -2021,13 +2021,16 @@ plan and how long it has, *Starter · 21 days left*; *Traffic allowed*, or *Traf
 the provider's reason on hover; *Funds*); the last gateway dial as the status line (*Gateway
 verified · 102 ms · 2m ago*, or what failed); the provider's error in one line when the read
 failed (*Add the developer token to read the balance*); and the actions along the foot — **Check
-gateway** (one dial through the gateway with the connected login,
+gateway** (one dial through the gateway with the connected login — through both of
+NodeMaven's doors, moving to the one that answers when the door in use does not —
 `POST /proxy-provider/{provider}/check`), **Refresh balance**, **Edit**, **Disconnect** (only for
 an identity connected here). Kookeey's balance needs the developer ID and token, taken in the
 connect dialog and sealed. *Connect* and *Edit* open the same four-step `FlowModal` as the
 Telegram connect dialog — **Account → Test → Exits → Done** beside its *Number → Code → Sync →
-Done*: the login (Kookeey: security name and pass, developer ID and token; NodeMaven: API key,
-gateway login, SOCKS5 · 1080 or HTTP · 8080); a real test (NodeMaven's answers `api_only`, a
+Done*: the login (Kookeey: security name and pass, developer ID and token; NodeMaven: API key
+and gateway login — **no protocol to pick** since 2026-11-09, *"our system must be capable both
+ports"*: both doors, SOCKS5 1080 and HTTP 8080, are dialled and the first that answers is used);
+a real test (NodeMaven's answers `api_only`, a
 warning, when the key is good but the gateway did not answer — until 2026-11-09 that passed as
 *reachable*); then the exits re-dialled and the unreachable accounts offered for verification.
 Connected here the identity is sealed in the vault and used from the next dial — no file, no

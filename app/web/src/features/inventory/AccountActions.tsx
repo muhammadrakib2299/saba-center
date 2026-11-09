@@ -38,6 +38,7 @@ import {
   Callout,
   ConfirmDialog,
   Field,
+  Pill,
   RelativeTime,
   Segmented,
   cx,
@@ -47,6 +48,7 @@ import {
   selectClass,
   timeLabel,
 } from "../../components/ui";
+import { preselectedProvider } from "./exitProviders";
 import type { useLoginCode } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
@@ -432,9 +434,10 @@ export function ChangeExitDialog({
   const mode = chosen ?? (usable.length ? "provider" : saved.length ? "saved" : "line");
   const [picked, setPicked] = useState<number | null>(null);
   /* With one usable proxy account there is nothing to choose; with two, the operator chooses —
-     never the app (asked for in so many words, 2026-10-20). */
+     never the app (asked for in so many words, 2026-10-20) — and the default the operator set
+     on Connects → Proxy is that choice, made in advance (2026-11-09, `exitProviders.ts`). */
   const [pickedProvider, setPickedProvider] = useState<ExitProviderKey | null>(null);
-  const providerKey = pickedProvider ?? (usable.length === 1 ? usable[0].key : null);
+  const providerKey = preselectedProvider(providers, pickedProvider);
   const provider = providers.find((row) => row.key === providerKey) ?? null;
   const replaces = many
     ? `Replaces whatever each of the ${phones.length} dials through now.`
@@ -730,6 +733,7 @@ function ProviderExitPicker({
             >
               <span className="flex items-center gap-2">
                 <span className="font-medium text-ink">{row.name}</span>
+                {row.is_default && <Pill size="sm" kind="plain" tone="good" value="default" />}
                 <span className="font-mono text-2xs text-faint">{row.gateway}</span>
                 <span className="ml-auto text-2xs text-faint">
                   {row.accounts} account{row.accounts === 1 ? "" : "s"} on it

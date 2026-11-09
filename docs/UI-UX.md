@@ -2024,7 +2024,10 @@ failed (*Add the developer token to read the balance*); and the actions along th
 gateway** (one dial through the gateway with the connected login — through both of
 NodeMaven's doors, moving to the one that answers when the door in use does not —
 `POST /proxy-provider/{provider}/check`), **Refresh balance**, **Edit**, **Disconnect** (only for
-an identity connected here). Kookeey's balance needs the developer ID and token, taken in the
+an identity connected here). With both accounts connected, one can be the **default** (**D97**,
+2026-11-09): a *default* stamp on its card and **Make default** on the other's. *Change proxy →
+From a proxy account* opens on it and marks it. It moves no account, and an imported account
+still dials through the provider its own file names. Kookeey's balance needs the developer ID and token, taken in the
 connect dialog and sealed. *Connect* and *Edit* open the same four-step `FlowModal` as the
 Telegram connect dialog — **Account → Test → Exits → Done** beside its *Number → Code → Sync →
 Done*: the login (Kookeey: security name and pass, developer ID and token; NodeMaven: API key

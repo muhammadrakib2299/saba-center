@@ -43,13 +43,25 @@ neighbouring proxy suites, 75 passed; tsc, 114 node tests, style gate clean. `bu
 `[x]` **Docs, gate, commit** — `SESSION.md` (*Session 2026-11-09 (evening)*), `lessons.md` §32,
 `docs/TODO.md` (the flood-wait finding, open). `scripts/check.py` end to end: 539 passed, 1
 skipped (540, 90 files), 114 node tests, every gate clean. Committed on `dev`.
-`[ ]` **A default proxy account** — asked mid-way: *"also in proxy account user can set default proxy
+`[x]` **A default proxy account** (built: `proxy_provider.default` + `set_default`, `POST
+/proxy-provider/{provider}/default`, `is_default` on the card and in *Change proxy*'s preview, the
+picker's `exitProviders.preselectedProvider`; **D97**; 6 pytest + 4 node tests, red first; 59
+neighbours and 118 node tests green) — asked mid-way: *"also in proxy account user can set default proxy
 account also"*. Read first: only one place picks a proxy account today, *Change proxy → From a
 proxy account*, and with two usable it preselects nothing (`AccountActions.tsx`); *Fresh exit*
 rotates inside the account's own provider and picks none. So the default is an **ordering**, the
 Telegram default's rule (D56): marked on its card (*default*, shown when both are connected), set
 by *Make default* in the card's menu, preselected by *Change proxy*, cleared by *Disconnect*, kept
 across *Edit*. It moves no account and composes no exit by itself.
+`[ ]` **Imports use each file's own proxy account, and an empty proxy account is said** — asked next:
+*"some accounts files are kookey proxy and some are nodemaven and also nodemaven have both ports,
+user selected as default kookey proxy then when accounts will be imports … our system use both
+proxy accounts based on accounts files … if don't have balance then also notify to add balance in
+proxy account"*. (a) A guard: with kookeey the default, a folder of kookeey + NodeMaven 1080 + 8080
+sidecars imports each on its own provider and port (the default never overrides a file). (b) The
+balances read on a schedule, not only while the Proxy tab is open; a bell notice per proxy account
+with no balance (and one running low, the card's 200 MB line), pointing at *Connects → Proxy*.
+(c) The import's Review says when the folder's accounts dial through an account with no balance.
 `[!]` **Operator, after:** `start.bat`, sign in — the next price sync should read BOT - STAR's list
 (the log line `prices.ingested` for `botstar`).
 

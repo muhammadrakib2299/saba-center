@@ -1299,6 +1299,18 @@ POST   /proxy-provider/{provider}/check
                                  the account moves to that door and keeps it. Spends a little traffic, so
                                  it runs only when asked. 422 for any other provider. Needs
                                  `settings.manage` and the *Network Access* capability
+POST   /proxy-provider/{provider}/default
+                                 make a connected proxy account (`kookeey` | `nodemaven`) the
+                                 default → the card (ProviderOut, now with `default`, and
+                                 `is_default` on each entry of `providers`). An ordering (**D97**):
+                                 offered first where a proxy account is picked — *Change proxy →
+                                 From a proxy account* opens on it, and its preview marks it
+                                 (`is_default` on each provider). It moves no account and composes
+                                 no exit; an imported account still dials through the provider its
+                                 own file names. 409 `proxy_provider.not_connected` for an account
+                                 not connected, 422 for an unknown one; audited
+                                 (`proxy_provider.default_set`). *Disconnect* forgets it. Needs
+                                 `settings.manage`
 GET    /archive/{phone}          the permanent record of a sold account — identity, import,
                                  lifecycle, sale and payment facts, cleanup status, and the
                                  preserved files' names, sizes and SHA-256 (never their bytes)

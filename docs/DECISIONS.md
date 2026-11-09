@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D96. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D97. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -2995,3 +2995,28 @@ others. An intentional one-off colour now needs a token first.
 **Reconsider if:** an operator cannot tell the states apart at a glance (then the tones change
 first, in one file), or a screen needs a colour the token set does not have (add the token, never
 the literal).
+
+### D97 — One proxy account is the default: an ordering, never a move
+
+*2026-11-09. Asked: "in proxy account user can set default proxy account", and then
+"user selected as default kookey proxy then when accounts will be imports … our system use both
+proxy accounts based on accounts files". The proxy-account form of **D56**.*
+
+**The rule.** With both proxy accounts connected, the operator makes one the default on
+Connects → Proxy (*Make default*; the card carries a *default* stamp). It is offered first wherever
+a proxy account is picked. Today that is *Change proxy → From a proxy account*, which opens on it.
+That is all it does. It moves no account. It composes no exit on its own, and it never outranks
+an account's own file: an imported account dials through the provider and port its sidecar names
+(kookeey, or NodeMaven on 1080 or 8080), whichever account is the default. A default that is not
+connected is skipped, not refused. *Disconnect* forgets it; *Edit*, which connects the account
+again, keeps it. The setting is `proxy_provider.default` (not a credential, so not sealed), and
+the choice is audited (`proxy_provider.default_set`).
+
+**Why an ordering.** On 2026-10-20 the operator asked that, with two usable proxy accounts, *the
+operator chooses — never the app*. A default the operator set is that choice, made in advance,
+so it does not break that rule. Letting it move accounts would: re-pointing a working session at
+a new IP can get it revoked (**D43**'s safeguard, `lessons.md` §28), and a stock imported on two
+providers would end up on one.
+
+**Reconsider if:** the app is asked to give an exit to accounts that carry none (then the default
+is the natural source, and that is a new decision about stock, not this one).

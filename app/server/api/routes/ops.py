@@ -251,6 +251,21 @@ def connect_nodemaven_provider(
     return ProviderOut(**result)
 
 
+@router.post(
+    "/proxy-provider/{provider}/default",
+    response_model=ProviderOut,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
+def set_default_proxy_provider(
+    provider: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ProviderOut:
+    """Make a connected proxy account the default — the one offered first where a proxy account
+    is picked. An ordering: it moves no account and composes no exit by itself."""
+    return ProviderOut(**proxy_provider.set_default(session, provider, actor=actor))
+
+
 @router.delete(
     "/proxy-provider/nodemaven",
     response_model=ProviderOut,

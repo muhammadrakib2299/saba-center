@@ -57,6 +57,15 @@ KEY_NODEMAVEN = "proxy_provider.nodemaven"
 PROVIDER_NODEMAVEN = "nodemaven"
 DEFAULT_NODEMAVEN_GATEWAY = ("gate.nodemaven.com", 1080)
 
+#: Which connected proxy account is the default — the operator's choice on Connects → Proxy
+#: (2026-11-09). Not a credential, so not sealed; not under `config.` either, which is Site
+#: Settings' allow-list. An *ordering*, as the default Telegram account is (**D56**): offered
+#: first where a proxy account is picked (*Change proxy → From a proxy account*), never put on
+#: an account by itself — an imported account dials through the provider its own file names.
+KEY_DEFAULT = "proxy_provider.default"
+PROVIDERS = (PROVIDER, PROVIDER_NODEMAVEN)
+PROVIDER_NAMES = {PROVIDER: "Kookeey", PROVIDER_NODEMAVEN: "NodeMaven"}
+
 #: The shapes kookeey's Security page allows (docs/kookeey/ACCOUNT_CONFIGURATION.md). Both halves
 #: are joined into credentials with `-`, so a value carrying one would split wrongly at every
 #: dial: alphanumeric is a correctness rule here, not tidiness.
@@ -384,6 +393,72 @@ def unreachable_accounts(session: Session) -> list[Account]:
     return [account for account, _proxy in rows]
 
 
+def is_connected(provider: str) -> bool:
+    """Whether an identity for ``provider`` is configured here — connected on Connects → Proxy,
+    or (kookeey) read from `.env`. Asked of the setting, not the vault: a locked vault leaves an
+    account connected, only unopened."""
+    if provider == PROVIDER_NODEMAVEN:
+        with _lock:
+            return bool(_sealed_nodemaven)
+    return provider == PROVIDER and source() is not None
+
+
+def default_provider(session: Session) -> str | None:
+    """The proxy account the operator made the default — while it is connected. A default that
+    is not connected is skipped, not refused: ordering, not permission (**D56**'s rule)."""
+    row = session.get(SettingRow, KEY_DEFAULT)
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    chosen = value.get("provider")
+    return chosen if chosen in PROVIDERS and is_connected(chosen) else None
+
+
+def set_default(session: Session, provider: str, *, actor: str) -> dict:
+    """Make ``provider`` the default proxy account → the card state. Audited when it moves."""
+    from ..domain.errors import ValidationError
+    from . import audit
+
+    if provider not in PROVIDERS:
+        raise ValidationError(
+            f"There is no proxy account called {provider!r} ({', '.join(PROVIDERS)})."
+        )
+    if not is_connected(provider):
+        raise ConflictError(
+            f"{PROVIDER_NAMES[provider]} is not connected — connect it on Connects → Proxy "
+            "before making it the default.",
+            code="proxy_provider.not_connected",
+        )
+    before = default_provider(session)
+    value = {"provider": provider, "set_by": actor, "set_at": iso_millis(utcnow())}
+    row = session.get(SettingRow, KEY_DEFAULT)
+    if row is None:
+        session.add(SettingRow(key=KEY_DEFAULT, value=value, updated_by=actor))
+    else:
+        row.value = value
+        row.updated_by = actor
+    session.flush()
+    if before != provider:
+        audit.record(
+            session,
+            action="proxy_provider.default_set",
+            actor=actor,
+            entity_type="proxy",
+            entity_id=provider,
+            before={"default": before},
+            after={"default": provider},
+        )
+        log.info("proxy_provider.default_set", provider=provider, was=before)
+    return state(session)
+
+
+def _forget_default(session: Session, provider: str) -> None:
+    """*Disconnect* forgets that the account was the default; connecting it again does not
+    bring that back. *Edit* is a connect, and does not come through here."""
+    row = session.get(SettingRow, KEY_DEFAULT)
+    if row is not None and isinstance(row.value, dict) and row.value.get("provider") == provider:
+        session.delete(row)
+        session.flush()
+
+
 def state(session: Session) -> dict:
     """The provider card: where the identity comes from, a masked hint, and how its exits are."""
     settings = get_settings()
@@ -399,6 +474,7 @@ def state(session: Session) -> dict:
     for row in exits:
         counts[row.health if row.health in counts else "unknown"] += 1
     dev_token = developer_token()
+    default = default_provider(session)
 
     nm_key = connected_nodemaven_key()
     nm_user = connected_nodemaven_user()
@@ -418,6 +494,7 @@ def state(session: Session) -> dict:
             "name": "Kookeey",
             "provider": "kookeey",
             "connected": bool(security_pass() and name),
+            "is_default": default == PROVIDER,
             "source": source(),
             "locked": here and not secret_box.unlocked,
             "security_name_hint": _hint(name),
@@ -434,6 +511,7 @@ def state(session: Session) -> dict:
             "name": "NodeMaven",
             "provider": "nodemaven",
             "connected": bool(nm_key),
+            "is_default": default == PROVIDER_NODEMAVEN,
             "source": "app" if nm_key else None,
             "locked": bool(sealed_nm) and not secret_box.unlocked,
             "api_key_hint": _hint(nm_key),
@@ -482,6 +560,8 @@ def state(session: Session) -> dict:
         "exits": counts,
         "unreachable_accounts": len(unreachable_accounts(session)),
         "providers": providers_list,
+        # The proxy account the operator made the default, while it is connected (D56's rule).
+        "default": default,
     }
 
 
@@ -786,6 +866,7 @@ def disconnect_nodemaven(session: Session, *, actor: str) -> dict:
     session.flush()
     with _lock:
         _sealed_nodemaven = None
+    _forget_default(session, PROVIDER_NODEMAVEN)
     audit.record(
         session,
         action="proxy_provider.disconnected",
@@ -985,6 +1066,7 @@ def disconnect(session: Session, *, actor: str) -> dict:
     session.flush()
     with _lock:
         _sealed = None
+    _forget_default(session, PROVIDER)
     audit.record(
         session,
         action="proxy_provider.disconnected",

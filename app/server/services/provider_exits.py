@@ -90,6 +90,8 @@ class ProviderChoice:
     gateway: str
     accounts: int
     """Accounts dialling through this provider now."""
+    is_default: bool = False
+    """The operator's default proxy account (Connects → Proxy) — offered first, never forced."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,11 +166,10 @@ def _accounts_on(session: Session, provider: str) -> int:
 def choices(session: Session) -> list[ProviderChoice]:
     """Every proxy account this app knows how to compose an exit from, connected or not."""
     out = []
+    default = proxy_provider.default_provider(session)
     for key in PROVIDERS:
         reason = _nodemaven_reason() if key == NODEMAVEN else _kookeey_reason(session)
-        connected = (
-            bool(_nodemaven_settings()) if key == NODEMAVEN else proxy_provider.source() is not None
-        )
+        connected = proxy_provider.is_connected(key)
         host, port, kind = _gateway(key)
         out.append(
             ProviderChoice(
@@ -179,6 +180,7 @@ def choices(session: Session) -> list[ProviderChoice]:
                 reason=reason,
                 gateway=f"{kind}://{host}:{port}",
                 accounts=_accounts_on(session, key),
+                is_default=key == default,
             )
         )
     return out

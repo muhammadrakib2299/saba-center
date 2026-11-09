@@ -3,6 +3,8 @@ import type { Tone } from "../../components/ui";
 
 export type ProviderView = {
   connected: boolean;
+  /** The operator's default proxy account — drawn, and offered, only when two are connected. */
+  is_default?: boolean;
   source?: string | null;
   locked?: boolean;
   gateway?: string | null;

@@ -126,6 +126,7 @@ function MultiProviderSection({
       onRetry={() => query.refetch()}
       onConnect={() => onConnect(vendor)}
       onDisconnect={() => setDisconnecting(vendor)}
+      several={kookeey.connected && nodemaven.connected}
     />
   );
 

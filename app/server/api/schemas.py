@@ -630,6 +630,9 @@ class ExitProviderOut(BaseModel):
     """Accounts in inventory dialling through this provider now."""
     movable: int
     """Of the accounts asked about: how many would be moved onto it."""
+    is_default: bool = False
+    """The operator's default proxy account — the one *Change proxy* opens on when two are
+    usable. Without a default, nothing is chosen for the operator (2026-10-20)."""
     skipped: dict[str, int] = Field(default_factory=dict)
     """…and why the rest would not, counted by reason (``already on it`` · ``sold`` · …)."""
 
@@ -2506,6 +2509,9 @@ class ProviderOut(BaseModel):
     """Accounts whose last verdict through a kookeey exit was *unreachable*."""
     providers: list[dict] = Field(default_factory=list)
     """List of all supported & configured providers (Kookeey, NodeMaven, etc.)."""
+    default: str | None = None
+    """The proxy account the operator made the default (`kookeey` | `nodemaven`), while it is
+    connected — offered first where one is picked; never put on an account by itself."""
 
 
 class ProviderReverifyOut(BaseModel):

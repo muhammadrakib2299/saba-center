@@ -2538,7 +2538,7 @@ validation, safe failure and an obvious UI state.
 - [ ] **2 · Then propose, then implement**, highest value first.
 
 ## 2026-11-09 (cont.) — first-run setup as an installer; LDPlayer removed
-`[x]` Four-step wizard, widgets only, workstation view, group checkboxes, live verification.
+`[x]` Setup wizard, widgets only: Workstation → Device access → Ready (the Verification step removed at the operator's word).
 `[x]` LDPlayer removed everywhere (code, routes, config, tests, docs).
 `[x]` Light theme, 700-wide and 600-high windows checked in headless Chrome; no overflow.
 `[x]` The dashboard test that failed in the first five minutes after midnight UTC runs on a fixed clock.

@@ -24954,6 +24954,14 @@ extension had stopped connecting after an account change): light theme at 1440×
 four steps, 700×820 (the rail gives way to the step strip), and 1280×600 in dark (header and footer
 stay in view, the body scrolls). No page-level overflow at any of the three sizes.
 
+**Then the Verification step went** (the operator, looking at it on their own first run: *"this
+page don't need, remove this one"*). The setup is three steps now — Workstation → Device access →
+Ready; *Save and continue* goes straight to Ready, and the capabilities are verified from My
+account → Device access (*Verify now*, *Restart as Administrator*). The verification helpers left
+`setupModel.ts` with their tests; the next-step tiles got labels short enough not to truncate.
+Checked on a separate dev server against a throwaway backend, so the operator's running app and
+its built interface were not touched; the next `start.bat` rebuilds it.
+
 **And one test fixed.** The full suite had one failure, `test_the_dashboard_nets_only_its_own_corrections`
 — red at 00:04 UTC, green at 00:11. It made each sale "five minutes ago", so in the first five
 minutes after midnight UTC the sales fell into yesterday's window. The app was right; the test now

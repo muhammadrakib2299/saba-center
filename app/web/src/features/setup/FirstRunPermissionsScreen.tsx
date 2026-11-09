@@ -3,20 +3,21 @@
  *
  * `start.bat` has just downloaded, checked, installed and started everything; this screen is the
  * first thing the operator sees, and until 2026-11-09 it was one switch on a card. It is a
- * window of its own now — a rail of four steps on the left, the step on the right, Back and
- * Continue at the foot — the shape every Windows installer has taught people to read. Each step
- * is a few widgets, not a page of prose (the operator, 2026-11-09: *"keep them shortly and widget
- * type workflows"*): tiles with one fact each, a progress bar with one line under it, chips that
- * fill in as the work lands. Anything longer is a tooltip.
+ * window of its own now — a rail of steps on the left, the step on the right, Back and Continue
+ * at the foot — the shape every Windows installer has taught people to read. Each step is a few
+ * widgets, not a page of prose (the operator, 2026-11-09: *"keep them shortly and widget type
+ * workflows"*). Anything longer is a tooltip.
  *
  *  1. **Workstation** — what this PC already has, read live from
  *     `GET /system/permissions/workstation` every five seconds while it is shown.
  *  2. **Device access** — one switch for everything, a checkbox per group for anyone who wants
  *     less; the capabilities themselves are a hover away, never a list.
- *  3. **Verification** — the grant saved, each granted capability is tried once
- *     (`POST …/verify`). The bar rises while the server works and the chips take the last ten
- *     percent as they are revealed; Administrator-only capabilities offer the restart Windows can give.
- *  4. **Ready** — what was set up, the three things that come next, and the one button in.
+ *  3. **Ready** — what was saved, the three things that come next, and the one button in.
+ *
+ * There was a Verification step between the last two — every capability tried once, with a
+ * progress bar — and the operator asked for it to go (2026-11-09: *"this page don't need"*).
+ * Saving the grant goes straight to Ready; the capabilities are verified from My account →
+ * Device access, where *Verify now* and *Restart as Administrator* live.
  *
  * Everything is a token (D96): no colour, radius or motion of its own. Nothing here downloads or
  * installs; the screen says what the launchers did and will do.
@@ -25,7 +26,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type DeviceInfo, type DeviceVerification, type Session, type Workstation } from "../../api/client";
+import { api, type DeviceInfo, type Session, type Workstation } from "../../api/client";
 import { BrandMark } from "../../components/brand";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -50,18 +51,12 @@ import { CAPABILITY_GROUPS, type CapabilityGroup } from "./permissionsData";
 import {
   GROUP_CONSEQUENCE,
   SETUP_STEPS,
-  STATE_LABEL,
   accessSummary,
   groupState,
   prevStep,
-  progressWhileChecking,
-  progressWhileRevealing,
   readinessRows,
   readinessSummary,
-  revealedCount,
   stepIndex,
-  verificationCounts,
-  verificationSummary,
   withAll,
   withGroup,
   type ReadinessRow,
@@ -77,21 +72,14 @@ export interface FirstRunPermissionsScreenProps {
 const TITLE: Record<SetupStepKey, string> = {
   workstation: "This workstation",
   access: "Device access",
-  verify: "Verifying",
   ready: "Ready",
 };
 
 const LEAD: Record<SetupStepKey, string> = {
   workstation: "What this PC already has",
   access: "What TG Sell may use here",
-  verify: "Each capability, tried once",
   ready: "The app is yours",
 };
-
-const TOTAL = CAPABILITY_GROUPS.reduce((sum, group) => sum + group.items.length, 0);
-
-/** How long the results take to walk onto the screen once they are in. */
-const REVEAL_MS = 1400;
 
 export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermissionsScreenProps) {
   const queryClient = useQueryClient();
@@ -115,73 +103,17 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
     if (permissions.data) setGranted(new Set(permissions.data.granted_permissions));
   }, [permissions.data]);
   const access = accessSummary(granted, CAPABILITY_GROUPS);
-  const [confirm, setConfirm] = useState<"none" | "partial" | "elevate" | null>(null);
-
-  /* The verification run and its pacing. `now` ticks only while something on screen moves. */
-  const [verification, setVerification] = useState<DeviceVerification | null>(null);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [arrivedAt, setArrivedAt] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const ticking = step === "verify" && (arrivedAt === null || now - arrivedAt < REVEAL_MS + 200);
-  useEffect(() => {
-    if (!ticking) return;
-    const id = window.setInterval(() => setNow(Date.now()), 80);
-    return () => window.clearInterval(id);
-  }, [ticking]);
-
-  const verify = useMutation({
-    mutationFn: api.verifyDevicePermissions,
-    onMutate: () => {
-      const at = Date.now();
-      setVerification(null);
-      setArrivedAt(null);
-      setStartedAt(at);
-      setNow(at);
-      setStep("verify");
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["device-permissions"], data);
-      setVerification(data.last_verification ?? null);
-      setArrivedAt(Date.now());
-    },
-    onError: (error) => toast.error("Could not check the capabilities", problemOf(error)?.detail),
-  });
+  const [confirm, setConfirm] = useState<"none" | "partial" | null>(null);
 
   const save = useMutation({
     mutationFn: () => api.saveDevicePermissions([...granted], access.all),
     onSuccess: (data) => {
       queryClient.setQueryData(["device-permissions"], data);
-      if (data.granted_count > 0) verify.mutate();
-      else {
-        setVerification(null);
-        setStep("ready");
-      }
+      setStep("ready");
     },
     onError: (error) => toast.error("Could not save device access", problemOf(error)?.detail),
   });
 
-  const elevate = useMutation({
-    mutationFn: api.elevateDevicePermissions,
-    onSuccess: (result) => {
-      if (result.already_admin) toast.info("Already Administrator", "Verification checks again");
-      else if (result.launched) toast.success("Restarting as Administrator");
-      else if (result.cancelled || result.rc === 1223) toast.info("Restart cancelled");
-      else toast.error("Windows refused the restart", `code ${result.rc ?? "unknown"}`);
-    },
-    onError: (error) => toast.error("Could not restart as Administrator", problemOf(error)?.detail),
-  });
-
-  const total = permissions.data?.total_count ?? TOTAL;
-  const counts = verificationCounts(verification, total);
-  const busy = save.isPending || verify.isPending;
-  const elapsed = startedAt ? now - startedAt : 0;
-  const revealed = arrivedAt ? revealedCount(total, now - arrivedAt, REVEAL_MS) : 0;
-  const progress = verification
-    ? progressWhileRevealing(revealed, total)
-    : verify.isError
-      ? 0
-      : progressWhileChecking(elapsed);
-  const revealDone = verification !== null && revealed >= total;
   const rows = workstation.data ? readinessRows(workstation.data) : [];
   const readiness = readinessSummary(rows);
 
@@ -190,49 +122,30 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
       ? `${readiness.ready} of ${readiness.total} ready${readiness.toFetchMb ? ` · ${readiness.toFetchMb} MB to fetch` : ""}`
       : "Reading this PC",
     access: access.text,
-    verify: verify.isPending
-      ? "Checking"
-      : verify.isError
-        ? "The check did not finish"
-        : revealDone
-          ? verificationSummary(counts).text
-          : "Reading the results",
     ready: access.none ? "Device access off" : "Device access saved",
   }[step];
 
   const continueLabel = {
     workstation: "Continue",
-    access: access.none ? "Continue without access" : "Save and verify",
-    verify: verify.isError ? "Check again" : "Continue",
+    access: access.none ? "Continue without access" : "Save and continue",
     ready: "Open TG Sell",
   }[step];
 
-  const continueDisabled =
-    (step === "access" && (permissions.isLoading || permissions.isError)) ||
-    (step === "verify" && (!revealDone || verify.isPending) && !verify.isError);
+  const continueDisabled = step === "access" && (permissions.isLoading || permissions.isError);
 
   const onContinue = () => {
     if (step === "workstation") setStep("access");
     else if (step === "access") {
       if (access.all) save.mutate();
       else setConfirm(access.none ? "none" : "partial");
-    } else if (step === "verify") {
-      if (verify.isError) verify.mutate();
-      else setStep("ready");
     } else onComplete();
   };
 
   const onBack = () => {
-    if (step === "ready") setStep(verification ? "verify" : "access");
-    else if (step === "verify") setStep("access");
-    else {
-      const previous = prevStep(step);
-      if (previous) setStep(previous);
-    }
+    const previous = prevStep(step);
+    if (previous) setStep(previous);
   };
 
-  const needsElevation = verification?.needs_elevation ?? [];
-  const canElevate = Boolean(permissions.data?.can_elevate);
   const groupsOff = CAPABILITY_GROUPS.filter((group) => groupState(granted, group) !== "on");
 
   return (
@@ -240,7 +153,7 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
       <div className="grid w-full max-w-[920px] overflow-hidden rounded-float border border-line bg-surface shadow-pop md:h-[min(720px,calc(100vh-3rem))] md:grid-cols-[248px_1fr]">
         <SetupRail step={step} version={workstation.data?.app.version} device={workstation.data?.device} />
 
-        <section className="flex min-h-[520px] min-w-0 flex-col md:min-h-0" aria-labelledby="setup-title">
+        <section className="flex min-h-[480px] min-w-0 flex-col md:min-h-0" aria-labelledby="setup-title">
           <header className="border-b border-line px-5 py-4 sm:px-6">
             <div className="mb-3 md:hidden">
               <Stepper steps={SETUP_STEPS.map((item) => ({ label: item.label }))} current={stepIndex(step)} size="sm" />
@@ -278,25 +191,7 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
                 onRetry={() => void permissions.refetch()}
               />
             )}
-            {step === "verify" && (
-              <VerifyStep
-                checking={verify.isPending}
-                error={verify.isError ? verify.error : null}
-                onRetry={() => verify.mutate()}
-                progress={progress}
-                verification={verification}
-                revealed={revealed}
-                counts={counts}
-                total={total}
-                needsElevation={needsElevation}
-                canElevate={canElevate}
-                elevating={elevate.isPending}
-                onElevate={() => setConfirm("elevate")}
-              />
-            )}
-            {step === "ready" && (
-              <ReadyStep none={access.none} counts={counts} verification={verification} session={session} />
-            )}
+            {step === "ready" && <ReadyStep none={access.none} summaryText={access.text} session={session} />}
           </div>
 
           <footer className="flex items-center justify-between gap-3 border-t border-line bg-sunken px-5 py-3 sm:px-6">
@@ -305,7 +200,7 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
             </span>
             <div className="flex shrink-0 items-center gap-2">
               {step !== "workstation" && (
-                <Button variant="ghost" onClick={onBack} disabled={busy}>
+                <Button variant="ghost" onClick={onBack} disabled={save.isPending}>
                   Back
                 </Button>
               )}
@@ -313,9 +208,8 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
                 variant="primary"
                 size="lg"
                 onClick={onContinue}
-                loading={busy}
+                loading={save.isPending}
                 disabled={continueDisabled}
-                title={step === "verify" && !revealDone && !verify.isError ? "Waits for the check to finish" : undefined}
               >
                 {step === "ready" && <Icon.Rocket {...ICON} />}
                 {continueLabel}
@@ -325,7 +219,7 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
         </section>
       </div>
 
-      {(confirm === "none" || confirm === "partial") && (
+      {confirm && (
         <ConfirmDialog
           title={confirm === "none" ? "Continue without device access?" : "Continue with less?"}
           tone="danger"
@@ -338,16 +232,6 @@ export function FirstRunPermissionsScreen({ session, onComplete }: FirstRunPermi
           cancelLabel="Go back"
           loading={save.isPending}
           onConfirm={() => save.mutate(undefined, { onSettled: () => setConfirm(null) })}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-      {confirm === "elevate" && (
-        <ConfirmDialog
-          title="Restart as Administrator?"
-          body="Windows asks once; this window closes when the elevated copy takes over."
-          confirmLabel="Restart"
-          loading={elevate.isPending}
-          onConfirm={() => elevate.mutate(undefined, { onSettled: () => setConfirm(null) })}
           onCancel={() => setConfirm(null)}
         />
       )}
@@ -416,17 +300,6 @@ function SetupRail({ step, version, device }: { step: SetupStepKey; version?: st
 }
 
 /* ================================================================== widgets */
-
-/** A count that matters, large. */
-function CountTile({ label, value, tone, pending }: { label: string; value: number; tone: Tone; pending: boolean }) {
-  const ink = { good: "text-good", warn: "text-warn", bad: "text-bad", neutral: "text-ink", accent: "text-accent" }[tone];
-  return (
-    <div className="rounded-panel border border-line px-3 py-2">
-      <p className="text-xs text-faint">{label}</p>
-      <p className={cx("font-mono text-lg font-semibold", pending ? "text-faint" : ink)}>{pending ? "—" : value}</p>
-    </div>
-  );
-}
 
 /** A bar with one line over it: what is happening on the left, the figure on the right. */
 function ProgressWidget({ icon, text, figure, value, tone }: { icon: ReactNode; text: string; figure: string; value: number; tone: "accent" | "good" | "warn" }) {
@@ -624,137 +497,13 @@ function AccessStep({
 
 /* ================================================================== step 3 */
 
-function VerifyStep({
-  checking,
-  error,
-  onRetry,
-  progress,
-  verification,
-  revealed,
-  counts,
-  total,
-  needsElevation,
-  canElevate,
-  elevating,
-  onElevate,
-}: {
-  checking: boolean;
-  error: unknown;
-  onRetry: () => void;
-  progress: number;
-  verification: DeviceVerification | null;
-  revealed: number;
-  counts: ReturnType<typeof verificationCounts>;
-  total: number;
-  needsElevation: string[];
-  canElevate: boolean;
-  elevating: boolean;
-  onElevate: () => void;
-}) {
-  if (error) return <ErrorState error={error} onRetry={onRetry} />;
-  const done = verification !== null && revealed >= total;
-  const summary = verificationSummary(counts);
-  const barTone = done ? (summary.tone === "good" ? "good" : "warn") : "accent";
-  let index = -1;
-  return (
-    <div className="flex flex-col gap-4">
-      <ProgressWidget
-        icon={
-          done ? (
-            <Icon.Ok {...ICON} className={summary.tone === "good" ? "text-good" : "text-warn"} />
-          ) : (
-            <Icon.Spinner {...ICON} className="animate-spin text-accent" />
-          )
-        }
-        text={checking ? "Trying each capability" : done ? summary.text : "Reading the results"}
-        figure={`${progress}%`}
-        value={progress}
-        tone={barTone}
-      />
-
-      <div className="grid grid-cols-3 gap-3">
-        <CountTile label="Verified" value={counts.verified} tone="good" pending={!done} />
-        <CountTile label="Needs admin" value={counts.needsAdmin} tone={counts.needsAdmin ? "warn" : "neutral"} pending={!done} />
-        <CountTile label="Not available" value={counts.unavailable} tone={counts.unavailable ? "warn" : "neutral"} pending={!done} />
-      </div>
-
-      {done && needsElevation.length > 0 && (
-        <Callout
-          tone="warn"
-          compact
-          action={
-            canElevate ? (
-              <Button size="sm" loading={elevating} onClick={onElevate}>
-                <Icon.Unlock {...ICON} />
-                Restart as Administrator
-              </Button>
-            ) : undefined
-          }
-        >
-          {needsElevation.length} need{needsElevation.length === 1 ? "s" : ""} Administrator
-        </Callout>
-      )}
-
-      <div className="flex flex-col gap-3">
-        {CAPABILITY_GROUPS.map((group) => (
-          <section key={group.name} aria-label={group.name}>
-            <p className="mb-1.5 flex items-center gap-1.5 text-xs text-faint">
-              <span className="[&_svg]:size-3">{GROUP_ICON[group.name]}</span>
-              {group.name}
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {group.items.map((capability) => {
-                index += 1;
-                const shown = verification !== null && index < revealed;
-                const result = shown ? verification?.results?.[capability.name] : undefined;
-                const label = result ? STATE_LABEL[result.state].label : "Checking";
-                const icon = !result ? (
-                  <Icon.Spinner {...ICON} className="animate-spin text-faint" />
-                ) : result.state === "verified" ? (
-                  <Icon.Ok {...ICON} className="text-good" />
-                ) : result.state === "not_granted" ? (
-                  <Icon.Pending {...ICON} className="text-faint" />
-                ) : (
-                  <Icon.Alert {...ICON} className="text-warn" />
-                );
-                return (
-                  <Chip
-                    key={capability.id}
-                    icon={icon}
-                    label={capability.name}
-                    tip={`${label} · ${result?.detail ?? capability.desc}`}
-                    dim={!result || result.state === "not_granted"}
-                  />
-                );
-              })}
-            </div>
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ================================================================== step 4 */
-
-function ReadyStep({
-  none,
-  counts,
-  verification,
-  session,
-}: {
-  none: boolean;
-  counts: ReturnType<typeof verificationCounts>;
-  verification: DeviceVerification | null;
-  session?: Session;
-}) {
-  const summary = verificationSummary(counts);
+function ReadyStep({ none, summaryText, session }: { none: boolean; summaryText: string; session?: Session }) {
   const firstPerson = !(session?.users_exist ?? false);
-  const tone = none ? "neutral" : verification && summary.tone !== "good" ? "warn" : "good";
+  const tone: Tone = none ? "neutral" : "good";
   const next = [
-    { icon: <Icon.Account {...ICON} />, title: firstPerson ? "Create your owner account" : "Sign in" },
-    { icon: <Icon.Profile {...ICON} />, title: "Connect a Telegram account" },
-    { icon: <Icon.Imports {...ICON} />, title: "Import your first folder" },
+    { icon: <Icon.Account {...ICON} />, title: firstPerson ? "Create owner" : "Sign in" },
+    { icon: <Icon.Profile {...ICON} />, title: "Connect Telegram" },
+    { icon: <Icon.Imports {...ICON} />, title: "Import accounts" },
   ];
   return (
     <div className="flex flex-col gap-4">
@@ -762,16 +511,14 @@ function ReadyStep({
         <span
           className={cx(
             "flex h-10 w-10 shrink-0 items-center justify-center rounded-control [&_svg]:size-5",
-            tone === "good" ? "bg-good-soft text-good" : tone === "warn" ? "bg-warn-soft text-warn" : "bg-neutral-soft text-neutral",
+            tone === "good" ? "bg-good-soft text-good" : "bg-neutral-soft text-neutral",
           )}
         >
-          {tone === "neutral" ? <Icon.Insecure {...ICON} /> : <Icon.ShieldCheck {...ICON} />}
+          {none ? <Icon.Insecure {...ICON} /> : <Icon.ShieldCheck {...ICON} />}
         </span>
         <div className="min-w-0">
           <p className="text-base font-semibold text-ink">{none ? "Device access is off" : "Device access is on"}</p>
-          <p className="truncate text-xs text-muted">
-            {none ? "Turn it on later in My account → Device access" : verification ? summary.text : "Checked later from My account → Device access"}
-          </p>
+          <p className="truncate text-xs text-muted">{none ? "Turn it on later in My account → Device access" : summaryText}</p>
         </div>
       </div>
 
@@ -784,7 +531,7 @@ function ReadyStep({
                 {index + 1}
               </span>
               <span className="shrink-0 text-faint [&_svg]:size-4">{item.icon}</span>
-              <span className="truncate text-sm text-ink">{item.title}</span>
+              <span className="min-w-0 text-sm leading-snug text-ink">{item.title}</span>
             </div>
           ))}
         </div>

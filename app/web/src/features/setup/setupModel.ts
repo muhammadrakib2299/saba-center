@@ -1,24 +1,20 @@
 /**
- * The first-run setup, as data: the four steps, how the workstation's facts read as a checklist,
- * how the grant is made of groups, how a verification run is counted, and how its results are
- * paced onto the screen. Pure, so the node tests can hold it; the screen only draws what comes
- * out of here.
+ * The first-run setup, as data: the three steps, how the workstation's facts read as a
+ * checklist, and how the grant is made of groups. Pure, so the node tests can hold it; the screen
+ * only draws what comes out of here.
  */
 
-import type {
-  CapabilityVerification,
-  DeviceVerification,
-  Workstation,
-  WorkstationTool,
-} from "../../api/client";
+import type { Workstation, WorkstationTool } from "../../api/client";
 import type { CapabilityGroup } from "./permissionsData";
 
 export type Tone = "good" | "warn" | "bad" | "neutral" | "accent";
 
+/** Workstation → Device access → Ready. A Verification step stood between the last two until
+ *  the operator asked for it to go (2026-11-09); capabilities are verified from My account →
+ *  Device access, where *Verify now* lives. */
 export const SETUP_STEPS = [
   { key: "workstation", label: "Workstation", hint: "What this PC already has" },
   { key: "access", label: "Device access", hint: "What the app may use here" },
-  { key: "verify", label: "Verification", hint: "Each capability, tried once" },
   { key: "ready", label: "Ready", hint: "Open TG Sell" },
 ] as const;
 
@@ -36,15 +32,6 @@ export function nextStep(key: SetupStepKey): SetupStepKey | null {
 export function prevStep(key: SetupStepKey): SetupStepKey | null {
   const prev = SETUP_STEPS[stepIndex(key) - 1];
   return prev ? prev.key : null;
-}
-
-/* ------------------------------------------------------------------ the device */
-
-/** `platform.platform()` reads `Windows-11-10.0.26100-SP0`; a person reads `Windows 11 · build 26100`. */
-export function systemLabel(osVersion: string, os: string): string {
-  const match = /^Windows-(\d+)-(\d+\.\d+\.(\d+))/.exec(osVersion);
-  if (match) return `Windows ${match[1]} · build ${match[3]}`;
-  return osVersion || os;
 }
 
 /* ------------------------------------------------------------------ readiness */
@@ -172,66 +159,4 @@ export function accessSummary(granted: ReadonlySet<string>, groups: readonly Cap
       ? `Nothing allowed · ${total} capabilities off`
       : `${granted.size} of ${total} capabilities · ${groupsOn} of ${groups.length} groups on`;
   return { text, groupsOn, all, none };
-}
-
-/* --------------------------------------------------------------- verification */
-
-export const STATE_LABEL: Record<CapabilityVerification["state"], { label: string; tone: Tone }> = {
-  verified: { label: "Verified", tone: "good" },
-  needs_elevation: { label: "Needs admin", tone: "warn" },
-  unavailable: { label: "Not available", tone: "warn" },
-  not_granted: { label: "Not granted", tone: "neutral" },
-};
-
-export type VerificationCounts = {
-  granted: number;
-  verified: number;
-  needsAdmin: number;
-  unavailable: number;
-  notGranted: number;
-};
-
-export function verificationCounts(verification: DeviceVerification | null, total: number): VerificationCounts {
-  if (!verification) return { granted: 0, verified: 0, needsAdmin: 0, unavailable: 0, notGranted: total };
-  const states = Object.values(verification.results ?? {}).map((result) => result.state);
-  return {
-    granted: verification.granted_count,
-    verified: verification.verified_ok,
-    needsAdmin: states.filter((state) => state === "needs_elevation").length,
-    unavailable: states.filter((state) => state === "unavailable").length,
-    notGranted: states.filter((state) => state === "not_granted").length,
-  };
-}
-
-/** The one sentence under the bar when the run is done. */
-export function verificationSummary(counts: VerificationCounts): { text: string; tone: Tone } {
-  if (counts.granted === 0) return { text: "Nothing was granted, so nothing was checked", tone: "neutral" };
-  const parts = [`${counts.verified} of ${counts.granted} verified`];
-  if (counts.needsAdmin) parts.push(`${counts.needsAdmin} need${counts.needsAdmin === 1 ? "s" : ""} Administrator`);
-  if (counts.unavailable) parts.push(`${counts.unavailable} not available on this PC yet`);
-  const tone: Tone = counts.verified === counts.granted ? "good" : "warn";
-  return { text: parts.join(" · "), tone };
-}
-
-/**
- * The bar while the server is still checking: it rises quickly and slows towards 90, never
- * reaching it, so a slow machine reads as *still going* rather than *stuck at the end*. The
- * remaining ten percent belong to the results arriving.
- */
-export function progressWhileChecking(elapsedMs: number, expectedMs = 6000): number {
-  if (elapsedMs <= 0) return 0;
-  return Math.min(90, Math.round(90 * (1 - Math.exp(-elapsedMs / (expectedMs / 3)))));
-}
-
-/** How many of `total` rows have been revealed `elapsedMs` after the results arrived. */
-export function revealedCount(total: number, elapsedMs: number, durationMs = 1400): number {
-  if (total <= 0) return 0;
-  if (elapsedMs >= durationMs) return total;
-  return Math.min(total, Math.max(0, Math.ceil((total * elapsedMs) / durationMs)));
-}
-
-/** The bar once results are in: the last ten percent follow the rows onto the screen. */
-export function progressWhileRevealing(revealed: number, total: number): number {
-  if (total <= 0) return 100;
-  return Math.min(100, 90 + Math.round((10 * revealed) / total));
 }

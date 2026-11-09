@@ -37,7 +37,7 @@ imports ──< accounts >── proxies
                             seller_accounts ──< conversation_scans >── accounts
                                                        └──< account_conversations
 
-users ──< team_members >── teams
+users                                            (a team is a label on the row, D60)
   └──< login_events                              (every sign-in attempt)
 
 tasks · audit_events · settings · sync_runs      (no parents)

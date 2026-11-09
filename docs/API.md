@@ -1,7 +1,7 @@
 # API
 
-REST over `http://127.0.0.1:8765/api/v1`. (§7 specifies a WebSocket; it is not built, and
-the screens poll.) Local-first, shaped as if it
+REST over `http://127.0.0.1:8765/api/v1`, with a server-sent event stream (`GET /events`, §7)
+the screens refetch on; they poll only as the fallback. Local-first, shaped as if it
 were remote, so exposing it later is a deployment change rather than a rewrite.
 
 ---
@@ -648,7 +648,14 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
                                  `check_proxies=false` skips the synchronous exit probe —
-                                 the probe is the slow part of a preview.
+                                 the probe is the slow part of a preview. Either way,
+                                 `warnings[]` names each proxy account the folder's exits go
+                                 through that has **no balance left**, is running low (under
+                                 200 MB), or is not connected here when they need it — with
+                                 how many of the folder's accounts it carries (2026-11-09;
+                                 from the last balance check in memory, no provider called).
+                                 Each account still imports on the provider its own file
+                                 names, whatever the default is (**D97**).
                                  **Subfolders are read** (2026-09-05, §142). A delivery sorted
                                  into country folders used to return zero candidates and zero
                                  warnings — a clean, successful import of nothing, with 459
@@ -1501,7 +1508,11 @@ GET    /notifications            everything currently asking for a person, worst
                                  notice about accounts names them (`phones`, **D62** — sent
                                  since §259; the response model had not declared the field, so
                                  it was dropped). A price-cut notice names the alerts it stands
-                                 for (`alert_ids`), which marking it read acknowledges
+                                 for (`alert_ids`), which marking it read acknowledges. A proxy
+                                 account with no balance left is `proxy_balance_<provider>`,
+                                 *critical* (under 200 MB, a *warning*), from the last balance
+                                 check — `read_proxy_balances`, every 30 minutes and as the vault
+                                 opens (2026-11-09)
 GET    /onboarding               the six steps from an empty app to selling live — seller,
                                  proxy, import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
@@ -1917,7 +1928,6 @@ describes the design as though it were the build is the failure this list exists
 | `POST /buyers/{key}/dialogue/dry` | Replaying a script against a recorded transcript before saving it |
 | `GET`/`POST /buyers/{key}/channels` | A price feed is attached by migration; **D22**'s pin-by-id is enforced in the seed |
 | `PATCH /buyers/{key}/prices/{iso}` | The `manual` price source exists in the schema and cannot be entered |
-| `GET /prices/history` | `buyer_price_history` is written and never read back |
 | `POST /offers/{id}/record` | **D20**'s mini-app work-list result. Never built, and now not wanted: §272 made the mini-app sale a *run*, so the result is an offer row like any other. The hand-sale drawer remains for a sale completed by hand |
 | `POST /sell/runs/{id}/pause`/`resume`/`retarget` | Workflow C's country-full switch to the next buyer. `stop` exists; these do not |
 | `GET /sell/runs/{id}`, `GET /offers/{id}` | A *static* run/offer detail. `GET /sell/runs/{id}/live` covers the case that mattered — watching one happen — and the list endpoints carry the rest |

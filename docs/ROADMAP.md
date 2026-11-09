@@ -30,7 +30,7 @@ already exists.
 **Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
 quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
 Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
-orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (465 now —
+orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (559 now —
 the 1,806-test suite of 2026-10-07 was cut to 188 on 2026-10-08, REVIEW §7.1, and has been
 rebuilt defect by defect since), including a
 redaction test that walks the generated OpenAPI document and asserts no response body can
@@ -428,7 +428,11 @@ redesign (D96) followed on 2026-11-04; the 2026-11-08 dependency groups (Python,
 TypeScript 7, Electron 45) were verified locally and merged. On 2026-11-09 the documents were
 brought back to the code — the counts, the versions, the routes and tables nobody had written
 down, the template that had gone missing — and the tree lost its stale generated commit ledger.
-What the review left open is in `docs/TODO.md`.
+The same evening, on a second machine (*Combosoft*): BOT - STAR's price list, unread since its
+`/cap` changed shape, read again; NodeMaven's two gateway doors dialled without a choice; one
+proxy account made the default (**D97**); a proxy account with no balance said in the bell and
+at an import; and the launcher's installs made `npm ci`, so a start no longer rewrites the
+lockfile. What the review left open is in `docs/TODO.md`.
 
 ## Later, only when a real need appears
 

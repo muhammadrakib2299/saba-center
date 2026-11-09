@@ -285,7 +285,7 @@ REM Everything a start after the first needs, on every start: the virtualenv mat
 REM requirements.txt and node_modules to package-lock.json, the interface rebuilt when the source
 REM has moved past it, TG Lab's tools fetched, and serve. preflight is where each question is
 REM answered; :engine only acts on its answers. Any Node found off PATH was prepended to PATH by
-REM :take_node, so the `npm install` and `npm run build` below find npm without searching.
+REM :take_node, so the `npm ci` and `npm run build` below find npm without searching.
 call :engine
 exit /b %errorlevel%
 
@@ -354,7 +354,7 @@ if not defined NPM_EXEC (
 )
 echo   [●] Preparing web components... Please wait, starting project very soon...
 pushd app\web
-call %NPM_EXEC% install --silent >nul 2>&1
+call :npm_ci
 popd
 goto :eof
 
@@ -369,9 +369,7 @@ if not defined NPM_EXEC (
 )
 echo   [●] Preparing and optimizing web interface... Please wait, starting project very soon...
 pushd app\web
-if not exist "node_modules" (
-  call %NPM_EXEC% install --silent >nul 2>&1
-)
+if not exist "node_modules" call :npm_ci
 call %NPM_EXEC% run build >"%TEMP%\tgsell-web-build.log" 2>&1
 set "BUILD_STATUS=%errorlevel%"
 popd
@@ -383,6 +381,18 @@ if %BUILD_STATUS% neq 0 (
   echo   The API still works -- its reference is at http://127.0.0.1:%PORT%/api/docs
   echo.
 )
+goto :eof
+
+
+:npm_ci
+REM The interface's packages exactly as package-lock.json says, run from app\web. `npm
+REM install` resolves the tree and writes the lockfile -- the npm 10 that ships with the
+REM portable Node drops fields Dependabot's npm 11 wrote, so a first start left it modified
+REM (docs/TODO.md, 2026-11-09). `npm ci` installs the lock as it is and never writes it.
+REM `install` is only the fallback, for a lock that no longer matches package.json, so a
+REM start is never stopped by it. The exit code is read as a number, as everywhere here.
+call %NPM_EXEC% ci --silent >nul 2>&1
+if %errorlevel% NEQ 0 call %NPM_EXEC% install --silent >nul 2>&1
 goto :eof
 
 
@@ -867,7 +877,7 @@ goto :eof
 REM %1 is a folder that may hold node.exe -- it can as easily be empty, because the variable it
 REM was built from is only set on a machine that has that particular version manager. npm is
 REM npm.cmd beside node.exe in every one of these layouts, so putting the folder on PATH is
-REM what makes :engine's `npm install` and `npm run build` work.
+REM what makes :engine's `npm ci` and `npm run build` work.
 if "%~1"=="" goto :eof
 if not exist "%~1\node.exe" goto :eof
 call :try_node "%~1\node.exe"

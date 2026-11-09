@@ -65,8 +65,19 @@ sidecars imports each on its own provider and port (the default never overrides 
 balances read on a schedule, not only while the Proxy tab is open; a bell notice per proxy account
 with no balance (and one running low, the card's 200 MB line), pointing at *Connects → Proxy*.
 (c) The import's Review says when the folder's accounts dial through an account with no balance.
-`[!]` **Operator, after:** `start.bat`, sign in — the next price sync should read BOT - STAR's list
-(the log line `prices.ingested` for `botstar`).
+`[x]` **`start.bat` installs with `npm ci`** — asked: *"must be update bat files"*. Both installs
+(`:install_modules`, and `:build_ui` when `node_modules` is absent) go through `:npm_ci`: `npm ci`,
+and `npm install` only if `ci` refuses, so a start no longer rewrites `package-lock.json`. The
+edit was CRLF-safe; 3 tests (2 red first); the routine was run under `cmd.exe` (lockfile MD5
+unchanged). The 45 launcher tests are green. `desktop.bat` and `tunnel.bat` had nothing stale.
+`[x]` **Every document brought up, then commit and push** — asked: *"update session, todo and all md
+files … then commit and push"*. README, TECHNOLOGY, OPERATIONS, WORKFLOWS, SECURITY, API,
+DATABASE, UI-UX, BUYERS, DECISIONS (D20, D68), ROADMAP, `docs/TODO.md`, *Where this stands*,
+`lessons.md`; the final `scripts/check.py`; one commit; `dev` pushed.
+`[!]` **Operator, after:** `start.bat` on each machine (a server older than its folder restarts), sign
+in. On Connects → Proxy, **Make default** if you want one. BOT - STAR's list is read at the next
+hourly price sync (`prices.ingested` for `botstar`), and a dry proxy account shows in the bell
+within the half hour. Then open the pull request from `dev`.
 
 ---
 

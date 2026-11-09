@@ -220,7 +220,8 @@ revision, the free disk, and the encrypted copies in `data/backups` with their d
 
 ## 5. Backup and restore
 
-Nightly, automatic, encrypted, 14 daily + 8 weekly.
+Hourly (`backup_interval_seconds`, default 3600), automatic, encrypted; the newest 72 of
+each are kept (`backup_keep`), and there is no weekly tier.
 
 **Restore drill — quarterly, on a copy:**
 

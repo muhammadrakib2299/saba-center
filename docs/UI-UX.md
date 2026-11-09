@@ -176,8 +176,9 @@ two days. A standing item leaves when it is fixed, on its page.*
   pending money past its window (**Q14**).
 - Three charts, and only these: **sales per day**, **price history for your top countries**,
   **OTP success rate per country**. Each answers a decision.
-- First-run empty state: a **five-step** checklist, each step read from the tables rather than
-  ticked off by hand — connect a Telegram account → import → verify → pull prices → turn live
+- First-run empty state: a **six-step** checklist, each step read from the tables rather than
+  ticked off by hand — connect a Telegram account → connect the proxy account → import →
+  verify → pull prices → turn live
   runs on for a buyer. There is no rehearsal step: a dry run was never a gate, and the selling
   dialog no longer offers one.
 

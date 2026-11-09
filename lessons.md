@@ -560,3 +560,25 @@ assumed, and what to do differently next time.
 - **A subagent's summary is a lead, not a finding.** One said NodeMaven `credentials.txt` was in
   this repository's history. `git log --diff-filter=A` found no such file: the note was about
   the registrator's repository. Check names and dates against git before repeating them.
+- **When a new word could move stock, find every place it would act before deciding what it
+  means.** "Default proxy account" could have meant *put every account on it*. Reading the code
+  found one place that picks a proxy account and none that moves accounts by itself. A standing
+  instruction from 2026-10-20 (*"the operator chooses — never the app"*) settled it: a default
+  the operator sets is that choice made in advance. The operator's next message ("our system use
+  both proxy accounts based on accounts files") confirmed the reading, and nothing had been built
+  the other way.
+- **A balance read on demand is a balance nobody reads.** The card asked every two minutes while
+  open, so an account that ran dry overnight said nothing anywhere. A cheap scheduled read that
+  fills a memory cache gives the bell and the import something to say, and neither waits on a
+  provider's API.
+- **A batch file is CRLF, and Git Bash hides it.** `grep -c $'\r$' start.bat` answered 0 on a file
+  in which all 1,208 lines end in CRLF. `git ls-files --eol` and a byte count told the truth. An
+  edit to a `.bat` goes through a script that reads bytes, asserts CRLF in, and asserts CRLF out.
+- **A launcher that installs on someone else's machine uses `npm ci`.** `npm install` resolves and
+  *writes* the lockfile, so the operator's first start left `package-lock.json` modified. `ci`
+  installs the lock as it is. Keep `install` as the fallback, so a lock that drifted from
+  `package.json` slows a start down rather than stopping it.
+- **A gate's log does not live where something else can sweep it.** The scratch folder holding
+  the final gate's log vanished mid-run, and the background task reported the exit code of the
+  `tail` that read it, not the gate's. Run the gate so its own exit code is the task's, and
+  re-run rather than guess.

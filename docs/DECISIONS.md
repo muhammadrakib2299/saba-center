@@ -198,6 +198,11 @@ NewOne now returns `live_blockers: []`.
 watch one real sale. The three unread things are still unread, because only a sale reads them.
 What changed is that a run can now reach them.
 
+*2026-11-09:* a run of 57 to NewOne on the operator's machine sold one and was refused before
+the code on seventeen — the buyer's first automated sales. A refusal before the code no longer
+files the number as deleted (`bugs.md`, *the Selling dialog, and the mini-app sale*). Three
+of the four order rules it publishes are still read and not enforced (**[Q19]**).
+
 ### D21 — A live channel listener, not just polling
 
 TG-Lion publishes prices to a 210K-subscriber channel; posts arrive as Telegram updates in
@@ -1640,7 +1645,7 @@ deleted. The worst of both: the act happened, and this app's record of it did no
   names and in its order: **Session · Sidecar · Actions**, then **Chats** and **Activity**, which
   are ours and fit inside none of them. It had grown to thirteen stacked sections and an operator
   looking for the exit scrolled past the sale, the readiness list and the fingerprint to reach it
-  (the note in `TODO-NOW` asking for exactly this is closed by it). An operator who works in both
+  (the note in `TODO-NOW` — now `todo.md` — asking for exactly this is closed by it). An operator who works in both
   tools should not learn two shapes for one account.
 - **No new *Open* button.** The first cut added one, because that console has one. The operator
   removed it: the row has been clickable since it was written, the `…` menu leads with *Open

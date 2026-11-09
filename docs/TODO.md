@@ -7,9 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-09 (evening, machine *Combosoft*) — the project read whole; BOT - STAR's arrow prices
-and NodeMaven's two doors built.** Recorded in `SESSION.md` → *Session 2026-11-09 (evening)* and
-`bugs.md`. One finding from the same read is left open:
+**2026-11-09 (evening, machine *Combosoft*) — the project read whole; BOT - STAR's arrow prices,
+NodeMaven's two doors, a default proxy account (D97), a dry proxy account said, and the launcher's
+`npm ci` built.** Recorded in `SESSION.md` → *Session 2026-11-09 (evening)* and its continuation,
+and in `bugs.md`. One finding from the same read is left open:
 
 - `[ ]` **The buyer-history sync reads on into a flood wait.** `buyer_history.sync_seller_history`
   catches a `FLOOD_WAIT` per chat and `continue`s to the next buyer, and `flood_sleep_threshold=0`
@@ -36,11 +37,6 @@ urgent, all of it small:
 - `[!]` **This machine's Windows PowerShell 5.1 does not load** (error 80070002). The launchers
   and the tool setup now use PowerShell 7 when it is there (it is, 7.6.6) and say so when neither
   runs; repairing 5.1 itself is a Windows matter (`sfc /scannow`, or the .NET Framework repair).
-- `[ ]` **The launcher (`run.cmd` until 2026-11-09, now `start.bat`'s engine) rewrites `app/web/package-lock.json` on an operator's machine.** Its
-  `:install_modules` and `:build_ui` run `npm install`; the npm 10 that ships with the portable
-  Node 22.20.0 drops the `libc` fields the Dependabot npm 11 wrote, so every first start leaves
-  the lockfile modified (seen 2026-11-09 — it slipped into `723ffa9` and was put back). `npm ci`
-  there would install exactly the lock and touch nothing.
 - `[ ]` **Overlap the next account's preparation with the current one's login-code wait**
   (2026-11-09, from the selling audit). A run is sequential by design — one seller chat — but
   the dial and the possession step of account N+1 do not touch that chat, and the wait for

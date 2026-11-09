@@ -1603,8 +1603,17 @@ is the Review.
 **Step 4 — Import.** A live counter, because one-at-a-time importing should be visible:
 *"Importing 24 of 31 — 22 taken in, 1 already held, 1 broken"*, a bar, and a trail of the pairs
 the worker reported finishing. The worker publishes the last pair it handled at most once every
-0.8 s, so the trail says **sampled, not every pair** rather than pretending to be a log. Cancel
-sits in the header of the step; a failed or cancelled task offers *Retry* and *Start over*, and
+0.8 s, so the trail says **sampled, not every pair** rather than pretending to be a log.
+**Stop importing** sits in the header of the step, and the same button sits over the Health scan
+step (2026-11-09): one button through the whole run. On the Import step it is the task cancel —
+the copy stops at the next pair, what was copied stays, the folder is untouched — and since
+2026-11-09 the worker schedules **no scan** behind it; the stopped callout offers *Scan what was
+copied* instead, by the run's own id, so nothing is dialled behind the operator's back. Until
+then a *Cancel* on a 1,326-pair folder stopped the copy and started hundreds of dials the page had
+no button for. On the Health scan step it is `POST /imports/{id}/stop`: every dial not yet started
+is withdrawn, one already in flight finishes and records its verdict, and the panel counts the
+withdrawn rows under **not dialled** — neither checked nor waiting — with *Scan again* as the way
+to ask. A failed task offers *Retry* and *Start over*, and
 a task queued with the worker down says so instead of spinning. **A task the worker put back
 because the vault is locked says so too** — *Waiting for the vault to be unlocked*, with what
 happens next — rather than *Importing* (§236). It used to run: the importer's per-pair catch-all

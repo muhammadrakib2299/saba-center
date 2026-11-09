@@ -2300,7 +2300,7 @@ def recover_abandoned_runs() -> list[int]:
     """Startup recovery: close the runs a dead process left standing.
 
     A run's ending is written by the run's **own task**, in the block after its loop. A process
-    that dies mid-run never reaches it — a power cut here (the reason `TODO-NOW.md` exists), or
+    that dies mid-run never reaches it — a power cut here (the reason `todo.md` keeps a live checkpoint), or
     the window closed — so the row keeps whatever live state it held and nothing ever looks at
     it again. §211 gave back the leases such a death leaves behind and §212 the half-finished
     settlements; the run row itself was the one thing with no owner.

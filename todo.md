@@ -1,3 +1,42 @@
+# todo — the live checkpoint, then the task checklists
+
+**Why the checkpoint is here.** The power goes out here without warning, and the PC dies with
+it. The block below is saved after every step, so the next session — a person, or Claude — can
+pick the work up in a minute instead of guessing. `docs/TODO.md` is the long backlog; `SESSION.md`
+is the history; the dated sections further down are the per-task checklists the code cites as
+`todo.md §N`. Until 2026-11-09 the checkpoint lived in a file of its own, `TODO-NOW.md`; the
+operator asked for one todo file, so it lives here now, and the old checkpoints stay in git
+(`git show 03e25c0:TODO-NOW.md`).
+
+Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
+
+## Now — 2026-11-09 (cont.): Stop importing, one launcher, one todo file
+
+`[x]` **The registrator's 2FA states, corrected and committed** (`03e25c0`): `timer_running` is the
+wall with the registrator's reset running from it — parked undialled with its date, not "verifies
+then sells"; `needs_recreate` is `reregister` (dialled, dead, the registrator's to register again);
+a wall row is re-imported by the fresh pair the registrator ships afterwards. 10 tests.
+`[x]` **Stop importing.** One button through the whole run: on the Import step the copy stops at the
+next pair and the worker schedules **no scan** behind it (*Scan what was copied* instead); on the
+Health scan step `POST /imports/{id}/stop` withdraws every dial not yet started, one in flight
+finishes, the panel counts the rest as *not dialled* and *Scan again* asks for them. 3 pytest +
+3 node tests; `bugs.md` → *2026-11-09 (cont.) — Stop importing*.
+`[x]` **One launcher.** `run.cmd` folded into `start.bat` as `:engine` (hooks, preflight deps /
+modules / ui / settings, TG Lab's tools, `serve --open`, the pause on error), with `:find_npm`
+reading its exit codes as numbers; every mention in code and docs retargeted; the launcher tests
+follow. Clicked for real on a spare port with a scratch data folder.
+`[x]` **One todo file.** The checkpoint lives here; `TODO-NOW.md` is gone (its history is in git);
+README, `docs/TODO.md`, `docs/MANUAL-WORK.md`, one code comment and one test docstring point here.
+`[ ]` **Docs, gate, push.** `SESSION.md` (entry + *Where this stands*), `bugs.md`, `docs/API.md`,
+`docs/UI-UX.md`, `docs/OPERATIONS.md`, README; `scripts/check.py`; push `dev`.
+`[ ]` **Next, asked 2026-11-09.** Inventory page and the automatic selling workflow, end to end:
+a full audit of the Sell dialog and the run (18 of 57: 1 sold, 17 refused), the real conversation
+text shown in that dialog, faster and safer selling. Then docs and push again.
+`[!]` **Operator.** Nothing to do by hand: the next click on `start.bat` loads all of this; `run.cmd`
+can be forgotten.
+
+---
+
 # todo — the import pass, 2026-10-07
 
 Asked: focus on the Imports page and the import flow. Each item, in order: **a failing test

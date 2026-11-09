@@ -792,6 +792,26 @@ POST   /imports/{id}/rescan      re-prove every account from this import and dia
                                  nobody here holds — no health check for it — `twofa_waiting`
                                  (todo.md §3). Answers {verify_queued, proxy_check,
                                  wall_named, undialable, twofa_waiting}
+POST   /imports/{id}/stop        *Stop importing* (2026-11-09): everything this import still
+                                 has running, from one button. A live `import_path` task for
+                                 the run is cancelled as `POST /tasks/{id}/cancel` does it —
+                                 the importer stops at the next pair, what was copied stays,
+                                 the folder is untouched — **and no scan is scheduled for
+                                 what it copied**; until then *Cancel* stopped the copy and
+                                 the worker started the health scan anyway, hundreds of
+                                 dials the page had no button for. Every `verify_account`
+                                 (and fresh-exit retry) not yet started for the import's
+                                 accounts goes DEAD with *stopped by the operator* on it,
+                                 and the `check_proxies` queued with them too; a dial already
+                                 leased finishes and records its verdict (a thread cannot be
+                                 interrupted mid-dial, B23). Idempotent: on a run with
+                                 nothing left running it answers zeros, not a conflict.
+                                 Needs `imports.run`, the rule *Cancel* follows. Answers
+                                 {import_id, copy_stopped, stopped, finishing,
+                                 exit_checks}; the scan then reports the withdrawn rows as
+                                 `stopped` (and `outcomes.stopped`) — neither checked nor
+                                 waiting, so `done` can turn true — and `rescan` asks for
+                                 them
 POST   /imports/{id}/open-folder show this import's delivery folder in the machine's own file
                                  manager (§234). **Takes no path** — the server reads the
                                  row's own `source_path`, so the endpoint cannot be pointed

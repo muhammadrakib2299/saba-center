@@ -578,7 +578,7 @@ def collect(session: Session) -> list[dict]:
 
     # A settings file under a near-miss name — `env`, `.env.txt` — is read by nobody, without a
     # word: on 2026-10-07 that left this machine's kookeey identity unused while a dozen
-    # imported accounts failed on `auth_failed`. `run.cmd` says it at every start; this says it
+    # imported accounts failed on `auth_failed`. `start.bat` says it at every start; this says it
     # for as long as it lasts. Never renamed for the operator.
     from ..preflight import misnamed_settings
 

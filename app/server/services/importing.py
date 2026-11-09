@@ -1045,7 +1045,9 @@ def schedule_scan(
         # the system. Re-running an import over a folder already held (B1 calls that the
         # intended way to work) creates no accounts, so it hit this every time. 2026-08-31.
         if proxy_ids:
-            enqueue(session, "check_proxies", {"proxy_ids": proxy_ids})
+            # `import_id` rides along so *Stop importing* can withdraw this one too — the
+            # handler reads only `proxy_ids`.
+            enqueue(session, "check_proxies", {"proxy_ids": proxy_ids, "import_id": import_id})
             exits = 1
     audit.record(
         session,
@@ -1069,6 +1071,81 @@ def schedule_scan(
         "undialable": undialable,
         "twofa_waiting": twofa_waiting,
     }
+
+
+#: What a withdrawn dial's task row says, and what :func:`scan_status` reads it back by. One
+#: sentence, so a count and a reason agree by construction — the same rule as `WALL_NOTE`.
+STOPPED_BY_OPERATOR = "stopped by the operator"
+
+#: The task kinds a health scan runs on, all in the verify lane and all keyed by account:
+#: the first proof, the fresh-exit retry (**D43**), and the provider-exit retry.
+SCAN_KINDS = ("verify_account", "reproxy_and_verify", "provider_exit_and_verify")
+
+
+def stop_scan(session: Session, import_id: int, *, actor: str) -> dict:
+    """*Stop importing*, the second half: withdraw every dial this import's health scan has
+    not started yet, and the exit check queued with it.
+
+    A stop that leaves four hundred dials running is not a stop (2026-11-09: the operator
+    pressed *Cancel* on a 1,326-pair folder; the copy stopped at the next pair and the scan
+    it had already queued kept dialling for the rest of the hour, with nothing on the page to
+    press). So every ``PENDING`` task of :data:`SCAN_KINDS` on this import's accounts goes
+    ``DEAD`` with :data:`STOPPED_BY_OPERATOR` on it — the worker never starts a dead task —
+    and :func:`scan_status` counts those accounts as *stopped*, neither checked nor waiting,
+    so the scan can finish. A dial already **leased** is in a thread that cannot be
+    interrupted (**B23**: two clients on one session corrupt it) — it finishes and records
+    its verdict, and the answer says how many are finishing. *Scan again* asks for the rest.
+
+    Nothing dials here and nothing is undone: every pair copied stays in the vault, every
+    verdict already written stands.
+    """
+    accounts = session.scalars(
+        select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
+    ).all()
+    ids = [account.id for account in accounts]
+    stopped = finishing = 0
+    if ids:
+        for task in session.scalars(
+            select(Task).where(
+                Task.kind.in_(SCAN_KINDS),
+                Task.account_id.in_(ids),
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
+        ):
+            if task.state is TaskState.LEASED:
+                finishing += 1
+                continue
+            task.state = TaskState.DEAD
+            task.lease_owner = None
+            task.lease_until = None
+            task.last_error = STOPPED_BY_OPERATOR
+            stopped += 1
+    exit_checks = 0
+    for task in session.scalars(
+        select(Task).where(Task.kind == "check_proxies", Task.state == TaskState.PENDING)
+    ):
+        if (task.payload or {}).get("import_id") == import_id:
+            task.state = TaskState.DEAD
+            task.lease_owner = None
+            task.lease_until = None
+            task.last_error = STOPPED_BY_OPERATOR
+            exit_checks += 1
+    audit.record(
+        session,
+        action="import.scan_stopped",
+        actor=actor,
+        entity_type="import",
+        entity_id=import_id,
+        after={"stopped": stopped, "finishing": finishing, "exit_checks": exit_checks},
+    )
+    log.info(
+        "import.scan_stopped",
+        import_id=import_id,
+        stopped=stopped,
+        finishing=finishing,
+        exit_checks=exit_checks,
+    )
+    return {"stopped": stopped, "finishing": finishing, "exit_checks": exit_checks}
 
 
 #: The two quarantine reasons that are about a **number** rather than a file. The rest —
@@ -1175,6 +1252,15 @@ def scan_status(session: Session, import_id: int) -> dict:
             # where it is — *cloud password* — and the scan can finish.
             checked += 1
             outcomes["needs_2fa"] += 1
+        elif (
+            task is not None
+            and task.state is TaskState.DEAD
+            and task.last_error == STOPPED_BY_OPERATOR
+        ):
+            # Withdrawn by *Stop importing* before it was dialled (`stop_scan`): not a verdict
+            # and not waiting for one — *Scan again* is the way to ask. Counted apart so the
+            # bar can finish and the panel can say what happened.
+            outcomes["stopped"] += 1
         else:
             # Finished without a verdict (a task that went DEAD), or never asked.
             outcomes["pending"] += 1
@@ -1281,6 +1367,8 @@ def scan_status(session: Session, import_id: int) -> dict:
         "duplicates": duplicates,
         "quarantined": quarantined,
         "twofa_wall": twofa_wall,
+        # Dials withdrawn by *Stop importing* before they ran — neither checked nor waiting.
+        "stopped": outcomes.get("stopped", 0),
         "availability": dict(availability),
         "readiness": {
             "total": summary.total,

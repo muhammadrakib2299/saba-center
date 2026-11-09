@@ -99,7 +99,7 @@ def configure_logging(settings: Settings | None = None) -> None:
 
     # A second, persistent sink at the project root. `run.logs` accumulates across *every*
     # run (append), separated by a banner, so the operator has one growing file to read after
-    # any launch — run.cmd, start.bat or otherwise — not just the console of the run in front
+    # any launch — start.bat, desktop.bat or otherwise — not just the console of the run in front
     # of them. Same scrubbed, rendered lines as app.jsonl; the scrubber still masks secrets.
     # Never under pytest: create_app() runs configure_logging once per test, which would
     # otherwise flood run.logs with thousands of lines a real run never produced.

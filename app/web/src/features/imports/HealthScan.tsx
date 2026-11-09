@@ -17,18 +17,10 @@ import { ICON } from "../../components/icons";
 import { BLOCKER_SENTENCE } from "../../components/readiness";
 import { Button, Callout, ErrorState, Progress, cx, money } from "../../components/ui";
 import { Exits } from "./Exits";
+import { scanCaption } from "./scanWords";
 import { Outcome, VERDICT_COLOR, VERDICT_LABEL, VERDICT_ORDER, VERDICT_TONE } from "./vocabulary";
 
-/** What the scan is doing right now, in one line. */
-export function scanCaption(scan: ImportScan | undefined): string {
-  if (!scan) return "starting";
-  if (scan.verification_skipped) return "Verification skipped";
-  if (scan.done) return `${scan.checked} of ${scan.total} checked`;
-  if (scan.retrying > 0) {
-    return `${scan.checked} of ${scan.total} checked · ${scan.retrying} getting a fresh exit`;
-  }
-  return `${scan.checked} of ${scan.total} checked · ${scan.pending} waiting`;
-}
+export { scanCaption };
 
 export function HealthScan({
   scan,
@@ -146,6 +138,14 @@ export function HealthScan({
         {(outcomes.unreachable ?? 0) > 0 && (scan?.retrying ?? 0) === 0 && (
           <Callout tone="warn" compact className="mt-2.5">
             Still unreachable after a fresh exit — not dead, retry from Inventory
+          </Callout>
+        )}
+
+        {/* Withdrawn by *Stop importing* before they were dialled. Not a verdict and not a
+            wait: the rows sit unverified, and the one thing worth saying is how to ask. */}
+        {(scan?.stopped ?? 0) > 0 && (
+          <Callout tone="neutral" compact className="mt-2.5">
+            {scan?.stopped} not dialled — you stopped the scan; Scan again asks for them
           </Callout>
         )}
 

@@ -120,6 +120,7 @@ export const VERDICT_ORDER = [
   "unreachable",
   "retrying",
   "pending",
+  "stopped",
 ] as const;
 
 export const VERDICT_LABEL: Record<string, string> = {
@@ -130,6 +131,8 @@ export const VERDICT_LABEL: Record<string, string> = {
   unreachable: "unreachable",
   retrying: "getting a fresh exit",
   pending: "waiting",
+  // Withdrawn by *Stop importing* before it ran — neither a verdict nor a wait.
+  stopped: "not dialled",
 };
 
 export const VERDICT_TONE: Record<string, Tone> = {
@@ -140,6 +143,7 @@ export const VERDICT_TONE: Record<string, Tone> = {
   unreachable: "warn",
   retrying: "accent",
   pending: "neutral",
+  stopped: "neutral",
 };
 
 /** The colour a verdict contributes to the outcome bar. Flat tokens, never a gradient. */
@@ -151,6 +155,7 @@ export const VERDICT_COLOR: Record<string, string> = {
   unreachable: "var(--c-warn)",
   retrying: "var(--c-accent)",
   pending: "var(--c-line-strong)",
+  stopped: "var(--c-line-strong)",
 };
 
 /* Readiness blockers used to be translated here. Two screens showed the same check —
@@ -291,6 +296,21 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       icon: <Icon.Ok size={18} {...ICON} />,
       title: "Nothing new arrived",
       body: "Every item was already held or could not be paired, as for a folder imported before",
+    };
+  }
+  // The operator stopped the scan (2026-11-09): the rows not dialled are neither admitted
+  // nor refused — they are unasked, and the verdict must not call them either. Said before
+  // the refusal verdicts, which would otherwise read every unasked row as kept.
+  const stopped = scan?.stopped ?? 0;
+  if (stopped > 0 && scan?.done) {
+    const asked = custody - stopped;
+    return {
+      tone: "neutral" as const,
+      icon: <Icon.Ok size={18} {...ICON} />,
+      title: `Stopped — ${stopped} of ${custody} not dialled`,
+      body: `You stopped the scan: ${asked} ${asked === 1 ? "was" : "were"} checked${
+        rejected > 0 ? ` and Telegram refused ${rejected}` : ""
+      }; the ${stopped} not dialled ${stopped === 1 ? "stays" : "stay"} unverified until Scan again.${parked}`,
     };
   }
   if (custody > 0 && admitted === 0) {

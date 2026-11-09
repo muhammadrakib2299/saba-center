@@ -418,14 +418,14 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 
 At the root: [`SESSION.md`](SESSION.md) (the build log, every session, newest last — read its
 *Where this stands* block first), [`bugs.md`](bugs.md) (every defect, with how it was reproduced
-and fixed), [`todo.md`](todo.md) and [`TODO-NOW.md`](TODO-NOW.md) (per-task checklists and the
-live checkpoint), [`lessons.md`](lessons.md) (what each fix taught), [`SECURITY.md`](SECURITY.md)
+and fixed), [`todo.md`](todo.md) (the live checkpoint, then the per-task checklists),
+[`lessons.md`](lessons.md) (what each fix taught), [`SECURITY.md`](SECURITY.md)
 (how to report a vulnerability).
 
 ## Running it
 
 ```bat
-run.cmd
+start.bat
 ```
 
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
@@ -459,7 +459,7 @@ python scripts/check.py --no-web   # the Python half only (no Node on this machi
 
 Secret scan, `ruff check`, `ruff format --check`, `pytest`, then `npm test`, `npm run typecheck`,
 `npm run gate` and `npm run build` in `app/web`. The pre-commit hook in `.githooks/` runs the
-first three on what is staged (`run.cmd` points the clone at it on every start); CI
+first three on what is staged (`start.bat` points the clone at it on every start); CI
 (`.github/workflows/ci.yml`) runs all of it on Python 3.12 and 3.14 plus the two blocking
 dependency audits, and Dependabot opens grouped weekly bumps that merge only when it is green.
 On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2 skipped;
@@ -471,16 +471,15 @@ On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2
 start.bat
 ```
 
-`run.cmd` assumes Python and Node are already installed, because on the machines it was
-written for they always were. `start.bat` is the front door for the machines where they are
-not: it checks both before anything else runs, names what is missing and where to get it, and
-only then hands off to `run.cmd`. A missing Python means `python -m venv` meets Windows' App
-Execution Alias and nothing creates the virtualenv; `run.cmd` used to charge on through that,
-running an interpreter at a path that does not exist for the pip install, both preflight checks
-and finally `serve` — so the last failure in the cascade was the one the person read, `run.cmd`
-saying *another instance is already running*, which is the one explanation that is certainly
-wrong. It now stops at the missing virtualenv and says to run `start.bat`, but it can only say
-so; `start.bat` is what tells you which of Python and Node is missing, and where to get it.
+Until 2026-11-09 there was a second launcher, `run.cmd`, which assumed Python and Node were
+already installed; `start.bat` only checked for them and then handed off to it. A missing Python
+meant `python -m venv` met Windows' App Execution Alias and nothing created the virtualenv, and
+`run.cmd` charged on through that — the pip install, both preflight checks and finally `serve`,
+each at a path that did not exist — so the last failure in the cascade was the one the person
+read: *another instance is already running*, the one explanation that is certainly wrong. There
+is one file now. `start.bat` proves Python and Node (fetching them when they are missing),
+builds the environment with the interpreter it proved, and then runs the engine `run.cmd` used
+to be — preflight, the interface build, TG Lab's tools, serve — as its own `:engine`.
 
 It requires **Python 3.12 or newer** (3.12 and 3.14 are what CI verifies) and **Node.js**, and it
 finds them wherever they are. PATH is the first place it looks and not the only one: after it come
@@ -498,7 +497,7 @@ only with the Python Software Foundation's Authenticode signature on it, and ins
 current user only — no administrator rights, nothing outside your own account changes — with
 *Add python.exe to PATH* ticked this time. Node 22.20.0 is unpacked into `.tools\node` inside
 the project rather than installed, only when it matches the `SHASUMS256.txt` nodejs.org publishes,
-so deleting the project removes every trace; `run.cmd` puts that folder on PATH as well. A
+so deleting the project removes every trace, and puts that folder on PATH as well. A
 download that fails its check is deleted, never run.
 
 Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
@@ -506,9 +505,8 @@ the Imports drag-and-drop workflow and the upload link on Settings → API keys)
 directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
 the code has a default for each one.
 
-Use `start.bat` day to day: since 2026-10-21 it is the one that starts the app as Administrator
-(Windows asks once; `TGSELL_RUN_AS_ADMIN=false` never asks). `run.cmd` on its own starts it with
-standard rights.
+Use `start.bat` day to day: since 2026-10-21 it starts the app as Administrator (Windows asks
+once; `TGSELL_RUN_AS_ADMIN=false` never asks).
 
 From a fresh clone, the short way is to double-click `start.bat`: on a machine with nothing on
 it, it downloads and installs Python and Node, the packages, the interface and TG Lab's tools,
@@ -607,9 +605,9 @@ Making the repository public would enable real branch protection, and **must not
 ├── .github/                  # ci.yml · windows-desktop.yml · dependabot.yml · the PR template
 ├── .githooks/pre-commit      # the secret scan and the formatter on what is staged
 ├── data/                     # runtime: app.db, vault, quarantine, logs, backups (gitignored, never travels)
-├── start.bat  run.cmd  desktop.bat  tunnel.bat        # the launchers (start.bat is the front door)
+├── start.bat  desktop.bat  tunnel.bat        # the launchers (start.bat does it all; the others hand to it)
 ├── requirements.txt  alembic.ini  ruff.toml  pytest.ini  .env.example  .python-version  .nvmrc
-├── SESSION.md  bugs.md  todo.md  TODO-NOW.md  lessons.md  SECURITY.md
+├── SESSION.md  bugs.md  todo.md  lessons.md  SECURITY.md
 └── README.md
 ```
 
@@ -617,7 +615,7 @@ Making the repository public would enable real branch protection, and **must not
 
 * **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, `TGSELL_RUN_AS_ADMIN=false` never asks). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up TG Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in `.env` adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
 * **`desktop.bat`**: Opens the Chromium Desktop Application window of a running server, or starts the server first — it is `start.bat` under another name since 2026-10-20, so the browser lookup and the port live in one file.
-* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again — for a change to `.env`, which the server reads once), `tunnel [cf|ngrok]`. `run.cmd` and `desktop.bat` hand each one to `start.bat`.
+* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again — for a change to `.env`, which the server reads once), `tunnel [cf|ngrok]`. `desktop.bat` hands each one to `start.bat`.
 * **The port** every launcher checks is the app's own: `TGSELL_PORT` from the window, else from `.env`, else `8765` — moved in `.env`, the launchers follow instead of calling a running app *not running* and starting a second one.
 * **`tunnel.bat`** (or `start.bat tunnel`): Launches a public HTTPS reverse tunnel via **Cloudflare Tunnel (`cloudflared`)** (recommended) or **ngrok**. Allows remote partners worldwide to access the Web Upload Portal (`/upload?key=...`) to drag-and-drop `.session` + `.json` account pairs directly into your system over secure HTTPS without needing port forwarding or router access.
 * **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`).
@@ -645,4 +643,4 @@ record-keeping is built to outlive both.
 
 The file-copy phase is intentionally atomic per account pair and normally completes quickly; the longer phase is Telegram verification and proxy health checking. Imports therefore keep `lane_import_width=1` to prevent overlapping deliveries from racing on phone uniqueness. Verification is independently bounded by `verify_concurrency` (4 by default) so it can be tuned gradually without weakening duplicate or Telegram-rate safeguards.
 
-ZIP previews and accepted imports reuse the same validated extraction tree when the archive path, size, and modification time are unchanged. A changed archive is extracted again, and archives with the same filename from different folders receive separate staging directories. If a copied virtual environment points to a Python installation that no longer exists, `start.bat` and `run.cmd` remove and rebuild it instead of reporting a misleading missing-path error.
+ZIP previews and accepted imports reuse the same validated extraction tree when the archive path, size, and modification time are unchanged. A changed archive is extracted again, and archives with the same filename from different folders receive separate staging directories. If a copied virtual environment points to a Python installation that no longer exists, `start.bat` removes and rebuilds it instead of reporting a misleading missing-path error.

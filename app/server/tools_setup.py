@@ -6,7 +6,7 @@ does not click anything."* ``tools\\`` is not in git — over a gigabyte of othe
 so a fresh clone had none of it: the app window fell back to Edge, and TG Lab could open no
 Telegram at all (``docs/OPERATIONS.md`` §11, checked with a real clone).
 
-``run.cmd`` runs this before the server starts. A tool that is there already is skipped in a
+``start.bat`` runs this before the server starts. A tool that is there already is skipped in a
 moment; one that is not comes from its maker, over HTTPS, and is checked before it is used:
 
 =====================  ===========================================  ================================

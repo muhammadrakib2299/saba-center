@@ -536,6 +536,9 @@ export const api = {
     request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
       method: "POST",
     }),
+  /** *Stop importing*: the copy at the next pair, and every dial of the health scan not yet
+   *  started. Idempotent — on a run with nothing left running it answers with zeros. */
+  stopImport: (id: number) => request<ImportStop>(`/imports/${id}/stop`, { method: "POST" }),
   /** Show a delivery's folder in this machine's file manager.
    *
    *  Only the id travels: the server reads that row's own `source_path`, so there is no path
@@ -2123,8 +2126,23 @@ export type BulkResult = { action: string; changed: number; skipped: { phone: st
 
 /** Live per-item import progress, written by the worker into `Task.result.progress`
  *  while the import runs, then replaced by the final result on completion. */
+/** What *Stop importing* stopped (`POST /imports/{id}/stop`). */
+export type ImportStop = {
+  import_id: number;
+  /** A live copy was cancelled: it stops after the pair it is on, and no scan follows it. */
+  copy_stopped: boolean;
+  /** Dials withdrawn before they ran. */
+  stopped: number;
+  /** Dials already in flight, which finish and record their verdict. */
+  finishing: number;
+  /** Exit checks queued by this import and withdrawn. */
+  exit_checks: number;
+};
+
 export type ImportProgress = {
   status: string;
+  /** The run row this task writes — so a stopped copy can offer to scan what it took in. */
+  import_id?: number | null;
   total: number;
   processed: number;
   imported: number;
@@ -2399,6 +2417,8 @@ export type ImportScan = {
   /** Pairs the registrator saved at the cloud-password wall — never signed in (§240). Inside
    *  `rejected` once Telegram has answered; named so the verdict can say so. */
   twofa_wall: number;
+  /** Dials withdrawn by *Stop importing* before they ran — neither checked nor waiting. */
+  stopped: number;
   /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */
   availability: Record<string, number>;
   readiness: ReadinessSummary | null;

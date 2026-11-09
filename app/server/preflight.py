@@ -1,13 +1,13 @@
-"""What `run.cmd` must check before it starts the app.
+"""What `start.bat` must check before it starts the app.
 
 Two things have now gone wrong twice on two different machines, for the same reason: the
 repository moved and the machine did not follow it.
 
-* **A new pin arrives and the virtualenv keeps the old set.** `run.cmd` tested this by
+* **A new pin arrives and the virtualenv keeps the old set.** the launcher tested this by
   importing `telethon` — which cannot notice a dependency that was *added*. `python-socks`,
   `cryptg` and `python-multipart` were caught by a failing test in §53; `segno` was not caught
   at all, because it is imported lazily and would only have raised at 2FA enrolment.
-* **The UI is rebuilt into `dist/`, and `run.cmd` only built it when `dist/index.html` was
+* **The UI is rebuilt into `dist/`, and the launcher only built it when `dist/index.html` was
   absent.** A build 14 commits behind the source it serves is not absent, so it was served.
 * **The interface's packages were installed only when `node_modules` was absent** — the same
   fault a third time (2026-10-07). A pull that moved a package in `package-lock.json` left the
@@ -15,7 +15,7 @@ repository moved and the machine did not follow it.
   that had installed once already.
 
 None is subtle once looked for, and none had anything to check it. This module is that check,
-and `run.cmd` calls it on every start.
+and `start.bat` calls it on every start.
 
 **Standard library only, and no imports from the rest of the app.** It runs *before*
 `pip install`, on a virtualenv that may be missing everything, so anything else would make the
@@ -223,5 +223,5 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if (_report_deps() or _report_ui()) else 0
 
 
-if __name__ == "__main__":  # pragma: no cover - exercised through run.cmd
+if __name__ == "__main__":  # pragma: no cover - exercised through start.bat
     raise SystemExit(main())

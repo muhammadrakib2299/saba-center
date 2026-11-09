@@ -1,5 +1,5 @@
 """`serve --host` says it is not the way to bind (bugs.md §9), and the banner shows the port the
-launcher resolved, even on a Python that cannot read the app's settings (TODO-NOW, 2026-10-21)."""
+launcher resolved, even on a Python that cannot read the app's settings (the checkpoint of 2026-10-21)."""
 
 from __future__ import annotations
 

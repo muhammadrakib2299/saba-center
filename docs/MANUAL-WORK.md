@@ -85,7 +85,7 @@ and consent that does not have to be given at the moment of selling.
 
 79 sign-ins and 72 vault unlocks, in 68 and 67 sittings, over eleven days in which the app
 started **81** times. Many of those starts were restarts while the app was being built, and power
-cuts, which the TODO-NOW file exists because of. Two things in the code decide the rest:
+cuts, which the live checkpoint at the top of `todo.md` exists because of. Two things in the code decide the rest:
 
 - **A restart signs everyone out.** Sessions live in the process's memory, by design
   (`services/auth.py`, the header says so). The vault key does too, so the first person in after

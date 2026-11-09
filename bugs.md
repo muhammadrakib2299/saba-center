@@ -1506,3 +1506,34 @@ reproduced before it was written down.
   re-establish — the number is registered again from scratch, which needs the SMS the
   registrator receives and this app does not. Their fate here is the right one: dialled, dead,
   and replaced by the registrator's fresh pair through the re-import above.
+
+## 2026-11-09 (cont.) — Stop importing: one button over both halves of a run
+
+The operator: *"in import page workflows add stop importing button and add this button
+workflows also"*. Read against the wizard and the worker, the button existed for one half of
+the run and the workflow behind it undid the stop.
+
+- **High — *Cancel* stopped the copy and then started the health scan anyway.** The worker's
+  `import_path` handler scheduled the scan for every pair the importer took in, cancelled or
+  not (*"a run the operator stopped part-way still has the pairs it took, and they are asked
+  the same"*). On a 1,326-pair folder a stop at pair 400 meant 400 dials queued the moment the
+  copy ended — through the verify lane, four at a time, for the rest of the hour — with the
+  page showing *Files in — proving every account signs in* and nothing to press. *Evidence:*
+  `tests/test_a_cancelled_import_stops_at_the_next_pair.py` asserted the copy stopped and said
+  nothing about the scan; `worker._import_path` read `report.imported`, never
+  `report.cancelled`. *Fixed:* no scan is scheduled behind a stop; the rows sit `unverified`,
+  the stopped callout offers *Scan what was copied* (the run's id now rides on the task's
+  progress payload, `import_id`), and `POST /imports/{id}/rescan` dials them when the operator
+  is ready. `tests/test_an_import_can_be_stopped_at_any_stage.py`.
+- **High — the health scan had no stop at all.** Once the copy was over the only controls were
+  *Scan again* and *Import another folder*; the queued `verify_account` tasks could only be
+  cancelled one by one from the task list, which `_CANCELLABLE_KINDS` did not even allow.
+  *Fixed:* `POST /imports/{id}/stop` (`importing.stop_scan`): every `PENDING` dial of the
+  import's accounts — the first proof, the fresh-exit retry, the provider-exit retry — goes
+  `DEAD` with *stopped by the operator* on it, the `check_proxies` queued with them too (its
+  payload now carries `import_id`), and a dial already leased finishes and records its verdict
+  (a thread cannot be interrupted mid-dial, **B23**). `scan_status` counts the withdrawn rows
+  under `stopped` — neither checked nor waiting — so `done` can turn true; the panel caption
+  and the verdict say *not dialled — stopped*; idempotent, so a second press answers zeros. The
+  same words sit on both steps: **Stop importing**. Same test file; `scanWords.test.mjs` holds
+  the caption and the toast to their exact words.

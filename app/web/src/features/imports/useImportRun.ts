@@ -27,6 +27,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type ImportPreview, type ImportReport } from "../../api/client";
 import { useToast } from "../../components/toast";
+import { stopSaid, stopTitle } from "./scanWords";
 import { problemDetail } from "./vocabulary";
 
 export type Stage = "source" | "prescan" | "review" | "importing" | "health" | "done";
@@ -244,7 +245,7 @@ export function useImportRun() {
       toast.success(
         started ? "Stopping" : "Cancelled",
         started
-          ? "The worker stops after the pair it is on. What was copied stays; the folder is untouched."
+          ? "The worker stops after the pair it is on. What was copied stays, unverified; the folder is untouched."
           : "The worker will not start this task. Nothing was copied.",
       );
       const touched = ["imports", "active-imports", "task"];
@@ -280,6 +281,35 @@ export function useImportRun() {
     },
     onError: (error) => toast.error("Could not queue that scan", problemDetail(error)),
   });
+
+  /** *Stop importing* on the health step: every dial not yet started is withdrawn, one in
+   *  flight finishes and records its verdict, and nothing copied is undone. The same button
+   *  on the import step is `cancel` — the copy stops at the next pair, and since 2026-11-09
+   *  the worker schedules no scan behind a stop. */
+  const stop = useMutation({
+    mutationFn: () => api.stopImport(importId as number),
+    onSuccess: (result) => {
+      toast.success(stopTitle(result), stopSaid(result));
+      ["import-scan", "imports", "active-imports", "health", "task"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+    },
+    onError: (error) => toast.error("Could not stop that", problemDetail(error)),
+  });
+
+  /** After a stopped copy: dial what was taken in, when the operator is ready. The wizard then
+   *  stands on the health step for that run, exactly as if the copy had finished. */
+  const scanCopied = useCallback(
+    (id: number) => {
+      rescan.mutate(id, {
+        onSuccess: () => {
+          setTaskId(null);
+          setImportId(id);
+        },
+      });
+    },
+    [rescan],
+  );
 
   const uploadDelivery = useMutation({
     mutationFn: (files: File[]) => api.uploadImportDelivery(files, note),
@@ -446,6 +476,8 @@ export function useImportRun() {
     start,
     track,
     cancel,
+    stop,
+    scanCopied,
     retry,
     rescan,
     task,

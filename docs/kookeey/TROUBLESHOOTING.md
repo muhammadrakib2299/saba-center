@@ -160,7 +160,7 @@ A guard refuses to dial rather than dial unproxied. If it trips:
 pip install -r requirements.txt   # python-socks[asyncio] and PySocks are pinned
 ```
 
-`run.cmd` now checks the whole manifest on start, so a missing pin should not reach you.
+`start.bat` now checks the whole manifest on start, so a missing pin should not reach you.
 
 ---
 

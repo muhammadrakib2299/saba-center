@@ -16,17 +16,19 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 Replace this block each session rather than appending to it; the dated entries below are the
 history.*
 
-> **This machine is `D:\09-11-2026\TG_Sell_Automation`** — a fresh clone of `main` with no
-> `data/`, no `.env` and no tools fetched. §194's rule still holds: **code travels between
-> machines, data and `.env` do not.** The data figures below are therefore the last read of the
-> operator's machine, 2026-10-20, and will have moved.
+> **This machine is `D:\09-11-2026\TG_Sell_Automation`** — the operator's since 2026-11-09:
+> the first `start.bat` click here built `.venv`, fetched the portable Node and TG Lab's tools
+> into the folder, and the operator has run the app from it since (proxy accounts connected, a
+> sell run of 57). §194's rule still holds: **code travels between machines, data and `.env`
+> do not.** The stock figures below are still the last careful read, 2026-10-20, and have moved;
+> the next session that needs them reads `data/app.db` here, read-only.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main` at `e66883f` — the three 2026-11-08 Dependabot groups merged by the operator on 2026-11-09 (#57 Electron 45.2.3, #58 Python, #59 web: Vite 8.3.5, TypeScript 7.0.2). `dev` was nine commits behind `main` with nothing `main` lacked; it was fast-forwarded onto `main` and carries this pass as one commit, pushed 2026-11-09, for the next pull request. 657 commits; 51 merged pull requests, #45–#52 (the first Dependabot batch) closed unmerged |
-| **Tests** | **463 passed, 2 skipped** (`pytest`, 81 files, 465 collected; the skips want a portable Chromium and a Telegram APK this machine does not have) · **94 node tests** |
+| **Branch** | `main` at `e66883f` — the three 2026-11-08 Dependabot groups merged by the operator on 2026-11-09 (#57 Electron 45.2.3, #58 Python, #59 web: Vite 8.3.5, TypeScript 7.0.2). `dev` sits on `main` and is twelve commits ahead of it after this day's work — the docs pass, the setup installer, the proxy cards, `start.bat` after an update, the 2FA states (`03e25c0`), and Stop importing + one launcher + one todo file — pushed 2026-11-09 for the next pull request. 51 merged pull requests, #45–#52 (the first Dependabot batch) closed unmerged. Two launchers now, not three: `run.cmd` is folded into `start.bat`; one todo file, `todo.md`, with the live checkpoint at its top |
+| **Tests** | **505 passed, 2 skipped** (`pytest`, 88 files, 507 collected; the skips want a portable Chromium and a Telegram APK this machine does not have) · **113 node tests** |
 | **Gates** | `ruff check` and `ruff format --check` clean (215 files) · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities. Run on Python **3.14.10** and the portable Node **22.20.0** `start.bat` ships |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers, 258 routes, every one in `docs/API.md`; 39 worker handlers; 21 scheduled jobs; 55 settings, every one in `docs/env.md` and `.env.example` |
@@ -25106,3 +25108,61 @@ event loop or another lane. The thread pool is sized from the configured lane wi
 (`main.py`, `max(16, min(sum(widths)+8, 128))`), so the lanes, not Python's CPU default, are the
 ceiling. Nothing to rewrite here; the architecture already matches the ask. The deferred items are
 the `needs_recreate` session-recreate flow and the larger Imports UI restructure.
+
+## Session 2026-11-09 (cont.): Stop importing, one launcher, one todo file — and the 2FA states read right
+
+**Asked.** *"in import page workflows add stop importing button and add this button workflows
+also"*; drop `run.cmd` if `start.bat` covers it; keep only one of `todo.md` / `TODO-NOW.md`;
+then update the documents and push `dev`.
+
+**First, a correction to the work in flight.** The previous entry said a `timer_running` pair
+*still verifies, then sells*. The registrator's own source says otherwise
+(`F:/SABA MoBeLa V0.1/src/local/twofa_recovery.py`): the reset is started from the session *at the
+password wall*, and on the date `complete_reset` wipes the old account and marks the number
+`needs_recreate` — re-registered with one SMS, by the registrator. So `timer_running` is a wall
+state now (2FA Waiting undialled, the date in the note), `needs_recreate` is `reregister` (dialled,
+dead, the row says why), and a wall row is re-imported by the fresh pair the registrator ships —
+*already held* would have parked 1,242 numbers for good. Committed as `03e25c0` (ten tests);
+`bugs.md` has the three findings.
+
+**Stop importing.** The wizard had *Cancel* on the copy step and nothing on the health scan, and
+the worker scheduled the scan for a cancelled copy anyway — hundreds of dials with no button.
+Now one button through the run. On the Import step it is the task cancel, and `worker._import_path`
+schedules **no scan** behind a cancel; the stopped callout offers *Scan what was copied* by the
+run's id, which rides on the progress payload. On the Health scan step it is
+`POST /imports/{id}/stop` → `importing.stop_scan`: every `PENDING` dial of the import's accounts
+(`SCAN_KINDS`) goes `DEAD` with *stopped by the operator*, the `check_proxies` queued with them too
+(its payload carries `import_id` now), a leased dial finishes; `scan_status` counts the withdrawn
+rows as `stopped`, so `done` turns true and the verdict reads *Stopped — N of M not dialled*.
+Idempotent. `_cancel` is the shared body of `cancel_task` and the new route. The words live in
+`scanWords.ts` (`scanCaption`, `stopSaid`, `stopTitle`) so Node can hold them. Three tests in
+`tests/test_an_import_can_be_stopped_at_any_stage.py` — a stop mid-scan with one dial leased, a
+stop mid-copy through the real route from inside the importer's loop, the permission and the 404 —
+and `scanWords.test.mjs`.
+
+**One launcher.** `run.cmd` was the engine `start.bat` called at the end; it is `:engine` inside
+`start.bat` now — hooks, `preflight deps/modules/ui/settings`, `tools_setup`, `serve --open`, the
+pause on error — with `:install_deps`, `:install_modules`, `:build_ui` and a `:find_npm` that reads
+`where`'s exit code as a number, the file's own rule. `run.cmd` is deleted; every live mention in
+code comments (`config`, `logging`, `preflight`, `code_freshness`, `notifications`, `setup_status`,
+`tools_setup`, `setupModel.ts`) and the current documents (README, OPERATIONS, env, ARCHITECTURE,
+SECURITY, ROADMAP, the kookeey notes, the backlog) names `start.bat`; the dated records keep
+theirs. The three launcher tests follow: the hooks line is asserted in `start.bat`, the probe
+test became an engine test, and the batch-file test covers all three launchers. **Clicked for
+real** on this machine with `TGSELL_PORT=8772`, a scratch `TGSELL_DATA_DIR`, no window and no
+tools: the banner (Python 3.14.10, Node v22.20.0), the interface rebuilt by `:build_ui` (the
+source had moved past the gate's build), *Starting project services*, health 200,
+`GET /system/code` → `up_to_date`, then `start.bat stop` closed it and the port.
+
+**One todo file.** The live checkpoint is the top of `todo.md` (purpose block, status marks, the
+*Now* section); `TODO-NOW.md` is deleted and its 2,592 lines of past checkpoints stay in git
+(`git show 03e25c0:TODO-NOW.md`). README, `docs/TODO.md`, `docs/MANUAL-WORK.md`, a comment in
+`selling.py` and a test docstring point at `todo.md`; the memory note that said the three files
+stay is corrected.
+
+**Verified.** The import-related suites (68), the launcher suites (51), the stop and 2FA files,
+then `scripts/check.py` end to end — see *Where this stands*. Pushed to `dev`.
+
+**Next, asked in the same breath.** The Inventory page and the automatic selling workflow, end to
+end: a full audit of the Sell dialog and a run that read *18 of 57 — 1 sold, 17 refused*, the real
+conversation text in that dialog, faster and safer selling. Then the documents and a push again.

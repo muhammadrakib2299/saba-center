@@ -823,6 +823,10 @@ class ImportScanOut(BaseModel):
     never signed in (§240). **Its own count over the admitted rows, not a subset of `rejected`**:
     it is known at admission, `rejected` is known at dial time, and a wall session that verifies
     alive belongs to the first and not the second."""
+    stopped: int = 0
+    """Dials withdrawn by *Stop importing* before they ran (``POST /imports/{id}/stop``) —
+    neither checked nor waiting, and also under ``outcomes.stopped``. *Scan again* asks for
+    them."""
     availability: dict[str, int] = Field(default_factory=dict)
     """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
     readiness: ReadinessSummaryOut | None = None
@@ -830,6 +834,24 @@ class ImportScanOut(BaseModel):
     """True when the operator imported with ``verify_after=false``. ``done`` is then a fact
     rather than a wait — nothing was ever queued to finish."""
     done: bool
+
+
+class ImportStopOut(BaseModel):
+    """What *Stop importing* stopped (``POST /imports/{id}/stop``): the copy, at the next
+    pair, and every dial of the health scan not yet started. Idempotent — pressed twice, or
+    on a run with nothing left running, it answers with zeros."""
+
+    import_id: int
+    copy_stopped: bool
+    """A live ``import_path`` task for this run was cancelled: it stops after the pair it is
+    on, and no scan is scheduled for what it copied."""
+    stopped: int
+    """Dials withdrawn before they ran."""
+    finishing: int
+    """Dials already in flight — a thread cannot be interrupted mid-dial (**B23**) — that
+    finish and record their verdict."""
+    exit_checks: int
+    """Exit checks (``check_proxies``) queued by this import and withdrawn."""
 
 
 class ImportItemOut(BaseModel):

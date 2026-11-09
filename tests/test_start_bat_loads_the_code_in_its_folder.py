@@ -31,7 +31,6 @@ from app.server.services import code_freshness
 
 ROOT = Path(__file__).resolve().parents[1]
 START_BAT = ROOT / "start.bat"
-RUN_CMD = ROOT / "run.cmd"
 
 LOCAL = {"host": "127.0.0.1:8765"}
 LAN = {"host": "192.168.10.9:8765"}
@@ -110,7 +109,7 @@ def test_an_interface_source_that_moved_past_its_build_is_an_update(
 def test_a_build_that_failed_at_the_start_does_not_restart_every_click(
     server_file, monkeypatch
 ) -> None:
-    # the source was already past the build when the server started: run.cmd tried, and a
+    # the source was already past the build when the server started: :engine tried, and a
     # restart would only try the same build again
     before_start = code_freshness.STARTED_AT - 30
     monkeypatch.setattr(code_freshness.preflight, "ui_state", lambda: ("stale", 1.0, before_start))
@@ -209,9 +208,28 @@ def test_a_restart_stops_the_old_server_before_the_new_one_starts() -> None:
     assert 'if /i "%~1"=="restart" goto :restart_verb' in text
 
 
-def test_run_cmd_lets_start_bat_decide_for_a_running_app() -> None:
-    code = _code(_text(RUN_CMD))
-    assert 'call "%~dp0start.bat" open' not in code, "that reopened the old version"
-    assert re.search(
-        r'if defined SERVER_UP \(\r?\n\s+call "%~dp0start\.bat"\r?\n\s+exit /b\r?\n\)', code
+def test_start_bat_runs_the_engine_itself() -> None:
+    # run.cmd was folded in on 2026-11-09: one file to click, and nothing for it to call.
+    assert not (ROOT / "run.cmd").exists()
+    text = _text(START_BAT)
+    assert "run.cmd" not in _code(text)
+    assert _code(_section(text, "ready")).strip().splitlines() == [
+        "call :engine",
+        "exit /b %errorlevel%",
+    ]
+    engine = _code(_section(text, "engine"))
+    for step in (
+        'if exist ".git" git config core.hooksPath .githooks',
+        "app.server.preflight deps",
+        "app.server.preflight modules",
+        "app.server.preflight ui",
+        "app.server.preflight settings",
+        "app.server.tools_setup",
+        "app.server.cli serve --open",
+    ):
+        assert step in engine, step
+    assert (
+        engine.index("preflight deps") < engine.index("preflight ui") < engine.index("serve --open")
     )
+    for routine in ("install_deps", "install_modules", "build_ui", "find_npm"):
+        assert _section(text, routine)

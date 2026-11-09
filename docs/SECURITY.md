@@ -405,7 +405,7 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
 
 ## 14. Tools downloaded on a new PC
 
-*2026-10-20 — `app/server/tools_setup.py`, run by `run.cmd` before the server starts.*
+*2026-10-20 — `app/server/tools_setup.py`, run by `start.bat` before the server starts.*
 
 - **From the maker, over HTTPS, checked before use.** Telegram Portable — `Telegram.exe` validly signed
   by *Telegram FZ-LLC*; ADB — `adb.exe` by *Google LLC*; the emulator installer by LDPlayer's publisher

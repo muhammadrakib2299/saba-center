@@ -82,7 +82,7 @@ export function readinessRows(workstation: Workstation): ReadinessRow[] {
   const ui = workstation.interface;
   rows.push(
     ui.state === "missing"
-      ? { key: "interface", label: "The interface", detail: "not built yet — run.cmd builds it on the next start", state: "missing", tone: "warn", pill: "Not built" }
+      ? { key: "interface", label: "The interface", detail: "not built yet — start.bat builds it on the next start", state: "missing", tone: "warn", pill: "Not built" }
       : ui.state === "stale"
         ? { key: "interface", label: "The interface", detail: "built; the source has moved since, and the next start rebuilds it", state: "ready", tone: "good", pill: "Built" }
         : { key: "interface", label: "The interface", detail: "built from the current source", state: "ready", tone: "good", pill: "Built" },

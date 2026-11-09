@@ -161,7 +161,20 @@ export function PreviewReview({
       )}
       {preview.twofa_wall > 0 && (
         <Callout tone="warn" compact>
-          {preview.twofa_wall} saved at the password wall go to 2FA Waiting, undialled
+          {preview.twofa_wall} saved at the password wall go to 2FA Waiting, undialled — the
+          registrator&rsquo;s to finish, not sellable from here
+        </Callout>
+      )}
+      {preview.twofa_timer > 0 && (
+        <Callout tone="warn" compact>
+          {preview.twofa_timer} mid-reset at the wall go to 2FA Waiting, undialled — on each
+          row&rsquo;s date the registrator wipes the old account and re-registers the number
+        </Callout>
+      )}
+      {preview.twofa_reregister > 0 && (
+        <Callout tone="neutral" compact>
+          {preview.twofa_reregister} already reset by the registrator — the number is free to
+          register again; this session is dead and the fresh pair will re-import over it
         </Callout>
       )}
       {preview.incomplete > 0 && (
@@ -248,6 +261,12 @@ export function PreviewReview({
                   <Pill size="sm" kind="plain" value={PREVIEW_LABEL[item.status] ?? item.status} tone={PREVIEW_TONE[item.status] ?? "neutral"} />
                   {item.twofa_state === "protected" && (
                     <Pill size="sm" kind="plain" value="cloud password" tone="warn" title="Waits a week in 2FA Waiting after verification" />
+                  )}
+                  {item.twofa_state === "timer" && (
+                    <Pill size="sm" kind="plain" value="reset running" tone="warn" title="At the password wall with the registrator's reset running; goes to 2FA Waiting undialled — the registrator re-registers the number on its date" />
+                  )}
+                  {item.twofa_state === "reregister" && (
+                    <Pill size="sm" kind="plain" value="re-register" tone="neutral" title="The registrator's reset is complete: the number is free to register again; this session dials dead" />
                   )}
                   {item.twofa_state === "held" && (
                     <Pill size="sm" kind="plain" value="password held" tone="neutral" title="The sidecar carries the password" />

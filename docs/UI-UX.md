@@ -1582,10 +1582,18 @@ do, named: *Copy files → Create records → Dial each account → Quarantine r
 
 **Each pair says what its sidecar knows about a cloud password** (§236): a *password held*
 pill where the file carries it, a *cloud password* pill where the registrator says one stands
-and did not hand it over, and a callout counting the second kind — because each of those spends
-about a week in 2FA Waiting after verification (**D84**), and a week is worth knowing about here,
-where the count of what enters stock is decided, rather than off a tab afterwards. The callout's
-last words are the ones that matter: *nothing to click*.
+and did not hand it over, a *password wall* pill where the registrator saved the session at the
+password wall, a *reset running* pill where it started Telegram's seven-day reset from that wall
+(2026-11-09: `timer_running` — parked in 2FA Waiting undialled like the wall, the row carrying
+the registrator's own completion date, on which the registrator wipes the old account and
+registers the number again), a *re-register* pill where that reset is already complete
+(`needs_recreate`: the session is dead and the number is the registrator's to register again),
+and a callout counting each kind — because a week in 2FA Waiting is worth knowing about here,
+where the count of what enters stock is decided, rather than off a tab afterwards, and because
+three of the kinds are *not sellable from here* and the callout says so. On the operator's own
+2FA batch that split 1326 pairs into 830 at the wall, 412 mid-reset and 84 already reset, which
+the pre-scan now shows before a byte is copied instead of after. The protected callout's last
+words are the ones that matter: *nothing to click*.
 
 **There is no separate Confirm step.** An import copies and never moves, and duplicates are a
 normal outcome, so a second screen repeating the same numbers would be a click that buys

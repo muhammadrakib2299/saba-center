@@ -2575,3 +2575,23 @@ validation, safe failure and an obvious UI state.
 `[x]` LDPlayer removed everywhere (code, routes, config, tests, docs).
 `[x]` Light theme, 700-wide and 600-high windows checked in headless Chrome; no overflow.
 `[x]` The dashboard test that failed in the first five minutes after midnight UTC runs on a fixed clock.
+
+## 2026-11-09 (cont.) — imports read the registrator's 2FA state; worker concurrency confirmed
+
+`[x]` **Analysed** the Imports page against `active/` (449) and `2fa/` (1326 + 1027 `.code_hash`);
+the 2FA folder splits 830 wall / 412 mid-reset / 84 free (memory `sidecar-schemas-active-vs-2fa`).
+`[x]` **Built.** A `timer` pre-scan state with the registrator's reset date, shown in Review and on
+the row; `.code_hash` beside a live pair dropped as noise (1027 fewer quarantine rows).
+`[x]` **Corrected** from the registrator's own source (`twofa_recovery.py`): `timer_running` is the
+wall with a reset running from it — parked undialled, not "verifies then sells"; `needs_recreate`
+is `reregister` (dialled, dead, the registrator's to register again); a wall row is re-imported by
+the fresh pair the registrator ships afterwards. 10 tests, full gate green. `bugs.md` → *the import
+read the registrator's 2FA state*.
+`[x]` **Confirmed** the lane system already runs import/sell/verify/sync concurrently, non-blocking
+(`to_thread`), with the thread pool sized from the lane widths — no rewrite needed.
+`[x]` **Follow-up closed.** The 84 `needs_recreate` numbers need no in-app flow: the registrator wipes
+the old account, so a fresh SMS registration — the registrator's — is the only way back.
+`[ ]` **Follow-up.** The larger Imports UI restructure (collapse Folder+Pre-scan, 2FA visual language).
+`[!]` **Operator.** Nothing to do by hand; the next `start.bat` click loads these changes.
+
+---

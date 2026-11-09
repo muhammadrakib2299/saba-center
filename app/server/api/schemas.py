@@ -691,10 +691,18 @@ class ImportPreviewItemOut(BaseModel):
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
+    twofa_reset_at: str | None = None
+    """The registrator's own date, ISO-8601: when its reset completes (``timer``), else when it
+    expects to claim the number again. Never a date this app set."""
     twofa_state: str | None = None
     """`held` (the sidecar carries the cloud password) · `protected` (the registrator says one
     stands and did not hand it over — a week in 2FA Waiting after verification, **D84**) ·
-    null. The sidecar's word, never the password (**I7**)."""
+    `wall` (saved at the password wall, never signed in — 2FA Waiting, undialled, §240) ·
+    `timer` (that wall with the registrator's own reset running from it — parked the same way,
+    with the registrator's date; on it the registrator wipes the old account and re-registers
+    the number) · `reregister` (the registrator's reset is complete: the number is free to
+    register again and this session is deauthorised — it dials dead, and the fresh pair
+    re-imports over it) · null. The sidecar's word, never the password (**I7**)."""
 
 
 class DeliveryFolderOut(BaseModel):
@@ -737,6 +745,13 @@ class ImportPreviewOut(BaseModel):
     twofa_wall: int = 0
     """New pairs the registrator saved at the cloud-password wall — never signed in. They
     import for the record, Telegram refuses them, and the row says why (§240)."""
+    twofa_timer: int = 0
+    """New pairs the registrator started Telegram's reset on from the wall: parked in 2FA
+    Waiting undialled like the wall, with the registrator's completion date — the
+    registrator's to re-register on that date, not this app's to sell."""
+    twofa_reregister: int = 0
+    """New pairs whose reset the registrator has completed: the old account is wiped and the
+    number is free to register again. The session dials dead; the fresh pair re-imports."""
     legacy: int
     by_country: dict[str, int]
     warnings: list[str]

@@ -1449,3 +1449,60 @@ way, each reproduced before it was written down.
   list — their warnings stay (`tests/test_the_log_keeps_no_signed_urls.py`). The two lines
   already written are in a log only the operator can read, and kookeey refuses their
   timestamps already.
+
+## 2026-11-09 (cont.) — the import read the registrator's 2FA state, and stopped making noise
+
+The operator pointed at `F:\SABA MoBeLa V0.1\sessions\active` and `\2fa` and asked for a
+faster, clearer import. Reading both folders against the importer turned up two things, each
+reproduced before it was written down.
+
+- **Medium — a mid-reset account read as plain *new*, and nothing said the reset was already
+  running.** The 2FA folder's 1326 pairs split three ways by the registrator's `twofa_state`:
+  `wall_only` (830), `timer_running` (412), `needs_recreate` (84). The importer recognised the
+  wall and the held/protected password, but `timer_running` fell through to *None* — so 412
+  pairs the registrator had already started Telegram's seven-day reset on previewed as ordinary
+  *new* stock, and the registrator's own completion date (`twofa_wait_until`/`loginable_at`,
+  335 of them already elapsed) was discarded. *Evidence:* every 2FA sidecar classified through
+  the code — 830 wall, 412 returning *None*, 84 free. *Fixed:* a fourth state, `timer`
+  (`domain/sidecar.py` `twofa_timer` + `twofa_reset_at`), counted in the pre-scan
+  (`twofa_timer`), shown as a *reset running* pill and a callout with the date, and written on
+  the row at import (`services/importing.py` `timer_note`). The operator now sees the split —
+  830 at the wall, 412 mid-reset, 84 free — before a byte is copied.
+  `tests/test_the_registrator_reset_timer_is_read_at_import.py`.
+- **Medium — the first fix promised that a mid-reset number *verifies, then sells*. It does
+  not, and dialling it would have parked it anyway.** Written from the sidecar's words; the
+  registrator's own source (`src/local/twofa_recovery.py`) says what `timer_running` is: the
+  reset is started *from the session at the password wall* — `account.resetPassword`, or
+  `account.deleteAccount` where Telegram refuses the first on a session at the password step —
+  and on the date `complete_reset` wipes the old account, retires the session to
+  `.dead_session` and writes `needs_recreate`: *"free to re-register"*, with one SMS, by the
+  registrator. So the session is never signed in, before the date or after it, and a dial would
+  have met `SESSION_PASSWORD_NEEDED` and parked it as a wall an hour later — 412 dials for a
+  verdict the file already gave. *Fixed, same session:* `timer_running` is a `WALL_STATES`
+  member — 2FA Waiting from the moment it lands, undialled, `twofa_wall` on the row and not
+  `twofa_present`, the registrator's date in the note; `needs_recreate` is its own word,
+  `reregister` — dialled, Telegram says *dead* (**D41**), the row says the number is the
+  registrator's to register again. The Review's callouts say *not sellable from here* for both.
+  Same test file.
+- **Medium — a number the registrator had finished with could never come back.** A wall row
+  is `locked_2fa`, and `_reimportable` admitted only `quarantined · dead/banned` — so when the
+  registrator's path ends (old account wiped, number registered again, a fresh pair shipped in
+  `active/`), the pre-scan read the fresh pair as *already in inventory as locked_2fa* and the
+  import skipped it. 1,242 numbers in the 2FA batch would have been parked for good on the day
+  they were imported. *Fixed:* a wall row with no password held is re-importable by a fresh pair
+  that is *not itself at the wall* — copied over, reset to `unverified`, verified like any new
+  pair, with the note saying which session it replaced; the same wall pair pre-scanned again is
+  still *already held* (**B1**). Same test file.
+- **Low — 1027 `.code_hash` files became 1027 quarantine rows.** The registrator ships a
+  `.code_hash` beside every 2FA pair; the importer filed each as a `legacy_marker` quarantine
+  row (evidence of a predecessor state), so importing the folder created ~1027 rows of pure
+  noise for the operator to mark as seen. *Fixed:* a `.code_hash`/`.dead_session` *beside a
+  live pair* is the registrator's own working metadata and is dropped like a `._*` stub; only
+  an orphan marker with no pair is still kept as evidence (docs/MIGRATION.md §3 unchanged for
+  that case). Same test file.
+- **Not a bug after all — the 84 `needs_recreate` numbers.** The first reading here proposed
+  re-establishing their session from the `.code_hash` with a fresh login code. The registrator's
+  source closes that: the old account is *wiped* on completion, so there is no session to
+  re-establish — the number is registered again from scratch, which needs the SMS the
+  registrator receives and this app does not. Their fate here is the right one: dialled, dead,
+  and replaced by the registrator's fresh pair through the re-import above.

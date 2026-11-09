@@ -112,6 +112,8 @@ def preview_import(
         twofa_held=report.twofa_held,
         twofa_protected=report.twofa_protected,
         twofa_wall=report.twofa_wall,
+        twofa_timer=report.twofa_timer,
+        twofa_reregister=report.twofa_reregister,
         legacy=report.legacy,
         by_country=report.by_country,
         warnings=report.warnings,
@@ -131,6 +133,7 @@ def preview_import(
                 proxy_detail=item.proxy_detail,
                 proxy_provider=item.proxy_provider,
                 twofa_state=item.twofa_state,
+                twofa_reset_at=item.twofa_reset_at,
             )
             for item in report.items
         ],

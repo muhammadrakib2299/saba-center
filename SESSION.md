@@ -25060,3 +25060,49 @@ too. The kookeey host and the signing are settled against the real API
 request at INFO, kookeey's signed URLs included — quieted alongside Telethon and Alembic
 (`infra/logging.py`; `bugs.md`, Low). The next click on `start.bat` loads it: the server is now
 older than its folder, which is exactly the case built this session.
+
+## Session 2026-11-09 (cont.): the import reads the registrator's 2FA state, and the worker's concurrency confirmed
+
+**Asked.** Analyse the Imports page deeply against the two session folders, find gaps and bugs,
+keep it simple and faster; then *"make faster and separate import workflows"* so selling,
+importing and other work run at once; and a standing direction to keep the whole app scalable,
+enterprise-grade, desktop-feel, strong on performance and durability.
+
+**Read both folders.** `active/` (449 pairs) is ordinary sellable stock: rich sidecar, `twoFA`
+empty. `2fa/` (1326 pairs + 1027 `.code_hash`) carries a different schema with the registrator's
+own reset state — `wall_only` 830, `timer_running` 412, `needs_recreate` 84 — and completion
+dates, 335 of which had already elapsed. See the memory `sidecar-schemas-active-vs-2fa`.
+
+**Built — the import reads the mid-reset state.** A fourth pre-scan state `timer`
+(`domain/sidecar.py` `twofa_timer`/`twofa_reset_at`; `services/importing.py` `_sidecar_twofa`,
+`timer_note`), counted (`twofa_timer`) and surfaced in the Review as a *reset running* pill and a
+callout with the registrator's date, and written on the row at import. The first version of this
+said the number *still verifies, then sells* — written from the words in the sidecar. **Corrected
+in the same session, from the registrator's own source** (`F:\SABA MoBeLa V0.1\src\local\twofa_recovery.py`):
+the reset is started *from the session at the password wall* (`account.resetPassword`, else
+`account.deleteAccount` where Telegram refuses that there), and on the date `complete_reset`
+wipes the old account, retires the session to `.dead_session` and marks the number
+`needs_recreate` — *"free to re-register"*, with one SMS, by the registrator. Nothing here can
+ever sign such a session in. So `timer_running` is now a `WALL_STATES` member: parked in 2FA
+Waiting undialled like the wall (`twofa_wall` on the row, not `twofa_present`), with the
+registrator's date in the note; `needs_recreate` is a fifth word, `reregister` — dialled, Telegram
+says dead (**D41**), and the row carries the registrator's account of why. And the way back:
+`_reimportable` now admits a wall row when the incoming pair is *not itself at the wall* — the
+fresh pair the registrator ships after re-registering the number is the only way it returns to
+stock, and *already held* refused it; the same wall pair pre-scanned again stays a duplicate.
+The operator sees the 830/412/84 split before copying, and none of the three is promised a sale.
+A `.code_hash`/`.dead_session` beside a live pair is dropped as noise instead of filed as a
+`legacy` quarantine row (1027 fewer rows on this batch); an orphan marker is still kept. Schema
+and route carry `twofa_timer`, `twofa_reregister` and `twofa_reset_at`; the client types and
+`PreviewReview.tsx` show them. `bugs.md` has the findings. Ten tests in
+`tests/test_the_registrator_reset_timer_is_read_at_import.py`; full gate green.
+
+**Concurrency — already built, confirmed not rewritten.** The ask to run importing, selling and
+the rest at once at full performance is the lane system (**D74**, `lanes.py`): import, sell,
+verify, sync, interactive and maintenance each claim and run independently, a full lane drops out
+of the claim so no backlog hides another lane, and the loop dispatches every task — sync import
+included — through `asyncio.to_thread` (`worker.py` `loop`), so a heavy import never blocks the
+event loop or another lane. The thread pool is sized from the configured lane widths plus headroom
+(`main.py`, `max(16, min(sum(widths)+8, 128))`), so the lanes, not Python's CPU default, are the
+ceiling. Nothing to rewrite here; the architecture already matches the ask. The deferred items are
+the `needs_recreate` session-recreate flow and the larger Imports UI restructure.

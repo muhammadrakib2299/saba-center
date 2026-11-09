@@ -45,7 +45,7 @@ from ..domain.states import (
     QuarantineReason,
     TaskState,
 )
-from ..infra.db import session_scope, utcnow
+from ..infra.db import iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, ImportItem, ImportRun, Proxy, QuarantineItem, Task
 from ..infra.secrets import secret_box
@@ -243,11 +243,22 @@ class PreviewItem:
     blocker — but it is worth seeing before the import rather than discovering later, because
     the credential templating and the *Fresh exit* recovery path are both composed from
     kookeey's own password grammar and do nothing for anything else."""
+    twofa_reset_at: str | None = None
+    """The registrator's own date, ISO-8601: when its reset completes (``timer``) or when it
+    expects to claim the number again. Shown so a mid-reset number says *when the registrator
+    is done with it*, not *new*."""
     twofa_state: str | None = None
-    """``held`` · ``protected`` · ``wall`` · ``None`` — the sidecar's own word on a cloud password.
+    """``held`` · ``protected`` · ``wall`` · ``timer`` · ``reregister`` · ``None`` — the
+    sidecar's own word on a cloud password.
 
     *wall* is a session the registrator saved *at* the cloud-password wall and never signed
-    in (§240): it imports for the record, Telegram refuses it, and the row says why.
+    in (§240): it imports for the record, parked in 2FA Waiting undialled, and the row says
+    why. *timer* is that wall with the registrator's own reset running from it: parked the
+    same way, with the registrator's completion date on the row — on that date the registrator
+    wipes the old account and re-registers the number with one SMS, so nothing here ever signs
+    it in. *reregister* is the end of that road: the reset completed, the old account is wiped,
+    the number is free to register again and this session is deauthorised — it dials dead, and
+    the registrator's fresh pair re-imports over it.
 
     *held* is a sidecar that carries the password (``twoFA``): sellable as it is, the drawer
     reveals it for a buyer that asks. *protected* is a registrator that knows a password
@@ -286,6 +297,14 @@ class ImportPreview:
     twofa_wall: int = 0
     """New pairs the registrator saved at the cloud-password wall — never signed in. They
     import for the record and Telegram refuses them; the Dead row says why (§240)."""
+    twofa_timer: int = 0
+    """New pairs the registrator started Telegram's reset on from the wall (``timer_running``):
+    parked in 2FA Waiting undialled like the wall, with the registrator's completion date —
+    they are the registrator's to re-register on that date, not this app's to sell."""
+    twofa_reregister: int = 0
+    """New pairs whose reset the registrator has completed (``needs_recreate``): the old
+    account is wiped and the number is free to register again. The session dials dead; the
+    registrator's fresh pair re-imports over the row."""
     legacy: int = 0
     by_country: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
@@ -309,7 +328,13 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
 
     with session_scope() as session:
         for cand in candidates:
+            has_pair = cand.session is not None and cand.sidecar is not None
             for extra in cand.extras:
+                # A marker beside a live pair is the registrator's own metadata for this
+                # account, dropped as noise at import (Importer._process); only an orphan
+                # marker is the migration's evidence and is previewed as such.
+                if has_pair:
+                    continue
                 report.legacy += 1
                 report.items.append(
                     PreviewItem(
@@ -335,6 +360,10 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
                     report.twofa_protected += 1
                 elif item.twofa_state == "wall":
                     report.twofa_wall += 1
+                elif item.twofa_state == "timer":
+                    report.twofa_timer += 1
+                elif item.twofa_state == "reregister":
+                    report.twofa_reregister += 1
             if item.status == "new":
                 report.new += 1
                 if item.country_iso:
@@ -535,17 +564,45 @@ PROTECTED_NOTE = (
 )
 
 
-def _note_reimport(notes: str | None) -> str:
+def timer_note(when: datetime | None) -> str:
+    """The row's first line for a wall pair the registrator started its reset from, so the
+    operator reads *when the registrator is done with it* — and that nothing here is owed.
+
+    The registrator's own source (``twofa_recovery.complete_reset``) says what the date
+    means: the old account is wiped and the number registered again with one SMS. Until
+    then, and after, this session is at the password wall and cannot be signed in from here.
+    """
+    date = f"around {when:%Y-%m-%d %H:%M}Z" if when is not None else "on its own date"
+    return (
+        f"{WALL_NOTE}, with its reset running — it completes {date}, then the registrator "
+        "wipes the old account and re-registers the number with one SMS; in 2FA Waiting, "
+        "not dialled"
+    )
+
+
+#: What the row says about a pair whose reset the registrator has completed: no password
+#: stands, no session does either, and the way back into stock is the registrator's.
+REREGISTER_NOTE = (
+    "the registrator's reset is complete — the old account is wiped and the number is free to "
+    "register again (one SMS, the registrator's job); this session is deauthorised and dials "
+    "dead, and the re-registered pair re-imports over this row"
+)
+
+
+def _note_reimport(notes: str | None, *, was_wall: bool = False) -> str:
     """The note line a re-imported row carries, replacing the previous re-import line.
 
     The same shape as the other machine notes: prepended, never appended, and the older
     machine line is replaced rather than stacked when the number is re-imported again.
     Anything the operator typed stays.
     """
-    note = (
-        f"Re-imported on {utcnow():%Y-%m-%d}: the previous session was dead; "
-        "Telegram decides again."
+    previous = (
+        "the previous session was saved at the password wall and the registrator has "
+        "registered the number again"
+        if was_wall
+        else "the previous session was dead"
     )
+    note = f"Re-imported on {utcnow():%Y-%m-%d}: {previous}; Telegram decides again."
     kept = (notes or "").strip()
     if kept.startswith("Re-imported on"):
         rest = kept.split("\n", 1)
@@ -553,23 +610,58 @@ def _note_reimport(notes: str | None) -> str:
     return f"{note}\n{kept}".strip() if kept else note
 
 
-def _reimportable(account: Account) -> bool:
-    """A row the importer may take custody of again: Telegram's own session verdict.
+def _wall_row(account: Account) -> bool:
+    """A row parked at the cloud-password wall with no password held — nothing here can ever
+    sign it in, and only the registrator's fresh pair can replace it (§240, 2026-11-09)."""
+    return (
+        account.availability is Availability.LOCKED_2FA
+        and bool(account.twofa_wall)
+        and account.twofa_password_enc is None
+    )
+
+
+def _reimportable(account: Account, incoming: Sidecar | None = None) -> bool:
+    """A row the importer may take custody of again: Telegram's own session verdict — or the
+    registrator's, for a number it has registered again.
 
     *Dead* and *banned* are what Telegram answered the last time this number was asked
     (**D69**), and a fresh pair for the same phone is the registrator's answer back — the
     session has been re-made, so the number goes through the ordinary workflow again:
     copied over the dead pair, verified, its exit dialled, its conversations scanned.
+
+    **A wall row is the same case with the registrator's word instead of Telegram's**
+    (2026-11-09). A session saved at the password wall — plain, or with the registrator's
+    reset running from it — is parked in 2FA Waiting and nothing here can finish it; the
+    registrator's own path ends in wiping the old account and registering the number again,
+    and the pair it then ships is the only way that number returns to stock. So a fresh pair
+    that is *not itself at the wall* replaces a wall row. One that is — the same delivery
+    pre-scanned or imported again, the normal way to work (**B1**) — is *already held*, as
+    every other duplicate is.
+
     Every other state outranks a re-import: a sold or offered number is the ledger's, a
     *frozen* one is a buyer's refusal (**D62**), a *held* one is the operator's hand.
     """
     from .inventory import SESSION_FATES
 
-    return account.availability is Availability.QUARANTINED and account.disposition in SESSION_FATES
+    if account.availability is Availability.QUARANTINED and account.disposition in SESSION_FATES:
+        return True
+    return _wall_row(account) and incoming is not None and not incoming.twofa_wall
+
+
+def _peek_sidecar(sidecar_file: Path | None, phone: str) -> Sidecar | None:
+    """The incoming pair's sidecar, parsed early for the one decision that needs it — whether
+    it replaces a wall row — or ``None``; an unreadable file is refused where it always was."""
+    if sidecar_file is None:
+        return None
+    try:
+        return _read_sidecar(sidecar_file, fallback_phone=phone)
+    except (OSError, json.JSONDecodeError, SidecarError):
+        return None
 
 
 def _sidecar_twofa(sidecar: Sidecar) -> str | None:
-    """The sidecar's word on a cloud password, in the preview's four-valued vocabulary.
+    """The sidecar's word on a cloud password, in the preview's vocabulary: ``held`` ·
+    ``timer`` · ``wall`` · ``protected`` · ``reregister`` · ``None``.
 
     **The password we hold is asked about first.** ``twofa_state`` records where the
     registrator left the session and is multi-valued — nine distinct values in this vault —
@@ -577,13 +669,22 @@ def _sidecar_twofa(sidecar: Sidecar) -> str | None:
     ``held`` pair with a note about its session. Testing the wall first made ``held``
     unreachable for it, previewed it with the bad-tone *password wall* pill and told the
     operator nothing could recover a number that needs no recovering.
+
+    **Then the timer, before the wall it is a case of.** A ``timer_running`` pair *is* a wall
+    (``WALL_STATES``); the finer word is kept because it carries the registrator's date, and
+    the pre-scan counts the two apart so the operator sees the split (830 / 412 / 84 on the
+    operator's own 2FA batch) before a byte is copied.
     """
     if (sidecar.twofa or "").strip():
         return "held"
+    if sidecar.twofa_timer:
+        return "timer"
     if sidecar.twofa_wall:
         return "wall"
     if sidecar.twofa_protected:
         return "protected"
+    if sidecar.twofa_reregister:
+        return "reregister"
     return None
 
 
@@ -592,15 +693,18 @@ def _waits_for_a_password(sidecar: Sidecar) -> bool:
 
     The registrator's own word, read at import: a password it did not hand over
     (``twofa_protected``), or a session it saved at the password wall and never signed in
-    (``twofa_wall``). The operator's rule (2026-10-07, todo.md §3): such a number waits in 2FA
-    Waiting from the moment it lands, **with no health check** — the dial could only spend a
-    connection on it, and until §2a it filed every wall session *dead*. The hourly 2FA sweep
-    starts Telegram's reset for the password that stands, as it always has; a wall is never
-    asked for one, since a reset needs a signed-in session.
+    (``twofa_wall`` — with or without the registrator's own reset running from it, ``timer``).
+    The operator's rule (2026-10-07, todo.md §3): such a number waits in 2FA Waiting from the
+    moment it lands, **with no health check** — the dial could only spend a connection on it,
+    and until §2a it filed every wall session *dead*. The hourly 2FA sweep starts Telegram's
+    reset for the password that stands, as it always has; a wall is never asked for one, since
+    a reset needs a signed-in session.
 
-    A pair that **carries** its password is not this: it is verified and sold as before.
+    A pair that **carries** its password is not this: it is verified and sold as before. Nor
+    is a ``reregister`` pair: no password stands on it any more, only a dead session, and
+    Telegram is left to say so (**D41**).
     """
-    return _sidecar_twofa(sidecar) in ("wall", "protected")
+    return _sidecar_twofa(sidecar) in ("wall", "timer", "protected")
 
 
 def _preview_one(
@@ -643,7 +747,14 @@ def _preview_one(
     existing = session.scalar(
         select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
     )
-    reimport = existing is not None and _reimportable(existing)
+    # Parsed early only for a wall row, whose fate turns on what the *incoming* file says.
+    incoming = (
+        _peek_sidecar(sidecar_file, cand.phone)
+        if existing is not None and _wall_row(existing)
+        else None
+    )
+    reimport = existing is not None and _reimportable(existing, incoming)
+    was_wall = reimport and existing is not None and _wall_row(existing)
     if existing is not None and not reimport:
         return (
             PreviewItem(
@@ -695,7 +806,7 @@ def _preview_one(
         )
 
     try:
-        sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
+        sidecar = incoming or _read_sidecar(sidecar_file, fallback_phone=cand.phone)
     except (OSError, json.JSONDecodeError, SidecarError) as exc:
         return (
             PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}"),
@@ -721,10 +832,19 @@ def _preview_one(
         status, detail = (
             "reimport",
             (
-                "re-import — the previous session is dead; the new pair is taken in and "
+                "re-import — the previous session was saved at the password wall and the "
+                "registrator has registered the number again; the new pair is taken in and "
+                "Telegram decides"
+                if was_wall
+                else "re-import — the previous session is dead; the new pair is taken in and "
                 "Telegram decides again"
             ),
         )
+    elif sidecar.twofa_timer:
+        # The wall with the registrator's own reset running from it: parked the same way, and
+        # the date is the one thing worth adding — it is when the registrator, not this app,
+        # is done with the number.
+        status, detail = "new", timer_note(sidecar.twofa_reset_at)
     elif sidecar.twofa_wall:
         # Imported all the same — the delivery is taken into custody whole (**B1**) — and said
         # here, before the copy. It used to be dialled and filed *dead* an hour later (23 rows in
@@ -734,6 +854,8 @@ def _preview_one(
             f"{WALL_NOTE}; it goes straight to 2FA Waiting, not dialled — only its password "
             "can open it",
         )
+    elif sidecar.twofa_reregister:
+        status, detail = "new", REREGISTER_NOTE
     else:
         status, detail = "new", "ready to import"
     return (
@@ -749,6 +871,7 @@ def _preview_one(
             missing_required=missing,
             missing_recommended=sidecar.missing_recommended,
             twofa_state=_sidecar_twofa(sidecar),
+            twofa_reset_at=(iso_millis(sidecar.twofa_reset_at) if sidecar.twofa_reset_at else None),
         ),
         sidecar,
     )
@@ -1482,7 +1605,10 @@ class Importer:
                     with session_scope() as session:
                         self._record_item(session, import_id, result)
 
-                report.legacy += len(candidate.extras)
+                # Markers beside a live pair are dropped as noise (Importer._process), so they
+                # are not counted as legacy here either; an orphan marker still is.
+                if candidate.session is None or candidate.sidecar is None:
+                    report.legacy += len(candidate.extras)
                 if result is None:
                     # Legacy markers only — quarantined as evidence, counted as legacy, and
                     # deliberately absent from `found` so the report reconciles.
@@ -1619,7 +1745,15 @@ class Importer:
     def _process(
         self, session: Session, import_id: int, cand: _Candidate
     ) -> ImportItemResult | None:
+        # A .code_hash / .dead_session beside a live .session + .json pair is the
+        # registrator's own working metadata for *this* account, not predecessor state —
+        # dropped like a ._* stub rather than filed as a quarantine row. The 2FA batch ships
+        # one .code_hash per pair, which was 1027 rows of pure noise. A marker with no live
+        # pair beside it is still the migration's evidence (docs/MIGRATION.md §3) and is kept.
+        has_pair = cand.session is not None and cand.sidecar is not None
         for extra in cand.extras:
+            if has_pair:
+                continue
             self._quarantine(
                 session,
                 import_id,
@@ -1732,11 +1866,22 @@ class Importer:
         # A number we already hold in any form is a duplicate, reported as one, not a crash.
         #
         # The one exception: a row filed **dead or banned** — Telegram's own session verdict
-        # (**D69**). A fresh pair for that phone is the registrator's answer back, so it is
-        # re-imported: the pair is copied over the dead one, the row is reset to `unverified`,
-        # and the ordinary workflow (verify, exit check, conversation scan) decides it again.
+        # (**D69**) — or parked at the password wall with a fresh, signed-in pair arriving for
+        # it (2026-11-09). A fresh pair for that phone is the registrator's answer back, so it
+        # is re-imported: the pair is copied over the old one, the row is reset to
+        # `unverified`, and the ordinary workflow (verify, exit check, conversation scan)
+        # decides it again.
         existing = session.scalar(select(Account).where(Account.phone == cand.phone))
-        reimport = existing is not None and existing.deleted_at is None and _reimportable(existing)
+        incoming = (
+            _peek_sidecar(sidecar_file, cand.phone)
+            if existing is not None and existing.deleted_at is None and _wall_row(existing)
+            else None
+        )
+        reimport = (
+            existing is not None
+            and existing.deleted_at is None
+            and _reimportable(existing, incoming)
+        )
         if existing is not None and not reimport:
             detail = (
                 "already in inventory"
@@ -1755,7 +1900,7 @@ class Importer:
             )
 
         try:
-            sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
+            sidecar = incoming or _read_sidecar(sidecar_file, fallback_phone=cand.phone)
         except (OSError, json.JSONDecodeError, SidecarError) as exc:
             if rebuilt_from is None:
                 self._quarantine(
@@ -1968,12 +2113,19 @@ class Importer:
             reg_provider=(sidecar.reg_provider or None),
             register_time=register_time,
         )
-        if sidecar.twofa_wall:
-            # The first line on the row, in the shape every later line uses, so that when
-            # Telegram's refusal is appended under it the operator reads *why* before *what*.
+        # The first line on the row, in the shape every later line uses, so that when
+        # Telegram's refusal is appended under it the operator reads *why* before *what*. The
+        # timer before the wall it is a case of: its line carries the registrator's date.
+        if sidecar.twofa_timer:
+            account.notes = (
+                f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {timer_note(sidecar.twofa_reset_at)}"
+            )
+        elif sidecar.twofa_wall:
             account.notes = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {WALL_NOTE}"
         elif _waits_for_a_password(sidecar):
             account.notes = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {PROTECTED_NOTE}"
+        elif sidecar.twofa_reregister:
+            account.notes = f"{utcnow():%Y-%m-%d %H:%M}Z — Import: {REREGISTER_NOTE}"
         session.add(account)
         session.flush()
 
@@ -2026,6 +2178,9 @@ class Importer:
         # dispositions, so *which* session verdict this import reversed is the one fact the
         # audit line carries that the row itself no longer will.
         previous_disposition = account.disposition
+        # …and whether this replaces a wall row (the registrator registered the number again)
+        # rather than a dead one, for the note's own words.
+        was_wall = _wall_row(account)
         account.import_id = import_id
         account.vault_path = str(directory)
         account.telegram_user_id = sidecar.telegram_user_id
@@ -2070,7 +2225,7 @@ class Importer:
         account.waiting_until = None
         account.waiting_kind = None
         account.scrubbed_at = None
-        account.notes = _note_reimport(account.notes)
+        account.notes = _note_reimport(account.notes, was_wall=was_wall)
         session.flush()
 
         audit.account_event(

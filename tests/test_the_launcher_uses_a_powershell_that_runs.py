@@ -31,7 +31,6 @@ from app.server.infra import shell
 
 ROOT = Path(__file__).resolve().parents[1]
 START_BAT = ROOT / "start.bat"
-RUN_CMD = ROOT / "run.cmd"
 
 
 def _text(path: Path) -> str:
@@ -116,18 +115,20 @@ def test_no_comment_runs_as_a_command() -> None:
     assert "unpacked into .tools\\node; then the" in text
 
 
-def test_run_cmd_probes_the_port_the_same_way() -> None:
-    text = _text(RUN_CMD)
-    block = _section(text, "probe_port")
-    assert "call :find_powershell" in block
-    assert "if not defined PS goto :eof" in block
-    assert 'if %errorlevel% EQU 0 set "SERVER_UP=1"' in block
-    assert "if not errorlevel 1" not in _code(block)
-    assert _section(text, "find_powershell").count('if %errorlevel% EQU 0 set "PS=') == 2
+def test_the_engine_reads_npm_and_serve_exit_codes_as_numbers() -> None:
+    # run.cmd's engine, folded in on 2026-11-09, follows the file's own rule: no probe reads a
+    # negative exit code as success, and serve's own code is the file's.
+    text = _text(START_BAT)
+    block = _code(_section(text, "find_npm"))
+    assert block.count('if %errorlevel% EQU 0 set "NPM_EXEC=') == 2
+    assert "if not errorlevel 1" not in block
+    engine = _code(_section(text, "engine"))
+    assert 'set "SERVE_STATUS=%errorlevel%"' in engine
+    assert "exit /b %SERVE_STATUS%" in engine
 
 
-def test_both_files_are_still_windows_batch_files() -> None:
-    for path in (START_BAT, RUN_CMD):
+def test_every_launcher_is_still_a_windows_batch_file() -> None:
+    for path in (START_BAT, ROOT / "desktop.bat", ROOT / "tunnel.bat"):
         raw = path.read_bytes()
         assert b"\r\n" in raw
         assert b"\n" not in raw.replace(b"\r\n", b""), f"{path.name} has a lone LF"

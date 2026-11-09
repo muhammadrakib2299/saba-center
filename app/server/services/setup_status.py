@@ -1,7 +1,7 @@
 """What this workstation has, for the first-run screen — read, never changed.
 
 The first-run screen used to be one switch on a card. It now reads like the installer it
-follows: before anything is granted it shows what ``start.bat`` and ``run.cmd`` have already put
+follows: before anything is granted it shows what ``start.bat`` has already put
 on this machine — the interface build, the Node that builds it, the browser the app's window
 opens in, TG Lab's tools — and what is still to come, with sizes. Everything here is a file stat
 or a cached probe; nothing is downloaded, installed or started from this module. The one

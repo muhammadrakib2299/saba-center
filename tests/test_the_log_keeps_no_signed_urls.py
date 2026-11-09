@@ -2,68 +2,31 @@
 
 ``httpx`` logs every request's full URL at INFO. The kookeey balance reads carry their signature
 in the query string, so the first live read put two signed URLs in ``data/logs/app.jsonl``
-(``bugs.md``, Low). ``configure_logging`` now quiets it the way it quiets Telethon and Alembic:
-the narration goes, the warnings stay — a refused connection is still worth a line.
+(``bugs.md``, Low). ``configure_logging`` now quiets ``httpx`` and ``httpcore`` the way it quiets
+Telethon and Alembic — raising their level to at least WARNING, so INFO narration (the signed
+URLs among it) is dropped while a refused connection still gets its line.
 
-Judged on the loggers' own levels. Another test in the suite leaves ``logging.disable`` raised,
-which would make every logger look silent; it is lifted for the length of these tests and put
-back, so they say the same thing alone and in the full run.
+Judged on the loggers' own levels, through ``getEffectiveLevel`` — which reads only the level set
+on the logger and its parents, not ``logging.disable`` or a logger's ``.disabled`` flag. That is
+deliberate: both of those are global and another test in the suite leaves them set (a ``dictConfig``
+with ``disable_existing_loggers`` turns every existing logger ``.disabled`` on), so an emit-and-
+capture test flaked between running alone and running in the full suite. The level is the contract
+``configure_logging`` owns, and the level is what this asserts.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
-
-import pytest
 
 from app.server.infra.logging import configure_logging
 
-SIGNED = (
-    "HTTP Request: GET https://www.kookeey.com/clientapi/info?u=1&ts=2&accessid=1"
-    '&signature=ZDQyNmExY2Fi "HTTP/1.1 200 OK"'
-)
 
-
-class _Keep(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__(level=logging.DEBUG)
-        self.records: list[logging.LogRecord] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
-
-
-@pytest.fixture
-def nothing_disabled() -> Iterator[None]:
-    before = logging.root.manager.disable
-    logging.disable(logging.NOTSET)
-    try:
-        yield
-    finally:
-        logging.disable(before)
-
-
-def test_the_http_client_does_not_narrate_at_info(nothing_disabled: None) -> None:
+def test_the_http_client_is_quieted_to_warning() -> None:
     configure_logging()
     for name in ("httpx", "httpcore"):
         level = logging.getLogger(name).getEffectiveLevel()
-        assert level > logging.INFO, f"{name} narrates at INFO"
-        assert level <= logging.WARNING, f"{name}'s warnings are kept"
-
-
-def test_a_signed_request_line_is_dropped_and_a_warning_is_kept(nothing_disabled: None) -> None:
-    configure_logging()
-    keep = _Keep()
-    root = logging.getLogger()
-    root.addHandler(keep)
-    try:
-        logging.getLogger("httpx").info(SIGNED)
-        logging.getLogger("httpx").warning(
-            "HTTP Request: GET https://www.kookeey.com/ failed: refused"
-        )
-    finally:
-        root.removeHandler(keep)
-    texts = [record.getMessage() for record in keep.records if record.name == "httpx"]
-    assert all("signature=" not in text for text in texts), texts
-    assert any("refused" in text for text in texts), "the warning still reaches the log"
+        # Above INFO, so every request line it narrates at INFO — the signed kookeey URLs among
+        # them — is dropped before it is ever formatted.
+        assert level > logging.INFO, f"{name} still narrates its requests at INFO"
+        # At or below WARNING, so a refused connection or an auth failure still reaches the log.
+        assert level <= logging.WARNING, f"{name}'s warnings were lost too"

@@ -73,6 +73,7 @@ from ..schemas import (
     ImportReportOut,
     ImportRequest,
     ImportScanOut,
+    ImportStopOut,
     ImportSummary,
     QuarantineOut,
     QuarantineResolveIn,
@@ -112,6 +113,8 @@ def preview_import(
         twofa_held=report.twofa_held,
         twofa_protected=report.twofa_protected,
         twofa_wall=report.twofa_wall,
+        twofa_timer=report.twofa_timer,
+        twofa_reregister=report.twofa_reregister,
         legacy=report.legacy,
         by_country=report.by_country,
         warnings=report.warnings,
@@ -131,6 +134,7 @@ def preview_import(
                 proxy_detail=item.proxy_detail,
                 proxy_provider=item.proxy_provider,
                 twofa_state=item.twofa_state,
+                twofa_reset_at=item.twofa_reset_at,
             )
             for item in report.items
         ],
@@ -1216,7 +1220,13 @@ def cancel_task(
     _require_task_permission(principal, task)
     if task.state not in (TaskState.PENDING, TaskState.LEASED):
         raise ConflictError(f"A {task.state.value} task cannot be cancelled.")
+    _cancel(session, task, actor=principal.username)
+    return TaskOut.model_validate(task)
 
+
+def _cancel(session: Session, task: Task, *, actor: str) -> None:
+    """Mark a queued or running task DEAD and close what it owns — the body of
+    :func:`cancel_task`, shared with :func:`stop_import` so the two doors agree."""
     never_started = task.state is TaskState.PENDING
     task.state = TaskState.DEAD
     task.lease_owner = None
@@ -1254,10 +1264,51 @@ def cancel_task(
         action="task.cancelled",
         entity_type="task",
         entity_id=task.id,
-        actor=principal.username,
+        actor=actor,
         after={"kind": task.kind, "state": "dead"},
     )
-    return TaskOut.model_validate(task)
+
+
+@router.post(
+    "/imports/{import_id}/stop",
+    response_model=ImportStopOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def stop_import(
+    import_id: int,
+    session: Session = Depends(db_session),
+    principal: Principal = Depends(require_principal),
+) -> ImportStopOut:
+    """*Stop importing*: everything this import still has running, from one button.
+
+    Two halves, and the page shows one button over both. The **copy** — a live
+    ``import_path`` task for this run — is cancelled exactly as ``POST /tasks/{id}/cancel``
+    does it: the importer stops at the next pair, what was copied stays, the folder is
+    untouched, and no scan is scheduled for what it copied. The **health scan** — every
+    ``verify_account`` (and fresh-exit retry) not yet started for this import's accounts, and
+    the exit check queued with them — is withdrawn (``importing.stop_scan``); a dial already in
+    flight finishes and records its verdict. Idempotent: pressed again, or on a run with
+    nothing left running, it answers with zeros rather than a conflict.
+
+    Whoever may start an import may stop it (``imports.run``), the rule *Cancel* already
+    follows.
+    """
+    run = session.get(ImportRun, import_id)
+    if run is None:
+        raise NotFoundError(f"No import with id {import_id}.")
+    copy_stopped = False
+    for task in session.scalars(
+        select(Task)
+        .where(Task.kind == "import_path", Task.state.in_([TaskState.PENDING, TaskState.LEASED]))
+        .order_by(Task.id.desc())
+    ):
+        if str((task.payload or {}).get("source_path") or "") != run.source_path:
+            continue
+        _require_task_permission(principal, task)
+        _cancel(session, task, actor=principal.username)
+        copy_stopped = True
+    scan = importing.stop_scan(session, import_id, actor=principal.username)
+    return ImportStopOut(import_id=import_id, copy_stopped=copy_stopped, **scan)
 
 
 @router.post("/tasks/{task_id}/retry", response_model=TaskOut)

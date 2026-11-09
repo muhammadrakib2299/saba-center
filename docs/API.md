@@ -661,15 +661,36 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  password) · `protected` (the registrator says one stands
                                  and did not hand it over) · `wall` (the registrator saved
                                  the session *at* the password wall and never signed in;
-                                 it imports for the record and Telegram refuses it, §240)
-                                 · null. **`held` is tested first**: `twofa_state` records
-                                 where the session ended and is multi-valued, so a file with
-                                 a real password *and* `session_dead` is a held pair, not an
-                                 unrecoverable one — with `twofa_held`, `twofa_protected` and
-                                 `twofa_wall` counted over the new pairs (§236, **D84**).
-                                 A protected number spends about a week in 2FA Waiting
-                                 after verification; the Review step says so first. Never
-                                 the password itself (I7).
+                                 it imports for the record and Telegram refuses it, §240) ·
+                                 `timer` (that wall with the registrator's own reset
+                                 running from it, 2026-11-09: `timer_running` in the
+                                 sidecar — parked in 2FA Waiting undialled like the wall,
+                                 with the registrator's `twofa_wait_until`/`loginable_at`
+                                 date riding along as `twofa_reset_at`; on that date the
+                                 registrator wipes the old account and registers the number
+                                 again with one SMS, so nothing here ever signs it in) ·
+                                 `reregister` (`needs_recreate`: the registrator's reset is
+                                 complete, the number is free to register again and this
+                                 session is deauthorised — it dials dead, and the fresh pair
+                                 the registrator ships re-imports over the row) · null.
+                                 **`held` is tested first**, then timer, wall, protected,
+                                 reregister: `twofa_state` records where the session ended
+                                 and is multi-valued, so a file with a real password *and*
+                                 `session_dead` is a held pair, not an unrecoverable one —
+                                 with `twofa_held`, `twofa_protected`, `twofa_wall`,
+                                 `twofa_timer` and `twofa_reregister` counted over the new
+                                 pairs (§236, **D84**). A protected number spends about a
+                                 week in 2FA Waiting after verification; a wall or timer
+                                 number is the registrator's to finish, and a wall row is
+                                 re-imported by the fresh pair it ships afterwards (a pair
+                                 not itself at the wall) rather than refused as *already
+                                 held*. The Review step says so first. Never the password
+                                 itself (I7). A `.code_hash` or
+                                 `.dead_session` shipped *beside a live pair* is the
+                                 registrator's own metadata, dropped as noise rather than
+                                 filed as a `legacy` quarantine row (the 2FA batch ships one
+                                 per pair — 1027 rows of noise otherwise); an orphan marker
+                                 with no pair is still kept as evidence.
                                  It also took `scan_conversations`, removed 2026-09-07 (§183):
                                  the route never read it, `preview()` has no such parameter,
                                  and the start route turns the scan on for every import — so
@@ -771,6 +792,26 @@ POST   /imports/{id}/rescan      re-prove every account from this import and dia
                                  nobody here holds — no health check for it — `twofa_waiting`
                                  (todo.md §3). Answers {verify_queued, proxy_check,
                                  wall_named, undialable, twofa_waiting}
+POST   /imports/{id}/stop        *Stop importing* (2026-11-09): everything this import still
+                                 has running, from one button. A live `import_path` task for
+                                 the run is cancelled as `POST /tasks/{id}/cancel` does it —
+                                 the importer stops at the next pair, what was copied stays,
+                                 the folder is untouched — **and no scan is scheduled for
+                                 what it copied**; until then *Cancel* stopped the copy and
+                                 the worker started the health scan anyway, hundreds of
+                                 dials the page had no button for. Every `verify_account`
+                                 (and fresh-exit retry) not yet started for the import's
+                                 accounts goes DEAD with *stopped by the operator* on it,
+                                 and the `check_proxies` queued with them too; a dial already
+                                 leased finishes and records its verdict (a thread cannot be
+                                 interrupted mid-dial, B23). Idempotent: on a run with
+                                 nothing left running it answers zeros, not a conflict.
+                                 Needs `imports.run`, the rule *Cancel* follows. Answers
+                                 {import_id, copy_stopped, stopped, finishing,
+                                 exit_checks}; the scan then reports the withdrawn rows as
+                                 `stopped` (and `outcomes.stopped`) — neither checked nor
+                                 waiting, so `done` can turn true — and `rescan` asks for
+                                 them
 POST   /imports/{id}/open-folder show this import's delivery folder in the machine's own file
                                  manager (§234). **Takes no path** — the server reads the
                                  row's own `source_path`, so the endpoint cannot be pointed

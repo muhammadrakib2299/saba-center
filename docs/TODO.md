@@ -23,11 +23,23 @@ urgent, all of it small:
 - `[!]` **This machine's Windows PowerShell 5.1 does not load** (error 80070002). The launchers
   and the tool setup now use PowerShell 7 when it is there (it is, 7.6.6) and say so when neither
   runs; repairing 5.1 itself is a Windows matter (`sfc /scannow`, or the .NET Framework repair).
-- `[ ]` **`run.cmd` rewrites `app/web/package-lock.json` on an operator's machine.** Its
+- `[ ]` **The launcher (`run.cmd` until 2026-11-09, now `start.bat`'s engine) rewrites `app/web/package-lock.json` on an operator's machine.** Its
   `:install_modules` and `:build_ui` run `npm install`; the npm 10 that ships with the portable
   Node 22.20.0 drops the `libc` fields the Dependabot npm 11 wrote, so every first start leaves
   the lockfile modified (seen 2026-11-09 — it slipped into `723ffa9` and was put back). `npm ci`
   there would install exactly the lock and touch nothing.
+- `[ ]` **Overlap the next account's preparation with the current one's login-code wait**
+  (2026-11-09, from the selling audit). A run is sequential by design — one seller chat — but
+  the dial and the possession step of account N+1 do not touch that chat, and the wait for
+  account N's login code (up to `code_attempts × code_wait_seconds`, 40–120 s) is the largest
+  cost per account on a mini-app sale. Prepare N+1 under its own lease while N waits; keep the
+  hand-overs strictly one at a time. Needs its own tests on the lease and the safety window.
+- `[ ]` **Skip the per-account chat read-back for a mini-app buyer** (2026-11-09). `_read_back`
+  reads the seller's chat with the buyer after every account to catch a refusal edited into a
+  receipt (**D62**) — a chat buyer's habit. NewOne's verdicts come over HTTP; its chat carries
+  nothing the run needs, and the read is a `GetHistory` per account that the buyer-history sync
+  already meets flood waits on. Skip it when `buyer.transport is MINI_APP`, keep the end-of-run
+  one.
 - `[ ]` **A cheap `desktop/` job in `ci.yml`** — `npm ci` + `node --check main.cjs` — so an
   Electron bump is at least loaded in CI; today only the manual installer workflow touches it,
   and it has never run to a release (REVIEW §7.5).
@@ -173,7 +185,7 @@ Last updated: **2026-10-19** (Public HTTPS reverse tunnels via Cloudflare & ngro
   - Direct integration into Settings -> API keys with provider toggle, 1-click launch commands, reachability probe, and custom URL override.
   - Automatically formats minted API keys and upload portal links (`/upload?key=...`) with the public HTTPS tunnel URL for seamless worldwide distribution.
   - Backend host header validation (`app/server/api/deps.py`) allows configured tunnel host while preserving loopback CSRF defense.
-  - `tunnel.bat` provides 1-click zero-config launcher with winget auto-install and ngrok fallback; integrated with `start.bat tunnel`, `desktop.bat tunnel`, and `run.cmd tunnel`.
+  - `tunnel.bat` provides 1-click zero-config launcher with winget auto-install and ngrok fallback; integrated with `start.bat tunnel`, and `desktop.bat tunnel`.
   - Unit tests in `tests/test_network_and_remote_imports.py` passing 100% (9/9).
 
 **2026-10-18 — Recent Completed Work:**
@@ -208,7 +220,7 @@ Last updated: **2026-10-19** (Public HTTPS reverse tunnels via Cloudflare & ngro
   - Quota exhaustion resilience: identifies `traffic_limit_reached` / negative balances, marks probe `quota_exhausted` with top-up advice, and completes connection.
   - Fixed Windows single-instance lock in `cli.py` checking `GetExitCodeProcess` for `STILL_ACTIVE (259)`.
 - `[x]` **Launch Resilience & Close Protection**:
-  - Duplicate launch protection in `start.bat`, `run.cmd`, and `desktop.bat` re-opening existing active instances via fast HTTP/TCP health probe.
+  - Duplicate launch protection in `start.bat` and `desktop.bat` re-opening existing active instances via fast HTTP/TCP health probe.
   - Cross icon `X` window close interceptor with confirmation dialog.
 
 **§231 — the queue stops lying about work it already has.** Three faults read off the running
@@ -750,7 +762,7 @@ A read of the tree as it stands at `753edde` — the server (56,127 lines), the 
 the 17 docs — with every candidate fault then checked against **the live `data/app.db`** rather
 than against a reading of the code. `ruff` is clean, `tsc -b --noEmit` is clean, and there are
 three TODO markers in the whole of `app/`. The full suite was started and had not finished when
-this was written; it is still owed (`TODO-NOW.md`, item 5).
+this was written; it is still owed (the checkpoint of that day, item 5 — `git show 03e25c0:TODO-NOW.md`).
 
 Two of these are a shape this file has recorded before — **a column nothing writes is not a
 column, it is a silent zero on two screens** (`Offer.seller_account_id`, all 856 rows NULL). These
@@ -856,7 +868,7 @@ drawn on screen and asked by nothing.
 
 - [x] **7. The README's test count is stale.** **Fixed 2026-10-20** — 219, the suite as it
   runs today (yesterday's refresh had set 188). The original line: `README.md:18` says **"2,105 tests across 198
-  files"**; there are **207**. The same line is what `TODO-NOW.md` item 1 already owes an update to
+  files"**; there are **207**. The same line is what that day's checkpoint, item 1 (`git show 03e25c0:TODO-NOW.md`), already owes an update to
   once the full suite has run.
 
 - [ ] **8. Housekeeping.** `run.logs` is **18.7 MB** and `SESSION.md` is **1.4 MB**, both tracked.
@@ -1420,7 +1432,7 @@ Do them in order — the earlier ones are money and safety, the later ones are c
              (web change only) cd app/web && npx tsc -b --noEmit && npm run build
 5. record    SESSION.md   — a new section: asked / what was wrong / the fix / verified / left open
              docs/TODO.md — tick what closed, add what the work opened
-             TODO-NOW.md  — the live checkpoint, saved after every step
+             todo.md      — the live checkpoint at its top, saved after every step
 6. commit    locally, house style, one phase per commit
 ```
 

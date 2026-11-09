@@ -1449,3 +1449,140 @@ way, each reproduced before it was written down.
   list — their warnings stay (`tests/test_the_log_keeps_no_signed_urls.py`). The two lines
   already written are in a log only the operator can read, and kookeey refuses their
   timestamps already.
+
+## 2026-11-09 (cont.) — the import read the registrator's 2FA state, and stopped making noise
+
+The operator pointed at `F:\SABA MoBeLa V0.1\sessions\active` and `\2fa` and asked for a
+faster, clearer import. Reading both folders against the importer turned up two things, each
+reproduced before it was written down.
+
+- **Medium — a mid-reset account read as plain *new*, and nothing said the reset was already
+  running.** The 2FA folder's 1326 pairs split three ways by the registrator's `twofa_state`:
+  `wall_only` (830), `timer_running` (412), `needs_recreate` (84). The importer recognised the
+  wall and the held/protected password, but `timer_running` fell through to *None* — so 412
+  pairs the registrator had already started Telegram's seven-day reset on previewed as ordinary
+  *new* stock, and the registrator's own completion date (`twofa_wait_until`/`loginable_at`,
+  335 of them already elapsed) was discarded. *Evidence:* every 2FA sidecar classified through
+  the code — 830 wall, 412 returning *None*, 84 free. *Fixed:* a fourth state, `timer`
+  (`domain/sidecar.py` `twofa_timer` + `twofa_reset_at`), counted in the pre-scan
+  (`twofa_timer`), shown as a *reset running* pill and a callout with the date, and written on
+  the row at import (`services/importing.py` `timer_note`). The operator now sees the split —
+  830 at the wall, 412 mid-reset, 84 free — before a byte is copied.
+  `tests/test_the_registrator_reset_timer_is_read_at_import.py`.
+- **Medium — the first fix promised that a mid-reset number *verifies, then sells*. It does
+  not, and dialling it would have parked it anyway.** Written from the sidecar's words; the
+  registrator's own source (`src/local/twofa_recovery.py`) says what `timer_running` is: the
+  reset is started *from the session at the password wall* — `account.resetPassword`, or
+  `account.deleteAccount` where Telegram refuses the first on a session at the password step —
+  and on the date `complete_reset` wipes the old account, retires the session to
+  `.dead_session` and writes `needs_recreate`: *"free to re-register"*, with one SMS, by the
+  registrator. So the session is never signed in, before the date or after it, and a dial would
+  have met `SESSION_PASSWORD_NEEDED` and parked it as a wall an hour later — 412 dials for a
+  verdict the file already gave. *Fixed, same session:* `timer_running` is a `WALL_STATES`
+  member — 2FA Waiting from the moment it lands, undialled, `twofa_wall` on the row and not
+  `twofa_present`, the registrator's date in the note; `needs_recreate` is its own word,
+  `reregister` — dialled, Telegram says *dead* (**D41**), the row says the number is the
+  registrator's to register again. The Review's callouts say *not sellable from here* for both.
+  Same test file.
+- **Medium — a number the registrator had finished with could never come back.** A wall row
+  is `locked_2fa`, and `_reimportable` admitted only `quarantined · dead/banned` — so when the
+  registrator's path ends (old account wiped, number registered again, a fresh pair shipped in
+  `active/`), the pre-scan read the fresh pair as *already in inventory as locked_2fa* and the
+  import skipped it. 1,242 numbers in the 2FA batch would have been parked for good on the day
+  they were imported. *Fixed:* a wall row with no password held is re-importable by a fresh pair
+  that is *not itself at the wall* — copied over, reset to `unverified`, verified like any new
+  pair, with the note saying which session it replaced; the same wall pair pre-scanned again is
+  still *already held* (**B1**). Same test file.
+- **Low — 1027 `.code_hash` files became 1027 quarantine rows.** The registrator ships a
+  `.code_hash` beside every 2FA pair; the importer filed each as a `legacy_marker` quarantine
+  row (evidence of a predecessor state), so importing the folder created ~1027 rows of pure
+  noise for the operator to mark as seen. *Fixed:* a `.code_hash`/`.dead_session` *beside a
+  live pair* is the registrator's own working metadata and is dropped like a `._*` stub; only
+  an orphan marker with no pair is still kept as evidence (docs/MIGRATION.md §3 unchanged for
+  that case). Same test file.
+- **Not a bug after all — the 84 `needs_recreate` numbers.** The first reading here proposed
+  re-establishing their session from the `.code_hash` with a fresh login code. The registrator's
+  source closes that: the old account is *wiped* on completion, so there is no session to
+  re-establish — the number is registered again from scratch, which needs the SMS the
+  registrator receives and this app does not. Their fate here is the right one: dialled, dead,
+  and replaced by the registrator's fresh pair through the re-import above.
+
+## 2026-11-09 (cont.) — Stop importing: one button over both halves of a run
+
+The operator: *"in import page workflows add stop importing button and add this button
+workflows also"*. Read against the wizard and the worker, the button existed for one half of
+the run and the workflow behind it undid the stop.
+
+- **High — *Cancel* stopped the copy and then started the health scan anyway.** The worker's
+  `import_path` handler scheduled the scan for every pair the importer took in, cancelled or
+  not (*"a run the operator stopped part-way still has the pairs it took, and they are asked
+  the same"*). On a 1,326-pair folder a stop at pair 400 meant 400 dials queued the moment the
+  copy ended — through the verify lane, four at a time, for the rest of the hour — with the
+  page showing *Files in — proving every account signs in* and nothing to press. *Evidence:*
+  `tests/test_a_cancelled_import_stops_at_the_next_pair.py` asserted the copy stopped and said
+  nothing about the scan; `worker._import_path` read `report.imported`, never
+  `report.cancelled`. *Fixed:* no scan is scheduled behind a stop; the rows sit `unverified`,
+  the stopped callout offers *Scan what was copied* (the run's id now rides on the task's
+  progress payload, `import_id`), and `POST /imports/{id}/rescan` dials them when the operator
+  is ready. `tests/test_an_import_can_be_stopped_at_any_stage.py`.
+- **High — the health scan had no stop at all.** Once the copy was over the only controls were
+  *Scan again* and *Import another folder*; the queued `verify_account` tasks could only be
+  cancelled one by one from the task list, which `_CANCELLABLE_KINDS` did not even allow.
+  *Fixed:* `POST /imports/{id}/stop` (`importing.stop_scan`): every `PENDING` dial of the
+  import's accounts — the first proof, the fresh-exit retry, the provider-exit retry — goes
+  `DEAD` with *stopped by the operator* on it, the `check_proxies` queued with them too (its
+  payload now carries `import_id`), and a dial already leased finishes and records its verdict
+  (a thread cannot be interrupted mid-dial, **B23**). `scan_status` counts the withdrawn rows
+  under `stopped` — neither checked nor waiting — so `done` can turn true; the panel caption
+  and the verdict say *not dialled — stopped*; idempotent, so a second press answers zeros. The
+  same words sit on both steps: **Stop importing**. Same test file; `scanWords.test.mjs` holds
+  the caption and the toast to their exact words.
+
+## 2026-11-09 (cont.) — the Selling dialog, and the mini-app sale read against a run of 57
+
+The operator pasted the dialog of a run to NewOne Receiver — *18 of 57 · 1 sold · 17 refused*,
+every refused row reading *Done · Refused* and the number in flight reading *Sending number ·
+Nothing said yet* — and asked for the real conversation in the dialog and a faster, safer
+automatic sale. The run itself happened on the operator's other machine (this one holds no
+stock yet), so the path was read against the code and the in-memory buyer, and each finding
+reproduced in `tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py` —
+the first tests this transport has had: nothing in the suite drove `_offer_one_miniapp` or
+`run_exchange` before.
+
+- **High — a number the buyer refused *before any code* was filed deleted.**
+  `_file_miniapp_outcome` read `Verdict.REJECTED` and filed the account *rejected and deleted
+  by the buyer* — the buyer's sell screen says rejected accounts are deleted — without asking
+  whether the buyer had ever received the login code. `product_rejected` at `send-code` is the
+  buyer declining a number it never signed in as; it holds nothing and can delete nothing. On
+  that run, 17 refusals in 18 would each have left Inventory as `quarantined · deleted` while
+  still ours and sellable to the other three buyers. *Fixed:* `MiniAppExchange.code_sent` marks
+  the moment the code goes over; a refusal before it keeps the number where it was, with the
+  buyer's own words on the row (*refused the number before any code — it stays ours*); after
+  it, the filing is what it was. `phone_number_banned` is Telegram's word whenever it comes and
+  files the number banned, as the dial would.
+- **Medium — the dialog read *Nothing said yet* over a number mid-exchange.** The mini-app
+  exchange published its transcript only when the stage changed, and the lines between two
+  stages — the number going over, the buyer's answer to it — reached the row only when the
+  offer closed; the chat dialogue's `_log` did the same. *Fixed:* every line is published as it
+  is written, for both transports, with the preparation's own notes opening the transcript so
+  each publication carries them.
+- **Medium — eighteen rows read *Done · Refused* and the reason was one click away each.**
+  The account list showed the stage word; the buyer's reason lived on the Facts of the one row
+  picked. *Fixed:* a finished account without a sale shows the buyer's reason, cut to its fact
+  (`reasonOf`), in place of *Done*; the whole sentence is on the row's Facts and in the chat.
+- **Medium — the buyer's words were on the hover, not in the bubble.** §270 clipped every line
+  to a short reading at the operator's own request then; the operator now asks the opposite.
+  *Fixed:* the bubble is the whole line as written (numbers masked as the list masks them, the
+  login code never), with the short reading as its caption.
+- **Medium — four round trips per account before the number went over.** Each mini-app offer
+  minted a fresh `initData` blob through Telegram, authenticated, read the membership and read
+  the permissions — for a token the buyer says is good for 300 s and for facts about the
+  seller that do not change between accounts. *Fixed:* `MiniAppSessionCache` — one session per
+  run, reopened before the token expires or when the buyer refuses it (the refused call is made
+  once more under a fresh token), the membership and the permissions read once per session,
+  closed when the run ends. Three sales now sign in once.
+- **Not changed, recorded for the backlog.** The run is sequential by design (one seller
+  chat): the next account's dial and possession step could overlap the current account's
+  login-code wait (up to `code_attempts × code_wait_seconds`), which is the largest remaining
+  cost per account; and `_read_back` reads the seller's chat with the buyer after every account
+  even for a mini-app buyer whose verdicts come over HTTP. Both are in `docs/TODO.md`.

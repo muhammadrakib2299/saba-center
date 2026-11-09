@@ -478,7 +478,12 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
                               → SOLD, quoted price from the send-code reply, settlement's
                                 door opens (archive + sign out) exactly as for a chat buyer
          session_password_needed → NEEDS_2FA (the password is never improvised, R2)
-         product_rejected → REJECTED, filed deleted — the buyer deletes rejected accounts
+         product_rejected after the code → REJECTED, filed deleted — the buyer holds the
+                              account and deletes what it rejects
+         product_rejected at send-code → REJECTED, the number STAYS OURS — the buyer never
+                              signed in as it and holds nothing (2026-11-09; until then it
+                              was filed deleted too, 17 numbers in one run)
+         phone_number_banned → REJECTED, filed banned — Telegram's word, whenever it comes
          idempotency_key_reused → DUPLICATE (never signed out — B8)
          phone_code_invalid/expired → resend-code, read again, bounded attempts
          submit_throttled → the run stops; the buyer asked us to slow down
@@ -486,6 +491,17 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
 
 A dry run opens the app and checks the door, then stops **before** `send-code` — the number
 is the hand-over here, so it is the thing a rehearsal never sends.
+
+**One sign-in to the buyer's app per run** (2026-11-09, `MiniAppSessionCache`). Each account
+used to mint an `initData` blob through Telegram, authenticate, and read the membership and
+the permission to add accounts — four round trips before the number went over, every one of
+them answering the same thing for the same seller. The run opens one session on its first
+account and keeps it, signing in again only when the token is about to expire (`expires_in`,
+300 s observed, less a margin) or the buyer refuses it mid-run (`invalid_access_token`: the
+call is made once more under a fresh token — nothing reached the buyer under the dead one);
+the membership and the permissions are read once per session; the run closes it at the end.
+And every line of the exchange is published to the offer's transcript as it is written, so the
+console shows the sale while it happens.
 
 **Two stops this transport needs and the chat path does not** (§274):
 

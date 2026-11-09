@@ -1037,7 +1037,15 @@ animations"*). The three parts above are drawn again, and nothing they carried i
   `features/inventory/chat.ts` — *📲 Send a number*, *📱 66951…725*, *🔑 Send the code*, *🔑 ● ● ●
   ● ●*, *⏳ Please wait…*, a green **✅ Account received** card with *💵 $0.20* and *⏳ confirms in
   18h*, *🙅 Already has this number*, *🚧 Thailand is full*, *🚫 Refused — spam*, *📨 Code found in
-  the account's chat* — and the buyer's exact words are on the hover. Numbers are masked exactly
+  the account's chat* — and **the words themselves are in the bubble, under that reading**
+  (2026-11-09: they sat on the hover, and the operator watching a run refuse seventeen numbers
+  asked for *"all real actual conversations and text"* — so a bubble is the buyer's or the app's
+  whole line, as written, with the short reading and its emoji as the caption; a line whose
+  reading *is* its text says it once). The same day the account list started saying *why* an
+  account finished without a sale — the buyer's reason, cut to its fact, in place of *Done* —
+  where eighteen rows had read *Done · Refused* and said nothing more; and the exchange reaches
+  the row **line by line** rather than at each stage change, for the chat buyers and the mini-app
+  one alike, so *Sending number* no longer sits over *Nothing said yet*. Numbers are masked exactly
   as the list masks them (no `+`, since §271), everywhere including a rehearsal's note, and a date
   is not a number; **the login code is a masked bubble with a glint across it and never the code**
   (D44 — the transcript never held it, and a line that looks like one is drawn masked anyway).
@@ -1582,10 +1590,18 @@ do, named: *Copy files → Create records → Dial each account → Quarantine r
 
 **Each pair says what its sidecar knows about a cloud password** (§236): a *password held*
 pill where the file carries it, a *cloud password* pill where the registrator says one stands
-and did not hand it over, and a callout counting the second kind — because each of those spends
-about a week in 2FA Waiting after verification (**D84**), and a week is worth knowing about here,
-where the count of what enters stock is decided, rather than off a tab afterwards. The callout's
-last words are the ones that matter: *nothing to click*.
+and did not hand it over, a *password wall* pill where the registrator saved the session at the
+password wall, a *reset running* pill where it started Telegram's seven-day reset from that wall
+(2026-11-09: `timer_running` — parked in 2FA Waiting undialled like the wall, the row carrying
+the registrator's own completion date, on which the registrator wipes the old account and
+registers the number again), a *re-register* pill where that reset is already complete
+(`needs_recreate`: the session is dead and the number is the registrator's to register again),
+and a callout counting each kind — because a week in 2FA Waiting is worth knowing about here,
+where the count of what enters stock is decided, rather than off a tab afterwards, and because
+three of the kinds are *not sellable from here* and the callout says so. On the operator's own
+2FA batch that split 1326 pairs into 830 at the wall, 412 mid-reset and 84 already reset, which
+the pre-scan now shows before a byte is copied instead of after. The protected callout's last
+words are the ones that matter: *nothing to click*.
 
 **There is no separate Confirm step.** An import copies and never moves, and duplicates are a
 normal outcome, so a second screen repeating the same numbers would be a click that buys
@@ -1595,8 +1611,17 @@ is the Review.
 **Step 4 — Import.** A live counter, because one-at-a-time importing should be visible:
 *"Importing 24 of 31 — 22 taken in, 1 already held, 1 broken"*, a bar, and a trail of the pairs
 the worker reported finishing. The worker publishes the last pair it handled at most once every
-0.8 s, so the trail says **sampled, not every pair** rather than pretending to be a log. Cancel
-sits in the header of the step; a failed or cancelled task offers *Retry* and *Start over*, and
+0.8 s, so the trail says **sampled, not every pair** rather than pretending to be a log.
+**Stop importing** sits in the header of the step, and the same button sits over the Health scan
+step (2026-11-09): one button through the whole run. On the Import step it is the task cancel —
+the copy stops at the next pair, what was copied stays, the folder is untouched — and since
+2026-11-09 the worker schedules **no scan** behind it; the stopped callout offers *Scan what was
+copied* instead, by the run's own id, so nothing is dialled behind the operator's back. Until
+then a *Cancel* on a 1,326-pair folder stopped the copy and started hundreds of dials the page had
+no button for. On the Health scan step it is `POST /imports/{id}/stop`: every dial not yet started
+is withdrawn, one already in flight finishes and records its verdict, and the panel counts the
+withdrawn rows under **not dialled** — neither checked nor waiting — with *Scan again* as the way
+to ask. A failed task offers *Retry* and *Start over*, and
 a task queued with the worker down says so instead of spinning. **A task the worker put back
 because the vault is locked says so too** — *Waiting for the vault to be unlocked*, with what
 happens next — rather than *Importing* (§236). It used to run: the importer's per-pair catch-all

@@ -12,7 +12,7 @@ and get the project as it is in the folder.
 * a file the server runs — ``app/server/**/*.py``, its migrations among them — or
   ``requirements.txt`` changed after this process loaded its code;
 * the interface's source moved past its build (:func:`preflight.ui_state`) after this process
-  started — the build ``run.cmd`` makes on the way up. *After*, because a build that failed
+  started — the build ``start.bat`` makes on the way up. *After*, because a build that failed
   at the start (npm missing, a compile error) would fail again: counting it would restart
   the app on every click and change nothing.
 

@@ -16,17 +16,19 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 Replace this block each session rather than appending to it; the dated entries below are the
 history.*
 
-> **This machine is `D:\09-11-2026\TG_Sell_Automation`** — a fresh clone of `main` with no
-> `data/`, no `.env` and no tools fetched. §194's rule still holds: **code travels between
-> machines, data and `.env` do not.** The data figures below are therefore the last read of the
-> operator's machine, 2026-10-20, and will have moved.
+> **This machine is `D:\09-11-2026\TG_Sell_Automation`** — the operator's since 2026-11-09:
+> the first `start.bat` click here built `.venv`, fetched the portable Node and TG Lab's tools
+> into the folder, and the operator has run the app from it since (proxy accounts connected, a
+> sell run of 57). §194's rule still holds: **code travels between machines, data and `.env`
+> do not.** The stock figures below are still the last careful read, 2026-10-20, and have moved;
+> the next session that needs them reads `data/app.db` here, read-only.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main` at `e66883f` — the three 2026-11-08 Dependabot groups merged by the operator on 2026-11-09 (#57 Electron 45.2.3, #58 Python, #59 web: Vite 8.3.5, TypeScript 7.0.2). `dev` was nine commits behind `main` with nothing `main` lacked; it was fast-forwarded onto `main` and carries this pass as one commit, pushed 2026-11-09, for the next pull request. 657 commits; 51 merged pull requests, #45–#52 (the first Dependabot batch) closed unmerged |
-| **Tests** | **463 passed, 2 skipped** (`pytest`, 81 files, 465 collected; the skips want a portable Chromium and a Telegram APK this machine does not have) · **94 node tests** |
+| **Branch** | `main` at `e66883f` — the three 2026-11-08 Dependabot groups merged by the operator on 2026-11-09 (#57 Electron 45.2.3, #58 Python, #59 web: Vite 8.3.5, TypeScript 7.0.2). `dev` sits on `main` and is twelve commits ahead of it after this day's work — the docs pass, the setup installer, the proxy cards, `start.bat` after an update, the 2FA states (`03e25c0`), and Stop importing + one launcher + one todo file — pushed 2026-11-09 for the next pull request. 51 merged pull requests, #45–#52 (the first Dependabot batch) closed unmerged. Two launchers now, not three: `run.cmd` is folded into `start.bat`; one todo file, `todo.md`, with the live checkpoint at its top |
+| **Tests** | **505 passed, 2 skipped** (`pytest`, 88 files, 507 collected; the skips want a portable Chromium and a Telegram APK this machine does not have) · **113 node tests** |
 | **Gates** | `ruff check` and `ruff format --check` clean (215 files) · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities. Run on Python **3.14.10** and the portable Node **22.20.0** `start.bat` ships |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers, 258 routes, every one in `docs/API.md`; 39 worker handlers; 21 scheduled jobs; 55 settings, every one in `docs/env.md` and `.env.example` |
@@ -25060,3 +25062,154 @@ too. The kookeey host and the signing are settled against the real API
 request at INFO, kookeey's signed URLs included — quieted alongside Telethon and Alembic
 (`infra/logging.py`; `bugs.md`, Low). The next click on `start.bat` loads it: the server is now
 older than its folder, which is exactly the case built this session.
+
+## Session 2026-11-09 (cont.): the import reads the registrator's 2FA state, and the worker's concurrency confirmed
+
+**Asked.** Analyse the Imports page deeply against the two session folders, find gaps and bugs,
+keep it simple and faster; then *"make faster and separate import workflows"* so selling,
+importing and other work run at once; and a standing direction to keep the whole app scalable,
+enterprise-grade, desktop-feel, strong on performance and durability.
+
+**Read both folders.** `active/` (449 pairs) is ordinary sellable stock: rich sidecar, `twoFA`
+empty. `2fa/` (1326 pairs + 1027 `.code_hash`) carries a different schema with the registrator's
+own reset state — `wall_only` 830, `timer_running` 412, `needs_recreate` 84 — and completion
+dates, 335 of which had already elapsed. See the memory `sidecar-schemas-active-vs-2fa`.
+
+**Built — the import reads the mid-reset state.** A fourth pre-scan state `timer`
+(`domain/sidecar.py` `twofa_timer`/`twofa_reset_at`; `services/importing.py` `_sidecar_twofa`,
+`timer_note`), counted (`twofa_timer`) and surfaced in the Review as a *reset running* pill and a
+callout with the registrator's date, and written on the row at import. The first version of this
+said the number *still verifies, then sells* — written from the words in the sidecar. **Corrected
+in the same session, from the registrator's own source** (`F:\SABA MoBeLa V0.1\src\local\twofa_recovery.py`):
+the reset is started *from the session at the password wall* (`account.resetPassword`, else
+`account.deleteAccount` where Telegram refuses that there), and on the date `complete_reset`
+wipes the old account, retires the session to `.dead_session` and marks the number
+`needs_recreate` — *"free to re-register"*, with one SMS, by the registrator. Nothing here can
+ever sign such a session in. So `timer_running` is now a `WALL_STATES` member: parked in 2FA
+Waiting undialled like the wall (`twofa_wall` on the row, not `twofa_present`), with the
+registrator's date in the note; `needs_recreate` is a fifth word, `reregister` — dialled, Telegram
+says dead (**D41**), and the row carries the registrator's account of why. And the way back:
+`_reimportable` now admits a wall row when the incoming pair is *not itself at the wall* — the
+fresh pair the registrator ships after re-registering the number is the only way it returns to
+stock, and *already held* refused it; the same wall pair pre-scanned again stays a duplicate.
+The operator sees the 830/412/84 split before copying, and none of the three is promised a sale.
+A `.code_hash`/`.dead_session` beside a live pair is dropped as noise instead of filed as a
+`legacy` quarantine row (1027 fewer rows on this batch); an orphan marker is still kept. Schema
+and route carry `twofa_timer`, `twofa_reregister` and `twofa_reset_at`; the client types and
+`PreviewReview.tsx` show them. `bugs.md` has the findings. Ten tests in
+`tests/test_the_registrator_reset_timer_is_read_at_import.py`; full gate green.
+
+**Concurrency — already built, confirmed not rewritten.** The ask to run importing, selling and
+the rest at once at full performance is the lane system (**D74**, `lanes.py`): import, sell,
+verify, sync, interactive and maintenance each claim and run independently, a full lane drops out
+of the claim so no backlog hides another lane, and the loop dispatches every task — sync import
+included — through `asyncio.to_thread` (`worker.py` `loop`), so a heavy import never blocks the
+event loop or another lane. The thread pool is sized from the configured lane widths plus headroom
+(`main.py`, `max(16, min(sum(widths)+8, 128))`), so the lanes, not Python's CPU default, are the
+ceiling. Nothing to rewrite here; the architecture already matches the ask. The deferred items are
+the `needs_recreate` session-recreate flow and the larger Imports UI restructure.
+
+## Session 2026-11-09 (cont.): Stop importing, one launcher, one todo file — and the 2FA states read right
+
+**Asked.** *"in import page workflows add stop importing button and add this button workflows
+also"*; drop `run.cmd` if `start.bat` covers it; keep only one of `todo.md` / `TODO-NOW.md`;
+then update the documents and push `dev`.
+
+**First, a correction to the work in flight.** The previous entry said a `timer_running` pair
+*still verifies, then sells*. The registrator's own source says otherwise
+(`F:/SABA MoBeLa V0.1/src/local/twofa_recovery.py`): the reset is started from the session *at the
+password wall*, and on the date `complete_reset` wipes the old account and marks the number
+`needs_recreate` — re-registered with one SMS, by the registrator. So `timer_running` is a wall
+state now (2FA Waiting undialled, the date in the note), `needs_recreate` is `reregister` (dialled,
+dead, the row says why), and a wall row is re-imported by the fresh pair the registrator ships —
+*already held* would have parked 1,242 numbers for good. Committed as `03e25c0` (ten tests);
+`bugs.md` has the three findings.
+
+**Stop importing.** The wizard had *Cancel* on the copy step and nothing on the health scan, and
+the worker scheduled the scan for a cancelled copy anyway — hundreds of dials with no button.
+Now one button through the run. On the Import step it is the task cancel, and `worker._import_path`
+schedules **no scan** behind a cancel; the stopped callout offers *Scan what was copied* by the
+run's id, which rides on the progress payload. On the Health scan step it is
+`POST /imports/{id}/stop` → `importing.stop_scan`: every `PENDING` dial of the import's accounts
+(`SCAN_KINDS`) goes `DEAD` with *stopped by the operator*, the `check_proxies` queued with them too
+(its payload carries `import_id` now), a leased dial finishes; `scan_status` counts the withdrawn
+rows as `stopped`, so `done` turns true and the verdict reads *Stopped — N of M not dialled*.
+Idempotent. `_cancel` is the shared body of `cancel_task` and the new route. The words live in
+`scanWords.ts` (`scanCaption`, `stopSaid`, `stopTitle`) so Node can hold them. Three tests in
+`tests/test_an_import_can_be_stopped_at_any_stage.py` — a stop mid-scan with one dial leased, a
+stop mid-copy through the real route from inside the importer's loop, the permission and the 404 —
+and `scanWords.test.mjs`.
+
+**One launcher.** `run.cmd` was the engine `start.bat` called at the end; it is `:engine` inside
+`start.bat` now — hooks, `preflight deps/modules/ui/settings`, `tools_setup`, `serve --open`, the
+pause on error — with `:install_deps`, `:install_modules`, `:build_ui` and a `:find_npm` that reads
+`where`'s exit code as a number, the file's own rule. `run.cmd` is deleted; every live mention in
+code comments (`config`, `logging`, `preflight`, `code_freshness`, `notifications`, `setup_status`,
+`tools_setup`, `setupModel.ts`) and the current documents (README, OPERATIONS, env, ARCHITECTURE,
+SECURITY, ROADMAP, the kookeey notes, the backlog) names `start.bat`; the dated records keep
+theirs. The three launcher tests follow: the hooks line is asserted in `start.bat`, the probe
+test became an engine test, and the batch-file test covers all three launchers. **Clicked for
+real** on this machine with `TGSELL_PORT=8772`, a scratch `TGSELL_DATA_DIR`, no window and no
+tools: the banner (Python 3.14.10, Node v22.20.0), the interface rebuilt by `:build_ui` (the
+source had moved past the gate's build), *Starting project services*, health 200,
+`GET /system/code` → `up_to_date`, then `start.bat stop` closed it and the port.
+
+**One todo file.** The live checkpoint is the top of `todo.md` (purpose block, status marks, the
+*Now* section); `TODO-NOW.md` is deleted and its 2,592 lines of past checkpoints stay in git
+(`git show 03e25c0:TODO-NOW.md`). README, `docs/TODO.md`, `docs/MANUAL-WORK.md`, a comment in
+`selling.py` and a test docstring point at `todo.md`; the memory note that said the three files
+stay is corrected.
+
+**Verified.** The import-related suites (68), the launcher suites (51), the stop and 2FA files,
+then `scripts/check.py` end to end — see *Where this stands*. Pushed to `dev`.
+
+**Next, asked in the same breath.** The Inventory page and the automatic selling workflow, end to
+end: a full audit of the Sell dialog and a run that read *18 of 57 — 1 sold, 17 refused*, the real
+conversation text in that dialog, faster and safer selling. Then the documents and a push again.
+
+## Session 2026-11-09 (cont.): the Selling dialog says what was said, and the mini-app sale keeps the number until it is handed over
+
+**Asked.** *"go inventory page fully explore and end to analyze step by step all things, selling
+automatically workflows modal etc every full audit find the gaps, improve, find more faster and
+accurate workflows"* — with the dialog of a run to NewOne Receiver pasted: *18 of 57 · 1 sold ·
+17 refused*, every refused row *Done · Refused*, the number in flight *Sending number · Nothing
+said yet* — *"there i need all real actually conversations and text need to show in that modal"*.
+
+**Where the run lived.** Not here: this machine's `data/app.db` holds no accounts and no run
+rows (its offers and sales are the buyers' own chat history, reconciled); the run was on the
+operator's other machine. So the path was read against the code, the registrator's and buyers'
+own records on this machine, and the in-memory buyer — and it had no tests of its own: nothing
+in the suite drove `_offer_one_miniapp` or `run_exchange`.
+
+**Found and fixed** (`bugs.md` → *the Selling dialog, and the mini-app sale*):
+- A number the buyer refused **before any code** was filed *rejected and deleted by the buyer*
+  — the buyer holds nothing at `send-code`. 17 of 18 on that run would have left Inventory as
+  deleted while still ours. `MiniAppExchange.code_sent` now marks the hand-over; before it the
+  number stays, with the buyer's words on the row; `phone_number_banned` files banned.
+- The transcript reached the row only at stage changes — hence *Nothing said yet* over a
+  number mid-exchange. Every line is published as it is written now, both transports, with
+  the preparation's notes opening it.
+- The dialog: the account list says the buyer's reason in place of *Done* (`reasonOf`), and
+  each bubble is the whole line as written, the short reading as its caption (§270 clipped it
+  at the operator's request then; the operator now asks the opposite).
+- Four round trips per account before the number went over — a fresh `initData` blob through
+  Telegram, authenticate, membership, permissions. `MiniAppSessionCache`: one session per run,
+  reopened before the token's `expires_in` or when the buyer refuses it (the call is retried
+  once under a fresh token), closed at the run's end; `HttpMiniAppSession.expires_in` carries
+  the one fact about the token that may be kept.
+
+**The Inventory page, read end to end.** The tabs are URL state with their own tests
+(`inventoryTabs.test.mjs`); the Sell dialog and the run share one filter (`eligible`, **B15**),
+so *N ticked accounts not offered* names the same reasons the run would refuse with; the console
+lives in `?run=` and survives a reload; the pre-flight stops are free (**B14**) and the stop
+rules between accounts are the operator's (**D82**: a bad number is not a bad machine). No
+defect found there that a test could pin; the faults were all in the mini-app half of the run
+and in what the dialog showed of it. Two speed-ups are recorded for the backlog rather than
+built: overlapping the next account's dial and possession with the current one's login-code
+wait, and skipping the per-account chat read-back for a buyer whose verdicts come over HTTP.
+
+**Verified.** Seven tests in `tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py`
+(the three filings, three sales signing in once, line-by-line publication, the token's expiry
+and its mid-run refusal); the 89 selling tests green; `tsc`, the style gate and the 113 node
+tests clean; then `scripts/check.py` end to end. Docs: `docs/WORKFLOWS.md` §4.4,
+`docs/UI-UX.md` §270, `docs/TODO.md`, `bugs.md`, `todo.md`. Pushed to `dev`.

@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     """Listen on all interfaces (0.0.0.0) so devices on the same WiFi network can access the API."""
 
     open_browser: bool = False
-    """Let ``serve --open`` (what ``run.cmd`` passes) *also* open a tab in the operator's browser.
+    """Let ``serve --open`` (what ``start.bat`` passes) *also* open a tab in the operator's browser.
 
     Off since 2026-10-20 — the operator: *"open it like Windows software, in the Chromium
     browser; don't open the web browser."* A start opens the app in its own window
@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     an installed Chrome, Edge or Brave (``cli._find_chromium_candidates``)."""
 
     tools_autosetup: bool = True
-    """Let ``run.cmd`` download and set up TG Lab's tools when they are missing — the portable
+    """Let ``start.bat`` download and set up TG Lab's tools when they are missing — the portable
     Chromium, Telegram Portable and its APK, ADB and scrcpy (``tools_setup``). What is there
     already is skipped in a moment. Off leaves ``tools\\`` alone."""
 

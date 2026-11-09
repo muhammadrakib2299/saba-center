@@ -416,10 +416,12 @@ function ImportingStep({ run }: { run: Run }) {
   const progress = run.progress;
   // Pairs finished since the step was opened slide in; the ones already listed do not (§254).
   const arrived = useArrivals(run.seen.map((row) => String(row.seq)));
-  const cancel = (
-    <Button size="sm" variant="ghost" loading={run.cancel.isPending} onClick={() => run.cancel.mutate()}>
-      <Icon.Fail size={11} {...ICON} />
-      Cancel
+  // One button through the whole run, with the same words on the health step: the copy stops
+  // at the next pair, what was copied stays, and nothing is dialled behind the operator's back.
+  const stop = (
+    <Button size="sm" loading={run.cancel.isPending} onClick={() => run.cancel.mutate()}>
+      <Icon.Stop size={11} {...ICON} />
+      Stop importing
     </Button>
   );
 
@@ -429,6 +431,9 @@ function ImportingStep({ run }: { run: Run }) {
     // importer has stopped — so this is how far it got. No snapshot means the task was still
     // queued: the folder was never opened.
     const stoppedAt = cancelled && progress ? `Stopped after ${progress.processed} of ${progress.total} pairs` : null;
+    // What a stopped copy took in sits unverified — the worker schedules no scan behind a
+    // stop — so the way to ask is offered here, by the run's own id.
+    const copied = cancelled && progress?.import_id && progress.imported > 0 ? progress.import_id : null;
     return (
       <Callout
         tone={cancelled ? "neutral" : "bad"}
@@ -438,16 +443,23 @@ function ImportingStep({ run }: { run: Run }) {
             <Button size="sm" variant="ghost" onClick={run.reset}>
               Start over
             </Button>
-            <Button size="sm" loading={run.retry.isPending} onClick={() => run.retry.mutate()}>
-              <Icon.Refresh size={11} {...ICON} />
-              Retry
-            </Button>
+            {copied !== null ? (
+              <Button size="sm" loading={run.rescan.isPending} onClick={() => run.scanCopied(copied)}>
+                <Icon.Verify size={11} {...ICON} />
+                Scan what was copied
+              </Button>
+            ) : (
+              <Button size="sm" loading={run.retry.isPending} onClick={() => run.retry.mutate()}>
+                <Icon.Refresh size={11} {...ICON} />
+                Retry
+              </Button>
+            )}
           </div>
         }
       >
         {cancelled
           ? stoppedAt
-            ? "What was copied stays; the folder is untouched"
+            ? `What was copied stays, unverified${copied !== null ? " — scan it when you are ready" : ""}; the folder is untouched`
             : "Nothing was copied; the folder is untouched"
           : run.task.data?.last_error
             ? shortReason(run.task.data.last_error)
@@ -458,7 +470,7 @@ function ImportingStep({ run }: { run: Run }) {
 
   if (run.waitingForVault) {
     return (
-      <Callout tone="warn" title="Waiting for the vault to be unlocked" action={cancel}>
+      <Callout tone="warn" title="Waiting for the vault to be unlocked" action={stop}>
         Unlock the vault and it starts on its own
       </Callout>
     );
@@ -466,7 +478,7 @@ function ImportingStep({ run }: { run: Run }) {
 
   if (run.queuedBehindWork) {
     return (
-      <Callout tone="info" title="Queued" action={cancel} icon={<Icon.Pending size={13} {...ICON} />}>
+      <Callout tone="info" title="Queued" action={stop} icon={<Icon.Pending size={13} {...ICON} />}>
         Behind {run.aheadInQueue > 0 ? plural(run.aheadInQueue, "other job") : "other work"}; it starts on its own
       </Callout>
     );
@@ -474,8 +486,8 @@ function ImportingStep({ run }: { run: Run }) {
 
   if (run.stalledNoWorker) {
     return (
-      <Callout tone="warn" title="Queued, but nothing is running it" action={cancel}>
-        The worker is not running — restart the app, or cancel
+      <Callout tone="warn" title="Queued, but nothing is running it" action={stop}>
+        The worker is not running — restart the app, or stop
       </Callout>
     );
   }
@@ -496,7 +508,7 @@ function ImportingStep({ run }: { run: Run }) {
             "Reading the folder"
           )}
         </span>
-        <span className="ml-auto">{cancel}</span>
+        <span className="ml-auto">{stop}</span>
       </div>
 
       <Progress value={progress?.processed ?? 0} max={progress?.total ?? 1} />
@@ -592,7 +604,19 @@ function AfterStep({
           </div>
         </div>
       ) : (
-        <Callout tone="info" compact icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
+        <Callout
+          tone="info"
+          compact
+          icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}
+          action={
+            // The same button as the import step, over the second half of the run: every dial
+            // not yet started is withdrawn, one in flight finishes, nothing copied is undone.
+            <Button size="sm" loading={run.stop.isPending} onClick={() => run.stop.mutate()}>
+              <Icon.Stop size={11} {...ICON} />
+              Stop importing
+            </Button>
+          }
+        >
           Files in — proving every account signs in
         </Callout>
       )}

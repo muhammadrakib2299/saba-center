@@ -24,7 +24,9 @@ Only NewOne Receiver uses this today. The rules it keeps are the ones every tran
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..config import get_settings
@@ -79,6 +81,10 @@ _SELLER_STOPS = frozenset({"submit_throttled", "account_action_not_allowed"})
 #: Answers that mean *the code we sent was not the one they wanted* — a fresh one may work.
 _CODE_RETRIES = frozenset({"phone_code_invalid", "phone_code_expired", "code_invalid"})
 
+#: Their words for *authenticate again* on a call made under a kept token (the HTTP gateway's
+#: own list, minus `invalid_init_data`, which only an `open` can answer with).
+_AUTH_CODES = frozenset({"invalid_access_token", "expired_access_token"})
+
 #: Their words for *the account is in* — the toast the app shows, verbatim from its bundle.
 _ACCOUNT_ADDED = "Your account has been added"
 
@@ -112,12 +118,90 @@ class MiniAppExchange:
     submitted: bool = False
     """Did the number reach the buyer's backend? Decides whether a failed offer is aborted
     or held for a person — the same question `_was_submitted` answers for a chat dialogue."""
+    code_sent: bool = False
+    """Did the **login code** go to the buyer? Only then can the buyer hold the account — and
+    only then is a refusal the buyer *deleting* it (2026-11-09). A number refused at
+    `send-code` was never handed over: it stays ours, whatever the error code says."""
+    error_code: str = ""
+    """The buyer's own ``error_code`` behind the verdict, verbatim, for the filing to read."""
     error: str = ""
     """An infrastructure failure — initData refused, the app did not answer. The offer is
     recorded as a failure, never as a verdict."""
+    publish: Callable[[list[dict]], None] | None = None
+    """Called with the transcript so far on every line — so the console reads the exchange as
+    it happens, not only at each stage change. Until 2026-11-09 the lines between two stages
+    reached the row only when the offer closed, and *Sending number* read *Nothing said yet*."""
 
     def log_line(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+        if self.publish is not None:
+            try:
+                self.publish(list(self.transcript))
+            except Exception:  # pragma: no cover - watching must never break a sale
+                log.warning("miniapp.line_not_published")
+
+
+class MiniAppSessionCache:
+    """One sign-in to the buyer's app per run, not one per account (2026-11-09).
+
+    Every offer used to mint a fresh ``initData`` blob through Telegram (``requestWebView``),
+    authenticate, read the membership and the permissions — four round trips before the number
+    went over, repeated for each of fifty accounts, all of them answering the same thing. The
+    token the buyer hands back is good for ``expires_in`` seconds (300 observed), so one session
+    is kept for the run and opened again only when it is about to expire or the buyer refuses it
+    (``invalid_access_token``). The membership and the permission to add accounts are facts
+    about the *seller*, read once per session.
+
+    The run owns the cache and closes it at the end; an exchange never closes a cached session.
+    ``now`` is injectable so a test can age the token without sleeping.
+    """
+
+    #: Reopen this many seconds before the token's own expiry, so a sale never starts on a
+    #: token that dies half way through it.
+    MARGIN_S = 45
+
+    def __init__(self, now: Callable[[], float] | None = None) -> None:
+        self._now = now or time.monotonic
+        self._app = None
+        self._opened_at = 0.0
+        self._expires_in: int | None = None
+        self.checked = False
+        """Membership and permissions read on the current session."""
+        self.opens = 0
+
+    @property
+    def stale(self) -> bool:
+        if self._app is None:
+            return True
+        if not self._expires_in:
+            return False
+        return self._now() - self._opened_at >= max(1, self._expires_in - self.MARGIN_S)
+
+    async def open(self, seller_client, peer):
+        """The session to use now — the kept one, or a fresh one when none is good."""
+        if not self.stale:
+            return self._app
+        await self.close()
+        init_data = await seller_client.mini_app_init_data(peer)
+        self._app = await get_miniapp().open(init_data=init_data)
+        self._opened_at = self._now()
+        self._expires_in = getattr(self._app, "expires_in", None)
+        self.checked = False
+        self.opens += 1
+        return self._app
+
+    async def invalidate(self) -> None:
+        """The buyer refused the token: forget it, so the next ``open`` mints a fresh one."""
+        await self.close()
+
+    async def close(self) -> None:
+        app, self._app = self._app, None
+        self.checked = False
+        if app is not None:
+            try:
+                await app.close()
+            except Exception:  # pragma: no cover - closing must never mask a verdict
+                log.warning("miniapp.close_failed")
 
 
 def _classify_error(code: str, message: str) -> tuple[Verdict, str]:
@@ -199,35 +283,49 @@ async def run_exchange(
     dry_run: bool,
     on_stage=None,
     should_cancel=None,
+    notes: list[dict] | None = None,
+    cache: MiniAppSessionCache | None = None,
 ) -> MiniAppExchange:
     """Drive one mini-app sale end to end and come back with a verdict-shaped result.
 
     The caller has already opened the account's own client and signed the other devices out
     (or observed them) — the same pre-hand-over work a chat offer does. Everything here is
     the buyer's own sequence, over its own HTTP backend.
+
+    ``notes`` are the lines the hand-over preparation already wrote (other devices signed out,
+    or left alone); they open the transcript so every publication carries them. ``cache`` is the
+    run's one session to the buyer's app; without one, a session is opened and closed here.
     """
     ex = MiniAppExchange()
+    ex.transcript.extend(notes or [])
+    current: list[OfferStage | None] = [None]
+
+    def publish(transcript: list[dict]) -> None:
+        if on_stage is not None and current[0] is not None:
+            on_stage(current[0], transcript)
 
     def stage(s: OfferStage) -> None:
+        current[0] = s
         if on_stage is not None:
             try:
                 on_stage(s, list(ex.transcript))
             except Exception:  # pragma: no cover - watching must never break a run
                 log.warning("miniapp.stage_not_published", stage=str(s))
 
+    ex.publish = publish
+
     def idem() -> str:
         return str(uuid.uuid4())
 
     stage(OfferStage.OPENING)
-    try:
-        init_data = await seller_client.mini_app_init_data(peer)
-    except Exception as exc:  # pragma: no cover - depends on Telethon's mood
-        ex.error = f"could not open the buyer's app: {str(exc)[:300]}"
-        return ex
-
     app = None
+    owned = cache is None
     try:
-        app = await get_miniapp().open(init_data=init_data)
+        if cache is not None:
+            app = await cache.open(seller_client, peer)
+        else:
+            init_data = await seller_client.mini_app_init_data(peer)
+            app = await get_miniapp().open(init_data=init_data)
     except MiniAppAuthError as exc:
         # A fresh blob was refused. The whole run cannot sell right now.
         ex.buyer_unavailable = True
@@ -236,29 +334,37 @@ async def run_exchange(
     except MiniAppError as exc:
         ex.error = exc.message
         return ex
+    except Exception as exc:  # pragma: no cover - depends on Telethon's mood
+        ex.error = f"could not open the buyer's app: {str(exc)[:300]}"
+        return ex
 
     try:
-        membership = await app.membership()
-        if not membership.is_member:
-            missing = (
-                ", ".join(c.url or str(c.channel_id) for c in membership.missing) or "a channel"
-            )
-            ex.buyer_unavailable = True
-            ex.log_line(
-                "system",
-                f"{buyer.display_name} wants you to join {missing} before it will sell — "
-                "the number was not sent",
-            )
-            return ex
-        me = await app.account()
-        if not me.permissions.add_account:
-            ex.buyer_unavailable = True
-            ex.log_line(
-                "system",
-                f"{buyer.display_name} has not granted this account permission to add accounts — "
-                "the number was not sent",
-            )
-            return ex
+        # Facts about the seller, not the number: read once per session when the run keeps
+        # one, as they were read once per account before.
+        if cache is None or not cache.checked:
+            membership = await app.membership()
+            if not membership.is_member:
+                missing = (
+                    ", ".join(c.url or str(c.channel_id) for c in membership.missing) or "a channel"
+                )
+                ex.buyer_unavailable = True
+                ex.log_line(
+                    "system",
+                    f"{buyer.display_name} wants you to join {missing} before it will sell — "
+                    "the number was not sent",
+                )
+                return ex
+            me = await app.account()
+            if not me.permissions.add_account:
+                ex.buyer_unavailable = True
+                ex.log_line(
+                    "system",
+                    f"{buyer.display_name} has not granted this account permission to add "
+                    "accounts — the number was not sent",
+                )
+                return ex
+            if cache is not None:
+                cache.checked = True
 
         # A dry run stops before the number goes over — the same rule the chat dialogue
         # keeps, where `/sell` goes out but the number does not. The free half of a
@@ -278,15 +384,36 @@ async def run_exchange(
         ex.submitted = True
         ex.log_line("out", f"submit +{phone} to the buyer's app (login)")
         try:
-            session = await app.send_code(
-                phone_number=_e164(phone), submit_type=SUBMIT_TYPE_LOGIN, idempotency_key=idem()
-            )
+            try:
+                session = await app.send_code(
+                    phone_number=_e164(phone),
+                    submit_type=SUBMIT_TYPE_LOGIN,
+                    idempotency_key=idem(),
+                )
+            except MiniAppError as exc:
+                # The kept token died between two accounts: sign in once more and ask again.
+                # Nothing reached the buyer under the old one — it refused the call outright.
+                stale_token = isinstance(exc, MiniAppAuthError) or (
+                    (exc.error_code or "").lower() in _AUTH_CODES
+                )
+                if cache is None or not stale_token:
+                    raise
+                ex.log_line("system", "the buyer's app wants a fresh sign-in; signing in again")
+                await cache.invalidate()
+                app = await cache.open(seller_client, peer)
+                cache.checked = True
+                session = await app.send_code(
+                    phone_number=_e164(phone),
+                    submit_type=SUBMIT_TYPE_LOGIN,
+                    idempotency_key=idem(),
+                )
         except MiniAppError as exc:
             verdict, detail = _classify_error(exc.error_code, exc.message)
             if exc.error_code.lower() in _SELLER_STOPS:
                 ex.buyer_unavailable = True
             ex.result = Classification(verdict, reason=detail)
             ex.raw_reply = detail
+            ex.error_code = (exc.error_code or "").lower()
             ex.log_line("in", detail)
             return ex
 
@@ -334,6 +461,7 @@ async def run_exchange(
             verdict, detail = _classify_error("session_password_needed", session.awaiting)
             ex.result = Classification(verdict, reason=detail)
             ex.raw_reply = detail
+            ex.error_code = "session_password_needed"
             ex.log_line("in", detail)
             return ex
 
@@ -364,6 +492,9 @@ async def run_exchange(
                 return ex
 
             ex.log_line("system", "login code received; sending it to the buyer's app")
+            # From here the buyer has what it needs to sign in as the account: a refusal
+            # after this point is the buyer *holding and deleting* it, not declining it.
+            ex.code_sent = True
             try:
                 after = await app.sign_in(
                     session_uuid=session.session_uuid,
@@ -395,6 +526,7 @@ async def run_exchange(
                     ex.buyer_unavailable = True
                 ex.result = Classification(verdict, reason=detail)
                 ex.raw_reply = detail
+                ex.error_code = code_error
                 ex.log_line("in", detail)
                 return ex
 
@@ -427,6 +559,7 @@ async def run_exchange(
                 verdict, detail = _classify_error("session_password_needed", after.awaiting)
                 ex.result = Classification(verdict, reason=detail)
                 ex.raw_reply = detail
+                ex.error_code = "session_password_needed"
                 ex.log_line("in", detail)
                 return ex
 
@@ -450,7 +583,8 @@ async def run_exchange(
         )
         return ex
     finally:
-        if app is not None:
+        # A session this exchange opened is closed here; the run's kept one is the run's.
+        if owned and app is not None:
             try:
                 await app.close()
             except Exception:  # pragma: no cover - closing must never mask the verdict

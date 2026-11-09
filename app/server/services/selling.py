@@ -831,6 +831,14 @@ class DialogueInterpreter:
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+        # Every line reaches the row as it is written, not only at the next stage change
+        # (2026-11-09): a buyer's *please wait* used to sit in memory until the dialogue
+        # moved on, and the console read *Nothing said yet* over a conversation in progress.
+        if self.on_stage is not None and self.stage is not None:
+            try:
+                self.on_stage(self.stage, list(self.transcript))
+            except Exception as exc:  # pragma: no cover - watching must never break a sale
+                log.warning("offer.line_not_published", error=str(exc)[:120])
 
     def _acknowledge(self) -> None:
         """The buyer has the number. Note when, once — the first word is the one that counts.
@@ -1580,6 +1588,7 @@ async def run_offers(
         # has been told to look after the sign-out. Empty for everyone else, and an empty
         # label presses nothing.
         confirm_button = str((buyer.commands or {}).get("confirm_button") or "")
+        transport = buyer.transport
         audit.record(
             session,
             action="run.started",
@@ -1596,6 +1605,15 @@ async def run_offers(
         )
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
+    #: One sign-in to a mini-app buyer's app for the whole run, opened on the first account
+    #: and kept until the token is about to expire (2026-11-09). Each account used to mint a
+    #: blob through Telegram, authenticate and re-read the membership and the permissions —
+    #: four round trips before the number went over, all answering the same thing.
+    miniapp_cache = None
+    if transport is Transport.MINI_APP:
+        from .miniapp_selling import MiniAppSessionCache
+
+        miniapp_cache = MiniAppSessionCache()
     #: Who holds an account while this run is dialling it. Named after the run so that the
     #: stop it causes elsewhere reads *"in use by run 24"* instead of a bare "already
     #: leased" — the operator standing over a login-code read is told which job to wait for.
@@ -1643,6 +1661,7 @@ async def run_offers(
                     retry_tried=retry_tried,
                     chat_already_open=chat_opened,
                     lease_owner=None if dry_run else lease_owner,
+                    miniapp_cache=miniapp_cache,
                 )
                 # One conversation, several accounts. Only what the buyer's own dialogue
                 # marks `once_per_run` is skipped from here on; everything else still runs
@@ -1867,6 +1886,9 @@ async def run_offers(
         if seller_client is not None:
             with contextlib.suppress(Exception):
                 await seller_client.close()
+        if miniapp_cache is not None:
+            with contextlib.suppress(Exception):
+                await miniapp_cache.close()
         if not dry_run:
             # Belt and braces: every window this run opened is shut, and every account it
             # held is given back, crash or no crash. Both are owner-checked no-ops for the
@@ -2300,7 +2322,7 @@ def recover_abandoned_runs() -> list[int]:
     """Startup recovery: close the runs a dead process left standing.
 
     A run's ending is written by the run's **own task**, in the block after its loop. A process
-    that dies mid-run never reaches it — a power cut here (the reason `TODO-NOW.md` exists), or
+    that dies mid-run never reaches it — a power cut here (the reason `todo.md` keeps a live checkpoint), or
     the window closed — so the row keeps whatever live state it held and nothing ever looks at
     it again. §211 gave back the leases such a death leaves behind and §212 the half-finished
     settlements; the run row itself was the one thing with no owner.
@@ -3139,6 +3161,7 @@ async def _offer_one(
     retry_tried: bool = False,
     chat_already_open: bool = False,
     lease_owner: str | None = None,
+    miniapp_cache=None,
 ) -> OfferOutcome:
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
@@ -3161,6 +3184,7 @@ async def _offer_one(
                 seller_account_id=seller_account_id,
                 retry_tried=retry_tried,
                 lease_owner=lease_owner,
+                miniapp_cache=miniapp_cache,
             )
         # Read off the row while the session is open: `buyer` is detached below, and the
         # sign-out decision must not depend on a lazy load that may or may not still work.
@@ -3638,6 +3662,7 @@ async def _offer_one_miniapp(
     seller_account_id: int | None = None,
     retry_tried: bool = False,
     lease_owner: str | None = None,
+    miniapp_cache=None,
 ) -> OfferOutcome:
     """One offer to a mini-app buyer — the same machinery as `_offer_one`, HTTP exchange.
 
@@ -3645,6 +3670,9 @@ async def _offer_one_miniapp(
     are identical to the chat path; what differs is only the middle — `run_exchange` drives
     the buyer's own HTTP backend instead of a chat dialogue. The verdict comes from the
     buyer's `error_code` rather than a marker, and the outcome is filed from the same fact.
+
+    ``miniapp_cache`` is the run's one sign-in to the buyer's app (`MiniAppSessionCache`),
+    shared across its accounts; ``None`` opens and closes a session for this offer alone.
     """
     from .miniapp_selling import MiniAppExchange, run_exchange
 
@@ -3736,6 +3764,8 @@ async def _offer_one_miniapp(
             dry_run=dry_run,
             on_stage=_stage_writer(offer_id),
             should_cancel=lambda: _stop_requested(run_id),
+            notes=prep.notes,
+            cache=miniapp_cache,
         )
     except Exception as exc:
         from .possession import session_revoked
@@ -3743,13 +3773,16 @@ async def _offer_one_miniapp(
         if session_revoked(exc):
             _verify_after_revoked(phone)
         exchange = MiniAppExchange()
+        exchange.transcript.extend(prep.notes)
         exchange.error = f"{exc.__class__.__name__}: {str(exc)[:300]}"
     finally:
         if account_client is not None:
             with contextlib.suppress(Exception):
                 await account_client.close()
 
-    transcript = [*prep.notes, *(exchange.transcript if exchange is not None else [])]
+    # The exchange opened its transcript with the preparation's own notes, so every line it
+    # published carried them; what it holds now is the whole record.
+    transcript = list(exchange.transcript)
 
     if exchange.error:
         # The exchange broke before a verdict: infrastructure, not the buyer's answer.
@@ -4063,13 +4096,28 @@ def _file_miniapp_outcome(
         )
         return
     if verdict is Verdict.REJECTED:
-        # The buyer's sell screen says it plainly: rejected accounts are deleted right away
-        # and can't be returned. Filed as deleted, with the buyer's words on the row.
-        outcome = outcomes.Outcome(
-            "rejected and deleted by the buyer",
-            Availability.QUARANTINED,
-            AccountDisposition.DELETED,
-        )
+        code = str(getattr(exchange, "error_code", "") or "")
+        if code == "phone_number_banned":
+            # Telegram's own word, relayed by the buyer's sign-in attempt: the number is
+            # banned, whoever asks. Filed as the dial would file it.
+            outcome = outcomes.Outcome(
+                "banned at Telegram", Availability.QUARANTINED, AccountDisposition.BANNED
+            )
+        elif getattr(exchange, "code_sent", False):
+            # The buyer's sell screen says it plainly: rejected accounts are deleted right
+            # away and can't be returned. True of an account it *holds* — the login code went
+            # over — and filed as deleted, with the buyer's words on the row.
+            outcome = outcomes.Outcome(
+                "rejected and deleted by the buyer",
+                Availability.QUARANTINED,
+                AccountDisposition.DELETED,
+            )
+        else:
+            # Refused at `send-code`, before any code: the buyer never signed in as the
+            # account and holds nothing. Until 2026-11-09 this was filed *deleted* all the
+            # same — 17 of 18 numbers in one run, every one of them still ours and sellable
+            # elsewhere. The number stays where it is; the note says what the buyer said.
+            outcome = outcomes.Outcome("refused the number before any code — it stays ours")
         outcomes.file_outcome(
             session,
             account,

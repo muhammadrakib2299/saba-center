@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from .phones import normalise_phone
@@ -41,7 +42,14 @@ FINGERPRINT_KEYS = (
 #: The registrator's own words for a session it saved *at* the cloud-password wall. Its note
 #: in the same file says the rest: *"a file reconnected later is either dead or still at the
 #: password step"*. Neither is a signed-in session (§240).
-WALL_STATES = frozenset({"wall_only", "session_dead"})
+#:
+#: ``timer_running`` is the same wall with the registrator's own reset started from it — read
+#: from its source on 2026-11-09 (``twofa_recovery.py``): ``account.resetPassword`` from the
+#: session at the password step, or ``account.deleteAccount`` when Telegram refuses that there,
+#: and a seven-day timer. When it elapses the registrator wipes the old account and registers
+#: the number again with one SMS. Nothing here can sign such a session in, before the date or
+#: after it, so it is a wall for every purpose this app has.
+WALL_STATES = frozenset({"wall_only", "session_dead", "timer_running"})
 
 
 class SidecarError(ValueError):
@@ -103,6 +111,10 @@ class Sidecar:
     twofa_state: str | None = None
     """Where the registrator says it left the cloud password — ``wall_only``, ``session_dead``,
     or whatever else it writes. Evidence, never state: :attr:`twofa_wall` is the reading."""
+    twofa_reset_at: datetime | None = None
+    """When the registrator's own reset completes, if it started one (``twofa_wait_until``),
+    else when the registrator expects to be able to claim the number (``loginable_at``); unix
+    seconds in the file. The date on a :attr:`twofa_timer` row — the registrator's, not ours."""
 
     @property
     def twofa_wall(self) -> bool:
@@ -128,6 +140,39 @@ class Sidecar:
         return (self.twofa_state or "").strip().lower() in WALL_STATES
 
     @property
+    def twofa_timer(self) -> bool:
+        """Is the registrator's own reset already running on this account?
+
+        ``timer_running``: from the session at the password wall the registrator started
+        Telegram's seven-day reset and left the timer going; :attr:`twofa_reset_at` is its
+        date. The session is **still at the wall** — the registrator's own source says what
+        happens on the date: it wipes the old account and registers the number again with one
+        SMS (``complete_reset`` → ``needs_recreate``). So this *is* :attr:`twofa_wall` — parked
+        in 2FA Waiting, never dialled, no reset of ours — and the only thing it adds is the
+        date the registrator will be done. Read only when the password is not already here,
+        the same rule as the wall: a file that *carries* the password is an ordinary held pair
+        whatever state it notes.
+        """
+        if (self.twofa or "").strip():
+            return False
+        return (self.twofa_state or "").strip().lower() == "timer_running"
+
+    @property
+    def twofa_reregister(self) -> bool:
+        """Did the registrator's reset complete, leaving a number that must be registered again?
+
+        ``needs_recreate``: the timer elapsed and the registrator wiped the old account
+        (``status: Free`` — *"number is free to re-register"*). No password stands any more,
+        and no session does either: the one in this pair is deauthorised and dials dead. The
+        way back into stock is the registrator's — a fresh sign-up with one SMS — after which
+        the new pair re-imports over this one. Read only when the password is not here, as
+        every other state is.
+        """
+        if (self.twofa or "").strip():
+            return False
+        return (self.twofa_state or "").strip().lower() == "needs_recreate"
+
+    @property
     def twofa_present(self) -> bool:
         """Is there a cloud password on this account, as far as the *file* knows?
 
@@ -150,7 +195,8 @@ class Sidecar:
         session saved at the wall, and saying so here put it into ``cloud_password_gap``, whose
         every consumer offers the reset — the one way out a session that was never signed in
         can never take. It is :attr:`twofa_wall`, which the import writes to a column of its
-        own (§240, corrected).
+        own (§240, corrected). A :attr:`twofa_timer` pair is that wall with a date on it, and
+        follows the same rule.
         """
         return bool((self.twofa or "").strip()) or self.twofa_protected
 
@@ -307,6 +353,20 @@ def _parse_proxy(value: Any) -> Proxy | None:
     )
 
 
+def _reset_at(data: dict[str, Any]) -> datetime | None:
+    """The registrator's own reset-completion date, from ``twofa_wait_until`` or
+    ``loginable_at`` (unix seconds). Either can be absent or junk; a bad value is no date."""
+    raw = data.get("twofa_wait_until")
+    if raw in (None, ""):
+        raw = data.get("loginable_at")
+    if raw in (None, ""):
+        return None
+    try:
+        return datetime.fromtimestamp(float(raw), tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def parse_sidecar(data: Any, *, fallback_phone: str | None = None) -> Sidecar:
     """Build a :class:`Sidecar` from decoded JSON.
 
@@ -363,4 +423,5 @@ def parse_sidecar(data: Any, *, fallback_phone: str | None = None) -> Sidecar:
         # wrote both files.
         twofa_protected=_flag(data.get("twofa_protected") or data.get("twoFA_protected")),
         twofa_state=_text(data.get("twofa_state")),
+        twofa_reset_at=_reset_at(data),
     )

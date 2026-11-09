@@ -58,6 +58,7 @@ import {
   CircleCheck,
   CircleDashed,
   CircleDot,
+  CircleStop,
   CircleHelp,
   CircleUserRound,
   CircleX,
@@ -268,6 +269,8 @@ export const Alert = TriangleAlert;
 export const Critical = CircleAlert;
 export const Ok = CircleCheck;
 export const Fail = CircleX;
+/** End work that is running, keeping what it did — not a cancel, which is `Fail`'s cross. */
+export const Stop = CircleStop;
 export const Pending = CircleDashed;
 export const Dot = CircleDot;
 export {

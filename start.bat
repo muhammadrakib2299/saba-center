@@ -1,11 +1,11 @@
 @echo off
 REM Start TG Sell Automations on any Windows machine, including one that has never run it.
 REM
-REM run.cmd is the engine and it is right about everything it owns: it matches the virtualenv
-REM to requirements.txt and the interface's packages to their lockfile, rebuilds the interface
-REM when the source has moved past the build, and serves -- and serving brings the database up
-REM to date first. What it cannot do is establish that Python and Node are on this machine at all.
-REM This file is the front door that does.
+REM One file does the whole of it (since 2026-11-09, when run.cmd was folded in here): it
+REM establishes that Python and Node are on this machine at all -- and fetches them when they are
+REM not -- then matches the virtualenv to requirements.txt and the interface's packages to their
+REM lockfile, rebuilds the interface when the source has moved past the build, fetches TG Lab's
+REM tools, and serves -- and serving brings the database up to date first (:engine).
 REM
 REM The first version of it asked PATH and nothing else -- `python`, `py`, `python3` -- and read
 REM silence as "Python is not installed". On Windows that reading is wrong more often than it is
@@ -55,7 +55,7 @@ REM 5.1 was found broken ("Loading managed Windows PowerShell failed with error 
 REM pwsh worked; every call below used to assume 5.1 and read its crash as success.
 call :find_powershell
 
-REM The verbs (`start.bat help` lists them). run.cmd and desktop.bat forward theirs here, so each
+REM The verbs (`start.bat help` lists them). desktop.bat forwards its words here, so each
 REM is written once. With none, this starts the app -- or opens its window if it already runs,
 REM after restarting it when this folder holds newer code than it runs (:check_code).
 if /i "%~1"=="stop" goto :stop_server
@@ -216,7 +216,7 @@ REM This includes the Imports drag-and-drop delivery workflow, note field, Incom
 REM review card, and the upload link on Settings -> API keys.
 REM dist/ is gitignored, so a fresh clone has never had one -- which makes Node a hard
 REM requirement on exactly the machine this file exists for. Where a build is already present it
-REM is only a warning: run.cmd may still decide to rebuild it, but preflight owns that question
+REM is only a warning: :engine may still decide to rebuild it, but preflight owns that question
 REM and a stale interface at least starts.
 set "NODE="
 set "NODEVER="
@@ -249,12 +249,11 @@ if %PYVER% GTR 314 (
 )
 
 REM --- First run ---------------------------------------------------------------------------
-REM run.cmd creates the virtualenv too, but with a bare `python` -- the very name that may be
-REM the stub, or may be nothing at all on a machine whose Python was found in a folder. Creating
-REM it here, with the interpreter that has just been proved to run Python, means run.cmd's own
-REM branch is never entered and never has to be right about which Python this machine has.
+REM The virtualenv is created with the interpreter that has just been proved to run Python --
+REM never with a bare `python`, the very name that may be the stub, or may be nothing at all on a
+REM machine whose Python was found in a folder (run.cmd used to, which is one reason it is gone).
 REM
-REM The requirements are installed here as well, rather than left to run.cmd's `preflight deps`
+REM The requirements are installed here as well, rather than left to :engine's `preflight deps`
 REM to notice. Both routes work and both install the same file; the difference is what a person
 REM launching this for the first time reads. preflight would greet them with twenty lines of
 REM "Dependencies do not match requirements.txt", which is accurate and looks exactly like a
@@ -281,23 +280,123 @@ if errorlevel 1 goto :pip_failed
 echo.
 
 :ready
-REM Everything from here is run.cmd's: matching the virtualenv to requirements.txt and
-REM node_modules to package-lock.json, building the interface when the source has moved past it,
-REM opening the browser and serving. None of it is repeated here -- preflight is where those
-REM questions are answered, on every start.
-REM
-REM Called by full path, not by bare name. cmd normally searches the current directory before
-REM PATH, which is why `call run.cmd` reads as though it would work -- but that search is off
-REM whenever NoDefaultCurrentDirectoryInExePath is set in the environment, and then the bare
-REM name resolves to nothing and the app never starts. It is set on this project's own
-REM workstation, so this is not a hypothetical. %~dp0 already ends in a backslash.
-REM
-REM Any Node found off PATH was prepended to PATH by :take_node, and run.cmd inherits that, so
-REM `npm install` and `npm run build` work there without run.cmd having to search for anything.
-set "TGSELL_WINDOW_CONFIGURED=1"
-set "TGSELL_BANNER_SHOWN=1"
-call "%~dp0run.cmd"
+REM --- The engine (run.cmd until 2026-11-09, folded in here so there is one file to click) ----
+REM Everything a start after the first needs, on every start: the virtualenv matched to
+REM requirements.txt and node_modules to package-lock.json, the interface rebuilt when the source
+REM has moved past it, TG Lab's tools fetched, and serve. preflight is where each question is
+REM answered; :engine only acts on its answers. Any Node found off PATH was prepended to PATH by
+REM :take_node, so the `npm install` and `npm run build` below find npm without searching.
+call :engine
 exit /b %errorlevel%
+
+
+:engine
+REM The pre-commit hook (the secret scan and the formatter, on what is staged) lives in
+REM .githooks and is active only once the clone points at it. Pointed here, on every start,
+REM so it is never opt-in: idempotent when already set, skipped where this is not a clone.
+if exist ".git" git config core.hooksPath .githooks >nul 2>&1
+
+REM The virtualenv must match the manifest, not merely contain something.
+.venv\Scripts\python.exe -m app.server.preflight deps >nul 2>&1
+if errorlevel 1 call :install_deps
+
+REM node_modules is gitignored too, and was installed only when it was absent.
+.venv\Scripts\python.exe -m app.server.preflight modules >nul 2>&1
+if errorlevel 1 call :install_modules
+
+REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an existing build behind.
+.venv\Scripts\python.exe -m app.server.preflight ui >nul 2>&1
+if errorlevel 1 call :build_ui
+
+.venv\Scripts\python.exe -m app.server.preflight settings >nul 2>&1
+if errorlevel 1 (
+  echo   Starting with default settings.
+  echo.
+)
+
+REM TG Lab's tools -- the portable Chromium for this window, Telegram Portable and its APK, ADB,
+REM scrcpy -- are not in git. A missing one is downloaded from its maker and checked (signature
+REM or checksum) before it is used; one that is here is skipped in a moment. It never stops a
+REM start: a tool that fails says why and is tried again next time. TGSELL_TOOLS_AUTOSETUP=false
+REM skips it all (docs/OPERATIONS.md section 11, docs/env.md).
+.venv\Scripts\python.exe -m app.server.tools_setup
+
+REM Every start opens the app in its own Chromium window (TGSELL_OPEN_DESKTOP_APP) -- the portable
+REM one in browser\ first -- and no browser tab: a tab opens only when no Chromium window can, or
+REM with TGSELL_OPEN_BROWSER=true in .env (docs/env.md).
+echo   [●] Starting project services... Opening application window very soon...
+echo.
+.venv\Scripts\python.exe -m app.server.cli serve --open
+set "SERVE_STATUS=%errorlevel%"
+REM If serve exits with an error -- most often "another instance is already running", which
+REM would otherwise close this window before the message can be read -- keep it open.
+if not "%SERVE_STATUS%"=="0" (
+  echo.
+  echo TG Sell stopped. If the message above says another instance is already running,
+  echo close that window ^(or stop that process^) first, then run this again.
+  echo.
+  pause
+)
+exit /b %SERVE_STATUS%
+
+
+:install_deps
+echo   [●] Preparing system dependencies... Please wait, starting project very soon...
+.venv\Scripts\python.exe -m pip install -r requirements.txt --quiet --disable-pip-version-check
+goto :eof
+
+
+:install_modules
+call :find_npm
+if not defined NPM_EXEC (
+  echo   [!] The interface packages need installing, but npm was not found. https://nodejs.org
+  goto :eof
+)
+echo   [●] Preparing web components... Please wait, starting project very soon...
+pushd app\web
+call %NPM_EXEC% install --silent >nul 2>&1
+popd
+goto :eof
+
+
+:build_ui
+call :find_npm
+if not defined NPM_EXEC (
+  echo   [!] The interface has changed, but npm was not found to rebuild it.
+  echo       Serving the existing build. Install Node from https://nodejs.org to update.
+  echo.
+  goto :eof
+)
+echo   [●] Preparing and optimizing web interface... Please wait, starting project very soon...
+pushd app\web
+if not exist "node_modules" (
+  call %NPM_EXEC% install --silent >nul 2>&1
+)
+call %NPM_EXEC% run build >"%TEMP%\tgsell-web-build.log" 2>&1
+set "BUILD_STATUS=%errorlevel%"
+popd
+if %BUILD_STATUS% neq 0 (
+  echo.
+  echo   [!] Build encountered an error. Build log:
+  type "%TEMP%\tgsell-web-build.log"
+  echo.
+  echo   The API still works -- its reference is at http://127.0.0.1:%PORT%/api/docs
+  echo.
+)
+goto :eof
+
+
+:find_npm
+REM npm.cmd beside the node.exe :take_node put on PATH, else whatever `npm` PATH knows; neither
+REM is an answer too, and each caller says what it cannot do without one. The exit code is read
+REM as a number, the rule every probe in this file follows.
+set "NPM_EXEC="
+where npm.cmd >nul 2>nul
+if %errorlevel% EQU 0 set "NPM_EXEC=npm.cmd"
+if defined NPM_EXEC goto :eof
+where npm >nul 2>nul
+if %errorlevel% EQU 0 set "NPM_EXEC=npm"
+goto :eof
 
 
 :open_window
@@ -309,8 +408,8 @@ REM Chromium to open (503), one still starting, or one too old to know the route
 curl.exe -s -f -o nul -X POST http://127.0.0.1:%PORT%/api/v1/system/window/open >nul 2>&1
 if not errorlevel 1 goto :eof
 
-REM The one place a launcher looks for a browser to open the app in -- run.cmd and desktop.bat
-REM come here through `start.bat open` rather than keeping copies of this list, which had drifted
+REM The one place a launcher looks for a browser to open the app in -- desktop.bat comes here
+REM through `start.bat open` rather than keeping a copy of this list, which had drifted
 REM apart. The order is the app's own (cli.py `_find_chromium_candidates`): TGSELL_CHROMIUM_PATH;
 REM the portable Chromium this project ships (browser\ is a link to tools\browser\); a portable
 REM one at a drive's root, whole -- chrome.dll beside it; then Chrome, Edge and Brave.
@@ -357,8 +456,8 @@ start "" "http://127.0.0.1:%PORT%"
 goto :eof
 
 :open_verb
-REM `start.bat open`: the window of a server that is already running -- what desktop.bat and
-REM run.cmd ask for. It never starts one: a window onto nothing is not what was asked.
+REM `start.bat open`: the window of a server that is already running -- what desktop.bat asks
+REM for. It never starts one: a window onto nothing is not what was asked.
 call :is_running
 if defined SERVER_UP (
     call :open_window
@@ -436,7 +535,7 @@ echo   start.bat tunnel     a public HTTPS tunnel for remote deliveries (tunnel.
 echo                        add cf or ngrok to choose the provider
 echo   start.bat help       this list
 echo.
-echo   desktop.bat and run.cmd take the same words. The port is TGSELL_PORT -- from this
+echo   desktop.bat takes the same words. The port is TGSELL_PORT -- from this
 echo   window, else from .env -- else 8765. Now: %PORT%.
 echo.
 exit /b 0
@@ -768,7 +867,7 @@ goto :eof
 REM %1 is a folder that may hold node.exe -- it can as easily be empty, because the variable it
 REM was built from is only set on a machine that has that particular version manager. npm is
 REM npm.cmd beside node.exe in every one of these layouts, so putting the folder on PATH is
-REM what makes run.cmd's `npm install` and `npm run build` work.
+REM what makes :engine's `npm install` and `npm run build` work.
 if "%~1"=="" goto :eof
 if not exist "%~1\node.exe" goto :eof
 call :try_node "%~1\node.exe"

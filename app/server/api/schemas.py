@@ -691,10 +691,18 @@ class ImportPreviewItemOut(BaseModel):
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
+    twofa_reset_at: str | None = None
+    """The registrator's own date, ISO-8601: when its reset completes (``timer``), else when it
+    expects to claim the number again. Never a date this app set."""
     twofa_state: str | None = None
     """`held` (the sidecar carries the cloud password) · `protected` (the registrator says one
     stands and did not hand it over — a week in 2FA Waiting after verification, **D84**) ·
-    null. The sidecar's word, never the password (**I7**)."""
+    `wall` (saved at the password wall, never signed in — 2FA Waiting, undialled, §240) ·
+    `timer` (that wall with the registrator's own reset running from it — parked the same way,
+    with the registrator's date; on it the registrator wipes the old account and re-registers
+    the number) · `reregister` (the registrator's reset is complete: the number is free to
+    register again and this session is deauthorised — it dials dead, and the fresh pair
+    re-imports over it) · null. The sidecar's word, never the password (**I7**)."""
 
 
 class DeliveryFolderOut(BaseModel):
@@ -737,6 +745,13 @@ class ImportPreviewOut(BaseModel):
     twofa_wall: int = 0
     """New pairs the registrator saved at the cloud-password wall — never signed in. They
     import for the record, Telegram refuses them, and the row says why (§240)."""
+    twofa_timer: int = 0
+    """New pairs the registrator started Telegram's reset on from the wall: parked in 2FA
+    Waiting undialled like the wall, with the registrator's completion date — the
+    registrator's to re-register on that date, not this app's to sell."""
+    twofa_reregister: int = 0
+    """New pairs whose reset the registrator has completed: the old account is wiped and the
+    number is free to register again. The session dials dead; the fresh pair re-imports."""
     legacy: int
     by_country: dict[str, int]
     warnings: list[str]
@@ -808,6 +823,10 @@ class ImportScanOut(BaseModel):
     never signed in (§240). **Its own count over the admitted rows, not a subset of `rejected`**:
     it is known at admission, `rejected` is known at dial time, and a wall session that verifies
     alive belongs to the first and not the second."""
+    stopped: int = 0
+    """Dials withdrawn by *Stop importing* before they ran (``POST /imports/{id}/stop``) —
+    neither checked nor waiting, and also under ``outcomes.stopped``. *Scan again* asks for
+    them."""
     availability: dict[str, int] = Field(default_factory=dict)
     """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
     readiness: ReadinessSummaryOut | None = None
@@ -815,6 +834,24 @@ class ImportScanOut(BaseModel):
     """True when the operator imported with ``verify_after=false``. ``done`` is then a fact
     rather than a wait — nothing was ever queued to finish."""
     done: bool
+
+
+class ImportStopOut(BaseModel):
+    """What *Stop importing* stopped (``POST /imports/{id}/stop``): the copy, at the next
+    pair, and every dial of the health scan not yet started. Idempotent — pressed twice, or
+    on a run with nothing left running, it answers with zeros."""
+
+    import_id: int
+    copy_stopped: bool
+    """A live ``import_path`` task for this run was cancelled: it stops after the pair it is
+    on, and no scan is scheduled for what it copied."""
+    stopped: int
+    """Dials withdrawn before they ran."""
+    finishing: int
+    """Dials already in flight — a thread cannot be interrupted mid-dial (**B23**) — that
+    finish and record their verdict."""
+    exit_checks: int
+    """Exit checks (``check_proxies``) queued by this import and withdrawn."""
 
 
 class ImportItemOut(BaseModel):

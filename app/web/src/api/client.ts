@@ -536,6 +536,9 @@ export const api = {
     request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
       method: "POST",
     }),
+  /** *Stop importing*: the copy at the next pair, and every dial of the health scan not yet
+   *  started. Idempotent — on a run with nothing left running it answers with zeros. */
+  stopImport: (id: number) => request<ImportStop>(`/imports/${id}/stop`, { method: "POST" }),
   /** Show a delivery's folder in this machine's file manager.
    *
    *  Only the id travels: the server reads that row's own `source_path`, so there is no path
@@ -2123,8 +2126,23 @@ export type BulkResult = { action: string; changed: number; skipped: { phone: st
 
 /** Live per-item import progress, written by the worker into `Task.result.progress`
  *  while the import runs, then replaced by the final result on completion. */
+/** What *Stop importing* stopped (`POST /imports/{id}/stop`). */
+export type ImportStop = {
+  import_id: number;
+  /** A live copy was cancelled: it stops after the pair it is on, and no scan follows it. */
+  copy_stopped: boolean;
+  /** Dials withdrawn before they ran. */
+  stopped: number;
+  /** Dials already in flight, which finish and record their verdict. */
+  finishing: number;
+  /** Exit checks queued by this import and withdrawn. */
+  exit_checks: number;
+};
+
 export type ImportProgress = {
   status: string;
+  /** The run row this task writes — so a stopped copy can offer to scan what it took in. */
+  import_id?: number | null;
   total: number;
   processed: number;
   imported: number;
@@ -2289,12 +2307,18 @@ export type ImportPreviewItem = {
   proxy_code: ProxyCode | null;
   proxy_detail: string | null;
   proxy_provider?: string | null;
+  /** The registrator's own date, ISO-8601: when its reset completes (`timer`), else when it
+   *  expects to claim the number again. */
+  twofa_reset_at: string | null;
   /** The sidecar's word on a cloud password: `held` (it carries the password — verified and
-   *  sellable as it is), `protected` (a password stands and was not handed over) or `wall`
-   *  (the registrator saved the session at the password wall and never signed in, §240) —
-   *  both of which go straight to 2FA Waiting at import, without being dialled (todo.md §3)
-   *  — or null. Never the password itself. */
-  twofa_state: "held" | "protected" | "wall" | null;
+   *  sellable as it is), `protected` (a password stands and was not handed over), `wall`
+   *  (the registrator saved the session at the password wall and never signed in, §240),
+   *  `timer` (that wall with the registrator's own reset running from it — parked the same
+   *  way, with the registrator's date) — protected, wall and timer go straight to 2FA Waiting
+   *  at import, without being dialled (todo.md §3) — `reregister` (the registrator's reset is
+   *  complete: the number is free to register again and this session is deauthorised; it
+   *  dials dead and the fresh pair re-imports over it) — or null. Never the password itself. */
+  twofa_state: "held" | "protected" | "wall" | "timer" | "reregister" | null;
 };
 
 export type ImportPreview = {
@@ -2317,6 +2341,12 @@ export type ImportPreview = {
   /** New pairs the registrator saved at the cloud-password wall — never signed in. They import
    *  for the record, Telegram refuses them, and the Dead row says why (§240). */
   twofa_wall: number;
+  /** New pairs the registrator started Telegram's reset on from the wall: parked in 2FA
+   *  Waiting undialled like the wall, with the registrator's date — its to re-register then. */
+  twofa_timer: number;
+  /** New pairs whose reset the registrator has completed: the number is free to register
+   *  again and the session is deauthorised — it dials dead; the fresh pair re-imports. */
+  twofa_reregister: number;
   legacy: number;
   by_country: Record<string, number>;
   warnings: string[];
@@ -2387,6 +2417,8 @@ export type ImportScan = {
   /** Pairs the registrator saved at the cloud-password wall — never signed in (§240). Inside
    *  `rejected` once Telegram has answered; named so the verdict can say so. */
   twofa_wall: number;
+  /** Dials withdrawn by *Stop importing* before they ran — neither checked nor waiting. */
+  stopped: number;
   /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */
   availability: Record<string, number>;
   readiness: ReadinessSummary | null;

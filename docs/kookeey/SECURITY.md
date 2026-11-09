@@ -32,7 +32,7 @@ Scoped to the provider. The application's own threat model, vault design and aud
 
 | Where | How |
 |---|---|
-| `.env` | Plaintext on disk, gitignored, machine-local. **Does not travel with the code** — it must be placed by hand on every machine. Read once, at startup — and only under that exact name: a copy saved as `env` or `.env.txt` is read by nobody, which `run.cmd` and the bell now say out loud |
+| `.env` | Plaintext on disk, gitignored, machine-local. **Does not travel with the code** — it must be placed by hand on every machine. Read once, at startup — and only under that exact name: a copy saved as `env` or `.env.txt` is read by nobody, which `start.bat` and the bell now say out loud |
 | `settings` row `proxy_provider.kookeey` | Since 2026-10-07, the alternative to `.env`: connected on **Connects → Proxy** (`services/proxy_provider.py`), tested against the gateway first. Each half AES-256-GCM under the vault DEK, AAD `("settings", "proxy_provider.kookeey", "<half>")`. Outranks `.env` while it exists; read into memory **still sealed** at startup and opened per dial, only while the vault is unlocked. The API returns a prefix…suffix hint of the name, never either half; the audit line carries neither |
 | `proxies.password_enc` | AES-256-GCM under the vault DEK, AAD `("proxies", "password", "<host>:<port>")` so a ciphertext cannot be moved between rows |
 | The vault DEK | Wrapped by Argon2id(passphrase + DPAPI machine pepper); a copied `app.db` is undecryptable elsewhere |

@@ -186,6 +186,9 @@ def progress_payload(report: Any) -> dict[str, Any]:
     last = items[-1] if items else None
     return {
         "status": "cancelled" if getattr(report, "cancelled", False) else "running",
+        # The run row this task is writing, so a page that watched a stopped copy can offer
+        # to scan what was copied without a second lookup.
+        "import_id": getattr(report, "import_id", None),
         "total": total,
         "processed": int(report.found),
         "imported": int(report.imported),
@@ -272,10 +275,15 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     incoming_deliveries.tidy_staged_source(Path(source))
 
     # Workflow A, step 8: copying the files is not the end of an import. Every new
-    # account is asked whether it still signs in, and the exits are dialled once. A run the
-    # operator stopped part-way still has the pairs it took, and they are asked the same.
+    # account is asked whether it still signs in, and the exits are dialled once.
+    #
+    # **Not after a stop.** A run the operator stopped part-way keeps the pairs it took, but
+    # they are not dialled behind the operator's back: *Stop importing* used to stop the copy
+    # at the next pair and then start the scan anyway — hundreds of dials the page had no
+    # button for (2026-11-09). What was copied sits `unverified`, and the page offers to scan
+    # it (`POST /imports/{id}/rescan`) when the operator is ready.
     scan = {"verify_queued": 0, "proxy_check": 0}
-    if (verify or proxies or scan_conversations) and report.imported:
+    if (verify or proxies or scan_conversations) and report.imported and not report.cancelled:
         from .services.importing import schedule_scan
 
         with session_scope() as session:

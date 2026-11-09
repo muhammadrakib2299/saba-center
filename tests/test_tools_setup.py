@@ -4,8 +4,8 @@ Asked on 2026-10-20: *"download TG Lab's tools itself on a new PC, also Chromium
 install and fully set up automatically, so the user does not click anything."* ``tools\\`` is not
 in git, so a fresh clone had none of them (OPERATIONS §11). ``run.cmd`` now runs
 ``app.server.tools_setup`` before the server: what is there is skipped; what is missing is fetched
-from its maker and **checked before it is put in place** — a signature (Telegram, Google, LDPlayer's
-publisher) or the source's own checksum (scrcpy, Chromium). An archive that would write outside its
+from its maker and **checked before it is put in place** — a signature (Telegram, Google) or the
+source's own checksum (scrcpy, Chromium). An archive that would write outside its
 folder is refused. A failure is one line, never the end of the start.
 
 No network here: the download is a seam, the archives are built in the test, and Windows' signature
@@ -56,12 +56,6 @@ def test_a_tool_that_is_there_is_left_alone(monkeypatch, layout):
     results = tools_setup.setup(layout, only={"adb"}, look_elsewhere=False)
 
     assert results == {"adb": "present"}
-
-
-def test_the_emulator_can_be_left_out(monkeypatch, layout):
-    _no_network(monkeypatch)
-    results = tools_setup.setup(layout, only={"emulator"}, emulator=False, look_elsewhere=False)
-    assert results["emulator"].startswith("skipped:")
 
 
 def test_switched_off_the_start_checks_nothing(monkeypatch):
@@ -232,70 +226,6 @@ def test_a_publisher_with_a_comma_in_its_name_is_read_whole():
     )
 
 
-# --------------------------------------------------------------------------- the emulator
-
-
-@pytest.fixture
-def emulator_world(monkeypatch, layout):
-    """An installer already downloaded; find_emulator answers what `installed` says."""
-    from app.server.services import softwares
-
-    state = {"installed": None, "ran": []}
-    layout.downloads.mkdir(parents=True)
-    (layout.downloads / tools_setup.LDPLAYER_FILE).write_bytes(b"installer")
-    monkeypatch.setattr(softwares, "find_emulator", lambda: state["installed"])
-    monkeypatch.setattr(tools_setup.time, "sleep", lambda _s: None)
-
-    def run(exe, args, timeout_s):
-        state["ran"].append((Path(exe).name, list(args)))
-        state["installed"] = Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe")
-        return 0
-
-    monkeypatch.setattr(tools_setup, "_run_elevated", run)
-    return state
-
-
-def test_the_emulator_installs_silently_once_its_signature_is_ldplayers(
-    monkeypatch, layout, emulator_world
-):
-    monkeypatch.setattr(tools_setup, "_signed_by", lambda path, publishers: "JUST OKAY LIMITED")
-
-    result = tools_setup._install_emulator(layout)
-
-    assert emulator_world["ran"] == [(tools_setup.LDPLAYER_FILE, ["-silence"])]
-    assert "JUST OKAY LIMITED" in result
-    assert not (layout.downloads / tools_setup.LDPLAYER_FILE).exists(), (
-        "the installer is cleaned up"
-    )
-
-
-def test_an_emulator_installer_signed_by_anyone_else_is_never_run(
-    monkeypatch, layout, emulator_world
-):
-    def someone_else(path, publishers):
-        raise SetupError(f"{path.name} is signed by 'Somebody Ltd', not by LDPlayer's publisher")
-
-    monkeypatch.setattr(tools_setup, "_signed_by", someone_else)
-
-    with pytest.raises(SetupError, match="Somebody"):
-        tools_setup._install_emulator(layout)
-    assert emulator_world["ran"] == []
-    assert not (layout.downloads / tools_setup.LDPLAYER_FILE).exists(), "a suspect file is not kept"
-
-
-def test_the_emulator_respects_device_permissions(monkeypatch, layout, emulator_world):
-    from app.server.services import device_permissions
-
-    monkeypatch.setattr(
-        device_permissions, "is_capability_granted", lambda name: name != "Administrator Privilege"
-    )
-    monkeypatch.setattr(tools_setup, "_signed_by", lambda path, publishers: "JUST OKAY LIMITED")
-
-    with pytest.raises(SetupError, match="Administrator Privilege"):
-        tools_setup._install_emulator(layout)
-    assert emulator_world["ran"] == []
-
-
 def test_one_tool_failing_does_not_stop_the_next_or_the_start(monkeypatch, layout):
     order: list[str] = []
 
@@ -336,13 +266,6 @@ def test_the_window_finds_a_downloaded_chromium_and_quiets_its_keys_bar(monkeypa
 
     assert own is not None and own["GOOGLE_API_KEY"] == "no"
     assert other is None, "an installed Chrome keeps its own keys"
-
-
-def test_tools_emulator_defaults_to_false_for_lightweight_operation():
-    from app.server.config import Settings
-
-    settings = Settings()
-    assert settings.tools_emulator is False
 
 
 def test_chromium_elsewhere_detects_system_browser(monkeypatch, layout):

@@ -47,7 +47,7 @@ def prepare_portable(payload: PrepareIn, _: str = Depends(require_operator)) -> 
 
 @router.post("/prepare/android")
 def prepare_android(payload: PrepareIn, _: str = Depends(require_operator)) -> dict[str, Any]:
-    """Prepare the Android Telegram in an emulator/device for one account, behind its exit."""
+    """Prepare the Android Telegram on a device for one account, behind its exit."""
     try:
         return tglab_prepare.prepare_android(payload.phone, serial=payload.serial)
     except AppError:
@@ -96,7 +96,7 @@ def clipboard(payload: ClipboardIn, _: str = Depends(require_operator)) -> dict[
 @router.get("/softwares")
 def softwares_status(_: str = Depends(require_operator)) -> dict[str, Any]:
     """What is installed and attached: Portable, the APK and its version, ADB and its devices,
-    and where the emulator stands (``android.emulator``: installed, missing, or being set up)."""
+    scrcpy."""
     return softwares.get_softwares_status()
 
 
@@ -136,15 +136,6 @@ def open_profile_folder(
         raise ValidationError(str(exc)) from exc
 
 
-@router.post("/android/emulator")
-def start_emulator(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """Start the Android emulator installed here — the emulator only, never Telegram in it."""
-    try:
-        return softwares.start_emulator()
-    except Exception as exc:
-        raise ValidationError(str(exc)) from exc
-
-
 class LaunchScrcpyIn(BaseModel):
     serial: str | None = None
     phone: str | None = None
@@ -152,7 +143,7 @@ class LaunchScrcpyIn(BaseModel):
 
 @router.post("/android/scrcpy")
 def launch_scrcpy(payload: LaunchScrcpyIn, _: str = Depends(require_operator)) -> dict[str, Any]:
-    """Launch scrcpy screen mirroring for connected Android device/emulator."""
+    """Launch scrcpy screen mirroring for a connected Android device."""
     try:
         return softwares.launch_scrcpy(serial=payload.serial, phone=payload.phone)
     except Exception as exc:
@@ -178,7 +169,7 @@ class ConnectAdbIn(BaseModel):
 
 @router.post("/android/connect")
 def connect_adb(payload: ConnectAdbIn, _: str = Depends(require_operator)) -> dict[str, Any]:
-    """Connect to a wireless ADB or emulator address."""
+    """Connect to a wireless ADB address."""
     try:
         return softwares.connect_adb(address=payload.address)
     except Exception as exc:
@@ -195,19 +186,6 @@ def inject_text(payload: InjectTextIn, _: str = Depends(require_operator)) -> di
     """Type text directly into the focused field on the Android device via ADB."""
     try:
         return softwares.inject_adb_text(text=payload.text, serial=payload.serial)
-    except Exception as exc:
-        raise ValidationError(str(exc)) from exc
-
-
-@router.post("/android/install-emulator")
-def install_emulator(_: str = Depends(require_operator)) -> dict[str, Any]:
-    """*Download and install LDPlayer 9*: run an installer dropped into tools/softwares, or
-    download LDPlayer's own and install it silently in the background. Answers at once; the
-    progress is in ``GET /tglab/softwares`` → ``android.emulator`` (``state``, ``detail``)."""
-    try:
-        return softwares.install_emulator()
-    except AppError:
-        raise
     except Exception as exc:
         raise ValidationError(str(exc)) from exc
 

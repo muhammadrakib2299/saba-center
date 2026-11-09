@@ -1001,6 +1001,13 @@ export const api = {
     request<ProxyProvider>("/proxy-provider/nodemaven", { method: "POST", body: JSON.stringify(data) }),
   disconnectNodeMavenProvider: () =>
     request<ProxyProvider>("/proxy-provider/nodemaven", { method: "DELETE" }),
+  /** What each connected proxy account has left — traffic, funds, plan — read from the
+   *  provider itself with the sealed credentials, kept two minutes; `refresh` asks again. */
+  proxyProviderAccounts: (refresh = false) =>
+    request<ProviderAccounts>(`/proxy-provider/accounts${refresh ? "?refresh=true" : ""}`),
+  /** One dial of Telegram through a connected provider's gateway. Spends a little traffic. */
+  checkProviderGateway: (provider: "kookeey" | "nodemaven") =>
+    request<GatewayCheck>(`/proxy-provider/${provider}/check`, { method: "POST" }),
   /** Verify every account a kookeey exit left unreachable — the step after connecting. */
   reverifyProxyProvider: () =>
     request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
@@ -1106,12 +1113,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ phone }),
     }),
-  /** Start the Android emulator installed here — the emulator only, never Telegram in it. */
-  tglabStartEmulator: () =>
-    request<{ ok: boolean; mode: string; path?: string; pid?: number; message: string }>(
-      "/tglab/android/emulator",
-      { method: "POST" },
-    ),
   tglabLaunchScrcpy: (payload?: { serial?: string; phone?: string }) =>
     request<{ ok: boolean; pid: number; serial?: string; message: string }>(
       "/tglab/android/scrcpy",
@@ -1131,11 +1132,6 @@ export const api = {
     request<{ ok: boolean; text: string; serial?: string; message: string }>(
       "/tglab/android/input-text",
       { method: "POST", body: JSON.stringify(payload) },
-    ),
-  tglabInstallEmulator: () =>
-    request<{ ok: boolean; path: string; message: string }>(
-      "/tglab/android/install-emulator",
-      { method: "POST" },
     ),
   tglabGetAdbDevices: () =>
     request<{ ok: boolean; devices: any[]; count: number }>("/tglab/android/devices"),
@@ -1174,6 +1170,9 @@ export const api = {
    *  filled in. Touches the disk and the network, so it runs only when asked — never on a GET. */
   verifyDevicePermissions: () =>
     request<DevicePermissionsResponse>("/system/permissions/verify", { method: "POST" }),
+  /** What this machine already has for the app — the installer's view the first-run screen
+   *  shows before anything is granted. Read-only; local-only. */
+  getWorkstation: () => request<Workstation>("/system/permissions/workstation"),
 
   // --- Network Telemetry & Local WiFi Connection Info ------------------------
   networkInfo: () => request<NetworkInfo>("/system/network/info"),
@@ -1330,6 +1329,28 @@ export type DevicePermissionsResponse = {
   last_verification?: DeviceVerification | null;
 };
 
+/** One of TG Lab's tools as `tools_setup` sees it: in `tools\`, elsewhere on the machine, or
+ *  still to fetch. */
+export type WorkstationTool = {
+  key: string;
+  label: string;
+  approx_mb: number;
+  present: boolean;
+  where: "tools" | "machine" | null;
+  state: "present" | "missing";
+};
+
+/** `GET /system/permissions/workstation`: what the launchers have already put on this machine. */
+export type Workstation = {
+  checked_at: string;
+  app: { version: string; data_dir: string; python: string; executable: string };
+  device: DeviceInfo;
+  interface: { state: "missing" | "stale" | "fresh"; built_at: string | null };
+  node: { present: boolean; version: string | null; source: "portable" | "path" | null; path: string | null };
+  browser: { path: string | null; name: string | null; kind: "portable" | "installed" | null };
+  tools: WorkstationTool[];
+};
+
 export type TgLabPrepared = {
   ok: boolean;
   client: "portable" | "android";
@@ -1421,22 +1442,7 @@ export type TgLabSoftwaresResponse = {
       raw?: string;
     }>;
     devices_count?: number;
-    emulator_detected: boolean;
-    /** An `ldplayer9_setup.exe` the operator dropped into tools/softwares — run as is. */
-    emulator_installer_available?: boolean;
-    /** The emulator itself: installed, missing, or being downloaded and installed by
-     *  *Download and install LDPlayer 9* (poll this while it is). */
-    emulator?: TgLabEmulatorState;
   };
-};
-
-/** Where LDPlayer stands, as `softwares.emulator_state` tells it. */
-export type TgLabEmulatorState = {
-  state: "installed" | "missing" | "downloading" | "installing" | "failed";
-  /** Installed: its folder. Downloading: the megabytes so far. Failed: why. */
-  detail: string;
-  /** What *Download and install* fetches, about. */
-  download_mb: number;
 };
 
 
@@ -2261,6 +2267,8 @@ export type ProxyCode =
   | "quota_exhausted"
   // The NodeMaven probe's own words (services/proxy_provider.try_nodemaven).
   | "no_key"
+  // The API key is good; the gateway itself did not answer the test dial.
+  | "api_only"
   | "http_error"
   | "connection_failed";
 
@@ -3444,6 +3452,41 @@ export type ProxyInput = {
 
 /** What the far side of the exit answered when Telegram was dialled through it. */
 export type ProxyTest = { ok: boolean; code: ProxyCode; detail: string; ms: number };
+
+/** One gateway dial with a connected provider's credentials (`POST /proxy-provider/{p}/check`). */
+export type GatewayCheck = {
+  provider: "kookeey" | "nodemaven";
+  ok: boolean;
+  /** reachable · auth_failed · unreachable · locked · not_connected · no_credentials · … */
+  code: string;
+  detail: string;
+  ms: number;
+  checked_at: string;
+};
+
+/** What one connected proxy account has left, as its provider says (`services/provider_accounts`). */
+export type ProviderAccount = {
+  provider: "kookeey" | "nodemaven";
+  connected: boolean;
+  /** The read worked. False with `error` when the provider refused or could not be reached. */
+  ok: boolean;
+  checked_at?: string;
+  /** Bytes, decimal (1 GB = 10⁹ B). NodeMaven's may be negative: overdrawn. */
+  traffic?: { left_bytes: number | null; total_bytes: number | null; updated_at: string | null } | null;
+  /** Money on the account, in hundredths of `currency` (kookeey: CNY, fen). */
+  funds?: { cents: number; currency: string; unbilled_cents: number | null } | null;
+  plan?: { name: string | null; status: string | null; valid_until: string | null } | null;
+  /** Whether the provider will carry traffic right now; null when it did not say. */
+  can_dial?: boolean | null;
+  reason?: string | null;
+  error?: string;
+  warning?: string;
+  /** `developer_token` — kookeey reads nothing without it. */
+  needs?: string;
+  gateway_check: GatewayCheck | null;
+};
+
+export type ProviderAccounts = { providers: { kookeey: ProviderAccount; nodemaven: ProviderAccount } };
 
 /** kookeey's security identity as typed into *Connect the proxy account*. Both halves are
  *  secret; they are sent once and never come back. */

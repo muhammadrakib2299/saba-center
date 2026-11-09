@@ -521,7 +521,7 @@ app/server/
 │   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
 │   │                        #   ← the ONLY place Telethon is imported
 │   ├── miniapp/             # gateway.py (port) · http_gateway.py · fake.py — NewOne's API (D20)
-│   └── vault.py  secrets.py  logging.py
+│   └── vault.py  secrets.py  logging.py  shell.py   # shell.py: the PowerShell that runs, chosen once
 └── migrations/              # alembic — 72 revisions, head e1f6a9c3b7d2
 ```
 

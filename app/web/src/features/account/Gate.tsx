@@ -64,6 +64,14 @@ export function Gate({ children }: { children: ReactNode }) {
   // than two. Cleared whenever the flow starts again from the form.
   const [identity, setIdentity] = useState("");
   const [viaVault, setViaVault] = useState(false);
+  // The first-run setup is a wizard with steps after the grant is saved. Saving flips
+  // `completed` in the shared query, so the decision below holds the wizard open once it has
+  // started, until the wizard itself says it is done — a refetch mid-setup must not tear it
+  // down in front of the verification step (2026-11-09).
+  const [setupOpen, setSetupOpen] = useState(false);
+  useEffect(() => {
+    if (devicePermissions.data && !devicePermissions.data.completed) setSetupOpen(true);
+  }, [devicePermissions.data]);
   const state = session.data;
   useEffect(() => {
     if (state?.vault_required) setViaVault(true);
@@ -111,11 +119,16 @@ export function Gate({ children }: { children: ReactNode }) {
   if (!state.authenticated) {
     // First-run permission setup: must complete before showing any login/vault screen
     const permissionsCompleted = devicePermissions.data?.completed ?? false;
-    if (!permissionsCompleted && !devicePermissions.isLoading && !devicePermissions.isError) {
+    if (
+      (!permissionsCompleted || setupOpen) &&
+      !devicePermissions.isLoading &&
+      !devicePermissions.isError
+    ) {
       return (
         <FirstRunPermissionsScreen
           session={state}
           onComplete={() => {
+            setSetupOpen(false);
             void devicePermissions.refetch();
             void session.refetch();
           }}

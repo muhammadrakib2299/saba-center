@@ -1224,6 +1224,26 @@ POST   /proxy-provider/nodemaven the same body → the provider card (ProviderOu
                                  Needs `settings.manage`
 DELETE /proxy-provider/nodemaven forget the sealed NodeMaven identity → the card. Exits already
                                  minted keep their rows; nothing re-dials. Needs `settings.manage`
+GET    /proxy-provider/accounts  ?refresh= → {providers: {kookeey, nodemaven}}: what each proxy
+                                 account has left, read from the provider with the sealed
+                                 credentials (2026-11-09) — kookeey's `/package?t=2` (traffic in
+                                 GB, plan, expiry) and `/info` (balance in fen, shown as ¥);
+                                 NodeMaven's `/api/v2/base/account/` (traffic in bytes, plan,
+                                 whether it may carry traffic). Each provider: {connected, ok,
+                                 checked_at, traffic {left_bytes, total_bytes}, funds {cents,
+                                 currency, unbilled_cents}, plan {name, status, valid_until},
+                                 can_dial, reason, error, warning, needs, gateway_check}. Kept
+                                 two minutes; `refresh=true` asks again. Nothing is stored.
+                                 kookeey's balance needs the developer ID and token (`needs:
+                                 developer_token` without them). Any signed-in operator, and
+                                 the *API Access* capability
+POST   /proxy-provider/{provider}/check
+                                 dial Telegram once through the kookeey or NodeMaven gateway with
+                                 the connected login → {provider, ok, code, detail, ms,
+                                 checked_at} — the card's *Check gateway*; the answer is kept
+                                 and shown as the card's status line. Spends a little traffic, so
+                                 it runs only when asked. 422 for any other provider. Needs
+                                 `settings.manage` and the *Network Access* capability
 GET    /archive/{phone}          the permanent record of a sold account — identity, import,
                                  lifecycle, sale and payment facts, cleanup status, and the
                                  preserved files' names, sizes and SHA-256 (never their bytes)
@@ -1427,7 +1447,7 @@ GET    /backups                  every encrypted file in `data/backups`, newest 
 ### TG Lab
 
 A real Telegram for one account — Telegram Portable in the account's own profile, or the Android
-app on an emulator or a device — that leaves **only** through that account's exit, by a loopback
+app on a device over ADB — that leaves **only** through that account's exit, by a loopback
 SOCKS5 bridge (`services/exit_bridge.py`). The exit is the one every dial uses
 (`proxies.current_exit`); its credentials never leave the server (**I7**). Every route needs an
 operator session.
@@ -1462,12 +1482,11 @@ POST   /tglab/clipboard          {text ≤ 256} → {ok}. Writes the server mach
                                  and cannot write it. Never logged
 GET    /tglab/softwares          what is installed: Portable (path, version), the APK (path, size,
                                  package and version from its manifest), ADB and its devices,
-                                 scrcpy, the LDPlayer installer. No process list
-POST   /tglab/android/emulator   starts the installed emulator — the emulator only, never Telegram
+                                 scrcpy. No process list
 GET    /tglab/android/devices · POST /tglab/android/connect {address} · /tglab/android/input-text
        {text, serial?} · /tglab/android/scrcpy · /tglab/android/install-apk ·
-       /tglab/android/install-emulator · /tglab/launch/apk · /tglab/open-folder ·
-       /tglab/open-profile-folder {phone}
+       /tglab/launch/apk · /tglab/open-folder · /tglab/open-profile-folder {phone}
+       (the emulator routes went on 2026-11-09 with LDPlayer)
 ```
 
 Removed on 2026-10-20 (`docs/TODO.md`, the TG Lab review, T2/T3) — each a Telegram that skipped the
@@ -1613,6 +1632,16 @@ POST   /system/window/maximize   (toggle maximize / restore)
 POST   /system/window/close      close the window; the server keeps running
 POST   /system/window/stop       stop the server and its workers, then close the window — the
                                  same thing `start.bat stop` does, from the Close confirmation
+GET    /system/code              {state, started_at, server_changed[], ui, live_runs}: whether
+                                 this server is the code in its folder — `up_to_date`,
+                                 `update_ready` (a file it runs, or `requirements.txt`, changed
+                                 after it started, or since then the interface's source moved
+                                 past its build) or `update_busy` (the same while a sell run is
+                                 live). A build that failed at the start is not retried on
+                                 every click.
+                                 `start.bat` asks before it reopens a window: it restarts an
+                                 outdated server, asks first when a run would end, and reads a
+                                 404 as a server older than the route (2026-11-09)
 GET    /system/network/info      {lan: {host, port, url}, tunnel: {kind, url, configured_at,
                                  reachable?}} — where a device on the WiFi, or a partner on
                                  the Internet, reaches the delivery routes. `/system/network-info`

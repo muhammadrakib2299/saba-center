@@ -1335,3 +1335,117 @@ and each is fixed in the same pass unless the line says otherwise.
   14 (72), and *seven* settings were on Site Settings (most are).** `docs/OPERATIONS.md` had two
   *§8*s. `docs/ARCHIVE_CLEANUP_SYSTEM.md` still read *Awaiting User Review Before
   Implementation* a month after it shipped. *Fixed.*
+
+## 2026-11-09 (cont.) — `start.bat` on a machine whose Windows PowerShell cannot load
+
+The operator asked whether a click on `start.bat` would download, install and run everything on
+this machine. It was read end to end, its harmless verbs were run, and the routines it hands the
+first run to were exercised in isolation before the real click. Windows PowerShell 5.1 does not
+load here (*"Internal Windows PowerShell error. Loading managed Windows PowerShell failed with
+error 80070002"*, exit code **-65536**) while PowerShell 7 (`pwsh` 7.6.6) runs — and `start.bat`
+called `powershell` in seven places and assumed it ran.
+
+- **High — a crashed PowerShell was read as success everywhere it was called.** Every check
+  after a `powershell …` line was `if not errorlevel 1`, which is *true for every negative exit
+  code*. So `:probe_port` reported a listening port, `:verify_sha256` and `:verify_signature`
+  reported a good digest and a valid signature without checking anything, and `:run_as_admin`
+  reported the Administrator hand-off done without a window to hand off to.
+  *Evidence:* `start.bat status` printed **"TG Sell Automations is running: http://127.0.0.1:8765"**
+  with nothing listening (`curl` → connection refused); a probe `.cmd` showed `powershell …
+  "exit 0"` exiting **-65536** and `pwsh` exiting 0/3 as asked. A click here would therefore have
+  printed *already running*, opened a Chrome window onto a dead port, and started nothing.
+  *Fixed:* `:find_powershell` chooses the shell once — `pwsh` if it runs, else `powershell` if
+  it runs, else none — proved by `if %errorlevel% EQU 0`; every call goes through `%PS%`, every
+  exit code is compared as a number (`EQU 0` / `NEQ 0`), and each routine says what it cannot do
+  without a shell. The Node digest is checked with `certutil -hashfile` first, which needs no
+  PowerShell at all (the archive accepted, a corrupted copy and an unknown name refused, in a
+  probe against the real nodejs.org files); the PowerShell line stays as the fallback. `run.cmd`'s
+  `:probe_port` got the same treatment. `tools_setup._signed_by` and the two PowerShell calls in
+  `services/softwares.py` pick the shell the same way (`infra/shell.py`), so a signed tool is no
+  longer refused as *"not validly signed (Windows did not say)"* on such a machine.
+  (`tests/test_the_launcher_uses_a_powershell_that_runs.py`, watched red first.)
+- **Medium — a header comment ran as a command.** Line 28 read `ode; then the` with no `REM`:
+  the comment *"unpacked into .tools\node; then the"* had been cut at `\n` by the tool that wrote
+  it in `1d34fbd` (2026-11-03). Every start printed *"'ode' is not recognized as an internal or
+  external command"*. *Evidence:* the dry run of `status` and `help`; `grep -n '^ode' start.bat`.
+  *Fixed:* the comment is whole; the test refuses a line that starts with `ode;`.
+- **Medium — any `node` was accepted, while the interface build needs 20.19+ or 22.12+.** Vite 8
+  (since PR #59) refuses older Node; `:try_node` took whatever answered `v…` and `run.cmd`'s
+  `npm run build` would have failed with the log on screen. *Fixed:* `:try_node` reads the
+  version, takes 20.19+, 22.12+ or 23+, remembers an older one as `NODESEEN`, and `:offer_node`
+  names it before unpacking the portable 22.20.0 beside it. Probed with nine fake versions.
+- **Low — the `for /f` that reads certutil began with a quote.** cmd strips the outer pair of a
+  command string that starts with one, so the first version of the fix failed with *"The
+  filename, directory name, or volume label syntax is incorrect."* — caught by the same probe.
+  *Fixed:* the two executables go unquoted (`%SystemRoot%` carries no space).
+
+- **Low — a test failed in the first five minutes after midnight UTC.**
+  `test_the_dashboard_nets_only_its_own_corrections` sold its accounts at `utcnow() − 5 min`
+  against a *today* window that starts at midnight. *Evidence:* red at 00:04 UTC, green at 00:11
+  with no change. *Fixed:* the test pins `reporting.utcnow` to noon and sells at noon − 5 min.
+
+**Also measured, and fine:** `curl.exe`, `tar.exe`, `certutil.exe` and `whoami.exe` present;
+Python 3.14.10 found on PATH (and every pin has a 3.14 wheel, `cryptg` and `PyYAML` included);
+no Node on the machine (the portable one is fetched); Chrome and Edge present (Chromium not
+downloaded); the python.org, nodejs.org, telegram.org and dl.google.com download addresses all
+answer 200; `NoDefaultCurrentDirectoryInExePath=1` is set here, which is why `run.cmd` is called
+by full path. The real first run is recorded in `SESSION.md` → *Session 2026-11-09 (cont.)*.
+
+## 2026-11-09 (cont.) — the proxy accounts verified, and `start.bat` after an update
+
+The operator connected a kookeey and a NodeMaven account on Connects → Proxy and asked for them
+to be verified, for the cards to show what each account has left, and for the proxy connect
+flow to share the Telegram account's components. Then: *"also update start.bat"*. Found on the
+way, each reproduced before it was written down.
+
+- **High — `start.bat` reopened the old version after an update.** With the app running, a click
+  on `start.bat` (and `run.cmd`, `desktop.bat`) asked `GET /health`, printed *already running* and
+  called `POST /system/window/open` — nothing else. After a pull, or files changed in place, that
+  window was the old server: the new routes answered 404 and the new screens were never built,
+  and the only way to the update was to stop the app by hand first. *Evidence:* the code path
+  (`:normal_running_check` — `if defined SERVER_UP ( … call :open_window / exit /b 0 )`, no other
+  question asked); the demo instance on 8766, started before this session's last edits, answered
+  the new question with the two files changed after it started — the state the old launcher
+  never asked about. *Fixed:* `GET /system/code` (`services/code_freshness.py`, local-only like
+  the window routes) says whether the server is the code in its folder — `up_to_date` ·
+  `update_ready` (a file it runs, or `requirements.txt`, changed after it started, or since then
+  the interface's source moved past its build) · `update_busy` (the same while a sell run is
+  live). `start.bat :check_code` reads it with `findstr`; a 404 from a server whose health
+  answers is a TG Sell older than the route, and is restarted too. *update* stops the server,
+  waits for the port to close and starts again; *busy* asks (`choice`, No in 30 seconds and with
+  no console); no clear answer opens the window as before. `start.bat restart` stops and starts on
+  request (for `.env`, which the server reads once); `start.bat status` names a waiting update;
+  `run.cmd` hands a running app to `start.bat` instead of opening its window. Driven under real
+  `cmd.exe` against a stand-in server in all four states, plus a server that refused to stop and
+  nothing running; the live demo answered the real route; 13 tests
+  (`tests/test_start_bat_loads_the_code_in_its_folder.py`). One detour: the first `:check_code`
+  read curl's status code with `set /p`, which the install-gate test counts as a prompt — it is a
+  `for /f` now, as `:resolve_port` reads `.env`.
+- **Medium — the NodeMaven connect test passed a gateway that never answered.** `try_nodemaven`
+  proved the API key, then dialled the gateway; a dial that failed for any reason other than a
+  refused login — a timeout, a SOCKS reply, an exception — fell through to `reachable`, so *Test
+  connection* said the gateway was fine when only the key was. *Evidence:*
+  `test_the_nodemaven_test_says_when_the_gateway_did_not_answer` run against the committed
+  `proxy_provider.py` — `assert 'reachable' == 'api_only'`, red; green with the fix. The
+  operator's own NodeMaven connect at 00:26 UTC passed this way: the key proven (traffic allowed,
+  about 1.0 GB left), the gateway dial not. *Fixed:* that case answers `ProxyProbe(ok=True,
+  code="api_only", detail="API key OK …; the gateway did not answer: …")` — the connect still
+  completes, the dialog shows it as a warning, and the card's *Check gateway* dials for real
+  (`POST /proxy-provider/{provider}/check`). Dialled from here afterwards, both gateways
+  answered: kookeey in about 102 ms, NodeMaven in about 382 ms, both SOCKS5 asking for a login.
+- **Not a bug, noted — the kookeey balance is untried against the live API.** The developer
+  token is sealed, so the read (`/package?t=2`, `/info`) is pinned to the documentation's shapes
+  and its own signing example; it tries kookeey's three base spellings in turn and shows the
+  API's own message on the card when one answers with a code (`docs/kookeey/API_REFERENCE.md`,
+  *Not verified*). The first real read on the operator's machine settles it.
+- **Low — the HTTP client wrote kookeey's signed request URLs into the app log.** `httpx`
+  narrates every request at INFO (*HTTP Request: GET https://www.kookeey.com/clientapi/package
+  ?u=…&ts=…&accessid=…&signature=…*), and `configure_logging` quieted Telethon and Alembic but
+  not it — so the first live balance read put two signed URLs in `data/logs/app.jsonl`. The
+  signature is an HMAC over the request keyed by the developer token: bound to its timestamp
+  and not the token itself, but a log is no place for it (SECURITY.md **T4**, *secrets leak
+  into logs*). The buyer-API cursors it also logged were harmless. *Evidence:* the live log
+  after the operator's click at 01:27 UTC. *Fixed:* `httpx` and `httpcore` join the quiet
+  list — their warnings stay (`tests/test_the_log_keeps_no_signed_urls.py`). The two lines
+  already written are in a log only the operator can read, and kookeey refuses their
+  timestamps already.

@@ -390,8 +390,8 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 
 - **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
 - **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. `TGSELL_RUN_AS_ADMIN=false` (window or `.env`) never asks; `run.cmd` started on its own never asks either. The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, TG Lab's Telegram, the emulator's installer — runs with the same rights.
-- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat`, `run.cmd` or `desktop.bat` detects the active server immediately via fast HTTP health check and asks the server to open its window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one. It exits cleanly with zero errors or duplicate processes and asks Windows for nothing. `start.bat open` does only that — it never starts a server.
-- **From a command line** (`start.bat help`): `start.bat status` says whether it is running and on which port; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat tunnel cf|ngrok` opens a public tunnel. `run.cmd` and `desktop.bat` take the same words.
+- **Re-Opening Active Instances**: If the project is already running, clicking `start.bat`, `run.cmd` or `desktop.bat` detects the active server through its health route and asks it one more question — **is it the code in this folder?** (`GET /system/code`, `services/code_freshness.py`). The same version: the server opens its own window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one — and nothing else happens; Windows is asked for nothing. A newer folder — a file the server runs changed after it started, or the interface's source moved past its build since then; a server too old to know the route counts too — is loaded: the launcher stops the server, waits for the port to close, and starts it again, the interface rebuilt on the way up. Until 2026-11-09 a click after an update reopened the old version, and the only way to the update was to stop the app by hand. A live sell run would end in that restart, so then the launcher asks (*Y/N*; No in 30 seconds, and with no console to answer in) and opens the running window when the answer is No. `start.bat open` only opens the window — it never starts or restarts a server.
+- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request — for a change the server cannot see, such as `.env`, which it reads once; `start.bat tunnel cf|ngrok` opens a public tunnel. `run.cmd` and `desktop.bat` take the same words.
 - **The port** is `TGSELL_PORT` — from the window's environment, else `.env`, else `8765` — in every launcher, the order the app reads it in.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
 
@@ -400,7 +400,7 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 1. **Find the account** — TG Lab's search takes any part of the number, a name, `@username`, or a
    country code (`mx`). From Inventory: open the account, then the flask button, *Open in TG Lab*.
 2. **Choose the client** with the two icons beside *Open* — Telegram Portable (this PC) or Android
-   (an emulator or a device on ADB). The choice is remembered.
+   (a device on ADB). The choice is remembered.
 3. **Open.** The number goes onto the clipboard and the code listener starts.
    - Portable, first time for this account: Telegram offers a proxy — **Enable** it. From then on
      it opens already on its proxy and asks nothing.
@@ -438,7 +438,13 @@ first start the same day — five of them downloaded for real into a scratch fol
    Authenticode signature on it; Node 22 as a portable copy from nodejs.org, unpacked into
    `.tools\node` only when its SHA-256 matches the `SHASUMS256.txt` published beside it. A download
    that fails its check is deleted, never run, and the address to install by hand is shown.
-   `TGSELL_AUTO_INSTALL=false` asks before each download, as the file did before.
+   `TGSELL_AUTO_INSTALL=false` asks before each download, as the file did before. A Node already
+   on the machine is used only if the interface build can run on it — 20.19+ or 22.12+ (Vite 8);
+   an older one is named and the portable copy is unpacked beside it. The checks need no
+   working Windows PowerShell: the Node digest goes through `certutil`, and the Administrator
+   prompt, the port probe and the installer's signature use PowerShell 7 when 5.1 cannot load
+   (found on a machine on 2026-11-09). With neither PowerShell the app still starts, with
+   standard rights, and says what it could not check.
 2. **The Python packages**, **the web packages**, **the interface**, **the database**.
 3. **TG Lab's tools** (`app/server/tools_setup.py`, run by `run.cmd` before the server) — each from its
    maker, and **checked before it is used**:
@@ -450,34 +456,24 @@ first start the same day — five of them downloaded for real into a scratch fol
    | Telegram Portable | telegram.org | `Telegram.exe` signed by Telegram FZ-LLC | 77 MB |
    | Telegram for Android | telegram.org | its manifest names Telegram | 71 MB |
    | Chromium — the app's window | Google's Chromium build store | Google's own MD5 (skipped if system Edge/Chrome/Brave is present) | 356 MB |
-   | LDPlayer 9.5.39.2 — the Android emulator | LDPlayer's CDN | the installer signed by publisher (opt-in via `TGSELL_TOOLS_EMULATOR=true`) | 809 MB |
 
-   **Lightweight by default.** To prevent consuming gigabytes of bandwidth and disk storage on a new PC, the
-   heavy Android emulator (809 MB download / 4–8 GB disk space) is **opt-in** (`TGSELL_TOOLS_EMULATOR=false` by
-   default), and Chromium download is skipped whenever Google Chrome, Microsoft Edge, or Brave is already
-   installed on the machine. TG Lab runs on the lightweight core (~77 MB Telegram Portable). Transient media
-   caches in `data/telegram_portable/<phone>` are automatically pruned upon closing TG Lab, and sold accounts
-   have their portable profiles removed during 7-day retention cleanup.
+   **Lightweight by default.** Chromium is skipped whenever Chrome, Edge or Brave is already installed;
+   TG Lab runs on the ~77 MB Telegram Portable. No Android emulator is fetched or installed: LDPlayer left
+   the project on 2026-11-09 (the operator: *"permanently remove"*), and *Open on Android* means a device
+   over ADB — USB, or Wi-Fi with *Connect ADB*. Transient media caches in `data/telegram_portable/<phone>`
+   are pruned when TG Lab closes an account, and sold accounts lose their portable profiles in the 7-day
+   retention cleanup.
 4. **The app opens** in its own Chromium window.
 
-**The one thing Windows asks.** LDPlayer installs a hypervisor driver, and Windows lets nothing do that
-without your consent: one *Yes* on the User Account Control prompt — the same prompt TG Sell's own
-*Restart as Administrator* shows. Nothing in the app can skip it, and nothing tries to: the app's
-*Device Permissions* are the app's own allow-list (honoured here — *Command Execution* and
-*Administrator Privilege*), not Windows rights. **Started as Administrator** — what `start.bat` asks
-Windows for on every start since 2026-10-21 (or *Restart as Administrator* in the app) — it installs
-with no second prompt. LDPlayer is installed with its own silent switch (`-silence`, read from LDPlayer's
-downloader); if a future version ignores it, LDPlayer's installer window appears instead — click
-*Install* once.
+**Nothing in the tool setup needs Administrator rights**: every tool unpacks into `tools\`. The one
+prompt a start shows is `start.bat`'s own request to run the app as Administrator (since 2026-10-21).
 
-**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* starts the emulator when none is
-attached and waits for it to boot (up to 150 s), installs Telegram into it when missing or older, and
-switches its proxy to the account's exit.
+**Afterwards, TG Lab needs nothing by hand either.** *Open on Android* installs Telegram on the attached
+device when missing or older, and switches its proxy to the account's exit.
 
 **Switches** (`.env`): `TGSELL_AUTO_INSTALL=false` asks before Python or Node is downloaded;
-`TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone; `TGSELL_TOOLS_EMULATOR=false`
-skips only the emulator. Chromium is not updated by itself — delete `tools\browser\` and the next start
-fetches the current stable build.
+`TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromium is not updated by itself — delete
+`tools\browser\` and the next start fetches the current stable build.
 
 **What is still yours to copy** — your data never travels in git:
 

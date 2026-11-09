@@ -12,8 +12,13 @@ the schema only [K].
 
 ## Does this project use it?
 
-**Not yet.** No code in `src/` calls NodeMaven [P]. With a `ProxySpec` adapter, three operations
-would carry the whole integration (see [`PROJECT_INTEGRATION.md`](PROJECT_INTEGRATION.md)):
+**The registrator (`src/`) does not yet** [P]. **TG Sell does, read-only:** `GET /account/` with
+the sealed key — the connect dialog's test (2026-11-03) and, since 2026-11-09, the proxy account
+card's balance (`balance.traffic_remaining`, the plan, `traffic_allowed` and its reason; kept two
+minutes behind `GET /proxy-provider/accounts`, `services/provider_accounts.py`). *Check gateway*
+dials once through `gate.nodemaven.com` with the stored login. With a `ProxySpec` adapter, three
+operations would carry the registrator's whole integration too (see
+[`PROJECT_INTEGRATION.md`](PROJECT_INTEGRATION.md)):
 
 | Operation | Why |
 |---|---|

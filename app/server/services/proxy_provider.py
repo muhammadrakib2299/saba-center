@@ -159,6 +159,16 @@ def connected_nodemaven_pass() -> str | None:
     return _open_nodemaven("proxy_password")
 
 
+def nodemaven_gateway() -> tuple[str, int, str]:
+    """``(host, port, scheme)`` the connected NodeMaven account dials through — not secret."""
+    with _lock:
+        sealed = dict(_sealed_nodemaven or {})
+    host = str(sealed.get("gateway_host") or DEFAULT_NODEMAVEN_GATEWAY[0])
+    port = int(sealed.get("gateway_port") or DEFAULT_NODEMAVEN_GATEWAY[1])
+    scheme = str(sealed.get("gateway_scheme") or ("socks5" if port == 1080 else "http"))
+    return host, port, scheme
+
+
 def security_pass() -> str | None:
     """The security pass every kookeey dial uses: the one connected here, else `.env`'s."""
     return connected_pass() or get_settings().kookeey_master_password or None
@@ -417,6 +427,10 @@ def try_nodemaven(
 
             user_desc = f" (User: {user_label})" if user_label else ""
             gw_desc = ""
+            # Set when the gateway was dialled and did not answer for a reason other than the
+            # password. It used to fall through to "reachable", so the dialog headlined
+            # "NodeMaven gateway answered" over a dial that had timed out (2026-11-09).
+            gateway_missed: str | None = None
 
             # If traffic is allowed and we have credentials, test live gateway connection
             if traffic_allowed and user_label and user_pwd:
@@ -447,8 +461,17 @@ def try_nodemaven(
                             code="auth_failed",
                             detail=f"API key valid, but NodeMaven Gateway rejected proxy password: {dial_res.detail}",
                         )
+                    else:
+                        gateway_missed = dial_res.detail or dial_res.code
                 except Exception as dial_exc:
                     log.warning("proxy_provider.nodemaven.probe_dial_failed", error=str(dial_exc))
+                    gateway_missed = f"the dial could not run ({type(dial_exc).__name__})"
+
+            if traffic_allowed and gateway_missed:
+                detail = f"API key OK{user_desc}; the gateway did not answer: {gateway_missed}."
+                if traffic_str:
+                    detail += f" Allowance: {traffic_str}"
+                return ProxyProbe(ok=True, code="api_only", detail=detail)
 
             if traffic_allowed:
                 detail = f"Authenticated OK{user_desc}{gw_desc}; {reason}."

@@ -49,7 +49,6 @@ import {
   RelativeTime,
   SkeletonTiles,
   Tabs,
-  cx,
   inputClass,
   money,
   problemOf,
@@ -62,6 +61,7 @@ import { ProxyTab, useDeadExits } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
 import { shortReason } from "../../components/format";
+import { CardChip, ChipRow, ConnectionCard, StatusLine, type CardTone } from "../../components/connectionCard";
 
 const STATE_TONE: Record<SellerState, Tone> = {
   connected: "good",
@@ -464,229 +464,214 @@ function AccountCard({
   ];
 
   return (
-    <section className="panel flex min-w-0 flex-col overflow-hidden">
-      <div className="flex items-start gap-3 p-3">
-        <SellerAvatar seller={seller} size={36} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p className="truncate text-base font-semibold text-ink">{seller.label || seller.phone_masked}</p>
-            <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
-            {multiple && seller.is_default && (
-              <Pill size="sm" kind="plain" tone="good" value="default" title="Used when no account is named" />
+    <ConnectionCard
+      avatar={<SellerAvatar seller={seller} size={36} />}
+      title={seller.label || seller.phone_masked}
+      badges={
+        <>
+          <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
+          {multiple && seller.is_default && (
+            <Pill size="sm" kind="plain" tone="good" value="default" title="Used when no account is named" />
+          )}
+        </>
+      }
+      meta={[
+        seller.username ? `@${seller.username}` : "no username",
+        seller.phone_masked,
+        seller.telegram_user_id ? `id ${seller.telegram_user_id}` : "",
+        ROLE_LABEL[seller.role],
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      figure={{
+        value: money(seller.total_balance_cents ?? 0),
+        tip: balances || "Balance the buyers credited to this account",
+      }}
+      stats={counts.map(([label, value]) => ({ label, value }))}
+      status={
+        <StatusLine tone={HEALTH_TONE[seller.sync_health]}>
+          {seller.last_check_at ? (
+            <>
+              checked <RelativeTime value={seller.last_check_at} />
+              {seller.state === "connected" && seller.next_sync_at && (
+                <>
+                  {" · next "}
+                  <RelativeTime value={seller.next_sync_at} />
+                </>
+              )}
+            </>
+          ) : (
+            "not checked yet"
+          )}
+        </StatusLine>
+      }
+      notice={
+        seller.last_error && (seller.state === "error" || seller.state === "needs_reconnect")
+          ? { tone: "bad", short: shortReason(seller.last_error), full: seller.last_error }
+          : null
+      }
+      actions={
+        <>
+            <IconButton label="Open" onClick={onView} size="sm">
+              <Icon.OpenExternal {...ICON} />
+            </IconButton>
+            {needsReconnect ? (
+              <IconButton label="Reconnect" tone="bad" onClick={onReconnect} size="sm">
+                <Icon.Refresh {...ICON} />
+              </IconButton>
+            ) : (
+              <IconButton
+                label={busy ? "Telegram is rate-limiting this account" : "Sync now"}
+                disabled={busy || sync.isPending}
+                onClick={() => sync.mutate()}
+                size="sm"
+              >
+                <Icon.Refresh {...ICON} />
+              </IconButton>
             )}
-          </div>
-          <p className="truncate text-sm text-muted">
-            {[
-              seller.username ? `@${seller.username}` : "no username",
-              seller.phone_masked,
-              seller.telegram_user_id ? `id ${seller.telegram_user_id}` : "",
-              ROLE_LABEL[seller.role],
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-        <Tooltip tip={balances || "Balance the buyers credited to this account"}>
-          <span className="shrink-0 font-mono text-lg text-good">{money(seller.total_balance_cents ?? 0)}</span>
-        </Tooltip>
-      </div>
-
-      <dl className="grid grid-cols-4 gap-3 border-y border-line px-3 py-2">
-        {counts.map(([name, value]) => (
-          <div key={name}>
-            <dt className="text-xs text-muted">{name}</dt>
-            <dd className="font-mono text-lg text-ink">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="flex flex-wrap items-center gap-1 px-3 py-2">
+            <IconButton label="Buyers and channels" disabled={!seller.authorized} onClick={onBrowse} size="sm">
+              <Icon.Link {...ICON} />
+            </IconButton>
+            <IconButton
+              label="Scan conversations"
+              disabled={!seller.authorized || scan.isPending}
+              onClick={() => scan.mutate()}
+              size="sm"
+            >
+              <Icon.Scan {...ICON} />
+            </IconButton>
+            <span className="ml-auto">
+              <Dropdown
+                width={240}
+                trigger={({ open, toggle }) => (
+                  <IconButton label="More" active={open} onClick={toggle} size="sm">
+                    <Icon.More {...ICON} />
+                  </IconButton>
+                )}
+              >
+                {(close) => (
+                  <div className="py-1">
+                    {multiple && (
+                      <MenuItem
+                        icon={<Icon.Check {...ICON} />}
+                        disabled={seller.is_default || !seller.authorized || makeDefault.isPending}
+                        onClick={() => {
+                          close();
+                          makeDefault.mutate();
+                        }}
+                      >
+                        {seller.is_default ? "Already the default" : "Make default"}
+                      </MenuItem>
+                    )}
+                    <MenuItem
+                      icon={<Icon.Guide {...ICON} />}
+                      onClick={() => {
+                        close();
+                        onEdit();
+                      }}
+                    >
+                      Rename or set role
+                    </MenuItem>
+                    <MenuItem
+                      icon={seller.active ? <Icon.Clock {...ICON} /> : <Icon.Play {...ICON} />}
+                      disabled={!seller.authorized || pause.isPending}
+                      onClick={() => {
+                        close();
+                        pause.mutate(!seller.active);
+                      }}
+                    >
+                      {seller.active ? "Pause" : "Resume"}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.History {...ICON} />}
+                      disabled={!seller.authorized || history.isPending}
+                      onClick={() => {
+                        close();
+                        history.mutate();
+                      }}
+                    >
+                      Import buyer history
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Copy {...ICON} />}
+                      onClick={() => {
+                        close();
+                        navigator.clipboard?.writeText(seller.phone).catch(() => undefined);
+                        toast.success("Copied the number");
+                      }}
+                    >
+                      Copy phone number
+                    </MenuItem>
+                    {seller.telegram_user_id ? (
+                      <MenuItem
+                        icon={<Icon.Copy {...ICON} />}
+                        onClick={() => {
+                          close();
+                          navigator.clipboard?.writeText(String(seller.telegram_user_id)).catch(() => undefined);
+                          toast.success("Copied the Telegram id");
+                        }}
+                      >
+                        Copy Telegram id
+                      </MenuItem>
+                    ) : null}
+                    <MenuDivider />
+                    <MenuItem
+                      icon={<Icon.Link {...ICON} />}
+                      tone="danger"
+                      onClick={() => {
+                        close();
+                        onDisconnect();
+                      }}
+                    >
+                      Disconnect (keep its record)
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Delete {...ICON} />}
+                      tone="danger"
+                      onClick={() => {
+                        close();
+                        onDelete();
+                      }}
+                    >
+                      Delete account and record
+                    </MenuItem>
+                  </div>
+                )}
+              </Dropdown>
+            </span>
+        </>
+      }
+    >
+      <ChipRow>
         {seller.buyers_reached.length ? (
           seller.buyers_reached.map((buyer) => <ReachChip key={buyer.key} buyer={buyer} />)
         ) : (
           <span className="text-sm text-faint">{seller.authorized ? "No buyer found yet — scan its chats" : "Reconnect to see its buyers"}</span>
         )}
-      </div>
-
-      <p className="flex items-center gap-1.5 px-3 pb-2 text-sm text-muted">
-        <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", HEALTH_DOT[seller.sync_health])} />
-        {seller.last_check_at ? (
-          <>
-            checked <RelativeTime value={seller.last_check_at} />
-            {seller.state === "connected" && seller.next_sync_at && (
-              <>
-                {" · next "}
-                <RelativeTime value={seller.next_sync_at} />
-              </>
-            )}
-          </>
-        ) : (
-          "not checked yet"
-        )}
-      </p>
-
-      {seller.last_error && (seller.state === "error" || seller.state === "needs_reconnect") && (
-        <Tooltip tip={seller.last_error}>
-          <p className="mx-3 mb-2 truncate rounded-control bg-bad-soft px-2.5 py-1.5 text-xs text-bad">
-            {shortReason(seller.last_error)}
-          </p>
-        </Tooltip>
-      )}
-
-      <div className="mt-auto flex items-center gap-0.5 border-t border-line bg-sunken px-2 py-1.5">
-        <IconButton label="Open" onClick={onView} size="sm">
-          <Icon.OpenExternal {...ICON} />
-        </IconButton>
-        {needsReconnect ? (
-          <IconButton label="Reconnect" tone="bad" onClick={onReconnect} size="sm">
-            <Icon.Refresh {...ICON} />
-          </IconButton>
-        ) : (
-          <IconButton
-            label={busy ? "Telegram is rate-limiting this account" : "Sync now"}
-            disabled={busy || sync.isPending}
-            onClick={() => sync.mutate()}
-            size="sm"
-          >
-            <Icon.Refresh {...ICON} />
-          </IconButton>
-        )}
-        <IconButton label="Buyers and channels" disabled={!seller.authorized} onClick={onBrowse} size="sm">
-          <Icon.Link {...ICON} />
-        </IconButton>
-        <IconButton
-          label="Scan conversations"
-          disabled={!seller.authorized || scan.isPending}
-          onClick={() => scan.mutate()}
-          size="sm"
-        >
-          <Icon.Scan {...ICON} />
-        </IconButton>
-        <span className="ml-auto">
-          <Dropdown
-            width={240}
-            trigger={({ open, toggle }) => (
-              <IconButton label="More" active={open} onClick={toggle} size="sm">
-                <Icon.More {...ICON} />
-              </IconButton>
-            )}
-          >
-            {(close) => (
-              <div className="py-1">
-                {multiple && (
-                  <MenuItem
-                    icon={<Icon.Check {...ICON} />}
-                    disabled={seller.is_default || !seller.authorized || makeDefault.isPending}
-                    onClick={() => {
-                      close();
-                      makeDefault.mutate();
-                    }}
-                  >
-                    {seller.is_default ? "Already the default" : "Make default"}
-                  </MenuItem>
-                )}
-                <MenuItem
-                  icon={<Icon.Guide {...ICON} />}
-                  onClick={() => {
-                    close();
-                    onEdit();
-                  }}
-                >
-                  Rename or set role
-                </MenuItem>
-                <MenuItem
-                  icon={seller.active ? <Icon.Clock {...ICON} /> : <Icon.Play {...ICON} />}
-                  disabled={!seller.authorized || pause.isPending}
-                  onClick={() => {
-                    close();
-                    pause.mutate(!seller.active);
-                  }}
-                >
-                  {seller.active ? "Pause" : "Resume"}
-                </MenuItem>
-                <MenuItem
-                  icon={<Icon.History {...ICON} />}
-                  disabled={!seller.authorized || history.isPending}
-                  onClick={() => {
-                    close();
-                    history.mutate();
-                  }}
-                >
-                  Import buyer history
-                </MenuItem>
-                <MenuItem
-                  icon={<Icon.Copy {...ICON} />}
-                  onClick={() => {
-                    close();
-                    navigator.clipboard?.writeText(seller.phone).catch(() => undefined);
-                    toast.success("Copied the number");
-                  }}
-                >
-                  Copy phone number
-                </MenuItem>
-                {seller.telegram_user_id ? (
-                  <MenuItem
-                    icon={<Icon.Copy {...ICON} />}
-                    onClick={() => {
-                      close();
-                      navigator.clipboard?.writeText(String(seller.telegram_user_id)).catch(() => undefined);
-                      toast.success("Copied the Telegram id");
-                    }}
-                  >
-                    Copy Telegram id
-                  </MenuItem>
-                ) : null}
-                <MenuDivider />
-                <MenuItem
-                  icon={<Icon.Link {...ICON} />}
-                  tone="danger"
-                  onClick={() => {
-                    close();
-                    onDisconnect();
-                  }}
-                >
-                  Disconnect (keep its record)
-                </MenuItem>
-                <MenuItem
-                  icon={<Icon.Delete {...ICON} />}
-                  tone="danger"
-                  onClick={() => {
-                    close();
-                    onDelete();
-                  }}
-                >
-                  Delete account and record
-                </MenuItem>
-              </div>
-            )}
-          </Dropdown>
-        </span>
-      </div>
-    </section>
+      </ChipRow>
+    </ConnectionCard>
   );
 }
 
 // Full literal class strings — Tailwind only emits what it sees written out.
-const HEALTH_DOT: Record<SellerHealth, string> = {
-  healthy: "bg-good",
-  paused: "bg-line-strong",
-  failing: "bg-bad",
-  never: "bg-line-strong",
+const HEALTH_TONE: Record<SellerHealth, CardTone> = {
+  healthy: "good",
+  paused: "neutral",
+  failing: "bad",
+  never: "neutral",
 };
 
 /** One buyer this account reaches: a dot for whether the buyer is switched on, and whether a
  *  price feed is read through this account. */
 function ReachChip({ buyer }: { buyer: SellerReach }) {
   return (
-    <Tooltip tip={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}>
-      <span
-        className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-ink"
-      >
-        <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
-        <span className="truncate">{buyer.display_name}</span>
-        {buyer.price_feeds > 0 && <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" />}
-      </span>
-    </Tooltip>
+    <CardChip
+      tone={buyer.active ? "good" : "neutral"}
+      tip={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}
+      trailing={buyer.price_feeds > 0 ? <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" /> : undefined}
+    >
+      {buyer.display_name}
+    </CardChip>
   );
 }
 

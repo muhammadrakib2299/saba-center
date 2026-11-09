@@ -2959,9 +2959,12 @@ PC ran) — a newer one is a one-line change — and its silent switch is LDPlay
 if it is ever ignored, the installer's window appears and asks for one click. The UAC prompt cannot be
 removed by anything short of running TG Sell as Administrator, and should not be.
 
-**Reconsider if:** a maker stops signing or publishing a checksum (then that tool goes back to manual),
-or LDPlayer's publisher signs under a new name (the setup refuses it and says the name — add it to
-`tools_setup.LDPLAYER` once checked).
+**Reconsider if:** a maker stops signing or publishing a checksum (then that tool goes back to manual).
+
+*2026-11-09 — LDPlayer left the project* (the operator: *"permanently remove from our project"*). No
+emulator is fetched, installed or started any more; Android in TG Lab means a device over ADB, and
+`TGSELL_TOOLS_EMULATOR` is gone. The rule above stands for the five tools that remain, none of which
+needs Administrator rights.
 
 ### D96 — The look is one neutral system, and a gate holds it
 

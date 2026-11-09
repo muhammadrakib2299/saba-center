@@ -4,7 +4,7 @@ What TG Lab opens, and only through the account's exit (``tglab_prepare``):
 
 1. Telegram Portable (official Telegram.exe standalone desktop application with multi-instance
    support), always in the account's **own** profile — ``data/telegram_portable/<phone>``.
-2. Telegram Android (official Telegram.apk package, in an emulator or on a device over ADB).
+2. Telegram Android (official Telegram.apk package, on a device over ADB).
 
 Gone on 2026-10-20 (``docs/TODO.md``, the TG Lab review, T2): a Portable launch in the *shared*
 profile with no proxy, the operator's own installed Telegram Desktop, Android's *open blank*, and
@@ -21,7 +21,6 @@ import signal
 import struct
 import subprocess
 import sys
-import threading
 import time
 import zipfile
 from pathlib import Path
@@ -30,6 +29,7 @@ from typing import Any
 from ..config import REPO_ROOT, get_settings
 from ..domain.errors import ValidationError
 from ..infra.logging import get_logger
+from ..infra.shell import powershell_exe
 from . import device_permissions
 
 log = get_logger("softwares")
@@ -102,7 +102,7 @@ def _find_scrcpy_path() -> Path | None:
 
 
 def get_adb_devices() -> list[dict[str, str]]:
-    """List connected Android devices and emulators via ADB."""
+    """List connected Android devices via ADB."""
     device_permissions.require_capability("Process Monitoring")
     adb = _find_adb_path()
     if not adb:
@@ -148,7 +148,7 @@ def get_adb_devices() -> list[dict[str, str]]:
 
 
 def connect_adb(address: str) -> dict[str, Any]:
-    """Connect to a wireless ADB or emulator address (e.g. 127.0.0.1:5555)."""
+    """Connect to a wireless ADB address (e.g. 192.168.1.20:5555)."""
     device_permissions.require_capability("Process Control")
     adb = _find_adb_path()
     if not adb:
@@ -196,10 +196,13 @@ def _read_pe_file_version(path: Path) -> str | None:
     """Read Windows PE Product/File Version string via PowerShell if on Windows."""
     if sys.platform != "win32" or not path.is_file():
         return None
+    shell = powershell_exe()
+    if shell is None:
+        return None
     try:
         cmd = f"(Get-Item '{path}').VersionInfo.ProductVersion"
         res = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", cmd],
+            [shell, "-NoProfile", "-Command", cmd],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=2,
@@ -344,7 +347,6 @@ def get_softwares_status() -> dict[str, Any]:
     adb_path = _find_adb_path()
     scrcpy_path = _find_scrcpy_path()
     adb_devices = get_adb_devices() if adb_path else []
-    ldplayer_setup = _local_emulator_installer()
 
     android_info: dict[str, Any] = {
         "apk_available": apk_file is not None,
@@ -358,10 +360,6 @@ def get_softwares_status() -> dict[str, Any]:
         "scrcpy_path": str(scrcpy_path) if scrcpy_path else None,
         "devices": adb_devices,
         "devices_count": len(adb_devices),
-        "emulator_detected": len(adb_devices) > 0,
-        "emulator_installer_available": ldplayer_setup is not None,
-        # The emulator itself: installed, missing, or on its way (*Download and install*).
-        "emulator": emulator_state(),
     }
 
     return {
@@ -472,126 +470,8 @@ def reveal_apk() -> dict[str, Any]:
     return {"ok": True, "path": apk_path}
 
 
-#: Where the Android emulators this stock is worked on install themselves.
-_EMULATORS = (
-    Path(r"C:\LDPlayer\LDPlayer9\dnplayer.exe"),
-    Path(r"D:\LDPlayer\LDPlayer9\dnplayer.exe"),
-    Path(r"C:\Program Files\BlueStacks_nxt\HD-Player.exe"),
-    Path(r"C:\Program Files\Nox\bin\Nox.exe"),
-    Path(r"C:\Program Files\Microvirt\MEmu\MEmu.exe"),
-)
-
-#: The keys LDPlayer's own installer writes its folder under (read from its downloader).
-_LDPLAYER_KEYS = (
-    r"SOFTWARE\XuanZhi\LDPlayer9",
-    r"SOFTWARE\XuanZhi9",
-    r"SOFTWARE\ChangZhi\LDPlayer9",
-    r"SOFTWARE\ChangZhi\LDPlayer",
-    r"SOFTWARE\leidian\ldplayer9",
-)
-
-#: Every installer that registers itself is listed here — LDPlayer's included.
-_UNINSTALL_KEYS = (
-    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-    r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-)
-
-
-def _ldplayer_folders() -> list[Path]:
-    """Where Windows says LDPlayer 9 was installed — wherever its installer chose."""
-    if sys.platform != "win32":
-        return []
-    import winreg
-
-    folders: list[Path] = []
-
-    def add(raw: object, *, is_file: bool) -> None:
-        text = str(raw or "").strip().strip('"').split(",")[0].strip('"')
-        if text:
-            folders.append(Path(text).parent if is_file else Path(text))
-
-    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-        for key_path in _LDPLAYER_KEYS:
-            with contextlib.suppress(OSError), winreg.OpenKey(hive, key_path) as key:
-                add(winreg.QueryValueEx(key, "InstallDir")[0], is_file=False)
-        for key_path in _UNINSTALL_KEYS:
-            with contextlib.suppress(OSError), winreg.OpenKey(hive, key_path) as root:
-                for index in range(winreg.QueryInfoKey(root)[0]):
-                    with (
-                        contextlib.suppress(OSError),
-                        winreg.OpenKey(root, winreg.EnumKey(root, index)) as app,
-                    ):
-                        name = str(winreg.QueryValueEx(app, "DisplayName")[0])
-                        if "ldplayer" not in name.lower():
-                            continue
-                        for value, is_file in (
-                            ("InstallLocation", False),
-                            ("DisplayIcon", True),
-                            ("UninstallString", True),
-                        ):
-                            with contextlib.suppress(OSError):
-                                add(winreg.QueryValueEx(app, value)[0], is_file=is_file)
-    return folders
-
-
-def find_emulator() -> Path | None:
-    """The Android emulator installed here: LDPlayer 9 wherever Windows says it went, else the
-    usual places of LDPlayer, BlueStacks, Nox and MEmu."""
-    if sys.platform != "win32":
-        return None
-    for folder in _ldplayer_folders():
-        for name in ("dnplayer.exe", "LDPlayer.exe"):
-            if (folder / name).is_file():
-                return folder / name
-    return next((path for path in _EMULATORS if path.is_file()), None)
-
-
-def start_emulator() -> dict[str, Any]:
-    """Start an Android emulator installed on this machine, for *Open through exit* to use.
-
-    The emulator only — never Telegram in it. The app is opened by ``tglab_prepare``, behind the
-    account's bridge. Android's *open blank* used to install and launch it here with no exit at
-    all (``docs/TODO.md``, the TG Lab review, T2). LDPlayer is started through its own console,
-    ``ldconsole launch --index 0`` — its first instance, the one ADB sees as ``emulator-5554`` —
-    rather than its multi-instance window.
-    """
-    device_permissions.require_capability("Browser Automation")
-    emulator = find_emulator()
-    if emulator is None:
-        return {
-            "ok": False,
-            "mode": "no_emulator",
-            "message": "No Android emulator is installed here. Use *Download and install "
-            "LDPlayer 9* on this page (or set TGSELL_TOOLS_EMULATOR=true so the next start "
-            "sets it up), or connect a device over USB or Wi-Fi.",
-        }
-    creationflags = (
-        subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        if sys.platform == "win32"
-        else 0
-    )
-    console = next(
-        (
-            emulator.parent / name
-            for name in ("ldconsole.exe", "dnconsole.exe")
-            if (emulator.parent / name).is_file()
-        ),
-        None,
-    )
-    command = [str(console), "launch", "--index", "0"] if console else [str(emulator)]
-    proc = subprocess.Popen(command, creationflags=creationflags, close_fds=True)
-    log.info("tglab.emulator_started", pid=proc.pid, path=str(command[0]))
-    return {
-        "ok": True,
-        "mode": "emulator_started",
-        "path": str(emulator),
-        "pid": proc.pid,
-        "message": f"Started {emulator.parent.name or emulator.name}. Open on Android waits for it.",
-    }
-
-
 def launch_scrcpy(serial: str | None = None, phone: str | None = None) -> dict[str, Any]:
-    """Launch scrcpy screen mirroring for connected Android device/emulator."""
+    """Launch scrcpy screen mirroring for a connected Android device."""
     device_permissions.require_capability("Command Execution")
     scrcpy = _find_scrcpy_path()
     if not scrcpy:
@@ -639,7 +519,7 @@ def install_telegram_apk(serial: str | None = None) -> dict[str, Any]:
     if not target_serial and devices:
         target_serial = devices[0]["serial"]
     if not target_serial:
-        raise RuntimeError("No connected Android device or emulator detected in ADB.")
+        raise RuntimeError("No connected Android device detected in ADB.")
 
     cmd = [str(adb), "-s", target_serial, "install", "-r", str(apk_path_str)]
     res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=90)
@@ -684,137 +564,6 @@ def inject_adb_text(text: str, serial: str | None = None) -> dict[str, Any]:
     }
 
 
-#: What the *Download and install LDPlayer 9* button started, for the page to poll through
-#: ``GET /tglab/softwares``: ``state`` is ``downloading`` → ``installing`` → ``installed`` or
-#: ``failed``; ``detail`` is the one line to show under the button.
-_emulator_job: dict[str, Any] = {"state": None, "detail": "", "thread": None}
-_emulator_lock = threading.Lock()
-
-
-def _emulator_mb() -> int:
-    """LDPlayer 9's download, about — the size the button names before it is clicked."""
-    from .. import tools_setup
-
-    return tools_setup.LDPLAYER_MB
-
-
-def _local_emulator_installer() -> Path | None:
-    """An LDPlayer installer the operator dropped into the softwares folder, if any — the one
-    thing the old button could run."""
-    root = _find_softwares_root()
-    setup_exe = (root / "ldplayer9_setup.exe") if root else None
-    return setup_exe if setup_exe is not None and setup_exe.is_file() else None
-
-
-def emulator_state() -> dict[str, Any]:
-    """Where the emulator stands: ``installed`` (and where), ``downloading`` / ``installing``
-    (the button's job, with its progress), ``failed`` (with why), or ``missing``."""
-    with _emulator_lock:
-        job_state, detail = _emulator_job["state"], _emulator_job["detail"]
-    if job_state in ("downloading", "installing"):
-        state = job_state
-    else:
-        emulator = find_emulator()
-        if emulator is not None:
-            state, detail = "installed", str(emulator.parent)
-        elif job_state == "failed":
-            state = "failed"
-        else:
-            state, detail = "missing", ""
-    return {"state": state, "detail": detail, "download_mb": _emulator_mb()}
-
-
-def _set_emulator_job(state: str, detail: str) -> None:
-    with _emulator_lock:
-        _emulator_job["state"], _emulator_job["detail"] = state, detail
-
-
-def _run_emulator_install() -> None:
-    """The button's job, on its own thread: ``tools_setup``'s download + silent install — the
-    same path ``run.cmd`` takes with ``TGSELL_TOOLS_EMULATOR=true`` — reporting as it goes."""
-    from .. import tools_setup
-
-    try:
-        where = tools_setup._install_emulator(
-            tools_setup.Layout(REPO_ROOT / "tools"), report=_set_emulator_job
-        )
-    except Exception as exc:
-        _set_emulator_job("failed", str(exc)[:300])
-        log.warning("tglab.emulator_install_failed", error=str(exc)[:200])
-        return
-    _set_emulator_job("installed", where)
-    log.info("tglab.emulator_installed", where=where)
-
-
-def _run_local_installer(setup_exe: Path) -> None:
-    """Run an installer the operator dropped into the softwares folder, elevated (UAC asks)."""
-    if sys.platform != "win32":
-        return
-    import ctypes
-
-    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(setup_exe), None, None, 1)
-    if ret <= 32:  # the shell refused (UAC declined, say): plainly, then — argv, no shell
-        with contextlib.suppress(Exception):
-            subprocess.Popen([str(setup_exe)])
-
-
-def install_emulator() -> dict[str, Any]:
-    """*Download and install LDPlayer 9*: do the real thing, and answer at once.
-
-    The button ran ``tools/softwares/ldplayer9_setup.exe`` — a file nothing in the project
-    produces (``tools_setup`` downloads LDPlayer's own installer into ``tools/.downloads`` and
-    deletes it after the install, and the emulator is off by default in that setup), so it
-    always failed with "installer was not found". Now: an installer the operator dropped there
-    is still run; otherwise ``tools_setup``'s download + silent install runs in the background,
-    and the page polls ``GET /tglab/softwares`` (``android.emulator``) for its progress.
-    """
-    device_permissions.require_capability("Command Execution")
-    emulator = find_emulator()
-    if emulator is not None:
-        return {
-            "ok": True,
-            "state": "installed",
-            "path": str(emulator),
-            "message": f"LDPlayer is installed already, at {emulator.parent}. Start it instead.",
-        }
-    setup_exe = _local_emulator_installer()
-    if setup_exe is not None:
-        _run_local_installer(setup_exe)
-        return {
-            "ok": True,
-            "state": "installing",
-            "path": str(setup_exe),
-            "message": "LDPlayer 9 setup installer started. Follow on-screen prompts.",
-        }
-    # The installer needs Administrator rights for its driver: refuse now, not minutes into a
-    # download, when the operator withheld that.
-    device_permissions.require_capability("Administrator Privilege")
-    with _emulator_lock:
-        thread = _emulator_job["thread"]
-        if _emulator_job["state"] in ("downloading", "installing") and thread and thread.is_alive():
-            return {
-                "ok": True,
-                "state": _emulator_job["state"],
-                "path": None,
-                "message": f"Already {_emulator_job['state']}: {_emulator_job['detail']}",
-            }
-        _emulator_job["state"] = "downloading"
-        _emulator_job["detail"] = f"LDPlayer 9, about {_emulator_mb()} MB, from LDPlayer's CDN"
-        thread = threading.Thread(
-            target=_run_emulator_install, name="tglab-emulator-install", daemon=True
-        )
-        _emulator_job["thread"] = thread
-        thread.start()
-    log.info("tglab.emulator_install_started")
-    return {
-        "ok": True,
-        "state": "downloading",
-        "path": None,
-        "message": f"Downloading LDPlayer 9 ({_emulator_mb()} MB) and installing it. "
-        "Windows asks once to let it install its driver — say Yes. This page shows the progress.",
-    }
-
-
 def open_isolated_folder(phone: str) -> dict[str, Any]:
     """Open the isolated portable profile directory for an account in Windows File Explorer."""
     device_permissions.require_capability("Browser Profile Access")
@@ -843,13 +592,17 @@ def _telegram_processes() -> list[tuple[int, str]]:
     """
     if sys.platform != "win32":
         return []
+    shell = powershell_exe()
+    if shell is None:
+        log.warning("tglab.process_list_failed", error="no PowerShell runs on this machine")
+        return []
     script = (
         "Get-CimInstance Win32_Process -Filter \"Name='Telegram.exe'\" | "
         'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
     )
     try:
         out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            [shell, "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
             text=True,
             timeout=20,

@@ -4,13 +4,17 @@
 so a correction on a sale still inside its verification window landed in "received" while
 the sale did not, and a refused sale's correction moved the total while its price was left
 out. ``/sales/summary`` has always netted per sale; the dashboard now agrees with it.
+
+The clock is fixed at noon. It used to be the wall clock, with each sale made five minutes
+before the test ran — so in the first five minutes after midnight UTC every sale fell into
+*yesterday* and the test failed (seen 2026-11-09 at 00:04, green again at 00:11).
 """
 
 from __future__ import annotations
 
 import shutil
 import tempfile
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -18,7 +22,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.server.domain.states import Transport
-from app.server.infra.db import utcnow
 from app.server.infra.models import Base, Buyer, Sale, SaleAdjustment
 from app.server.services import reporting
 
@@ -38,12 +41,16 @@ def db(monkeypatch):
     shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+#: The dashboard's clock for this test: mid-day, so "today" can never be the day before.
+NOON = datetime(2026, 11, 9, 12, 0, tzinfo=UTC)
+
+
 def _sale(session, buyer_id: int, phone: str, cents: int, **when) -> Sale:
     sale = Sale(
         buyer_id=buyer_id,
         account_phone=phone,
         price_cents=cents,
-        sold_at=utcnow() - timedelta(minutes=5),
+        sold_at=NOON - timedelta(minutes=5),
         **when,
     )
     session.add(sale)
@@ -51,8 +58,9 @@ def _sale(session, buyer_id: int, phone: str, cents: int, **when) -> Sale:
     return sale
 
 
-def test_received_and_earned_each_count_their_own_corrections(db) -> None:
-    now = utcnow()
+def test_received_and_earned_each_count_their_own_corrections(db, monkeypatch) -> None:
+    now = NOON
+    monkeypatch.setattr(reporting, "utcnow", lambda: NOON)
     with db() as session:
         buyer = Buyer(
             key="tglion",

@@ -24844,3 +24844,219 @@ client-to-OpenAPI test has not been rebuilt; `bugs.md` §1–§10 still link to 
 removed (left as the record they are). Not changed on purpose: the PR template and the dated
 design notes (orphans by design), and `docs/REVIEW-2026-11-01.md`, which is a dated record and
 still describes `gitcommits.md` as present.
+
+---
+
+## Session 2026-11-09 (cont.): `start.bat`, read, probed and clicked on this machine
+
+**Asked:** *"start.bat — this file fully update based current project structure and status, i
+will go for click it will automatically install and download and run?"*
+
+**Read first, then run.** The file (913 lines) and `run.cmd` were read end to end and every path,
+version pin and address in them checked: Python 3.12.10 and Node v22.20.0 pins, the SHASUMS and
+Authenticode rules, the TG Lab tool sources — all still right, all answering 200. This machine:
+Python 3.14.10 on PATH (every pin has a 3.14 wheel, `cryptg` and `PyYAML` included), no Node,
+Chrome and Edge present, `curl`, `tar`, `certutil` present, `NoDefaultCurrentDirectoryInExePath=1`
+set — and **Windows PowerShell 5.1 does not load** (*"Loading managed Windows PowerShell failed
+with error 80070002"*, exit code -65536) while **PowerShell 7.6.6 runs**. Then the harmless verbs
+were run: `start.bat status` answered **"TG Sell Automations is running"** on a machine with
+nothing listening, and both verbs printed *"'ode' is not recognized as an internal or external
+command"*.
+
+**Found** (each measured; `bugs.md` → *2026-11-09 (cont.)*):
+- Seven `powershell …` calls, each followed by `if not errorlevel 1` — true for every negative
+  exit code — so a crashed shell read as a listening port, a matching digest, a valid signature,
+  and a completed Administrator hand-off. A click here would have said *already running*, opened
+  a window onto a dead port and started nothing; on a machine with no Python the installer's
+  signature check would have passed without checking.
+- A header comment cut at `\n` by the tool that wrote it in `1d34fbd`: `ode; then the` ran as a
+  command on every start.
+- Any `node` was accepted; Vite 8 (PR #59) builds only on 20.19+ or 22.12+.
+- `tools_setup._signed_by` and two calls in `services/softwares.py` named `powershell` too, so
+  every signed tool would have been refused as *"not validly signed (Windows did not say)"*.
+
+**Built.**
+- `start.bat`: `:find_powershell`, run once after the port — `pwsh` if it runs, else `powershell`
+  if it runs, else none, proved by `%errorlevel% EQU 0`; every call through `%PS%`; every exit
+  code compared as a number; each routine says what it cannot do without a shell. The Node
+  digest goes through `certutil -hashfile` first (no PowerShell), matched on the exact file name
+  in `SHASUMS256.txt`, with the PowerShell line as the fallback. `:try_node` takes 20.19+, 22.12+
+  or 23+, remembers an older one as `NODESEEN`, and `:offer_node` names it before unpacking the
+  portable 22.20.0 beside it. The header comment is whole. `run.cmd`'s `:probe_port` follows the
+  same rule.
+- `app/server/infra/shell.py`: `powershell_exe()` — the same choice for the Python side, probed
+  once per process; used by `tools_setup._signed_by` (which now says *no PowerShell runs on this
+  machine* instead of blaming the download) and by `softwares.py`'s version read and process list.
+- `tests/test_the_launcher_uses_a_powershell_that_runs.py` (12 tests, watched red first): the
+  file pins — no bare `powershell` call, numeric comparisons, certutil, the Node floor, no `ode`
+  line, CRLF — and the Python half on a faked machine: pwsh preferred, a shell that exits -65536
+  not chosen, probed once, the signature refused with the reason when no shell runs.
+
+**Verified.** The launcher and tool-setup suites green (17, 60, 12); `ruff` clean; the full suite
+exit 0. The two routines were cut out of the file with the tests' own section regex and run as
+cmd against nine fake Node versions (18 · 20.18 · 21 · 22.11 not taken; 20.19 · 22.12 · 22.20 · 24
+taken; garbage not taken) and against the real nodejs.org archive — accepted — a corrupted copy
+and an unknown name — refused; that probe is what caught the `for /f` that began with a quote
+(cmd strips the pair) in the first version of the fix. `start.bat status` now says *not running*
+(exit 1) with no `ode` error. **The real first run was then started on this machine** with
+`TGSELL_RUN_AS_ADMIN=false` for this run only (a UAC prompt cannot be answered from here): Python
+3.14.10 found, the virtual environment built and the pins installed, `run.cmd` reached, TG Lab's
+tools fetched and checked through PowerShell 7 — ADB *signed by Google LLC*, scrcpy by SHA-256,
+Telegram Portable downloading as this was committed. **Both runs then finished green:**
+
+| | first run (half-prepared machine) | second run (`app/web/dist` and `node_modules` removed) |
+|---|---|---|
+| Python | 3.14.10 found on PATH; `.venv` built, every pin installed | `.venv` reused; `preflight deps` satisfied |
+| Node | none on the machine; a built interface was there, so it started without one (`:node_stale`) | **downloaded v22.20.0 (34 MB), digest checked by `certutil`, unpacked into `.tools\node`**, found and put on PATH |
+| Interface | served the existing build (*"npm was not found to rebuild it"* — correct for that state) | `npm install` and `npm run build` through `.tools\node`; `dist/` rebuilt |
+| TG Lab's tools | 4 fetched, ~167 MB → 368 MB on disk: ADB *signed by Google LLC*, scrcpy by SHA-256, Telegram Portable and the APK — the signature verdicts through **PowerShell 7** | all present, skipped in a moment |
+| The app | health 200 after **449 s**; worker running; schema at `e1f6a9c3b7d2`; the window opened and its frame was stripped (`window.frame_stripped`) | health 200 as soon as the build finished |
+| `start.bat status` / `stop` | *running* while up; `stop` closed the server and the port | the same |
+
+So a click on this machine does what the file promises, with one caveat that is Windows' and not
+the project's: the Administrator prompt was disabled for these two runs (`TGSELL_RUN_AS_ADMIN=false`)
+because nobody can answer a UAC dialog from here; with it on, Windows asks once and the elevated
+window continues exactly as these did. The `.venv`, `.tools\node`, `tools\` and `data\` the runs
+created are all gitignored and stay, so the operator's own first click here is a short one.
+
+**Left for the operator.** Windows PowerShell 5.1 itself is broken on this PC (a Windows repair:
+`sfc /scannow`, or the .NET Framework repair tool); nothing in the project needs it now, but
+other tools may. Everything else a click needs is in place.
+
+---
+
+## Session 2026-11-09 (cont.): the first-run setup as an installer, and LDPlayer removed
+
+**Asked:** make the device permission page professional, like a desktop installer, dynamic and
+short — group titles with checkboxes, no detail lists, widgets — and remove the LDPlayer emulator
+from the project for good.
+
+**Built.** `FirstRunPermissionsScreen.tsx` is a four-step installer window (rail of steps · step ·
+Back/Continue): **Workstation** (a progress widget and one chip per tool, from the new local-only
+`GET /system/permissions/workstation`, `services/setup_status.py`), **Device access** (one switch,
+four group tiles with checkboxes; capabilities in the tooltip), **Verification** (a bar that rises
+while `POST …/verify` runs, three count tiles, chips that fill in as results are revealed, the
+Administrator restart where it applies), **Ready** (one card, three next-step tiles). The window
+fits the viewport (`min(720px, 100vh − 3rem)`), the body scrolls; below `md` the rail becomes the
+horizontal stepper. `Gate.tsx` holds the wizard open after the grant is saved. The view-model is
+`setupModel.ts` (13 node tests). **LDPlayer is gone:** `tools_setup` (constants, `_install_emulator`,
+`_run_elevated`), `softwares.py` (find/start/install), the two `/tglab/android/*emulator*` routes,
+`tglab_prepare` (no emulator start; "connect a device over ADB"), `config.tools_emulator`,
+`TGSELL_TOOLS_EMULATOR`, the TG Lab page's buttons, the client types, the emulator tests; docs
+(OPERATIONS §11, env.md, API.md, UI-UX.md, README, D95 note, run.cmd comment).
+
+**Verified.** `tsc`, 107 node tests, style gate clean, `vite build`; `ruff` clean; the full Python
+suite (see the line in the commit); the wizard clicked through on a fresh instance: 21 of 25
+verified, 2 need Administrator, 2 not available, the Ready step, then the owner form.
+
+**Then checked by eye** in a headless Chrome driven over the DevTools protocol (the browser
+extension had stopped connecting after an account change): light theme at 1440×900 through all
+four steps, 700×820 (the rail gives way to the step strip), and 1280×600 in dark (header and footer
+stay in view, the body scrolls). No page-level overflow at any of the three sizes.
+
+**Then the Verification step went** (the operator, looking at it on their own first run: *"this
+page don't need, remove this one"*). The setup is three steps now — Workstation → Device access →
+Ready; *Save and continue* goes straight to Ready, and the capabilities are verified from My
+account → Device access (*Verify now*, *Restart as Administrator*). The verification helpers left
+`setupModel.ts` with their tests; the next-step tiles got labels short enough not to truncate.
+Checked on a separate dev server against a throwaway backend, so the operator's running app and
+its built interface were not touched; the next `start.bat` rebuilds it.
+
+**And one test fixed.** The full suite had one failure, `test_the_dashboard_nets_only_its_own_corrections`
+— red at 00:04 UTC, green at 00:11. It made each sale "five minutes ago", so in the first five
+minutes after midnight UTC the sales fell into yesterday's window. The app was right; the test now
+runs on a fixed noon clock (`reporting.utcnow` pinned) and passes at any hour.
+
+## Session 2026-11-09 (cont.): the proxy accounts verified, their cards redrawn, and `start.bat` after an update
+
+**Asked.** The operator connected a kookeey and a NodeMaven account on Connects → Proxy: verify
+them; make the proxy account card informative — *"current balance of accounts, like it should be
+GB or MB or direct dollar"*; make the proxy connect flow *"like telegram account workflows, use
+reusable components"*; the providers' documentation is `docs/kookeey` and `docs/nodemaven`. Then
+*"also update start.bat"*, and *"after complete must be commit locally"*.
+
+**Verified.** Both accounts passed the connect dialog's live test. kookeey's identity was proven
+by a real dial through its gateway at connect time (00:26 UTC). NodeMaven's API key was proven
+(traffic allowed, about 1.0 GB left) — its gateway dial was not: `try_nodemaven` passed any dial
+failure other than a refused login as *reachable* (`bugs.md`, Medium; the test is red on the
+committed probe). Dialled from here, both gateways answered — kookeey in about 102 ms, NodeMaven
+in about 382 ms, both SOCKS5 asking for a login. The pool held 0 exits and 0 accounts.
+
+**Built — the balance.** `services/provider_accounts.py` reads kookeey's `/package?t=2` (traffic
+left and bought in GB, the plan, its expiry) and `/info` (the balance in fen), signed HMAC-SHA1
+over the hex digest — the form the documentation's own worked example confirms — across kookeey's
+three base spellings, keeping the first that answers with its envelope; and NodeMaven's
+`/api/v2/base/account/` (traffic in bytes, the plan, `traffic_allowed` and its reason). Behind
+`GET /proxy-provider/accounts` (kept two minutes, `?refresh=`) and
+`POST /proxy-provider/{provider}/check` (one dial through the gateway with the connected login,
+its answer kept for the card). Connect and disconnect clear the cache. The NodeMaven probe answers
+`api_only` when the key is good and the gateway did not answer. 15 tests
+(`tests/test_proxy_accounts_show_their_balance.py`). The kookeey read is untried against the live
+API — the token is sealed — and shows kookeey's own message on the card if the host or the
+signature is wrong (`docs/kookeey/API_REFERENCE.md`, *Not verified*).
+
+**Built — the cards and the flow.** Two shared components: `components/connectionCard.tsx`
+(`ConnectionCard`, `StatGrid`, `StatusLine`, `ChipRow`, `CardChip`) and `components/flowModal.tsx`
+(`FlowModal` — Modal, Stepper, error line). The Telegram account card and connect dialog
+(`ProfilePage.tsx`; `ConnectAccount.tsx`, Number → Code → Sync → Done) and the two provider cards
+and their dialog (`ProviderCard.tsx`; `ProxyModals.tsx`, Account → Test → Exits → Done) are built
+on them, so the two kinds of card cannot drift apart. The provider card: the state pill; one line
+of where it dials and as whom (gateway · protocol · IP type · login hint, or the developer id);
+on the right what the account has left — traffic in decimal GB or MB with a bar of what was
+bought, or the money — red at zero, amber under 200 MB; the four exit counts; chips (the plan and
+its days left, *Traffic allowed* or *Traffic blocked* with the provider's reason on hover, *Funds*);
+the last gateway dial and when; the provider's error in one line; Check gateway · Refresh balance
+· Edit · Disconnect. `providerCardState.ts` holds the words and numbers (`traffic`, `funds`,
+`balanceFigure`, `planLine`, `dialChip`, `gatewayLine`, `accountNotice`; 13 node tests): 999.7 MB
+reads `1.00 GB`, −18,671,428 bytes `−19 MB` as NodeMaven's own dashboard says, the plan's days
+rounded so a 21-day plan read a minute after purchase says 21.
+
+**Checked by eye** in headless Chrome over the DevTools protocol against the throwaway demo on
+8766, the two provider reads answered in the browser with the figures from the providers'
+documentation (no credentials anywhere): light 1440×900 healthy; dark 1440×900 with a missing
+developer token, an overdrawn NodeMaven account and a failed gateway dial; light 1100×760. The
+welcome tour was marked seen first. The usage bar and the short *Traffic blocked* chip came from
+that look; the operator's running app and its built interface were not touched.
+
+**`start.bat` after an update.** With the app running, a click opened the window of the old server
+and did nothing else — after a pull or files changed in place, the new routes answered 404 and
+the new screens were never built (`bugs.md`, High). Now `GET /system/code`
+(`services/code_freshness.py`, local-only like the window routes) says whether the server is the
+code in its folder — `up_to_date` · `update_ready` (a file it runs, or `requirements.txt`, changed
+after it started; or since then the interface's source moved past its build) · `update_busy` (the
+same while a sell run is live) — and `start.bat :check_code` acts on it: an outdated server is
+stopped, its port waited for, and started again; a live run is the operator's to end (`choice`,
+No in 30 seconds and with no console); a 404 from a server whose health answers is a TG Sell older
+than the route and is restarted too; no clear answer opens the window as before. `start.bat
+restart` stops and starts on request (for `.env`, read once at start); `status` names a waiting
+update; `run.cmd` hands a running app to `start.bat` rather than opening its window. Driven under
+real `cmd.exe` against a stand-in server (health, the code question, open, stop; every request
+logged) in all four states, plus a server that refused to stop and nothing running; the live demo,
+started before the last edits, answered the real route with the two files changed since. 13 tests
+(`tests/test_start_bat_loads_the_code_in_its_folder.py`). One detour the full suite caught: the
+first `:check_code` read curl's status code with `set /p`, which the install-gate test counts as
+a prompt; it is a `for /f` now.
+
+**Verified.** `scripts/check.py` end to end — secret scan, ruff check and format, the full Python
+suite, the node tests, `tsc`, the style gate, `vite build` — exit 0.
+
+**Docs.** `docs/API.md` (the three routes), `docs/kookeey/API_REFERENCE.md` (now used read-only;
+the signing example reproduced; the base fallback; `/package` and `/info`), the NodeMaven
+reference and integration notes, `docs/OPERATIONS.md` §9, `README.md`, `docs/UI-UX.md` §4.8,
+`bugs.md`, `TODO-NOW.md`.
+
+**For the operator.** The app on 8765 was not running when this session's checks ran — its log
+shows a clean `shutdown.complete` at 00:49 UTC, before anything here touched a server (the stops
+here went to the demo on 8766 and the stand-in on 8767). The next click on `start.bat` starts the
+new code; sign in and unlock the vault as usual. The kookeey card reads its balance once the
+developer ID and token are added (*Edit*).
+
+**Live, then.** The operator clicked `start.bat` at 01:27 UTC. The new code serves —
+`GET /system/code` answers `up_to_date` — and both balance reads succeeded on the first look at
+the Proxy tab: kookeey's on `https://www.kookeey.com/clientapi/`, the first spelling tried, both
+methods HTTP 200 with the envelope (`provider_accounts.read`, no `read_failed`); NodeMaven's
+too. The kookeey host and the signing are settled against the real API
+(`docs/kookeey/API_REFERENCE.md`, *Not verified*). The same log showed `httpx` narrating every
+request at INFO, kookeey's signed URLs included — quieted alongside Telethon and Alembic
+(`infra/logging.py`; `bugs.md`, Low). The next click on `start.bat` loads it: the server is now
+older than its folder, which is exactly the case built this session.

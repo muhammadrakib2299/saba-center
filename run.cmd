@@ -18,19 +18,16 @@ if not defined TGSELL_WINDOW_CONFIGURED (
 REM The port, by start.bat's rule: TGSELL_PORT from this window, else from .env, else 8765.
 call :resolve_port
 
-REM If the server is already running, open its window -- through start.bat, the one place the
-REM browser is looked for -- rather than starting a second one that would refuse.
+REM If the server is already running, start.bat decides what this start means -- its window
+REM opens, or, when this folder holds newer code than the server runs, the server is restarted
+REM first (start.bat :check_code, 2026-11-09). Never a second server, which would refuse.
 set "SERVER_UP="
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 if not defined SERVER_UP call :probe_port
 if defined SERVER_UP (
-    echo.
-    echo   TG Sell Automations is already running on http://127.0.0.1:%PORT%
-    echo   Opening existing running project window...
-    echo.
-    call "%~dp0start.bat" open
-    exit /b 0
+    call "%~dp0start.bat"
+    exit /b
 )
 
 REM A Node that start.bat fetched lives inside the project rather than on the machine, because
@@ -96,7 +93,7 @@ if errorlevel 1 (
 )
 
 REM TG Lab's tools -- the portable Chromium for this window, Telegram Portable and its APK, ADB,
-REM scrcpy and the Android emulator -- are not in git. A missing one is downloaded from its maker
+REM scrcpy -- are not in git. A missing one is downloaded from its maker
 REM and checked (signature or checksum) before it is used; one that is here is skipped in a
 REM moment. It never stops a start: a tool that fails says why and is tried again next time.
 REM TGSELL_TOOLS_AUTOSETUP=false skips it all (docs/OPERATIONS.md section 11, docs/env.md).
@@ -186,8 +183,22 @@ if %BUILD_STATUS% neq 0 (
 goto :eof
 
 :probe_port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
-if not errorlevel 1 set "SERVER_UP=1"
+REM start.bat's rule, kept beside it: pwsh if it runs, else powershell if it runs, else the health
+REM route above was the whole answer. The exit code is read as a number -- a Windows PowerShell
+REM that cannot load exits -65536, which `if not errorlevel 1` took for an open port (2026-11-09).
+call :find_powershell
+if not defined PS goto :eof
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+if %errorlevel% EQU 0 set "SERVER_UP=1"
+goto :eof
+
+:find_powershell
+set "PS="
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "exit 0" >nul 2>&1
+if %errorlevel% EQU 0 set "PS=pwsh"
+if defined PS goto :eof
+powershell -NoProfile -ExecutionPolicy Bypass -Command "exit 0" >nul 2>&1
+if %errorlevel% EQU 0 set "PS=powershell"
 goto :eof
 
 :forward_word

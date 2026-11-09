@@ -9,6 +9,59 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
+## 2026-11-09 (cont.) — the proxy accounts: verified, the balance on the cards, shared components; `start.bat` loads an update
+
+`[x]` **Asked.** Verify the two connected proxy accounts; show each account's balance (GB, MB or
+money) on an informative card; make the proxy connect flow share the Telegram account's
+components; update `start.bat`; commit locally.
+`[x]` **Verified.** Both pass the connect test; kookeey's gateway dial was real; NodeMaven's key was
+proven but its gateway dial was not — the probe passed any non-auth failure as *reachable*
+(fixed: `api_only`, a warning). Both gateways answer from here. `bugs.md` → *2026-11-09 (cont.) —
+the proxy accounts verified*.
+`[x]` **Built.** `services/provider_accounts.py` behind `GET /proxy-provider/accounts` and
+`POST /proxy-provider/{provider}/check`; `components/connectionCard.tsx` and
+`components/flowModal.tsx`, shared by the Telegram card and dialog and the provider cards and
+dialog (`ProviderCard.tsx`, `ProxyModals.tsx`, `providerCardState.ts` rewritten). 15 pytest + 13
+node tests.
+`[x]` **Looked at** in headless Chrome: three sizes, both themes, healthy and failing data.
+`[x]` **`start.bat`.** `GET /system/code` (`services/code_freshness.py`); `:check_code` restarts a
+server older than its folder and asks before ending a live sell run; `start.bat restart`; `status`
+names a waiting update; `run.cmd` defers to `start.bat`. Driven under real `cmd.exe` against a
+stand-in server in every state; 13 tests.
+`[x]` **Checked.** `scripts/check.py` end to end, exit 0.
+`[x]` **Docs.** API, kookeey, nodemaven, OPERATIONS §9, README, UI-UX §4.8, bugs, SESSION.
+`[x]` **Committed locally** on `dev`; not pushed — the operator said *commit locally*.
+`[x]` **Live.** The operator clicked `start.bat` at 01:27 UTC: the new code serves
+(`GET /system/code` → `up_to_date`) and both balance reads succeeded on the first look at the
+Proxy tab — kookeey's on the first base spelling, `https://www.kookeey.com/clientapi/`, the
+developer token already in place (`docs/kookeey/API_REFERENCE.md`, *Not verified*, settled).
+`[x]` **Found in that log.** `httpx` wrote the signed kookeey request URLs at INFO; it is quiet now,
+like Telethon and Alembic (`infra/logging.py`; `bugs.md`, Low). Committed locally.
+`[!]` **Operator.** Nothing to do by hand: the next click on `start.bat` loads the logging fix by
+itself — the running server is now older than its folder, the case built this session.
+
+---
+
+## 2026-11-09 (cont.) — `start.bat` on this machine: read, probed, fixed, clicked
+
+`[x]` **Asked.** Is `start.bat` up to date, and will a click download, install and run everything?
+`[x]` **Found.** Windows PowerShell 5.1 does not load here (error 80070002, exit -65536) and every
+check after a `powershell` call read that as success: `start.bat status` said *running* with
+nothing listening; a comment line ran as the command `ode`; any Node was accepted (Vite 8 needs
+20.19+/22.12+). `bugs.md` → *2026-11-09 (cont.)*.
+`[x]` **Fixed.** `:find_powershell` (pwsh → powershell → none), numeric exit-code checks,
+`certutil` for the Node digest, the Node floor, the comment; `run.cmd` the same; `infra/shell.py`
+for `tools_setup` and `softwares`; 12 new tests. Launcher and tool suites green, ruff clean, full
+suite exit 0; routines probed as cmd against fake Node versions and the real archive.
+`[x]` **Clicked, twice.** First run (`TGSELL_RUN_AS_ADMIN=false` for the run only): venv built, pins
+installed, TG Lab's tools fetched and signature-checked through PowerShell 7, health 200 after
+449 s, window opened. Second run with `app/web/dist` and `node_modules` removed: Node v22.20.0
+downloaded, `certutil`-checked and unpacked into `.tools\node`, interface built, health 200.
+`start.bat stop` closed both. `SESSION.md` → *Session 2026-11-09 (cont.)* has the table.
+`[x]` **Pushed** to `dev` at the operator's word — the fix mid-run, the results after.
+
+---
+
 ## 2026-11-09 — the documents brought back to the code, on `main`
 
 `[x]` **Asked.** Review the git history against the project as it is, update every document and
@@ -2516,3 +2569,9 @@ validation, safe failure and an obvious UI state.
       decisions and possible mistakes actually occur — measured against the running app and the
       real data, not guessed.
 - [ ] **2 · Then propose, then implement**, highest value first.
+
+## 2026-11-09 (cont.) — first-run setup as an installer; LDPlayer removed
+`[x]` Setup wizard, widgets only: Workstation → Device access → Ready (the Verification step removed at the operator's word).
+`[x]` LDPlayer removed everywhere (code, routes, config, tests, docs).
+`[x]` Light theme, 700-wide and 600-high windows checked in headless Chrome; no overflow.
+`[x]` The dashboard test that failed in the first five minutes after midnight UTC runs on a fixed clock.

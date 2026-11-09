@@ -4,7 +4,7 @@
  * - The accounts on the left; the selected account's card with its phone, badges, *Live OTP*
  *   (the login code read from the account's own service chat) and its 2FA password.
  * - Two clients, both behind the account's loopback exit bridge: **Telegram Portable** (the
- *   account's own profile) and **Telegram Android** (an emulator or a device over ADB).
+ *   account's own profile) and **Telegram Android** (a device over ADB).
  * - *Close* ends this account's Telegram and its bridge — no other Telegram on the machine.
  *
  * **One click** (the TG Lab review, T5): *Open* starts the bridge, launches the client, puts the
@@ -412,26 +412,9 @@ export function TgLabPage() {
   const softwaresQuery = useQuery({
     queryKey: ["tglab-softwares"],
     queryFn: api.tglabSoftwares,
-    // Every 2 s while *Download and install LDPlayer 9* is running, for its progress.
-    refetchInterval: (query) => {
-      const state = query.state.data?.android?.emulator?.state;
-      if (state === "downloading" || state === "installing") return 2000;
-      return selectedClient === "android" ? 5000 : false;
-    },
+    refetchInterval: selectedClient === "android" ? 5000 : false,
   });
   const softwares = softwaresQuery.data;
-  const emulator = softwares?.android?.emulator;
-  const emulatorBusy = emulator?.state === "downloading" || emulator?.state === "installing";
-  const emulatorButtonLabel =
-    emulator?.state === "downloading"
-      ? "Downloading LDPlayer 9…"
-      : emulator?.state === "installing"
-        ? "Installing LDPlayer 9…"
-        : softwares?.android?.emulator_installer_available
-          ? "Install LDPlayer 9 (installer in tools/softwares)"
-          : emulator?.state === "failed"
-            ? `Retry — download and install LDPlayer 9 (${emulator.download_mb} MB)`
-            : `Download and install LDPlayer 9 (${emulator?.download_mb ?? 809} MB)`;
 
   // The selected account's Telegram, from its bridges — in memory on the server, so cheap.
   const clientQuery = useQuery({
@@ -588,7 +571,7 @@ export function TgLabPage() {
     },
   });
 
-  // Connect Wireless ADB / Emulator
+  // Connect wireless ADB
   const connectAdbMutation = useMutation({
     mutationFn: (address: string) => api.tglabConnectAdb({ address }),
     onSuccess: (res) => {
@@ -614,31 +597,6 @@ export function TgLabPage() {
     },
   });
   typeCodeRef.current = (code, serial) => injectTextMutation.mutate({ text: code, serial });
-
-  // Start the emulator installed here (the emulator only — Telegram opens through the exit)
-  const startEmulatorMutation = useMutation({
-    mutationFn: () => api.tglabStartEmulator(),
-    onSuccess: (res) => {
-      if (res.ok) toast.success("Emulator starting", res.message);
-      else toast.error("No emulator", res.message);
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
-    },
-    onError: (err) =>
-      toast.error("Could not start it", problemOf(err)?.detail),
-  });
-
-  // *Download and install LDPlayer 9*: the server downloads LDPlayer's own installer and runs
-  // it silently in the background; `softwares.android.emulator` carries the progress.
-  const installEmulatorMutation = useMutation({
-    mutationFn: () => api.tglabInstallEmulator(),
-    onSuccess: (res) => {
-      toast.success("LDPlayer 9", res.message);
-      queryClient.invalidateQueries({ queryKey: ["tglab-softwares"] });
-    },
-    onError: (err) => {
-      toast.error("Could not set it up", problemOf(err)?.detail);
-    },
-  });
 
   // Open Isolated Profile Folder Mutation
   const openProfileFolderMutation = useMutation({
@@ -1121,7 +1079,7 @@ export function TgLabPage() {
                 {(
                   [
                     ["portable", <Icon.Zap key="p" size={16} {...ICON} />, "Telegram Portable", "Its own profile folder, only through its exit"],
-                    ["android", <Icon.Mobile key="a" size={16} {...ICON} />, "Telegram Android", "An emulator or a device over ADB, proxy set to its exit"],
+                    ["android", <Icon.Mobile key="a" size={16} {...ICON} />, "Telegram Android", "A device over ADB, proxy set to its exit"],
                   ] as const
                 ).map(([mode, glyph, name, line]) => (
                   <button
@@ -1254,39 +1212,8 @@ export function TgLabPage() {
                   </ul>
                 ) : (
                   <div className="space-y-2 rounded-control border border-dashed border-line p-3">
-                    <p className="text-sm text-muted">No device or emulator attached</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={startEmulatorMutation.isPending}
-                        onClick={() => startEmulatorMutation.mutate()}
-                      >
-                        <Icon.Play {...ICON} />
-                        Start the emulator
-                      </Button>
-                      {emulator?.state !== "installed" && (
-                        <Button
-                          size="sm"
-                          disabled={emulatorBusy}
-                          loading={installEmulatorMutation.isPending}
-                          onClick={() => installEmulatorMutation.mutate()}
-                          title="Fetches LDPlayer's own installer, checks its signature and installs it silently; Windows asks once for its driver"
-                        >
-                          <Icon.Download {...ICON} />
-                          {emulatorButtonLabel}
-                        </Button>
-                      )}
-                      <CopyButton value='adb install -r "tools/softwares/Telegram.apk"'>Copy the sideload command</CopyButton>
-                    </div>
-                    {(emulatorBusy || emulator?.state === "failed") && (
-                      <p className={cx("font-mono text-xs", emulator?.state === "failed" ? "text-bad" : "text-muted")}>
-                        {emulator?.state === "failed" ? `LDPlayer 9 was not set up: ${emulator.detail}` : emulator?.detail}
-                      </p>
-                    )}
-                    {emulator?.state === "installed" && (
-                      <p className="font-mono text-xs text-muted">LDPlayer 9 is at {emulator.detail}</p>
-                    )}
+                    <p className="text-sm text-muted">No device attached · connect one over USB or Wi-Fi</p>
+                    <CopyButton value='adb install -r "tools/softwares/Telegram.apk"'>Copy the sideload command</CopyButton>
                   </div>
                 )}
                 <div className="flex items-center gap-2">

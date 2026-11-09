@@ -1,7 +1,7 @@
 # API
 
-REST over `http://127.0.0.1:8765/api/v1`. (§7 specifies a WebSocket; it is not built, and
-the screens poll.) Local-first, shaped as if it
+REST over `http://127.0.0.1:8765/api/v1`, with a server-sent event stream (`GET /events`, §7)
+the screens refetch on; they poll only as the fallback. Local-first, shaped as if it
 were remote, so exposing it later is a deployment change rather than a rewrite.
 
 ---
@@ -648,7 +648,14 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
                                  `check_proxies=false` skips the synchronous exit probe —
-                                 the probe is the slow part of a preview.
+                                 the probe is the slow part of a preview. Either way,
+                                 `warnings[]` names each proxy account the folder's exits go
+                                 through that has **no balance left**, is running low (under
+                                 200 MB), or is not connected here when they need it — with
+                                 how many of the folder's accounts it carries (2026-11-09;
+                                 from the last balance check in memory, no provider called).
+                                 Each account still imports on the provider its own file
+                                 names, whatever the default is (**D97**).
                                  **Subfolders are read** (2026-09-05, §142). A delivery sorted
                                  into country folders used to return zero candidates and zero
                                  warnings — a clean, successful import of nothing, with 459
@@ -1250,18 +1257,29 @@ POST   /proxy-provider/reverify  → {queued, skipped[]}: a verification for eve
                                  `inventory.write`
 POST   /proxy-provider/nodemaven/test
                                  {api_key, proxy_username?, proxy_password?, gateway_host
-                                 (gate.nodemaven.com), gateway_port (1080), gateway_scheme
-                                 (socks5 | http — 8080), ip_type (residential | mobile),
+                                 (gate.nodemaven.com), ip_type (residential | mobile),
                                  filter (low | medium | high)} → {ok, code, detail, ms}: ask
                                  NodeMaven's API whether the key is real and the account can
-                                 dial, then dial Telegram through the gateway once. Writes
-                                 nothing; since 2026-11-03 an exception is a failure, not a
-                                 pass (`tests/test_the_nodemaven_probe_does_not_invent_a_pass.py`).
+                                 dial, then dial Telegram through **both** gateway doors at
+                                 once — SOCKS5 1080 and HTTP 8080. One answering is `reachable`
+                                 (`ms` is that door's); the detail names each door and what it
+                                 said; neither is `api_only`; a refused password is
+                                 `auth_failed`. No protocol is chosen since 2026-11-09:
+                                 `gateway_port` and `gateway_scheme` are gone from the body, and
+                                 an older client that still sends them is ignored, not refused.
+                                 Writes nothing; since 2026-11-03 an exception is a failure,
+                                 not a pass (`tests/test_the_nodemaven_probe_does_not_invent_a_pass.py`).
                                  Needs `settings.manage` and the *API Access* capability
 POST   /proxy-provider/nodemaven the same body → the provider card (ProviderOut, as for
-                                 kookeey). Tested first; the key and the proxy password are
-                                 sealed under the vault key, and from the next dial every
-                                 NodeMaven exit is composed from them (`provider_exits`).
+                                 kookeey). Both doors are dialled again; the door used is the
+                                 first that answers, SOCKS5 before HTTP (SOCKS5 when neither
+                                 does), and each door's answer is kept as `gateways` on the
+                                 card — {socks5|http: {port, ok, code, ms, checked_at}}. The
+                                 key and the proxy password are sealed under the vault key, and
+                                 from the next dial every NodeMaven exit is composed from them
+                                 through that door (`provider_exits`; a move whose exits all
+                                 miss at a shut door looks at both doors and, when the other
+                                 answers, moves to it and composes once more).
                                  Needs `settings.manage`
 DELETE /proxy-provider/nodemaven forget the sealed NodeMaven identity → the card. Exits already
                                  minted keep their rows; nothing re-dials. Needs `settings.manage`
@@ -1279,12 +1297,27 @@ GET    /proxy-provider/accounts  ?refresh= → {providers: {kookeey, nodemaven}}
                                  developer_token` without them). Any signed-in operator, and
                                  the *API Access* capability
 POST   /proxy-provider/{provider}/check
-                                 dial Telegram once through the kookeey or NodeMaven gateway with
-                                 the connected login → {provider, ok, code, detail, ms,
-                                 checked_at} — the card's *Check gateway*; the answer is kept
-                                 and shown as the card's status line. Spends a little traffic, so
+                                 dial Telegram through the kookeey gateway once, or through both
+                                 of NodeMaven's doors at once, with the connected login →
+                                 {provider, ok, code, detail, ms, checked_at} — the card's *Check
+                                 gateway*; the answer is kept and shown as the card's status
+                                 line. NodeMaven: `ok` when either door answers, `ms` the door in
+                                 use, and when the door in use did not answer and the other did,
+                                 the account moves to that door and keeps it. Spends a little traffic, so
                                  it runs only when asked. 422 for any other provider. Needs
                                  `settings.manage` and the *Network Access* capability
+POST   /proxy-provider/{provider}/default
+                                 make a connected proxy account (`kookeey` | `nodemaven`) the
+                                 default → the card (ProviderOut, now with `default`, and
+                                 `is_default` on each entry of `providers`). An ordering (**D97**):
+                                 offered first where a proxy account is picked — *Change proxy →
+                                 From a proxy account* opens on it, and its preview marks it
+                                 (`is_default` on each provider). It moves no account and composes
+                                 no exit; an imported account still dials through the provider its
+                                 own file names. 409 `proxy_provider.not_connected` for an account
+                                 not connected, 422 for an unknown one; audited
+                                 (`proxy_provider.default_set`). *Disconnect* forgets it. Needs
+                                 `settings.manage`
 GET    /archive/{phone}          the permanent record of a sold account — identity, import,
                                  lifecycle, sale and payment facts, cleanup status, and the
                                  preserved files' names, sizes and SHA-256 (never their bytes)
@@ -1475,7 +1508,11 @@ GET    /notifications            everything currently asking for a person, worst
                                  notice about accounts names them (`phones`, **D62** — sent
                                  since §259; the response model had not declared the field, so
                                  it was dropped). A price-cut notice names the alerts it stands
-                                 for (`alert_ids`), which marking it read acknowledges
+                                 for (`alert_ids`), which marking it read acknowledges. A proxy
+                                 account with no balance left is `proxy_balance_<provider>`,
+                                 *critical* (under 200 MB, a *warning*), from the last balance
+                                 check — `read_proxy_balances`, every 30 minutes and as the vault
+                                 opens (2026-11-09)
 GET    /onboarding               the six steps from an empty app to selling live — seller,
                                  proxy, import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
@@ -1891,7 +1928,6 @@ describes the design as though it were the build is the failure this list exists
 | `POST /buyers/{key}/dialogue/dry` | Replaying a script against a recorded transcript before saving it |
 | `GET`/`POST /buyers/{key}/channels` | A price feed is attached by migration; **D22**'s pin-by-id is enforced in the seed |
 | `PATCH /buyers/{key}/prices/{iso}` | The `manual` price source exists in the schema and cannot be entered |
-| `GET /prices/history` | `buyer_price_history` is written and never read back |
 | `POST /offers/{id}/record` | **D20**'s mini-app work-list result. Never built, and now not wanted: §272 made the mini-app sale a *run*, so the result is an offer row like any other. The hand-sale drawer remains for a sale completed by hand |
 | `POST /sell/runs/{id}/pause`/`resume`/`retarget` | Workflow C's country-full switch to the next buyer. `stop` exists; these do not |
 | `GET /sell/runs/{id}`, `GET /offers/{id}` | A *static* run/offer detail. `GET /sell/runs/{id}/live` covers the case that mattered — watching one happen — and the list endpoints carry the rest |

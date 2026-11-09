@@ -7,6 +7,20 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-09 (evening, machine *Combosoft*) — the project read whole; BOT - STAR's arrow prices,
+NodeMaven's two doors, a default proxy account (D97), a dry proxy account said, and the launcher's
+`npm ci` built.** Recorded in `SESSION.md` → *Session 2026-11-09 (evening)* and its continuation,
+and in `bugs.md`. One finding from the same read is left open:
+
+- `[ ]` **The buyer-history sync reads on into a flood wait.** `buyer_history.sync_seller_history`
+  catches a `FLOOD_WAIT` per chat and `continue`s to the next buyer, and `flood_sleep_threshold=0`
+  (`telethon_gateway.py`) makes every wait an exception. So after the first wait, every remaining
+  buyer and channel read goes into the same wait on the operator's own account. It happened at
+  every start in this machine's `run.logs`: 2026-11-05 twice (0 messages stored), 2026-11-09
+  (TG-Lion 2,914 messages, then the other three and the channel all refused). Stop the pass at
+  the first wait, or wait out a short one and go on, as the price channels have since
+  `bugs.md` §12. The next five-minute top-up already carries on from the cursor.
+
 **2026-11-09 — the documents brought back to the code; the tree pruned.** Every count, version,
 route and table in the document set was checked against `main` at `e66883f` after the 2026-11-08
 dependency merges; what was wrong is listed in `bugs.md` → *2026-11-09* and fixed in `SESSION.md`
@@ -23,11 +37,6 @@ urgent, all of it small:
 - `[!]` **This machine's Windows PowerShell 5.1 does not load** (error 80070002). The launchers
   and the tool setup now use PowerShell 7 when it is there (it is, 7.6.6) and say so when neither
   runs; repairing 5.1 itself is a Windows matter (`sfc /scannow`, or the .NET Framework repair).
-- `[ ]` **The launcher (`run.cmd` until 2026-11-09, now `start.bat`'s engine) rewrites `app/web/package-lock.json` on an operator's machine.** Its
-  `:install_modules` and `:build_ui` run `npm install`; the npm 10 that ships with the portable
-  Node 22.20.0 drops the `libc` fields the Dependabot npm 11 wrote, so every first start leaves
-  the lockfile modified (seen 2026-11-09 — it slipped into `723ffa9` and was put back). `npm ci`
-  there would install exactly the lock and touch nothing.
 - `[ ]` **Overlap the next account's preparation with the current one's login-code wait**
   (2026-11-09, from the selling audit). A run is sequential by design — one seller chat — but
   the dial and the possession step of account N+1 do not touch that chat, and the wait for

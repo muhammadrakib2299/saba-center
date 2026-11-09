@@ -1011,6 +1011,10 @@ export const api = {
   /** One dial of Telegram through a connected provider's gateway. Spends a little traffic. */
   checkProviderGateway: (provider: "kookeey" | "nodemaven") =>
     request<GatewayCheck>(`/proxy-provider/${provider}/check`, { method: "POST" }),
+  /** Make a connected proxy account the default — offered first where one is picked; it moves
+   *  no account and composes no exit by itself. */
+  setDefaultProxyProvider: (provider: "kookeey" | "nodemaven") =>
+    request<ProxyProvider>(`/proxy-provider/${provider}/default`, { method: "POST" }),
   /** Verify every account a kookeey exit left unreachable — the step after connecting. */
   reverifyProxyProvider: () =>
     request<{ queued: number; skipped: { phone: string; reason: string }[] }>(
@@ -2076,6 +2080,8 @@ export type ExitProvider = {
   movable: number;
   /** …and why the rest would not, counted (`already on it` · `sold` · `no country` · …). */
   skipped: Record<string, number>;
+  /** The operator's default proxy account — what the dialog opens on when two are usable. */
+  is_default?: boolean;
 };
 
 export type ExitProvidersPreview = {
@@ -3536,10 +3542,17 @@ export type NodeMavenInput = {
   proxy_username?: string | null;
   proxy_password?: string | null;
   gateway_host?: string;
-  gateway_port?: number;
-  gateway_scheme?: string;
   ip_type?: string;
   filter?: string;
+};
+
+/** What one NodeMaven gateway door answered when last dialled (SOCKS5 1080, HTTP 8080). */
+export type GatewayDoor = {
+  port: number;
+  ok: boolean;
+  code?: string | null;
+  ms?: number | null;
+  checked_at?: string | null;
 };
 
 export type ProviderSummaryItem = {
@@ -3547,6 +3560,8 @@ export type ProviderSummaryItem = {
   name: string;
   provider: string;
   connected: boolean;
+  /** The operator's default proxy account (Connects → Proxy). */
+  is_default?: boolean;
   source: "app" | "env" | "pool" | null;
   locked: boolean;
   gateway: string;
@@ -3562,7 +3577,10 @@ export type ProviderSummaryItem = {
   traffic_gb?: number | null;
   traffic_allowed?: boolean | null;
   traffic_reason?: string | null;
+  /** The door in use — the first of SOCKS5 1080 / HTTP 8080 that answered. */
   gateway_scheme?: string | null;
+  /** Each door's last answer, keyed by scheme; absent on an account connected before 2026-11-09. */
+  gateways?: Record<string, GatewayDoor> | null;
   ip_type?: string | null;
   filter?: string | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
@@ -3591,6 +3609,8 @@ export type ProxyProvider = {
   /** Accounts whose last verdict through a kookeey exit was *unreachable*. */
   unreachable_accounts: number;
   providers?: ProviderSummaryItem[];
+  /** The proxy account the operator made the default, while it is connected. */
+  default?: "kookeey" | "nodemaven" | null;
 };
 
 export type JobRow = {

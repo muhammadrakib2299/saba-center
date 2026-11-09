@@ -1,13 +1,16 @@
-import type { GatewayCheck, ProviderAccount } from "../../api/client";
+import type { GatewayCheck, GatewayDoor, ProviderAccount } from "../../api/client";
 import type { Tone } from "../../components/ui";
 
 export type ProviderView = {
   connected: boolean;
+  /** The operator's default proxy account — drawn, and offered, only when two are connected. */
+  is_default?: boolean;
   source?: string | null;
   locked?: boolean;
   gateway?: string | null;
   balance_cents?: number | null;
   gateway_scheme?: string | null;
+  gateways?: Record<string, Pick<GatewayDoor, "port" | "ok">> | null;
   ip_type?: string | null;
   developer_id?: string | null;
   security_name_hint?: string | null;
@@ -15,6 +18,17 @@ export type ProviderView = {
   connected_at?: string | null;
   exits: { total: number; ok: number; degraded: number; dead: number; unknown: number };
 };
+
+/** Which of NodeMaven's two doors (SOCKS5 1080, HTTP 8080) answered at the last dial, the one
+ *  in use first — `SOCKS5 + HTTP`, or the door in use alone. An account connected before both
+ *  were dialled (2026-11-09) knows only its own door, and says that one. */
+export function doorsLabel(provider: ProviderView): string {
+  const inUse = (provider.gateway_scheme || "socks5").toLowerCase();
+  const doors = provider.gateways ?? {};
+  const others = ["socks5", "http"].filter((scheme) => scheme !== inUse && doors[scheme]?.ok);
+  const open = doors[inUse]?.ok ? [inUse, ...others] : [inUse];
+  return open.map((scheme) => scheme.toUpperCase()).join(" + ");
+}
 
 export type Vendor = "kookeey" | "nodemaven";
 

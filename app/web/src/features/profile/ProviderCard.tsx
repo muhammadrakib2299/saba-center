@@ -21,6 +21,7 @@ import {
   balanceFigure,
   canDisconnect,
   dialChip,
+  doorsLabel,
   funds,
   gatewayLine,
   planLine,
@@ -46,6 +47,7 @@ export function ProviderCard({
   onRetry,
   onConnect,
   onDisconnect,
+  several = false,
 }: {
   vendor: "kookeey" | "nodemaven";
   provider: ProviderView;
@@ -55,6 +57,9 @@ export function ProviderCard({
   onRetry?: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
+  /** Both proxy accounts are connected, so one of them can be the default (D56's rule: with
+   *  one there is nothing to order, and nothing is drawn). */
+  several?: boolean;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -80,6 +85,16 @@ export function ProviderCard({
       else toast.error(`${VENDOR_NAME[vendor]} gateway failed`, result.detail);
     },
     onError: (err) => toast.error("Could not check the gateway", problemOf(err)?.detail),
+  });
+  const makeDefault = useMutation({
+    mutationFn: () => api.setDefaultProxyProvider(vendor),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
+      // *Change proxy* opens on the default; its preview is stale the moment it moves.
+      queryClient.invalidateQueries({ queryKey: ["exit-providers"] });
+      toast.success("Default proxy account", VENDOR_NAME[vendor]);
+    },
+    onError: (err) => toast.error("Could not set the default", problemOf(err)?.detail),
   });
 
   if (loading) {
@@ -110,7 +125,14 @@ export function ProviderCard({
       tourId={tourId}
       avatar={<VendorMark vendor={vendor} on={provider.connected} />}
       title={VENDOR_NAME[vendor]}
-      badges={<Pill size="sm" kind="plain" dot tone={look.tone} value={look.word} />}
+      badges={
+        <>
+          <Pill size="sm" kind="plain" dot tone={look.tone} value={look.word} />
+          {several && provider.is_default && (
+            <Pill size="sm" kind="plain" tone="good" value="default" title="Offered first when an exit is changed" />
+          )}
+        </>
+      }
       meta={metaLine(vendor, provider)}
       figure={
         figure && {
@@ -155,6 +177,11 @@ export function ProviderCard({
             <IconButton label="Edit" onClick={onConnect} size="sm">
               <Icon.Settings {...ICON} />
             </IconButton>
+            {several && !provider.is_default && (
+              <IconButton label="Make default" onClick={() => makeDefault.mutate()} disabled={makeDefault.isPending} size="sm">
+                <Icon.Check {...ICON} />
+              </IconButton>
+            )}
             {canDisconnect(vendor, provider) && (
               <span className="ml-auto">
                 <IconButton label="Disconnect" tone="bad" onClick={onDisconnect} size="sm">
@@ -205,7 +232,7 @@ function VendorMark({ vendor, on }: { vendor: "kookeey" | "nodemaven"; on: boole
 function metaLine(vendor: "kookeey" | "nodemaven", provider: ProviderView): string {
   const parts: string[] = [provider.gateway ?? ""];
   if (vendor === "nodemaven") {
-    parts.push((provider.gateway_scheme ?? "socks5").toUpperCase(), provider.ip_type ?? "residential");
+    parts.push(doorsLabel(provider), provider.ip_type ?? "residential");
     if (provider.proxy_username_hint) parts.push(`user ${provider.proxy_username_hint}`);
   } else {
     if (provider.developer_id) parts.push(`developer ${provider.developer_id}`);

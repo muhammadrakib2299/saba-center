@@ -57,6 +57,15 @@ KEY_NODEMAVEN = "proxy_provider.nodemaven"
 PROVIDER_NODEMAVEN = "nodemaven"
 DEFAULT_NODEMAVEN_GATEWAY = ("gate.nodemaven.com", 1080)
 
+#: Which connected proxy account is the default — the operator's choice on Connects → Proxy
+#: (2026-11-09). Not a credential, so not sealed; not under `config.` either, which is Site
+#: Settings' allow-list. An *ordering*, as the default Telegram account is (**D56**): offered
+#: first where a proxy account is picked (*Change proxy → From a proxy account*), never put on
+#: an account by itself — an imported account dials through the provider its own file names.
+KEY_DEFAULT = "proxy_provider.default"
+PROVIDERS = (PROVIDER, PROVIDER_NODEMAVEN)
+PROVIDER_NAMES = {PROVIDER: "Kookeey", PROVIDER_NODEMAVEN: "NodeMaven"}
+
 #: The shapes kookeey's Security page allows (docs/kookeey/ACCOUNT_CONFIGURATION.md). Both halves
 #: are joined into credentials with `-`, so a value carrying one would split wrongly at every
 #: dial: alphanumeric is a correctness rule here, not tidiness.
@@ -160,13 +169,138 @@ def connected_nodemaven_pass() -> str | None:
 
 
 def nodemaven_gateway() -> tuple[str, int, str]:
-    """``(host, port, scheme)`` the connected NodeMaven account dials through — not secret."""
+    """``(host, port, scheme)`` the connected NodeMaven account dials through — not secret.
+
+    The door in use: the first of :data:`NODEMAVEN_DOORS` that answered when the account was
+    connected, moved by *Check gateway* or a move when it stops answering."""
     with _lock:
         sealed = dict(_sealed_nodemaven or {})
     host = str(sealed.get("gateway_host") or DEFAULT_NODEMAVEN_GATEWAY[0])
     port = int(sealed.get("gateway_port") or DEFAULT_NODEMAVEN_GATEWAY[1])
     scheme = str(sealed.get("gateway_scheme") or ("socks5" if port == 1080 else "http"))
     return host, port, scheme
+
+
+#: NodeMaven's two doors into one pool, in the order they are used: SOCKS5 on 1080 and HTTP on
+#: 8080 (docs/nodemaven/DYNAMIC_PROXY.md). One login opens both, and an exit's country and
+#: sticky IP are in its username, so the door decides nothing but whether this machine's
+#: network lets the dial through. Until 2026-11-09 the connect dialog asked the operator to
+#: pick one — *"our system must be capable both ports"* — and now both are dialled, and the
+#: first that answers is the one used.
+NODEMAVEN_DOORS: tuple[tuple[str, int], ...] = (("socks5", 1080), ("http", 8080))
+
+
+def dial_nodemaven_doors(
+    username: str, password: str, *, host: str | None = None, timeout_s: float = 6.0
+) -> list[dict[str, Any]]:
+    """Dial Telegram once through each NodeMaven door, both at once.
+
+    One entry per door, in :data:`NODEMAVEN_DOORS` order: ``{scheme, port, ok, code, detail,
+    ms}``. Nothing secret is in it — the login is dialled, never returned. A username with no
+    country of its own is asked for any country, the way the gateway check always has been.
+    """
+    from ..domain.sidecar import Proxy as ProxyValue
+    from . import proxies as proxy_service
+
+    gate = (host or "").strip() or DEFAULT_NODEMAVEN_GATEWAY[0]
+    user = username if "-country-" in username else f"{username}-country-any"
+    values = [
+        ProxyValue(kind=scheme, host=gate, port=port, username=user, password=password)
+        for scheme, port in NODEMAVEN_DOORS
+    ]
+    answers = proxy_service.probe_many(values, timeout_s=timeout_s)
+    dials = []
+    for (scheme, port), value in zip(NODEMAVEN_DOORS, values, strict=True):
+        probe = answers.get(value.identity) or ProxyProbe(False, "unreachable", "not dialled")
+        dials.append(
+            {
+                "scheme": scheme,
+                "port": port,
+                "ok": probe.ok,
+                "code": probe.code,
+                "detail": probe.detail,
+                "ms": probe.ms,
+            }
+        )
+    return dials
+
+
+def door_answered(dials: list[dict[str, Any]]) -> tuple[str, int] | None:
+    """``(scheme, port)`` of the first door that answered, in the order doors are used."""
+    return next(((d["scheme"], d["port"]) for d in dials if d["ok"]), None)
+
+
+def doors_said(dials: list[dict[str, Any]]) -> str:
+    """``SOCKS5 1080 answered in 382 ms · HTTP 8080: timed out`` — one phrase for each door."""
+    return " · ".join(
+        f"{d['scheme'].upper()} {d['port']} answered in {d['ms']} ms"
+        if d["ok"]
+        else f"{d['scheme'].upper()} {d['port']}: {d['detail'] or d['code']}"
+        for d in dials
+    )
+
+
+def _doors_record(
+    dials: list[dict[str, Any]], previous: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """What is kept of a door dial — whether it answered, what it said, how fast, and when.
+    Keyed by scheme; a door not dialled this time keeps what it said before."""
+    record = dict(previous or {})
+    at = iso_millis(utcnow())
+    for d in dials:
+        record[d["scheme"]] = {
+            "port": d["port"],
+            "ok": d["ok"],
+            "code": d["code"],
+            "ms": d["ms"],
+            "checked_at": at,
+        }
+    return record
+
+
+def remember_nodemaven_doors(
+    session: Session | None, dials: list[dict[str, Any]]
+) -> tuple[str, int] | None:
+    """Keep what each door answered, and move to one that answers when the door in use did not.
+
+    Returns the ``(scheme, port)`` in use afterwards, or ``None`` when no NodeMaven account is
+    sealed here. Both answering is no reason to move: the door in use stays, so nothing flaps.
+    With no session nothing is written and nothing moves — the answer is only computed.
+    """
+    global _sealed_nodemaven
+    row = session.get(SettingRow, KEY_NODEMAVEN) if session is not None else None
+    if row is not None and isinstance(row.value, dict):
+        sealed = dict(row.value)
+    else:
+        with _lock:
+            sealed = dict(_sealed_nodemaven or {})
+    if not sealed:
+        return None
+    current = (
+        str(sealed.get("gateway_scheme") or NODEMAVEN_DOORS[0][0]),
+        int(sealed.get("gateway_port") or NODEMAVEN_DOORS[0][1]),
+    )
+    answered = {(d["scheme"], d["port"]) for d in dials if d["ok"]}
+    door = door_answered(dials) if answered and current not in answered else current
+    if row is None or door is None:
+        return door
+    value = {
+        **sealed,
+        "gateways": _doors_record(dials, sealed.get("gateways")),
+        "gateway_scheme": door[0],
+        "gateway_port": door[1],
+    }
+    row.value = value
+    session.flush()
+    with _lock:
+        _sealed_nodemaven = value
+    if door != current:
+        log.info(
+            "proxy_provider.nodemaven.door_moved",
+            was=f"{current[0]}:{current[1]}",
+            now=f"{door[0]}:{door[1]}",
+        )
+    return door
 
 
 def security_pass() -> str | None:
@@ -259,6 +393,72 @@ def unreachable_accounts(session: Session) -> list[Account]:
     return [account for account, _proxy in rows]
 
 
+def is_connected(provider: str) -> bool:
+    """Whether an identity for ``provider`` is configured here — connected on Connects → Proxy,
+    or (kookeey) read from `.env`. Asked of the setting, not the vault: a locked vault leaves an
+    account connected, only unopened."""
+    if provider == PROVIDER_NODEMAVEN:
+        with _lock:
+            return bool(_sealed_nodemaven)
+    return provider == PROVIDER and source() is not None
+
+
+def default_provider(session: Session) -> str | None:
+    """The proxy account the operator made the default — while it is connected. A default that
+    is not connected is skipped, not refused: ordering, not permission (**D56**'s rule)."""
+    row = session.get(SettingRow, KEY_DEFAULT)
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    chosen = value.get("provider")
+    return chosen if chosen in PROVIDERS and is_connected(chosen) else None
+
+
+def set_default(session: Session, provider: str, *, actor: str) -> dict:
+    """Make ``provider`` the default proxy account → the card state. Audited when it moves."""
+    from ..domain.errors import ValidationError
+    from . import audit
+
+    if provider not in PROVIDERS:
+        raise ValidationError(
+            f"There is no proxy account called {provider!r} ({', '.join(PROVIDERS)})."
+        )
+    if not is_connected(provider):
+        raise ConflictError(
+            f"{PROVIDER_NAMES[provider]} is not connected — connect it on Connects → Proxy "
+            "before making it the default.",
+            code="proxy_provider.not_connected",
+        )
+    before = default_provider(session)
+    value = {"provider": provider, "set_by": actor, "set_at": iso_millis(utcnow())}
+    row = session.get(SettingRow, KEY_DEFAULT)
+    if row is None:
+        session.add(SettingRow(key=KEY_DEFAULT, value=value, updated_by=actor))
+    else:
+        row.value = value
+        row.updated_by = actor
+    session.flush()
+    if before != provider:
+        audit.record(
+            session,
+            action="proxy_provider.default_set",
+            actor=actor,
+            entity_type="proxy",
+            entity_id=provider,
+            before={"default": before},
+            after={"default": provider},
+        )
+        log.info("proxy_provider.default_set", provider=provider, was=before)
+    return state(session)
+
+
+def _forget_default(session: Session, provider: str) -> None:
+    """*Disconnect* forgets that the account was the default; connecting it again does not
+    bring that back. *Edit* is a connect, and does not come through here."""
+    row = session.get(SettingRow, KEY_DEFAULT)
+    if row is not None and isinstance(row.value, dict) and row.value.get("provider") == provider:
+        session.delete(row)
+        session.flush()
+
+
 def state(session: Session) -> dict:
     """The provider card: where the identity comes from, a masked hint, and how its exits are."""
     settings = get_settings()
@@ -274,6 +474,7 @@ def state(session: Session) -> dict:
     for row in exits:
         counts[row.health if row.health in counts else "unknown"] += 1
     dev_token = developer_token()
+    default = default_provider(session)
 
     nm_key = connected_nodemaven_key()
     nm_user = connected_nodemaven_user()
@@ -293,6 +494,7 @@ def state(session: Session) -> dict:
             "name": "Kookeey",
             "provider": "kookeey",
             "connected": bool(security_pass() and name),
+            "is_default": default == PROVIDER,
             "source": source(),
             "locked": here and not secret_box.unlocked,
             "security_name_hint": _hint(name),
@@ -309,6 +511,7 @@ def state(session: Session) -> dict:
             "name": "NodeMaven",
             "provider": "nodemaven",
             "connected": bool(nm_key),
+            "is_default": default == PROVIDER_NODEMAVEN,
             "source": "app" if nm_key else None,
             "locked": bool(sealed_nm) and not secret_box.unlocked,
             "api_key_hint": _hint(nm_key),
@@ -321,6 +524,9 @@ def state(session: Session) -> dict:
             "traffic_allowed": sealed_nm.get("traffic_allowed"),
             "traffic_reason": sealed_nm.get("traffic_reason"),
             "gateway_scheme": sealed_nm.get("gateway_scheme", "socks5"),
+            # What each door answered when last dialled (`NODEMAVEN_DOORS`); absent on an
+            # account connected before both were dialled.
+            "gateways": sealed_nm.get("gateways"),
             "ip_type": sealed_nm.get("ip_type", "residential"),
             "filter": sealed_nm.get("filter", "medium"),
             "exits": nm_counts,
@@ -354,6 +560,8 @@ def state(session: Session) -> dict:
         "exits": counts,
         "unreachable_accounts": len(unreachable_accounts(session)),
         "providers": providers_list,
+        # The proxy account the operator made the default, while it is connected (D56's rule).
+        "default": default,
     }
 
 
@@ -364,12 +572,10 @@ def try_nodemaven(
     proxy_username: str | None = None,
     proxy_password: str | None = None,
     gateway_host: str = "gate.nodemaven.com",
-    gateway_port: int = 1080,
-    gateway_scheme: str = "socks5",
     ip_type: str = "residential",
     filter: str = "medium",
 ) -> ProxyProbe:
-    """Probe NodeMaven account API with the x-api-key token."""
+    """Probe NodeMaven account API with the x-api-key token, then dial both gateway doors."""
     import json
     import urllib.error
     import urllib.request
@@ -427,42 +633,34 @@ def try_nodemaven(
 
             user_desc = f" (User: {user_label})" if user_label else ""
             gw_desc = ""
+            gw_ms = 0  # how long the door that will be used took to answer
             # Set when the gateway was dialled and did not answer for a reason other than the
             # password. It used to fall through to "reachable", so the dialog headlined
             # "NodeMaven gateway answered" over a dial that had timed out (2026-11-09).
             gateway_missed: str | None = None
 
-            # If traffic is allowed and we have credentials, test live gateway connection
+            # If traffic is allowed and the login is known, dial both doors at once. The dialog
+            # asked which one until 2026-11-09; one answering is enough, and each is named.
             if traffic_allowed and user_label and user_pwd:
                 try:
-                    from ..domain.sidecar import Proxy as ProxyValue
-                    from . import proxies as proxy_service
-
-                    eff_port = gateway_port or (1080 if gateway_scheme == "socks5" else 8080)
-                    eff_scheme = gateway_scheme or ("socks5" if eff_port == 1080 else "http")
-                    dial_user = (
-                        user_label if "-country-" in user_label else f"{user_label}-country-any"
+                    dials = dial_nodemaven_doors(
+                        user_label, user_pwd, host=gateway_host, timeout_s=6.0
                     )
-                    test_pv = ProxyValue(
-                        kind=eff_scheme,
-                        host=gateway_host or "gate.nodemaven.com",
-                        port=eff_port,
-                        username=dial_user,
-                        password=user_pwd,
-                    )
-                    dial_res = proxy_service.probe(test_pv, timeout_s=6.0)
-                    if dial_res.ok:
-                        gw_desc = (
-                            f"; Gateway {eff_scheme.upper()}:{eff_port} verified ({dial_res.ms}ms)"
-                        )
-                    elif dial_res.code == "auth_failed":
+                    refused = next((d for d in dials if d["code"] == "auth_failed"), None)
+                    if door_answered(dials) is not None:
+                        gw_desc = f"; {doors_said(dials)}"
+                        gw_ms = next(d["ms"] for d in dials if d["ok"])
+                    elif refused is not None:
                         return ProxyProbe(
                             ok=False,
                             code="auth_failed",
-                            detail=f"API key valid, but NodeMaven Gateway rejected proxy password: {dial_res.detail}",
+                            detail=(
+                                "API key valid, but the NodeMaven gateway rejected the proxy "
+                                f"password: {refused['detail']}"
+                            ),
                         )
                     else:
-                        gateway_missed = dial_res.detail or dial_res.code
+                        gateway_missed = doors_said(dials)
                 except Exception as dial_exc:
                     log.warning("proxy_provider.nodemaven.probe_dial_failed", error=str(dial_exc))
                     gateway_missed = f"the dial could not run ({type(dial_exc).__name__})"
@@ -477,7 +675,7 @@ def try_nodemaven(
                 detail = f"Authenticated OK{user_desc}{gw_desc}; {reason}."
                 if traffic_str:
                     detail += f" Allowance: {traffic_str}"
-                return ProxyProbe(ok=True, code="reachable", detail=detail)
+                return ProxyProbe(ok=True, code="reachable", detail=detail, ms=gw_ms)
 
             # Valid authentication, but quota reached
             detail = f"Authenticated OK{user_desc}; cannot dial: {reason}."
@@ -526,8 +724,6 @@ def connect_nodemaven(
     proxy_username: str | None = None,
     proxy_password: str | None = None,
     gateway_host: str = "gate.nodemaven.com",
-    gateway_port: int = 1080,
-    gateway_scheme: str = "socks5",
     ip_type: str = "residential",
     filter: str = "medium",
     actor: str,
@@ -601,17 +797,24 @@ def connect_nodemaven(
         except Exception as exc:
             log.warning("proxy_provider.nodemaven.users_me_failed", error=str(exc))
 
-    # If gateway_port matches default socks5 but scheme is http, adjust to 8080
-    effective_port = gateway_port or (1080 if gateway_scheme == "socks5" else 8080)
-    if gateway_scheme == "http" and effective_port == 1080:
-        effective_port = 8080
+    # Step 3: both gateway doors, so the one used is the one that answers from here — SOCKS5
+    # when it does, else HTTP (`NODEMAVEN_DOORS`). Nothing answering keeps SOCKS5; *Check
+    # gateway* and a move look again, and move to a door that answers then.
+    host = gateway_host.strip() or DEFAULT_NODEMAVEN_GATEWAY[0]
+    dials: list[dict[str, Any]] = []
+    if clean_user and clean_pass and traffic_allowed is not False:
+        try:
+            dials = dial_nodemaven_doors(clean_user, clean_pass, host=host, timeout_s=6.0)
+        except Exception as exc:
+            log.warning("proxy_provider.nodemaven.door_dial_failed", error=str(exc))
+    door_scheme, door_port = door_answered(dials) or NODEMAVEN_DOORS[0]
 
     value = {
         "provider": PROVIDER_NODEMAVEN,
         "api_key": _seal(clean_key, "api_key", column=KEY_NODEMAVEN),
-        "gateway_host": gateway_host.strip() or "gate.nodemaven.com",
-        "gateway_port": effective_port,
-        "gateway_scheme": gateway_scheme or "socks5",
+        "gateway_host": host,
+        "gateway_port": door_port,
+        "gateway_scheme": door_scheme,
         "ip_type": ip_type or "residential",
         "filter": filter or "medium",
         "traffic_bytes": traffic_bytes,
@@ -621,6 +824,8 @@ def connect_nodemaven(
         "connected_at": iso_millis(utcnow()),
         "connected_by": actor,
     }
+    if dials:
+        value["gateways"] = _doors_record(dials)
     if clean_user:
         value["proxy_username"] = _seal(clean_user, "proxy_username", column=KEY_NODEMAVEN)
     if clean_pass:
@@ -661,6 +866,7 @@ def disconnect_nodemaven(session: Session, *, actor: str) -> dict:
     session.flush()
     with _lock:
         _sealed_nodemaven = None
+    _forget_default(session, PROVIDER_NODEMAVEN)
     audit.record(
         session,
         action="proxy_provider.disconnected",
@@ -860,6 +1066,7 @@ def disconnect(session: Session, *, actor: str) -> dict:
     session.flush()
     with _lock:
         _sealed = None
+    _forget_default(session, PROVIDER)
     audit.record(
         session,
         action="proxy_provider.disconnected",

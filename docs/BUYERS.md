@@ -26,13 +26,13 @@ and whether an account is destroyed.
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
 | Transport | bot chat (inline keyboard) **+ mini app** | bot chat (plain) | **mini app** | bot chat |
 | Sell entry | **`/sell`** → "Send phone number", every number | **`/start`** first — a *reset*, sent `once_per_run` — then the account | "＋ Sell account" in the app | send the number; `/sell` is not a command here |
-| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | via its channel |
-| Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | — |
+| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | `/cap`, and its channel |
+| Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | `🇫🇰+500 FK → $8` — TG GET's arrow, **dial code first** (since 2026-11; read since 2026-11-09) |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | `/coin` → `💰 Your balance: 0$` (read since **D63**) |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
-| Status | **active**, live runs on | **active**, live runs on | **active**, live runs **off**. Its sell flow is automated over its own API since §272; `supports_automated_settlement` and `live_runs_enabled` both stay off until a rehearsal and one watched sale have been read. It **requires the sign-out** (§274): a completed `sign-in` is the hand-over | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
+| Status | **active**, live runs on | **active**, live runs on | **active**, live runs **on** since 2026-10-04 (§275, **D93**). Its sell flow is automated over its own API since §272. A run of 57 on the operator's machine (2026-11-09) sold one and was refused before the code on seventeen, and those now keep their numbers (`bugs.md`). It **requires the sign-out** (§274): a completed `sign-in` is the hand-over | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
 
 **Three corrections, and the last one was self-inflicted.** TG GET really does receive an
 account with no command at all. TG-Lion, however, *does* have `/sell` — it is the second entry
@@ -594,20 +594,32 @@ observed_at)`.
 
 ### Parsing
 
-Five formats, each a pure function with a captured fixture:
+Six formats, each a pure function with a captured fixture, all read by
+`tests/test_every_buyers_price_list_is_read.py`:
 
 ```
 [🇺🇿]+998–UZ: 0.40$        → uz  +998  40   open      (TG-Lion /list → Sell)
 [🇰🇬]+996–KG: 0.80$ → Full → kg  +996  80   FULL      (TG-Lion /list → Sell)
 [🇵🇷]+1787–PR: 0.45$       → pr  +1    45   open      (TG-Lion — a NANP area code)
 🇽🇰XK +383 → $1            → xk  +383  100  unknown   (TG GET /cap)
-1-🇫🇰 +500-FK: $8          → fk  +500  800  unknown   (BOT - STAR /cap — $ in front)
+🇫🇰+500 FK → $8            → fk  +500  800  unknown   (BOT - STAR /cap since 2026-11 — codes swapped)
+1-🇫🇰 +500-FK: $8          → fk  +500  800  unknown   (BOT - STAR /cap before — $ in front)
 +7 | 🇷🇺 | Russia | 1.4$   → ru  +7    140  unknown   (TG-Lion channel — amount last)
 +964 | Iraq | 2.00$ | 🇮🇶   → iq  +964  200  unknown   (NewOne channel — flag last)
 -Croatia: 🇭🇷 - $0.80 - +385 → hr  +385  80   unknown   (BOT - STAR channel — named)
 ```
 
-**The fifth is the only one that names the country in words**, and the name is deliberately not
+**BOT - STAR's `/cap` turned its arrow round** by 2026-11-05: `🇫🇰+500 FK → $8` is TG GET's
+shape with the dial code first, and not one of its 212 lines matched any pattern. The
+installation that found it (2026-11-09) held 245 *unreadable* alerts and **no** BOT - STAR price,
+while the lines themselves said it out-paid the other three buyers in sixteen countries (Iraq
+$1.70 against TG-Lion's $1.20) and matched the best price in sixty-two more. It is one pattern
+beside TG GET's now, with the same dial-and-letters agreement; Israel's line carries `💩` where
+the flag goes, as TG GET's does, and the leading-glyph rule takes it off. An *unreadable* alert
+retires itself once the parser reads its line, even when the buyer's price has since moved
+and the line will never come back verbatim (`pricing._retire_learned`).
+
+**The BOT - STAR channel's is the only one that names the country in words**, and the name is deliberately not
 what it is read by: the flag *is* an ISO code, and a calling code is not — `+7` is Kazakhstan
 and Russia both, and this list prices Kazakhstan. It went unread from the day the channel was
 attached: thirty-five lines re-parsed and re-failed every sixty seconds, so BOT - STAR's column

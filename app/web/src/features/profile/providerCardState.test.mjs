@@ -6,6 +6,7 @@ import {
   balanceFigure,
   canDisconnect,
   dialChip,
+  doorsLabel,
   disconnectedToast,
   funds,
   gatewayLine,
@@ -154,4 +155,18 @@ test("the notice asks for the developer token before anything else", () => {
     short: "NodeMaven refused the API key (HTTP 401)",
   });
   assert.equal(accountNotice(account()), null);
+});
+
+/* NodeMaven has two doors into one pool — SOCKS5 1080 and HTTP 8080. The connect dialog asked
+   the operator to pick one until 2026-11-09; now both are dialled, and the card says which
+   answer, the door in use first. An account connected before then knows only its own door. */
+test("the card says which of NodeMaven's doors answer, the one in use first", () => {
+  const view = { connected: true, exits };
+  const doors = (socks5, http) => ({ socks5: { port: 1080, ok: socks5 }, http: { port: 8080, ok: http } });
+  assert.equal(doorsLabel({ ...view, gateway_scheme: "socks5" }), "SOCKS5", "connected before both were dialled");
+  assert.equal(doorsLabel({ ...view, gateway_scheme: "socks5", gateways: doors(true, true) }), "SOCKS5 + HTTP");
+  assert.equal(doorsLabel({ ...view, gateway_scheme: "http", gateways: doors(true, true) }), "HTTP + SOCKS5");
+  assert.equal(doorsLabel({ ...view, gateway_scheme: "http", gateways: doors(false, true) }), "HTTP");
+  assert.equal(doorsLabel({ ...view, gateway_scheme: "socks5", gateways: doors(false, false) }), "SOCKS5");
+  assert.equal(doorsLabel({ ...view }), "SOCKS5", "no door said at all");
 });

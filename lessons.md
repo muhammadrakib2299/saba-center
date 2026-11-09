@@ -530,3 +530,55 @@ assumed, and what to do differently next time.
 - **This Bash tool collapses `\\` to `\` inside heredocs.** A Python edit whose anchor held a
   backslash matched nothing (`AssertionError: 0`). Write edit scripts to a file first when a
   string carries a backslash; the Write tool keeps them.
+
+## 32. A feed that changed its shape, and a choice the app could make itself
+
+- **Read the run log before the documents.** The README said *five price formats parsed*; the
+  log said `botstar: 0 prices · 214 unreadable` on every pass since 2026-11-05. A warning that
+  repeats every hour and that nobody has filed is a finding.
+- **A counterparty's format changes without notice, so its parser needs a test.** No test had
+  imported `price_parsers` since the 2026-10-08 purge, and BOT - STAR moved its dial code in
+  front of the letters. The app had already kept the evidence: the unreadable lines sat
+  verbatim in `price_alerts`, one row per shape, and they became the fixture.
+- **Quantify before recommending.** "BOT - STAR is unread" is a bug report. "It out-pays the
+  other three in sixteen countries, Iraq $1.70 against $1.20" is a reason to do it first. The
+  same read-only query that found the lines also measured what they cost.
+- **"Retire the alert when its line comes back" assumes the feed repeats itself.** Prices
+  change. A line repriced since it was reported never comes back verbatim (33 of 245). Ask the
+  question the alert is about: does the parser read this line now?
+- **Don't ask the operator for what the app can measure.** NodeMaven has two doors into one
+  pool, with one login. A dialog that made the operator pick one turned a network fact into a
+  setting, so a shut door looked like a broken account. Dial both, use the one that answers,
+  keep what each said, and move when the one in use stops answering.
+- **Before a second round, ask whether it can help.** A move whose exits all missed could have
+  hit a shut door, or a country with no IPs left. One cheap dial of the two doors tells which:
+  a shut door is worth the other door, while an empty pool behind it is the same pool, and a
+  second round would only repeat the misses.
+- **Check which machine the documents mean.** SESSION.md's *this machine* was
+  `D:\09-11-2026\…`; this session ran on another PC with its own `data/`, no `.env` and no
+  stock. Hostname and path first, then the facts.
+- **A subagent's summary is a lead, not a finding.** One said NodeMaven `credentials.txt` was in
+  this repository's history. `git log --diff-filter=A` found no such file: the note was about
+  the registrator's repository. Check names and dates against git before repeating them.
+- **When a new word could move stock, find every place it would act before deciding what it
+  means.** "Default proxy account" could have meant *put every account on it*. Reading the code
+  found one place that picks a proxy account and none that moves accounts by itself. A standing
+  instruction from 2026-10-20 (*"the operator chooses — never the app"*) settled it: a default
+  the operator sets is that choice made in advance. The operator's next message ("our system use
+  both proxy accounts based on accounts files") confirmed the reading, and nothing had been built
+  the other way.
+- **A balance read on demand is a balance nobody reads.** The card asked every two minutes while
+  open, so an account that ran dry overnight said nothing anywhere. A cheap scheduled read that
+  fills a memory cache gives the bell and the import something to say, and neither waits on a
+  provider's API.
+- **A batch file is CRLF, and Git Bash hides it.** `grep -c $'\r$' start.bat` answered 0 on a file
+  in which all 1,208 lines end in CRLF. `git ls-files --eol` and a byte count told the truth. An
+  edit to a `.bat` goes through a script that reads bytes, asserts CRLF in, and asserts CRLF out.
+- **A launcher that installs on someone else's machine uses `npm ci`.** `npm install` resolves and
+  *writes* the lockfile, so the operator's first start left `package-lock.json` modified. `ci`
+  installs the lock as it is. Keep `install` as the fallback, so a lock that drifted from
+  `package.json` slows a start down rather than stopping it.
+- **A gate's log does not live where something else can sweep it.** The scratch folder holding
+  the final gate's log vanished mid-run, and the background task reported the exit code of the
+  `tail` that read it, not the gate's. Run the gate so its own exit code is the task's, and
+  re-run rather than guess.

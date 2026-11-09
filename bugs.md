@@ -1586,3 +1586,117 @@ the first tests this transport has had: nothing in the suite drove `_offer_one_m
   login-code wait (up to `code_attempts × code_wait_seconds`), which is the largest remaining
   cost per account; and `_read_back` reads the seller's chat with the buyer after every account
   even for a mini-app buyer whose verdicts come over HTTP. Both are in `docs/TODO.md`.
+
+## 2026-11-09 (evening, machine *Combosoft*) — BOT - STAR's price list read as nothing
+
+Found by reading this installation's own `run.logs` during a whole-project exploration, then
+proved with the real parser and the real lines. This machine is its own installation
+(`D:\Software\SBpro\TG_Sell_Automation`, its own `data/`), not the one *Where this stands*
+describes.
+
+- **High — every line of BOT - STAR's `/cap` was unreadable, so routing could not see the
+  buyer.** The reply changed shape by 2026-11-05 to `🇫🇰+500 FK → $8`: TG GET's arrow with the
+  two codes the other way round. No pattern in `domain/price_parsers.py` took a dial code
+  followed by ISO letters and an arrow, so `parse_line` returned `None` for all of them and
+  each pass reported the whole list unreadable. *Evidence:* `run.logs` 2026-11-05 13:37 and
+  2026-11-09 12:40 — `prices.ingested buyer=botstar summary='0 prices · 0 changed · 0 full ·
+  214 unreadable'` and `price_sync.unreadable first='🇫🇰+500 FK → $8'`. Read-only from
+  `data/app.db`: 245 open `parse_failed` alerts for the buyer, **0** `buyer_country_prices`
+  rows. Read off those lines, BOT - STAR paid more than every other buyer in **16** countries
+  (Iraq $1.70 against TG-Lion's $1.20; Switzerland $1.85 / $1.70; Kosovo $1.10 / TG GET's $1.00;
+  Northern Marianas $1.00 / $0.80) and matched the best price in 62. It is a real buyer: 145
+  sales on the operator's ledger. *Fixed:* `_BOTSTAR_ARROW` beside `_TGGET_CAP`, read by the
+  same branch with the same dial-and-letters agreement. Israel's line carries `💩` where the
+  flag goes (as TG GET's does), and `_strip_leading_junk` already takes that off. All 245
+  stored lines now read. `tests/test_every_buyers_price_list_is_read.py`, watched red first.
+- **Medium — no test read a price line.** Nothing in the suite had imported `price_parsers`
+  since the 2026-10-08 purge, and the four captured fixtures were read only by
+  `scripts/serve_demo.py`. Routing ranks buyers on nothing else, so a format a buyer changes
+  under us fails in silence. *Fixed:* the same file reads every captured list whole (TG-Lion
+  184 prices, TG GET 19, TG-Lion's channel 4, NewOne's channel 25, BOT - STAR 212). It also
+  pins the older BOT - STAR forms and the refusal of a line whose two codes disagree.
+  `botstar_cap.txt` joins the fixtures: the 212 lines verbatim from the stored alerts.
+- **Low — an unreadable alert about a line whose price moved on could never retire.**
+  `pricing._retire_learned` acknowledged an alert only when its exact line came back in the
+  next pass. A line the buyer has since repriced never comes back verbatim: 33 of BOT - STAR's
+  245, each about a shape the parser now reads, would have stayed in the bell for good.
+  *Evidence:* the same test, red on the moved-on line with only the parser fixed. *Fixed:* an
+  alert also retires when the parser reads its line on its own; a line still unreadable keeps
+  its alert.
+
+## 2026-11-09 (evening, machine *Combosoft*) — NodeMaven: a protocol the operator had to pick
+
+The operator, connecting NodeMaven on Connects → Proxy: *"that modal need select — SOCKS5 · 1080 /
+HTTP · 8080 — why … remove … our system must be capable both ports … when account will imports
+… if there have both ports accounts files then our system must be capable to handle both"*.
+
+- **Medium — the connect dialog asked for a protocol the app can find out for itself, and the
+  answer bound everything after it.** NodeMaven's two doors, SOCKS5 1080 and HTTP 8080, take
+  the same login into the same pool; the exit's country and sticky IP are in the username. The
+  dialog's `Segmented` choice was sealed as `gateway_scheme`/`gateway_port`. It decided the
+  connect test (one door dialled), the card's *Check gateway* (the same door) and the
+  transport of every exit the app composes (*Change proxy → From a proxy account*). A door
+  shut on this machine's network meant a failed test, a red card and moves that never
+  worked, with nothing to say the other door was open. *Evidence:* `ProxyModals.tsx` (the
+  `Protocol` field), `proxy_provider.try_nodemaven` / `connect_nodemaven` (one dial on the
+  chosen port), `provider_accounts.check_gateway`, `provider_exits._gateway`. *Fixed:*
+  - The field is gone. `NodeMavenIn` drops both keys; an older client that still sends them
+    is ignored, not refused.
+  - `proxy_provider.NODEMAVEN_DOORS`: the test and the connect dial both doors at once. The
+    door used is the first that answers, SOCKS5 before HTTP, and SOCKS5 when neither does. Each
+    door's answer is kept as `gateways`.
+  - *Check gateway* dials both and moves to the door that answers when the one in use did
+    not. Both answering moves nothing.
+  - When every fresh exit of a move misses and the login was not refused, the move looks at
+    both doors. If the door in use is shut and the other answers, it moves and composes once
+    more. If the door answers, the misses were the country's, and nothing is dialled again.
+  - The card says the doors that answer (*SOCKS5 + HTTP*). Code and wording are in
+    `tests/test_a_nodemaven_account_uses_either_gateway.py` (16; 11 red first) and
+    `providerCardState.test.mjs`.
+  - Two older tests changed on purpose (`test_proxy_accounts_show_their_balance.py`: two doors
+    dialled, the new wording); their files' other 57 neighbours passed unchanged.
+- **Low — a NodeMaven test that passed read *0 ms* in the dialog.** `try_nodemaven` never set
+  `ms` on its *reachable* answer, and the dialog prints `{gateway} · {ms} ms`. *Fixed:* the
+  door that will be used reports its own time.
+- **Not a bug — imports were never part of the choice.** An imported account dials through
+  its own exit, and for a NodeMaven host the port is the protocol at the parse, the probe and
+  the dial alike (`domain/proxy_kind.kind_for`; registrators write `proxy_type: 2` on 8080
+  regardless). A folder holding both ports was already handled. A guard in the same test file
+  now pins it for the array and the object sidecar forms.
+
+## 2026-11-09 (evening, machine *Combosoft*) — a proxy account that ran dry said nothing
+
+The operator: *"some accounts files are kookey proxy and some are nodemaven and also nodemaven
+have both ports, user selected as default kookey proxy then when accounts will be imports … our
+system use both proxy accounts based on accounts files … if don't have balance then also notify
+to add balance in proxy account"*.
+
+- **Medium — a proxy account's balance was read only while its card was on screen.**
+  `provider_accounts.account` asks the provider on demand and keeps the answer two minutes,
+  and only the Connects → Proxy cards asked. An account that ran dry overnight therefore said
+  nothing in the bell, on the Dashboard or at an import. Every dial through it was refused,
+  and at the import's probe and the health scan the refusal read like a bad password
+  (*"the exit rejected the credentials"*). *Evidence:* `notifications.collect` had
+  `no_proxy_account` and the exit outages, and nothing about a balance; the only caller of
+  `account()` was `GET /proxy-provider/accounts`. *Fixed:*
+  - A scheduled job, `read_proxy_balances`: every thirty minutes in *Housekeeping*, and
+    re-armed as the vault opens. It asks each connected account afresh, reads only, and dials
+    nothing.
+  - `provider_accounts.balance_state`, on the card's own line: *empty* when it cannot carry
+    traffic or has none left, *low* under 200 MB.
+  - A bell notice per account, `proxy_balance_<provider>`: *critical* "NodeMaven has no balance
+    left" with the provider's reason, or *warning* "Kookeey is running low". Both say "add
+    balance" and point at Connects → Proxy. The bell reads memory only; a balance never read
+    is not news, and a disconnected account's last read is not said.
+- **Medium — the import's Review said nothing about the proxy accounts the folder needs.**
+  *Fixed:* `importing._say_proxy_accounts` counts the folder by provider and adds a warning
+  per account that has no balance left, is running low, or is not connected here when the
+  exits need it. Every kookeey exit needs it; a NodeMaven exit needs it when it carries the
+  password template rather than its own.
+- **Not a bug — each account imports on its own file's proxy account.** With kookeey made the
+  default, a folder of kookeey, NodeMaven 1080 and NodeMaven 8080 pairs imported each onto its
+  own provider and port, NodeMaven's port deciding its protocol, and queued no move. The
+  default is an ordering (**D97**). Pinned as a guard.
+- Tests: `tests/test_a_proxy_account_with_no_balance_is_said.py` (5) and
+  `tests/test_an_import_keeps_each_files_own_proxy_account.py` (5). 6 were red first; the 4
+  guards were already true.

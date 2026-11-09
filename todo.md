@@ -10,35 +10,74 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-09 (cont.): Stop importing, one launcher, one todo file; the Selling dialog and the mini-app sale
+## Now — 2026-11-09 (evening, machine *Combosoft*): BOT - STAR's arrow prices; NodeMaven without a protocol choice
 
-`[x]` **The registrator's 2FA states, corrected and committed** (`03e25c0`): `timer_running` is the
-wall with the registrator's reset running from it — parked undialled with its date, not "verifies
-then sells"; `needs_recreate` is `reregister` (dialled, dead, the registrator's to register again);
-a wall row is re-imported by the fresh pair the registrator ships afterwards. 10 tests.
-`[x]` **Stop importing.** One button through the whole run: on the Import step the copy stops at the
-next pair and the worker schedules **no scan** behind it (*Scan what was copied* instead); on the
-Health scan step `POST /imports/{id}/stop` withdraws every dial not yet started, one in flight
-finishes, the panel counts the rest as *not dialled* and *Scan again* asks for them. 3 pytest +
-3 node tests; `bugs.md` → *2026-11-09 (cont.) — Stop importing*.
-`[x]` **One launcher.** `run.cmd` folded into `start.bat` as `:engine` (hooks, preflight deps /
-modules / ui / settings, TG Lab's tools, `serve --open`, the pause on error), with `:find_npm`
-reading its exit codes as numbers; every mention in code and docs retargeted; the launcher tests
-follow. Clicked for real on a spare port with a scratch data folder.
-`[x]` **One todo file.** The checkpoint lives here; `TODO-NOW.md` is gone (its history is in git);
-README, `docs/TODO.md`, `docs/MANUAL-WORK.md`, one code comment and one test docstring point here.
-`[x]` **Docs, gate, push** — `dev` at `2a1e2a8`.
-`[x]` **The Selling dialog and the mini-app sale, audited against the run of 57.** A refusal before
-any code no longer files the number deleted (`code_sent`); the transcript is published line by
-line; the list says the buyer's reason; the bubbles carry the whole text; one sign-in to the
-buyer's app per run (`MiniAppSessionCache`). 7 tests — the transport's first. `bugs.md` → *the
-Selling dialog, and the mini-app sale*.
-`[x]` **Docs, gate, push** for that: `SESSION.md`, `bugs.md`, `docs/WORKFLOWS.md` §4.4, `docs/UI-UX.md`
-§270, `docs/TODO.md`; `scripts/check.py` green end to end; pushed to `dev`.
-`[ ]` **Backlog, not built.** Overlap the next account's dial and possession with the current one's
-login-code wait; skip the per-account chat read-back for a mini-app buyer.
-`[!]` **Operator.** Nothing to do by hand: the next click on `start.bat` loads all of this; `run.cmd`
-can be forgotten.
+The previous checkpoint (Stop importing, one launcher, the mini-app sale) is closed and merged as
+PR #62; it stays in git (`git show 7718b79:todo.md`). Its two backlog lines live in `docs/TODO.md`.
+This machine is its own installation: `D:\Software\SBpro\TG_Sell_Automation`, its own `data/`,
+no `.env`, no sellable stock. Branch `dev`, made from `main` at `7718b79`.
+
+Asked: *"yes"* to reading BOT - STAR's new `/cap` lines and putting the price parsers back under
+test. And: *"when i connected nodemaven account that modal need select Protocol — SOCKS5 · 1080 /
+HTTP · 8080 — why … remove … our system must be capable both ports … when account will imports
+that time if there have both ports accounts files then our system must be capable to handle both"*.
+
+`[x]` **BOT - STAR's arrow format.** Its `/cap` answers `🇫🇰+500 FK → $8` (Israel's line carries `💩`
+where the flag goes). `_BOTSTAR_ARROW` beside `_TGGET_CAP`, same branch, same dial↔ISO agreement;
+all 245 lines stored here now read. `pricing._retire_learned` also retires an alert whose line
+the parser reads on its own — 33 of the 245 were lines the buyer had since repriced.
+`[x]` **The price parsers under test again.** `tests/test_every_buyers_price_list_is_read.py`, 10
+tests (4 red first; the moved-on alert red again with only the parser fixed); every captured
+list read whole; `botstar_cap.txt` the new fixture. Neighbouring price/routing files: 31 passed.
+Docs: `bugs.md`, `docs/BUYERS.md` (§1 table, the parsing list), README (six formats, the BOT -
+STAR row no longer *dormant*), the fixtures' README. Committed on `dev`.
+`[x]` **NodeMaven: no protocol choice.** The modal's *SOCKS5 · 1080 / HTTP · 8080* is gone, and
+`NodeMavenIn` ignores both keys from an older client. `proxy_provider.NODEMAVEN_DOORS`: the test
+and the connect dial both doors at once; the first that answers is used (SOCKS5 before HTTP), each
+answer kept as `gateways`. *Check gateway* moves to the door that answers when the one in use did
+not. A move whose exits all miss at a shut door goes through the other door once. The card says
+*SOCKS5 + HTTP*. Imports were never affected (`kind_for` reads each exit's own port), and a guard
+now pins it. 16 pytest (11 red first) + 1 node test; 2 older tests updated on purpose; the
+neighbouring proxy suites, 75 passed; tsc, 114 node tests, style gate clean. `bugs.md`,
+`docs/API.md`, `docs/UI-UX.md`. Committed on `dev`.
+`[x]` **Docs, gate, commit** — `SESSION.md` (*Session 2026-11-09 (evening)*), `lessons.md` §32,
+`docs/TODO.md` (the flood-wait finding, open). `scripts/check.py` end to end: 539 passed, 1
+skipped (540, 90 files), 114 node tests, every gate clean. Committed on `dev`.
+`[x]` **A default proxy account** (built: `proxy_provider.default` + `set_default`, `POST
+/proxy-provider/{provider}/default`, `is_default` on the card and in *Change proxy*'s preview, the
+picker's `exitProviders.preselectedProvider`; **D97**; 6 pytest + 4 node tests, red first; 59
+neighbours and 118 node tests green) — asked mid-way: *"also in proxy account user can set default proxy
+account also"*. Read first: only one place picks a proxy account today, *Change proxy → From a
+proxy account*, and with two usable it preselects nothing (`AccountActions.tsx`); *Fresh exit*
+rotates inside the account's own provider and picks none. So the default is an **ordering**, the
+Telegram default's rule (D56): marked on its card (*default*, shown when both are connected), set
+by *Make default* in the card's menu, preselected by *Change proxy*, cleared by *Disconnect*, kept
+across *Edit*. It moves no account and composes no exit by itself.
+`[x]` **Imports use each file's own proxy account, and an empty proxy account is said** (built:
+the `read_proxy_balances` job, every 30 min and on unlock; `provider_accounts.balance_state` on
+the card's 200 MB line; the bell's `proxy_balance_<provider>`; `importing._say_proxy_accounts` in
+the Review; the mixed-folder guard. 10 pytest, 6 red first; 58 neighbours green) — asked next:
+*"some accounts files are kookey proxy and some are nodemaven and also nodemaven have both ports,
+user selected as default kookey proxy then when accounts will be imports … our system use both
+proxy accounts based on accounts files … if don't have balance then also notify to add balance in
+proxy account"*. (a) A guard: with kookeey the default, a folder of kookeey + NodeMaven 1080 + 8080
+sidecars imports each on its own provider and port (the default never overrides a file). (b) The
+balances read on a schedule, not only while the Proxy tab is open; a bell notice per proxy account
+with no balance (and one running low, the card's 200 MB line), pointing at *Connects → Proxy*.
+(c) The import's Review says when the folder's accounts dial through an account with no balance.
+`[x]` **`start.bat` installs with `npm ci`** — asked: *"must be update bat files"*. Both installs
+(`:install_modules`, and `:build_ui` when `node_modules` is absent) go through `:npm_ci`: `npm ci`,
+and `npm install` only if `ci` refuses, so a start no longer rewrites `package-lock.json`. The
+edit was CRLF-safe; 3 tests (2 red first); the routine was run under `cmd.exe` (lockfile MD5
+unchanged). The 45 launcher tests are green. `desktop.bat` and `tunnel.bat` had nothing stale.
+`[x]` **Every document brought up, then commit and push** — asked: *"update session, todo and all md
+files … then commit and push"*. README, TECHNOLOGY, OPERATIONS, WORKFLOWS, SECURITY, API,
+DATABASE, UI-UX, BUYERS, DECISIONS (D20, D68), ROADMAP, `docs/TODO.md`, *Where this stands*,
+`lessons.md`; the final `scripts/check.py`; one commit; `dev` pushed.
+`[!]` **Operator, after:** `start.bat` on each machine (a server older than its folder restarts), sign
+in. On Connects → Proxy, **Make default** if you want one. BOT - STAR's list is read at the next
+hourly price sync (`prices.ingested` for `botstar`), and a dry proxy account shows in the bell
+within the half hour. Then open the pull request from `dev`.
 
 ---
 

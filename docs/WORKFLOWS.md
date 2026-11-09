@@ -1324,7 +1324,7 @@ account that is already gone.
 
 ### Flow J — TG Lab: open a real Telegram for an account, through its exit (`/tglab`)
 
-*Goal: open a **real** Telegram — Portable on the desktop, or the Android app in an emulator —
+*Goal: open a **real** Telegram — Portable on the desktop, or the Android app on a device over ADB —
 for the operator to register or sign in an account **by hand**, with every connection leaving
 through that account's own exit. Not an auto-loader of existing sessions: that would open an
 existing auth key from a new client, the revocation risk the whole stock guards against. For
@@ -1344,7 +1344,7 @@ operating an account that is already imported, the app's own proxied connection 
    - launches the real client pointed at the bridge — Portable in an isolated
      `-workdir data/telegram_portable/{phone}` profile, handed a credential-free
      `tg://socks?server=127.0.0.1&port=…` deep link; Android via `adb reverse` + the same
-     deep link, so the emulator's own `127.0.0.1` reaches the host bridge (no LAN exposure);
+     deep link, so the device's own `127.0.0.1` reaches the host bridge (no LAN exposure);
    - returns the account's own **phone, country and recorded device** for the sign-in.
 
    **The port is the account's for good** (`data/tglab/bridges.json`, one per account and client;
@@ -1366,7 +1366,7 @@ operating an account that is already imported, the app's own proxied connection 
 There is no launch around the exit. The *shared* Portable profile, the operator's own Telegram
 Desktop, Android's *open blank* and the Telegram Web panel's mock sign-in were removed on
 2026-10-20 (`docs/TODO.md`, the TG Lab review, T2): each was a Telegram dialling from this
-machine's own IP. *Start emulator* (`POST /tglab/android/emulator`) starts the emulator only.
+machine's own IP. The emulator went with LDPlayer on 2026-11-09: Android is a device on ADB.
 
 **Considered and removed.** Converting an existing `.session` into a logged-in Telegram Desktop
 profile (`opentele`) was trialled and dropped: it cannot route the resulting `tdata` through the
@@ -1393,4 +1393,5 @@ The import worker scans once, commits each account pair atomically, and publishe
 
 ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
 
-Both launchers validate the project virtual environment before using it. If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.
+`start.bat` validates the project virtual environment before using it (the one launcher
+since 2026-11-09; `desktop.bat` and `tunnel.bat` hand to it). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.

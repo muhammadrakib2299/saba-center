@@ -10,30 +10,36 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-09
+## Where this stands · 2026-11-09 (evening)
 
 *Read from `git`, the migration files and the gates run on this machine — not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
 history.*
 
-> **This machine is `D:\09-11-2026\TG_Sell_Automation`** — the operator's since 2026-11-09:
-> the first `start.bat` click here built `.venv`, fetched the portable Node and TG Lab's tools
-> into the folder, and the operator has run the app from it since (proxy accounts connected, a
-> sell run of 57). §194's rule still holds: **code travels between machines, data and `.env`
-> do not.** The stock figures below are still the last careful read, 2026-10-20, and have moved;
-> the next session that needs them reads `data/app.db` here, read-only.
+> **Two machines ran this code on 2026-11-09.**
+>
+> - `D:\09-11-2026\TG_Sell_Automation` has been the operator's since that morning. The first
+>   `start.bat` click there built `.venv` and fetched the portable Node and TG Lab's tools, and
+>   the operator has run the app from it since (proxy accounts connected, a sell run of 57).
+> - *Combosoft*, `D:\Software\SBpro\TG_Sell_Automation`, is its own installation since
+>   2026-11-04: 10 accounts (8 dead, 2 sold), one seller account, NodeMaven connected, no `.env`.
+>   The evening's work was built there, and every gate below ran there.
+>
+> §194's rule still holds: **code travels between machines, data and `.env` do not.** The
+> stock figures below are still the last careful read, 2026-10-20, and have moved. The next
+> session that needs them reads `data/app.db` on that machine, read-only.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main` at `e66883f` — the three 2026-11-08 Dependabot groups merged by the operator on 2026-11-09 (#57 Electron 45.2.3, #58 Python, #59 web: Vite 8.3.5, TypeScript 7.0.2). `dev` sits on `main` and is twelve commits ahead of it after this day's work — the docs pass, the setup installer, the proxy cards, `start.bat` after an update, the 2FA states (`03e25c0`), and Stop importing + one launcher + one todo file — pushed 2026-11-09 for the next pull request. 51 merged pull requests, #45–#52 (the first Dependabot batch) closed unmerged. Two launchers now, not three: `run.cmd` is folded into `start.bat`; one todo file, `todo.md`, with the live checkpoint at its top |
-| **Tests** | **505 passed, 2 skipped** (`pytest`, 88 files, 507 collected; the skips want a portable Chromium and a Telegram APK this machine does not have) · **113 node tests** |
-| **Gates** | `ruff check` and `ruff format --check` clean (215 files) · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities. Run on Python **3.14.10** and the portable Node **22.20.0** `start.bat` ships |
-| **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; 36 tables, every one in `docs/DATABASE.md` |
-| **Surface** | 18 routers, 258 routes, every one in `docs/API.md`; 39 worker handlers; 21 scheduled jobs; 55 settings, every one in `docs/env.md` and `.env.example` |
-| **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking |
-| **Secrets** | `.env`, `data/` and logs untracked and gitignored; `.env.example` is back (it had been deleted in `b8cbf50`). **Still owed to the operator:** the NodeMaven proxy password is in git history — rotate it |
+| **Branch** | `main` at `7718b79` (PR #62, 2026-11-09). `dev` carries the evening's six commits beyond it: BOT - STAR's arrow prices (`385860f`), NodeMaven's two doors (`5422a25`), the session record (`4b57bbe`), the default proxy account (`4a805e6`, **D97**), a dry proxy account said in the bell and at an import (`0bf53f9`), and `start.bat`'s `npm ci` with every document brought up. Pushed to `dev` for the next pull request. 53 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **558 passed, 1 skipped** (`pytest`, 94 files, 559 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
+| **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (`pip-audit` not run here: no Python dependency changed, and CI runs it). Run on Python **3.12.10** and Node **24.21** on *Combosoft* |
+| **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged today, because the default proxy account is a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
+| **Surface** | 18 routers. One route was added today (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
+| **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
+| **Secrets** | `.env`, `data/` and logs are untracked and gitignored; `.env.example` is back (it had been deleted in `b8cbf50`). **Still owed to the operator:** rotate the NodeMaven proxy password (it is in git history); delete NodeMaven's password-less IP-whitelist entry (2026-07-20, port 8082) now that the account carries traffic; rotate the TG-Lion API key kept in a plaintext note |
 
 **The operator's machine, last read 2026-10-20** (`D:\Saba Center\SB Projects\Saba Master TG-Sell\TG_Sell_Automation`).
 
@@ -45,10 +51,19 @@ history.*
 | **The machine** | Windows 11, Python 3.12.10, Node v26.10.0 |
 
 **Next, in order (needs the operator):**
-1. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk fate) — stock, not cleanup.
-2. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6); until then three device capabilities read *Needs admin*.
-3. Rotate the NodeMaven proxy password; remove the test import rows #52–#74 from `data/app.db`.
-4. The small follow-ups in `docs/TODO.md` → *2026-11-09*: the two stale `allowScripts` pins, a Node floor in `start.bat`, a cheap `desktop/` CI job, the electron-builder advisories.
+1. **On each machine:** click `start.bat` and sign in. A server older than its folder is restarted
+   with this code. On *Combosoft* the screen PIN had four wrong tries at 18:40; the account
+   password is the way back. Then, on Connects → Proxy, **Make default** if you want one. BOT -
+   STAR's prices arrive at the next hourly price sync, and a dry proxy account shows in the bell
+   within the half hour.
+2. **Open the pull request from `dev`** and merge it with `scripts/merge_when_green.py`.
+3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
+   fate) — stock, not cleanup.
+4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
+5. The secrets above. Also remove the test import rows #52–#74 from that machine's `data/app.db`.
+6. The small follow-ups in `docs/TODO.md`: the buyer-history sync reading on into a flood wait,
+   the two stale `allowScripts` pins, a cheap `desktop/` CI job, and the electron-builder
+   advisories.
 
 ---
 
@@ -25213,3 +25228,175 @@ wait, and skipping the per-account chat read-back for a buyer whose verdicts com
 and its mid-run refusal); the 89 selling tests green; `tsc`, the style gate and the 113 node
 tests clean; then `scripts/check.py` end to end. Docs: `docs/WORKFLOWS.md` §4.4,
 `docs/UI-UX.md` §270, `docs/TODO.md`, `bugs.md`, `todo.md`. Pushed to `dev`.
+
+## Session 2026-11-09 (evening, machine *Combosoft*): the project read whole; BOT - STAR's arrow prices; NodeMaven's two doors
+
+**Where.** A different PC from the entries above: `D:\Software\SBpro\TG_Sell_Automation` on host
+*Combosoft*, its own installation since 2026-11-04. It has its own `data/`: 10 accounts (8
+dead, 2 sold to TG-Lion by run #1 on 2026-11-05), one seller account and NodeMaven connected.
+It has no `.env`. `.venv` runs Python 3.12.10, Node 24.21 is on PATH, and Windows PowerShell
+5.1 works. `main` had just been pulled to `7718b79` (PR #62); `dev` was made from it.
+
+**Asked.** *"explore all folder files, read all docs and review git history … tell what you
+understood and now where we should start today"*. Then *"yes"* to the first recommendation.
+Then: *"when i connected nodemaven account that modal need select — SOCKS5 · 1080 / HTTP ·
+8080 — why … our system must be capable both ports … when account will imports … both ports
+… must be capable to handle both"*.
+
+**Read.** Read in full: README, the `todo.md` checkpoint, *Where this stands* and the newest
+entries here, `lessons.md`, `docs/TODO.md`, the latest `bugs.md`, the roadmap and this
+machine's `run.logs`. Five read-only readers covered the rest of `docs/` (2.5 MB); their
+claims were checked before use. `data/app.db` was opened read-only with `immutable=1`, for
+aggregates only. Three findings were in no document:
+1. BOT - STAR's `/cap` had changed to `🇫🇰+500 FK → $8`, and nothing read it: 0 prices and 245
+   alerts here. The lines out-paid every other buyer in sixteen countries (built, below).
+2. No test read a price line (built, below).
+3. The buyer-history sync reads on into a flood wait (left open in `docs/TODO.md`).
+
+One claim was corrected. The `credentials.txt` note in `docs/nodemaven/SECURITY.md` is about
+the registrator's repository; `git log --diff-filter=A` finds no such file here. The NodeMaven
+exposure in this repository is the proxy password: a UI placeholder that also appeared in four
+docs (*Session 2026-10-19*). Its rotation is still owed.
+
+**Built — BOT - STAR's arrow `/cap`** (`385860f`).
+- `_BOTSTAR_ARROW` in `domain/price_parsers.py`, read by `_TGGET_CAP`'s branch with the same
+  dial-and-letters agreement. All 245 lines stored here now read; Israel's `💩` in place of a
+  flag is taken off by the leading-glyph rule, as for TG GET.
+- `pricing._retire_learned` also retires an alert whose line the parser reads on its own. 33
+  of the 245 were lines the buyer had repriced since, which never come back verbatim.
+- `tests/test_every_buyers_price_list_is_read.py` (10): every captured list is read whole.
+  `botstar_cap.txt` holds the 212 lines verbatim from the stored alerts.
+- Docs: `docs/BUYERS.md`, README (six formats; BOT - STAR is not *dormant*, it has 145 sales on
+  the ledger) and the fixtures' README.
+
+**Built — NodeMaven's two doors** (`5422a25`).
+- The dialog's *Protocol* field is gone. `NodeMavenIn` ignores `gateway_port`/`gateway_scheme`
+  from an older client.
+- `proxy_provider.NODEMAVEN_DOORS` (SOCKS5 1080, HTTP 8080): the connect test and the connect
+  dial both doors at once. The first that answers is used, and each door's answer is kept as
+  `gateways`.
+- *Check gateway* moves to the door that answers when the one in use did not.
+- A move whose fresh exits all miss looks at the doors once. It goes through the other door
+  only when the door in use is shut; a dry country is not dialled twice.
+- The card reads *SOCKS5 + HTTP*.
+- Imports were never part of the choice: each exit's own port is its protocol (`kind_for`),
+  and a guard now pins that.
+- `tests/test_a_nodemaven_account_uses_either_gateway.py` (16) and a node test. Two older tests
+  changed on purpose.
+- Docs: `docs/API.md`, `docs/UI-UX.md`, `bugs.md`.
+
+**Verified.** `scripts/check.py` end to end on this machine (Python 3.12.10, Node 24.21):
+secret scan clean · `ruff check` and `ruff format --check` clean · **539 passed, 1 skipped**
+(540 collected, 90 files; the skip wants a portable Chromium in `browser\`, which this machine
+does not have) · **114 node tests** · `tsc` clean · style gate clean, allow-list empty ·
+`vite build` clean. Separately, read-only against this machine's `data/app.db`: all 245 stored
+BOT - STAR lines read under the new parser.
+
+**Left open.** The flood-wait finding (`docs/TODO.md`). For the operator:
+1. Click `start.bat` here. The server is now older than its folder, so it is restarted with
+   this code.
+2. Sign in. The next hourly price sync reads BOT - STAR (`prices.ingested buyer=botstar` with
+   prices and 0 unreadable), and the 245 alerts retire themselves.
+3. *Check gateway* on the NodeMaven card dials both doors.
+
+Nothing is pushed.
+
+## Session 2026-11-09 (evening, cont., *Combosoft*): a default proxy account; a dry proxy account is said; each file keeps its own
+
+**Asked**, mid-way through the session above:
+- *"also in proxy account user can set default proxy account also"*.
+- Then: *"some accounts files are kookey proxy and some are nodemaven and also nodemaven have
+  both ports, user selected as default kookey proxy then when accounts will be imports that
+  time also our system use both proxy accounts based on accounts files … if don't have balance
+  then also notify to add balance in proxy account"*.
+
+**Read first.**
+- Only one place in the app picks a proxy account: *Change proxy → From a proxy account*. With
+  two usable it preselects nothing — on purpose, asked for on 2026-10-20 (*"the operator
+  chooses — never the app"*).
+- *Fresh exit* only rotates inside an account's own provider.
+- A proxy account's balance was read only while its card was on screen.
+
+So the default could only be an ordering. The operator's second message said the same thing
+from the other side: the files decide, whatever the default is.
+
+**Built — one proxy account is the default** (`4a805e6`, **D97**).
+- `proxy_provider.set_default` / `default_provider` store `proxy_provider.default`, not sealed.
+  Only a connected account can be the default, and the choice is audited. *Disconnect* forgets
+  it; *Edit* keeps it; a default that is not connected is skipped.
+- `POST /proxy-provider/{provider}/default`.
+- A *default* stamp and **Make default** on the cards, drawn only when both accounts are
+  connected.
+- *Change proxy* opens on the default (`exitProviders.preselectedProvider`). With no default it
+  still chooses nothing.
+- 6 pytest + 4 node tests, red first.
+
+**Built — a dry proxy account is said; each file keeps its own** (`0bf53f9`).
+- `read_proxy_balances` runs every 30 minutes and as the vault opens.
+- `provider_accounts.balance_state` uses the card's own 200 MB line.
+- The bell gets `proxy_balance_<provider>`: *critical* for no balance left, *warning* when
+  running low. Both say *add balance* and point at Connects → Proxy, and both read memory only.
+- The import's Review names the account with no balance, the one running low, or the one the
+  folder needs and is not connected (`importing._say_proxy_accounts`).
+- A guard: with kookeey the default, a folder of kookeey, NodeMaven 1080 and 8080 pairs imports
+  each on its own provider and port, and moves nobody. This was already true.
+- 10 pytest, 6 red first. Docs: `bugs.md`, `docs/API.md`, `docs/UI-UX.md`, `OPERATIONS.md` (the
+  job), `ARCHITECTURE.md` (40 handlers, 22 jobs), `DECISIONS.md` D97.
+
+**Verified.** `scripts/check.py` end to end on *Combosoft*: **555 passed, 1 skipped** (556
+collected), **118 node tests**; ruff, the secret scan, `tsc`, the style gate and `vite build`
+all clean.
+
+**For the operator**, after `start.bat` and signing in:
+- Set the default on Connects → Proxy (*Make default*).
+- The first balance read runs as the vault opens. A dry account shows in the bell within the
+  half hour.
+
+## Session 2026-11-09 (evening, cont. 2, *Combosoft*): `start.bat` installs with `npm ci`; every document brought up; pushed
+
+**Asked:** *"after complete must be update session, todo and all md files and must be update bat
+files then commit and push"*.
+
+**The launcher.** The launchers had nothing stale: `run.cmd` appears only as history, and nothing
+in them is about proxies. One open item in `docs/TODO.md` was the launcher's own. `start.bat`'s
+engine ran `npm install` in `:install_modules`, and in `:build_ui` when `node_modules` was
+absent. `npm install` writes `package-lock.json`, and on the portable Node's npm 10 it dropped
+fields Dependabot's npm 11 wrote, so a first start left the lockfile modified (it slipped into
+`723ffa9` once). Now both go through one routine, `:npm_ci`: `npm ci`, and `npm install` only if
+`ci` refuses, so a start is never stopped by a lock that no longer matches `package.json`.
+- The edit went through a script that asserted CRLF in and out (`.gitattributes`: `*.bat
+  eol=crlf`).
+- `tests/test_the_launcher_leaves_the_lockfile_as_it_is.py`: 3 tests, 2 red first. The 45
+  launcher tests are green.
+- The routine was cut out of `start.bat` and run for real under `cmd.exe` in `app/web`:
+  `npm ci` exited 0, `node_modules` was reinstalled, the lockfile's MD5 was unchanged, and
+  `git status app/web/` was clean.
+
+**The documents.**
+- README: the status block, the counts, a *Proxy accounts* section, NewOne's first sales, the
+  evening's work.
+- `docs/TECHNOLOGY.md`: the counts, Telethon 1.45, hourly backups kept 72.
+- `docs/OPERATIONS.md` §5: hourly backups, not nightly 14 + 8 weekly.
+- `docs/WORKFLOWS.md` and `docs/SECURITY.md`: the removed emulator out of the TG Lab flow and
+  the tool setup; one launcher.
+- `docs/API.md`: the live stream is SSE, and `GET /prices/history` comes off the not-built list.
+- `docs/DATABASE.md`: no `teams` tables.
+- `docs/UI-UX.md`: the six-step checklist.
+- `docs/BUYERS.md` and **D20**: NewOne's live runs are on, and it has sold.
+- **D68**'s `TODO-NOW` pointer; the roadmap's evening paragraph.
+- `docs/TODO.md`: the `npm ci` item closed.
+- *Where this stands*: rewritten for two machines.
+
+**Verified, at the push.** The operator asked to push before the final `scripts/check.py` had
+finished, so this commit went up while it ran. What had passed by then:
+- the second full gate, on everything except the launcher edit and these documents: 555
+  passed, 1 skipped, 118 node tests, every step clean;
+- the 45 launcher tests, with the edit;
+- the routine run for real under `cmd.exe`;
+- `npm audit`: 0 vulnerabilities;
+- `pytest --collect-only`: 559 tests in 94 files.
+
+The final run's result goes in the next commit.
+
+**Pushed.** `dev` went to `origin` at the operator's word. `main` is untouched: the pull request is
+the operator's to open, and to merge with `scripts/merge_when_green.py`.

@@ -15,27 +15,32 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > in; prices and each buyer's own books are read live — **near-real-time from buyer channels
 > (every minute), hourly from the bots** — and **ninety days of every buyer's bot conversation
 > and channel posts are kept per connected account**, topped up every five minutes, with every
-> screen following the record live. The engine is exercised by **465 tests** against an
-> in-memory Telegram (463 passed, 2 skipped for tools this machine lacks) and the interface by
-> **94 node tests**, a typecheck, a build, a contrast check and a style gate — all green on
-> 2026-11-09, with `ruff`, the secret scan and both dependency audits (`python scripts/check.py`
-> runs the same gate CI does). 657 commits, 51 merged pull requests; this pass is the one
-> commit `dev` carries beyond `main`, for the next pull request.
+> screen following the record live. The engine is exercised by **559 tests** against an
+> in-memory Telegram (558 passed, 1 skipped for a tool the machine lacks) and the interface by
+> **118 node tests**, a typecheck, a build, a contrast check and a style gate — all green on
+> 2026-11-09, with `ruff`, the secret scan and `npm audit` (`python scripts/check.py` runs the
+> same gate CI does, which adds `pip-audit`). 679 commits, 53 merged pull requests; `dev`
+> carries the evening's six beyond `main`, for the next pull request.
 >
 > **Since 2026-11-01:** the repository review (`docs/REVIEW-2026-11-01.md`) and its first
 > fixes — one CI run per ref, blocking `pip-audit` and `npm audit`, Dependabot weekly, a PR
 > template; the 2026-11-03 alignment pass (60 defects, 122 tests, `bugs.md`); device access
 > verified for real rather than ticked; the UI redesign on one neutral token set with a gate
 > that holds it (**D96**, 2026-11-04); the 2026-11-08 dependency groups — Python, Vite 8 /
-> TypeScript 7, Electron 45 — verified on this machine before they merged; and, on 2026-11-09,
-> every document below brought back to the code (`SESSION.md`, *Session 2026-11-09*).
+> TypeScript 7, Electron 45 — verified on this machine before they merged; on 2026-11-09,
+> every document below brought back to the code (`SESSION.md`, *Session 2026-11-09*); and
+> the same evening, on a second machine: BOT - STAR's price list read again after its `/cap`
+> changed shape, NodeMaven's two gateway doors used without a choice, a **default proxy
+> account** (**D97**), a proxy account with no balance said in the bell and at an import,
+> and `start.bat` installing with `npm ci` (*Session 2026-11-09 (evening)*).
 >
 > **NewOne Receiver, the mini-app buyer, became sellable on 2026-10-04 (§275).** Its pipeline
 > was built in §272 and verified against the live backend in §274, but it had never been usable:
 > the second of the two switches a run answers to (**D53**) had **no handle anywhere in the
 > product** — no field on the patch schema, no route, a read-only tag on the Buyers page — so
-> **D20** had become self-enforcing. Both switches are on now (**D93**). It has still never
-> completed an automated sale; the rehearsal and the first watched sale are the next step.
+> **D20** had become self-enforcing. Both switches are on now (**D93**). A run of 57 on the
+> operator's machine (2026-11-09) sold one and was refused before the code on seventeen;
+> a refusal before the code now keeps the number (`bugs.md`).
 >
 > **Two things are honestly open.** Three of NewOne's four published order requirements are
 > read and not yet enforced (**[Q19]**) — at that buyer a refusal *deletes* the account. And
@@ -97,7 +102,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 1. **It knows what buyers pay.** Every buyer publishes a country price list — in chat
    (`/list`, `/cap`), in a 210K-subscriber channel, or in a mini app. The app reads all of
-   them, in five formats, and routes each account to the best payer for its country.
+   them, in six formats, and routes each account to the best payer for its country.
 2. **It cannot destroy an account by accident.** The sign-out that deletes a credential runs
    only for a confirmed sale, only for accounts named in a server-issued confirmation token,
    only after a hash-verified archive, and only when the reply came from a pinned buyer
@@ -156,7 +161,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Prices & routing**
 - [x] Best-price routing per country, in integer cents
 - [x] **`GET /prices/best`** — who pays most for each country right now, best payer first, with every other buyer and the reason it did not win, **independent of what is in stock**. The matrix answers the same question about accounts you hold, so a country with none is absent from it; this is the one another project can ask (**D75**)
-- [x] Five price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$` and BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131)
+- [x] Six price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$`, BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131), and BOT - STAR's `/cap` since 2026-11, `🇫🇰+500 FK → $8` — TG GET's arrow with the codes swapped, which read as nothing until 2026-11-09 while it out-paid the other buyers in sixteen countries (`bugs.md`)
 - [x] **Near-real-time channel prices** — buyer price channels re-read every **60 s** (incremental)
 - [x] Bots asked hourly; account status refreshed every 5 min
 - [x] **The buyers' chats every five minutes** — the record that verifies a sale or hands an account back is topped up on a Site Setting (was six hours), and a top-up asks Telegram only for what came after the newest stored message (**D63**)
@@ -165,7 +170,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **A price drop closes itself** — when the price is back where it fell from, a *short list* alert when a whole list arrives, and marking the bell's notice read acknowledges the alerts behind it
 
 **Buyers**
-- [x] Buyers are **data, not code** — two transports, five price formats, four rulebooks
+- [x] Buyers are **data, not code** — two transports, six price formats, four rulebooks
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
@@ -182,6 +187,20 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Conversation drawer — reads live from Telegram, nothing stored; **download the last 90 days (or a year) of a chat** as text or JSON, built on the server and kept nowhere; jump-to-newest, richer per-chat info
 - [x] **Export every conversation** of an account — an Excel workbook (a sheet per kind), CSV or JSON; names, ids, usernames, standing flags, size, presence, mute/pin/archive state. Metadata only, every row, not a page
 - [x] **Delete** a connected account from its card — its scans, conversations, buyer record and books go with it; Telegram is never signed out (the session file is quarantined, not destroyed)
+
+**Proxy accounts** (Connects → Proxy)
+- [x] **Two providers, connected in the app like a Telegram account** — kookeey and NodeMaven,
+      each card showing what the account has left (traffic, funds, plan), read from the
+      provider itself
+- [x] **No protocol to pick** (2026-11-09) — NodeMaven's two gateway doors, SOCKS5 1080 and HTTP
+      8080, are both dialled; the one that answers is used, and the app moves to the other when
+      it stops answering
+- [x] **One proxy account is the default** (**D97**) — offered first wherever one is picked
+      (*Change proxy → From a proxy account*). It never moves an account: every imported
+      account dials through the provider and port its own file names
+- [x] **A proxy account with no balance is said** — a *critical* notice in the bell (a
+      *warning* under 200 MB) and a line in an import's Review, from a balance read every thirty
+      minutes rather than only while its card is open
 
 **Inventory holds only what can be sold**
 - [x] **Custody and admission are separate** (**D41**) — every readable pair is copied into the vault, then Telegram decides: a session it accepts becomes inventory, a session it refuses is set aside under *Dead* with Telegram's words on the row and its pair still in the vault (**D69**), and a network failure changes nothing at all
@@ -245,7 +264,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | 2FA / QR | **segno** (QR), TOTP | Vault-sealed second factor. |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. Each kind of work has its own width, so no workflow waits on another (**D74**). |
-| Tests | **pytest** — 465 (81 files) | The whole engine against an in-memory Telegram; 463 passed, 2 skipped where a machine has no portable Chromium or Telegram APK. |
+| Tests | **pytest** — 559 (94 files) | The whole engine against an in-memory Telegram; 558 passed, 1 skipped where a machine has no portable Chromium (2026-11-09). |
 
 **Frontend**
 
@@ -256,7 +275,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** | The API's types, end to end; a hand-written client in `api/client.ts`. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
 | Styling | **Tailwind 4** on one neutral token set | Every colour a token, opaque fills, one blue accent, IBM Plex with every figure in the mono, states as stamps; a contrast check and a style gate (`npm run gate`, allow-list empty) hold it (**D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — 94 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
+| Tests and gates | **node --test** — 118 · `check-contrast.mjs` · `style-gate.mjs` | The pure helpers beside each component, 52 text pairs per theme at ≥ 4.5:1, and no hex literal, gradient or palette name in a build. |
 | Desktop | A **Chromium window** in application mode; an **Electron 45** installer wrapper in `desktop/` | The window is what `start.bat` opens. The installer (`docs/DESKTOP_BUILD.md`) is built by hand or on a `v*` tag and has never shipped a release. |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
@@ -270,9 +289,9 @@ Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 | **TG-LioN \| API** | `@TGLionAPI_bot` | Bot chat (`/sell`) | `/list` in chat · channel [@TGLion_API](https://t.me/TGLion_API) (210K subs), read every minute | `/settings` |
 | **TG GET** | `@tg_get2_bot` | Bot chat | `/cap` in chat | `/account` |
 | **NewOne Receiver** | `@Virtual_Nuumberr_bot` | **Telegram mini app** | mini app + its channel (read every minute) | — |
-| *BOT - STAR* | `@STTAR1_BOT` | *dormant — configured, never used* | — | — |
+| **BOT - STAR** | `@STTAR1_BOT` | Bot chat (the number; the price is on a button) | `/cap` in chat · its channel (one country per post) | `/coin` |
 
-Two transports, five price formats, four rulebooks — so buyers are **data, not code**. Full
+Two transports, six price formats, four rulebooks — so buyers are **data, not code**. Full
 specification: [`docs/BUYERS.md`](docs/BUYERS.md).
 
 ---
@@ -464,6 +483,8 @@ first three on what is staged (`start.bat` points the clone at it on every start
 dependency audits, and Dependabot opens grouped weekly bumps that merge only when it is green.
 On 2026-11-09, on Windows 11 with Python 3.14.10 and Node 22.20.0: 463 passed, 2 skipped;
 94 node tests; typecheck, build, style gate, `npm audit`, `ruff` and the secret scan all clean.
+The same evening on a second machine (Python 3.12.10, Node 24.21), after the evening's work:
+558 passed, 1 skipped; 118 node tests; every step of `scripts/check.py` and `npm audit` clean.
 
 ### On a machine that has never run it
 
@@ -537,7 +558,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 465 tests, ~5 minutes
+.venv/Scripts/python.exe -m pytest                    # 559 tests, ~5 minutes
 python scripts/run_suite_chunked.py                   # ...the same, in several processes (see below)
 cd app/web && npm run build                           # rebuild the UI
 ```
@@ -546,7 +567,7 @@ cd app/web && npm run build                           # rebuild the UI
 written when the suite was 1,806 tests across 162 files and a single pytest was killed for
 memory on an 8 GB machine around a fifth of the way through — not a test problem, just a
 long-lived process holding every module it imported and every engine a fixture built. The
-suite is 81 files now (the 2026-10-08 purge, `docs/REVIEW-2026-11-01.md` §7.1, and everything
+suite is 94 files now (the 2026-10-08 purge, `docs/REVIEW-2026-11-01.md` §7.1, and everything
 rebuilt since) and `pytest` runs plainly here and in CI; the script stays for a small machine.
 
 The database and the vault live in `data/`, which is gitignored — one committed `.session`
@@ -598,7 +619,7 @@ Making the repository public would enable real branch protection, and **must not
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
 │       └── scripts/          # the contrast check and the style gate
 ├── desktop/  desktop_backend.py  requirements-build.txt   # the Electron installer wrapper (docs/DESKTOP_BUILD.md)
-├── tests/                    # 81 files · 465 tests; fixtures/ holds the captured buyer messages
+├── tests/                    # 94 files · 559 tests; fixtures/ holds the captured buyer messages
 ├── docs/                     # the documents above; kookeey/ nodemaven/ capture/ design/ superpowers/ audit/
 ├── scripts/                  # check.py (the gate) · scan_secrets · merge_when_green · run_suite_chunked
 │                             # bench_import · serve_demo · check_vault_key · rekey_vault · read_miniapp_capture

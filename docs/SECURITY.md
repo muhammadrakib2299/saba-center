@@ -408,14 +408,13 @@ When the operator enables a public reverse tunnel via **Cloudflare Tunnel (`clou
 *2026-10-20 — `app/server/tools_setup.py`, run by `start.bat` before the server starts.*
 
 - **From the maker, over HTTPS, checked before use.** Telegram Portable — `Telegram.exe` validly signed
-  by *Telegram FZ-LLC*; ADB — `adb.exe` by *Google LLC*; the emulator installer by LDPlayer's publisher
-  (*JUST OKAY LIMITED*, or *XUANZHI INTERNATIONAL CO., LIMITED* on older builds); scrcpy — the
+  by *Telegram FZ-LLC*; ADB — `adb.exe` by *Google LLC*; scrcpy — the
   release's own SHA-256; Chromium — Google's storage's own MD5; the APK — its manifest. A check that
   fails leaves nothing in place, and an installer that fails one is deleted, never run.
 - **An archive that would write outside its folder is refused** (absolute paths, drive letters, `..`).
 - **A download that stops short never looks finished**: it is written to `*.part` and renamed only when
   every announced byte arrived.
-- **Administrator rights only through Windows' own prompt.** The emulator's installer is started with
-  `runas` — the UAC dialog — or directly when TG Sell already runs elevated. Nothing goes around UAC.
-- **Device Permissions are honoured**: no *Command Execution* or *Administrator Privilege*, no emulator
-  install.
+- **No tool asks for Administrator.** The one installer that did — the Android emulator's, run
+  through `runas` and gated on *Administrator Privilege* — left with LDPlayer on 2026-11-09. Every
+  remaining tool is unpacked into the project's own folder under the operator's own rights, and
+  nothing goes around UAC.

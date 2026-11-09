@@ -1,11 +1,14 @@
 """Reading what a buyer pays.
 
-Pure. No I/O. Four formats, all captured verbatim from the operator's own Telegram and
-kept as fixtures in ``tests/fixtures/prices/``:
+Pure. No I/O. Every format captured verbatim from a real chat, most of them kept as fixtures
+in ``tests/fixtures/prices/`` and read by ``tests/test_every_buyers_price_list_is_read.py``:
 
     [🇺🇿]+998–UZ: 0.40$          TG-Lion  /list → Sell
     [🇰🇬]+996–KG: 0.80$ → Full   TG-Lion  — capacity is published *inside* the price list
     🇽🇰XK +383 → $1              TG GET   /cap
+    🇫🇰+500 FK → $8              BOT - STAR /cap since 2026-11 — TG GET's arrow, codes swapped
+    1-🇫🇰 +500-FK: $8            BOT - STAR /cap before that
+    -Croatia: 🇭🇷 - $0.80 - +385  BOT - STAR channel post, the older shape
     +7 | 🇷🇺 | Russia | 1.4$     TG-Lion  channel post — the amount is last
     62 | 🇮🇩 | Indonesia | 0.20$  TG-Lion  channel post — same shape, dial code with no ``+``
     +964 | Iraq | 2.00$ | 🇮🇶     NewOne   channel post — the *flag* is last
@@ -58,6 +61,18 @@ _TGLION_LIST = re.compile(
 #: ``🇽🇰XK +383 → $1``
 _TGGET_CAP = re.compile(
     r"^(?P<iso>[A-Z]{2})\s*\+(?P<dial>\d{1,4})\s*(?:→|->)\s*\$?(?P<amount>[\d.,]+)\s*\$?"
+)
+
+#: ``🇫🇰+500 FK → $8`` — BOT - STAR's ``/cap`` as it answered from 2026-11-05 at the latest:
+#: TG GET's arrow with the two codes the other way round, the dial code first. Its older
+#: ``1-🇫🇰 +500-FK: $8`` (``_BOTSTAR_CAP``) is kept for a reply in that shape.
+#:
+#: Not one line of the new shape matched anything, so every pass reported the whole list
+#: unreadable — 212 lines, 0 prices — and routing could not see a buyer that out-paid the other
+#: three in sixteen countries (``tests/test_every_buyers_price_list_is_read.py``). Israel's line
+#: carries ``💩`` where the flag goes, as TG GET's does; ``_strip_leading_junk`` takes it off.
+_BOTSTAR_ARROW = re.compile(
+    r"^\+(?P<dial>\d{1,4})\s*(?P<iso>[A-Z]{2})\s*(?:→|->)\s*\$?(?P<amount>[\d.,]+)\s*\$?"
 )
 
 #: ``1-🇫🇰 +500-FK: $8`` — BOT - STAR's ``/cap``.
@@ -277,7 +292,7 @@ def _iso_from_dial(dial: str) -> str | None:
 
 
 def parse_line(line: str) -> PriceQuote | None:
-    """Read one price line in any of the three known formats."""
+    """Read one price line in any of the formats listed at the top of this module."""
     if not line or not line.strip():
         return None
     raw = line.strip()
@@ -316,7 +331,9 @@ def parse_line(line: str) -> PriceQuote | None:
             raw,
         )
 
-    if (m := _TGGET_CAP.match(text)) is not None:
+    # TG GET's arrow and BOT - STAR's are one shape with the two codes swapped; each reads the
+    # same way once matched, and the dial code and the letters still have to agree.
+    if (m := _TGGET_CAP.match(text) or _BOTSTAR_ARROW.match(text)) is not None:
         iso, dial = m.group("iso").lower(), m.group("dial")
         if (code := _agreed_dial(dial, iso)) is None:
             return None

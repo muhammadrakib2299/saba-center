@@ -97,7 +97,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 1. **It knows what buyers pay.** Every buyer publishes a country price list — in chat
    (`/list`, `/cap`), in a 210K-subscriber channel, or in a mini app. The app reads all of
-   them, in five formats, and routes each account to the best payer for its country.
+   them, in six formats, and routes each account to the best payer for its country.
 2. **It cannot destroy an account by accident.** The sign-out that deletes a credential runs
    only for a confirmed sale, only for accounts named in a server-issued confirmation token,
    only after a hash-verified archive, and only when the reply came from a pinned buyer
@@ -156,7 +156,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Prices & routing**
 - [x] Best-price routing per country, in integer cents
 - [x] **`GET /prices/best`** — who pays most for each country right now, best payer first, with every other buyer and the reason it did not win, **independent of what is in stock**. The matrix answers the same question about accounts you hold, so a country with none is absent from it; this is the one another project can ask (**D75**)
-- [x] Five price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$` and BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131)
+- [x] Six price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$`, BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131), and BOT - STAR's `/cap` since 2026-11, `🇫🇰+500 FK → $8` — TG GET's arrow with the codes swapped, which read as nothing until 2026-11-09 while it out-paid the other buyers in sixteen countries (`bugs.md`)
 - [x] **Near-real-time channel prices** — buyer price channels re-read every **60 s** (incremental)
 - [x] Bots asked hourly; account status refreshed every 5 min
 - [x] **The buyers' chats every five minutes** — the record that verifies a sale or hands an account back is topped up on a Site Setting (was six hours), and a top-up asks Telegram only for what came after the newest stored message (**D63**)
@@ -165,7 +165,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **A price drop closes itself** — when the price is back where it fell from, a *short list* alert when a whole list arrives, and marking the bell's notice read acknowledges the alerts behind it
 
 **Buyers**
-- [x] Buyers are **data, not code** — two transports, five price formats, four rulebooks
+- [x] Buyers are **data, not code** — two transports, six price formats, four rulebooks
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
@@ -270,9 +270,9 @@ Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 | **TG-LioN \| API** | `@TGLionAPI_bot` | Bot chat (`/sell`) | `/list` in chat · channel [@TGLion_API](https://t.me/TGLion_API) (210K subs), read every minute | `/settings` |
 | **TG GET** | `@tg_get2_bot` | Bot chat | `/cap` in chat | `/account` |
 | **NewOne Receiver** | `@Virtual_Nuumberr_bot` | **Telegram mini app** | mini app + its channel (read every minute) | — |
-| *BOT - STAR* | `@STTAR1_BOT` | *dormant — configured, never used* | — | — |
+| **BOT - STAR** | `@STTAR1_BOT` | Bot chat (the number; the price is on a button) | `/cap` in chat · its channel (one country per post) | `/coin` |
 
-Two transports, five price formats, four rulebooks — so buyers are **data, not code**. Full
+Two transports, six price formats, four rulebooks — so buyers are **data, not code**. Full
 specification: [`docs/BUYERS.md`](docs/BUYERS.md).
 
 ---

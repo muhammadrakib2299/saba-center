@@ -10,35 +10,36 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-09 (cont.): Stop importing, one launcher, one todo file; the Selling dialog and the mini-app sale
+## Now — 2026-11-09 (evening, machine *Combosoft*): BOT - STAR's arrow prices; NodeMaven without a protocol choice
 
-`[x]` **The registrator's 2FA states, corrected and committed** (`03e25c0`): `timer_running` is the
-wall with the registrator's reset running from it — parked undialled with its date, not "verifies
-then sells"; `needs_recreate` is `reregister` (dialled, dead, the registrator's to register again);
-a wall row is re-imported by the fresh pair the registrator ships afterwards. 10 tests.
-`[x]` **Stop importing.** One button through the whole run: on the Import step the copy stops at the
-next pair and the worker schedules **no scan** behind it (*Scan what was copied* instead); on the
-Health scan step `POST /imports/{id}/stop` withdraws every dial not yet started, one in flight
-finishes, the panel counts the rest as *not dialled* and *Scan again* asks for them. 3 pytest +
-3 node tests; `bugs.md` → *2026-11-09 (cont.) — Stop importing*.
-`[x]` **One launcher.** `run.cmd` folded into `start.bat` as `:engine` (hooks, preflight deps /
-modules / ui / settings, TG Lab's tools, `serve --open`, the pause on error), with `:find_npm`
-reading its exit codes as numbers; every mention in code and docs retargeted; the launcher tests
-follow. Clicked for real on a spare port with a scratch data folder.
-`[x]` **One todo file.** The checkpoint lives here; `TODO-NOW.md` is gone (its history is in git);
-README, `docs/TODO.md`, `docs/MANUAL-WORK.md`, one code comment and one test docstring point here.
-`[x]` **Docs, gate, push** — `dev` at `2a1e2a8`.
-`[x]` **The Selling dialog and the mini-app sale, audited against the run of 57.** A refusal before
-any code no longer files the number deleted (`code_sent`); the transcript is published line by
-line; the list says the buyer's reason; the bubbles carry the whole text; one sign-in to the
-buyer's app per run (`MiniAppSessionCache`). 7 tests — the transport's first. `bugs.md` → *the
-Selling dialog, and the mini-app sale*.
-`[x]` **Docs, gate, push** for that: `SESSION.md`, `bugs.md`, `docs/WORKFLOWS.md` §4.4, `docs/UI-UX.md`
-§270, `docs/TODO.md`; `scripts/check.py` green end to end; pushed to `dev`.
-`[ ]` **Backlog, not built.** Overlap the next account's dial and possession with the current one's
-login-code wait; skip the per-account chat read-back for a mini-app buyer.
-`[!]` **Operator.** Nothing to do by hand: the next click on `start.bat` loads all of this; `run.cmd`
-can be forgotten.
+The previous checkpoint (Stop importing, one launcher, the mini-app sale) is closed and merged as
+PR #62; it stays in git (`git show 7718b79:todo.md`). Its two backlog lines live in `docs/TODO.md`.
+This machine is its own installation: `D:\Software\SBpro\TG_Sell_Automation`, its own `data/`,
+no `.env`, no sellable stock. Branch `dev`, made from `main` at `7718b79`.
+
+Asked: *"yes"* to reading BOT - STAR's new `/cap` lines and putting the price parsers back under
+test. And: *"when i connected nodemaven account that modal need select Protocol — SOCKS5 · 1080 /
+HTTP · 8080 — why … remove … our system must be capable both ports … when account will imports
+that time if there have both ports accounts files then our system must be capable to handle both"*.
+
+`[x]` **BOT - STAR's arrow format.** Its `/cap` answers `🇫🇰+500 FK → $8` (Israel's line carries `💩`
+where the flag goes). `_BOTSTAR_ARROW` beside `_TGGET_CAP`, same branch, same dial↔ISO agreement;
+all 245 lines stored here now read. `pricing._retire_learned` also retires an alert whose line
+the parser reads on its own — 33 of the 245 were lines the buyer had since repriced.
+`[x]` **The price parsers under test again.** `tests/test_every_buyers_price_list_is_read.py`, 10
+tests (4 red first; the moved-on alert red again with only the parser fixed); every captured
+list read whole; `botstar_cap.txt` the new fixture. Neighbouring price/routing files: 31 passed.
+Docs: `bugs.md`, `docs/BUYERS.md` (§1 table, the parsing list), README (six formats, the BOT -
+STAR row no longer *dormant*), the fixtures' README. Committed on `dev`.
+`[ ]` **NodeMaven: no protocol choice.** The modal's *SOCKS5 · 1080 / HTTP · 8080* goes. Connecting
+tests **both** gateways and keeps what each answered; the app dials SOCKS5 when it answers, else
+HTTP; *Check gateway* falls back to the other and remembers it; composed exits follow. Imports
+were never affected (`kind_for` reads each exit's own port) — pinned with a guard test of a
+folder holding both.
+`[ ]` **Docs, gate, commit** — `bugs.md`, `SESSION.md`, `docs/BUYERS.md`, `docs/API.md`, the README's
+stale *dormant*, `lessons.md`; `scripts/check.py`; a local commit on `dev`. Push on the word.
+`[!]` **Operator, after:** `start.bat`, sign in — the next price sync should read BOT - STAR's list
+(the log line `prices.ingested` for `botstar`).
 
 ---
 

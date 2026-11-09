@@ -1586,3 +1586,40 @@ the first tests this transport has had: nothing in the suite drove `_offer_one_m
   login-code wait (up to `code_attempts × code_wait_seconds`), which is the largest remaining
   cost per account; and `_read_back` reads the seller's chat with the buyer after every account
   even for a mini-app buyer whose verdicts come over HTTP. Both are in `docs/TODO.md`.
+
+## 2026-11-09 (evening, machine *Combosoft*) — BOT - STAR's price list read as nothing
+
+Found by reading this installation's own `run.logs` during a whole-project exploration, then
+proved with the real parser and the real lines. This machine is its own installation
+(`D:\Software\SBpro\TG_Sell_Automation`, its own `data/`), not the one *Where this stands*
+describes.
+
+- **High — every line of BOT - STAR's `/cap` was unreadable, so routing could not see the
+  buyer.** The reply changed shape by 2026-11-05 to `🇫🇰+500 FK → $8`: TG GET's arrow with the
+  two codes the other way round. No pattern in `domain/price_parsers.py` took a dial code
+  followed by ISO letters and an arrow, so `parse_line` returned `None` for all of them and
+  each pass reported the whole list unreadable. *Evidence:* `run.logs` 2026-11-05 13:37 and
+  2026-11-09 12:40 — `prices.ingested buyer=botstar summary='0 prices · 0 changed · 0 full ·
+  214 unreadable'` and `price_sync.unreadable first='🇫🇰+500 FK → $8'`. Read-only from
+  `data/app.db`: 245 open `parse_failed` alerts for the buyer, **0** `buyer_country_prices`
+  rows. Read off those lines, BOT - STAR paid more than every other buyer in **16** countries
+  (Iraq $1.70 against TG-Lion's $1.20; Switzerland $1.85 / $1.70; Kosovo $1.10 / TG GET's $1.00;
+  Northern Marianas $1.00 / $0.80) and matched the best price in 62. It is a real buyer: 145
+  sales on the operator's ledger. *Fixed:* `_BOTSTAR_ARROW` beside `_TGGET_CAP`, read by the
+  same branch with the same dial-and-letters agreement. Israel's line carries `💩` where the
+  flag goes (as TG GET's does), and `_strip_leading_junk` already takes that off. All 245
+  stored lines now read. `tests/test_every_buyers_price_list_is_read.py`, watched red first.
+- **Medium — no test read a price line.** Nothing in the suite had imported `price_parsers`
+  since the 2026-10-08 purge, and the four captured fixtures were read only by
+  `scripts/serve_demo.py`. Routing ranks buyers on nothing else, so a format a buyer changes
+  under us fails in silence. *Fixed:* the same file reads every captured list whole (TG-Lion
+  184 prices, TG GET 19, TG-Lion's channel 4, NewOne's channel 25, BOT - STAR 212). It also
+  pins the older BOT - STAR forms and the refusal of a line whose two codes disagree.
+  `botstar_cap.txt` joins the fixtures: the 212 lines verbatim from the stored alerts.
+- **Low — an unreadable alert about a line whose price moved on could never retire.**
+  `pricing._retire_learned` acknowledged an alert only when its exact line came back in the
+  next pass. A line the buyer has since repriced never comes back verbatim: 33 of BOT - STAR's
+  245, each about a shape the parser now reads, would have stayed in the bell for good.
+  *Evidence:* the same test, red on the moved-on line with only the parser fixed. *Fixed:* an
+  alert also retires when the parser reads its line on its own; a line still unreadable keeps
+  its alert.

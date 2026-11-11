@@ -10,12 +10,13 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (cont., a cloud session): a number sold by hand is not put back on sale (S5, task 2b)
+## Now — 2026-11-11 (cont., a cloud session): task 4 — no dial without an exit (T2)
 
-The previous checkpoint (the second read of S3: the guard reads every open offer) is committed
-and pushed as `b3dab18`; it stays in git (`git show b3dab18:todo.md`). Pull request #66 took
-`dev` up to `b3dab18` into `main` (`0faf707`, merged at 21:52 UTC on green checks). This
-task's commit, `533d029`, reached `dev` five minutes later; draft pull request #67 carries it.
+The previous checkpoint (task 2b, S5: a number sold by hand is not put back on sale) is
+committed as `533d029` and merged into `main` with #67; it stays in git
+(`git show 533d029:todo.md`). `main` is at `ae581a0`, green. `dev` was moved up to it by a
+fast-forward, and this task's commit is the first after it. A draft pull request from `dev`
+carries it.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
@@ -26,70 +27,68 @@ commit.
 
 Asked: *"explore the full projects work history and check the last working status last time
 whats you done for me and start work after that"*. The work list below is the standing order.
+Then, during this task: *"after complete the current task task T2 then update the full project
+all docs, md files, bat file then commit and push in dev branch, after push stop working for
+now, we will start working again after 4/5 hours latter"*. **Work stops after this commit.**
 
-**What was wrong.** A hand-sale is a reservation: an offer with `source="manual"` and no
-verdict, and its account moved to `offered`. Three things closed one without asking how far
-the sale had got, and one door was open the other way.
+**T2.** Every dial of a stock account builds its connection through
+`verification.build_credential`, and it left the proxy empty when the account had no exit.
+Telethon reads `proxy=None` as *no proxy*: a direct dial from this machine's own IP. A run's
+pre-flight refused such an account and TG Lab's bridge refused it; a verify, the hourly
+re-verify, the login-code reader, the sign-out of other devices, a clear, the cloud-password
+reset and a hand-sale's sign-out all dialled it. 276 accounts on the operator's stock machine
+had no exit (2026-10-20).
 
-1. **A restart.** Start-up recovery selects offers by state. It read the reservation as a
-   run's offer the process had died on, wrote `aborted`, and set the account `sellable` —
-   an `unverified`, `held` or `locked_2fa` number too, and one whose login code had been read.
-2. **Closing the drawer.** `cancel` gave the number back whatever the stage. The drawer calls
-   it on every close that is not a record: the button, Escape, a click on the scrim.
-3. **The 60-minute job** does the same for a drawer left open (review **S5**).
-4. **A second buyer** (review **S5**). The door takes a `held` number, and *held* is also
-   where a number waits when a buyer may have it (**D98**).
-
-**Read first:** `settlement.recover`; `manual_sales.start`, `cancel`, `release_abandoned`,
-`record`, `preview`; the drawer's `close`, with `Drawer` and `useDismiss` in `ui.tsx`.
+**Read first:** every caller of `build_credential` and `account_session`; the run's pre-flight
+and TG Lab's bridge; the adapter's `_proxy_tuple`; `inventory.refuse_dial` and
+`refuse_undialable` and their doors; the re-verify, possession and 2FA sweeps; **D97**.
 
 **Decided before the code:**
 
-1. Recovery leaves a hand-sale's reservation alone. The sale is the operator's, in their own
-   Telegram, and the app stopping does not interrupt it. Once recorded it has a verdict, and
-   is recovered as any other offer is.
-2. Closing a hand-sale **after a login code was read** holds the number: the account `held`,
-   the offer `needs_attention` (`manual_sale.closed_after_code`), the row and a toast saying
-   why. Before any code, closing gives the number back as it always did.
-3. The evidence is `manual_sales.code_was_read`, the line the reader writes on the trail. It
-   is the one the possession guard reads since the commit before this.
-4. A fate the operator recorded meanwhile (frozen, banned) is left as it is, as before.
-5. A `held` number with an offer still open is sold by hand to that offer's buyer only. The
-   door, the preview and *Record* say who has it for any other. A number a person released
-   is free: that is their word. A number a person is merely keeping has no open offer.
-6. A held number opened by hand and closed again keeps the reason its open offer carries.
+1. `build_credential` refuses: `NoExitError`, code `account.no_exit`, in words that say how to
+   give the account an exit. One refusal where every dial passes.
+2. Both gateways refuse an empty proxy as a second lock, before any client is built. No
+   `allow_direct` flag: no stock account has a reason to dial direct.
+3. A verify answers `no_exit` without dialling and writes it as `verify_result`. Liveness,
+   availability and the unreachable streak stay. The import's scan counts it and can finish.
+4. A task that meets the refusal is done and skipped, with the sentence, not retried (§258).
+   The sign-out door answers `settlement.no_exit` before anything is written.
+5. The doors refuse in words; the three sweeps leave such an account out. *Fresh exit*,
+   *Change proxy* and a proxy account stay open, alive or not: it has no exit to keep.
+6. The app gives no exit on its own. **D97** left that to the operator.
 
-`[x]` Red first. `tests/test_a_hand_sale_keeps_the_number_once_its_code_has_been_read.py`, 21
-tests. Against `b3dab18`: **10 red, 11 green.** After a restart an open hand-sale was
-`aborted`, and an `unverified`, a `held` and a `locked_2fa` number were each `sellable`; so
-was a number whose code had been read, after a restart, after a close, and after the job. A
-hand-sale to TG GET was opened on a number TG-LioN may have.
-`[x]` The fix: `settlement.recover`; `manual_sales.cancel`, `with_another_buyer` and
-`_why_it_was_held`; `possession.open_offer`; the cancel answer's `detail` and the drawer's
-toast.
-`[x]` Broken on purpose, seventeen ways. Fifteen were caught at once. Two survived and each
-was a missing test: a kept number opened for one buyer and recorded for another, and a
-released number given back with no old reason. Both were added; all seventeen are caught.
-`[x]` `scripts/check.py`, exit 0 at 21:56 UTC: secret scan clean · `ruff check` and
-`ruff format --check` clean (236 files) · **645 passed, 2 skipped** (647 collected, 98 files)
-· **118 node tests** · `tsc` clean · style gate clean · `vite build` clean.
-`[x]` Docs — `bugs.md`, `lessons.md` §39, `SESSION.md`, `docs/DECISIONS.md` (**D98** and
-**D45** amended), `docs/API.md`, `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`,
-`docs/DATABASE.md`, `docs/UI-UX.md`, `docs/TODO.md`, the review (S5) — one commit, pushed to
-`dev`.
+`[x]` Red first. `tests/test_nothing_dials_an_account_without_an_exit.py`, 14 tests first:
+**10 red, 4 guards green** against the code with only the error class added. A verify called
+`whoami`; the login-code reader read the code; the sign-out of other devices ended the
+registrator's device; a hand-sale's sign-out signed the account out; a queued
+`read_login_code` task finished *done*; the doors queued; the sweeps queued; an alive account
+with no exit was refused an exit.
+`[x]` The fix: `NoExitError`; `build_credential`; both gateways; `verify_account`; the worker;
+`settle`; `refuse_undialable` and `refuse_dial`; `exit_in_doubt`; the cloud-password check;
+the two sweeps; the scan's word.
+`[x]` Five test rigs that had dialled accounts with no exit were given one.
+`[x]` Broken on purpose, thirteen ways. Twelve were caught at once. The real adapter's refusal,
+removed, survived: the test passed because the adapter dialled, failed, and its own error
+mentioned an exit. The test now forbids a client from being built (and was split in two, 15
+tests). All thirteen are caught.
+`[x]` `scripts/check.py`, exit 0 at 22:31 UTC: secret scan clean · `ruff check` and
+`ruff format --check` clean · **660 passed, 2 skipped (662 collected, 99 files)** · **118 node tests** · `tsc` clean · style gate
+clean · `vite build` clean.
+`[x]` Docs — `bugs.md`, `lessons.md` §40, `SESSION.md`, `docs/DECISIONS.md` (**D99**),
+`docs/API.md`, `docs/DATABASE.md`, `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`, `docs/UI-UX.md`,
+`README.md`, `docs/TODO.md`, the review (T2). The three `.bat` launchers were read; nothing in
+them is touched by this task. One commit, pushed to `dev`.
 
-**GitHub CI.** Read at 21:57 UTC: the pull request's run on `b3dab18` (run `43104900868`) is green on
-all four jobs — secrets, web, and `server` on Python 3.12 and on 3.14.
+**Noticed, not changed** (each is in `docs/TODO.md`): an account filed *unreachable* before
+**D99**, with no exit, is still given a composed exit by the ladder and by *Fresh exit · N*; a
+code the operator reads on another device is not seen by the hand-sale hold; a refusal at the
+archive, in the `settle_offer` task, leaves the release window and the hold to run out by
+themselves; `tgsell proxy-refresh` writes a new exit onto a working account with no guard; a
+*sold* answer with no sign-out owed leaves the account `sellable` on its way to the door; an
+offer a mid-run reconcile moved to `classified` is not in recovery's list (inferred);
+`owed_sign_out` never asks whether the login code went.
 
-**Noticed, not changed** (each is in `docs/TODO.md`): a code the operator reads on another
-device is not seen by the hold; a refusal at the archive, in the `settle_offer` task, leaves
-the release window and the hold to run out by themselves (read, not tested);
-`tgsell proxy-refresh` writes a new exit onto a working account with no guard; a *sold*
-answer with no sign-out owed leaves the account `sellable` on its way to the door; an offer a
-mid-run reconcile moved to `classified` is not in recovery's list (inferred); `owed_sign_out`
-never asks whether the login code went.
-
-**Next:** task 4, T2 — no dial without an exit.
+**Next, when work starts again:** task 5, W1 — backups that open without `app.db`.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -106,7 +105,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[x]` **D57** amended twice; the task, the button and the clear too; a second read's three holes closed |
 | 2b | **S5**, and what the second read of S3 found beside it — a number sold by hand is not put back on sale by a restart or by closing the drawer, and is not sold to a second buyer | `[x]` **D98** amended |
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[x]` **D43**, **D88** amended |
-| 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |
+| 4 | **T2** — no dial without an exit (from the operator's own IP) | `[x]` **D99** |
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
 | 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |

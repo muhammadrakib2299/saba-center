@@ -37,7 +37,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .domain.errors import LockedError
+from .domain.errors import LockedError, NoExitError
 from .domain.states import TaskState
 from .infra.db import session_scope, utcnow
 from .infra.logging import get_logger
@@ -1512,6 +1512,27 @@ def _execute(
                 deferred.last_error = "waiting for the vault to be unlocked"
                 deferred.next_run_at = utcnow() + LOCKED_RETRY_AFTER
                 log.info("task.deferred_locked", task_id=task_id, kind=kind)
+        _current_task_id.reset(token)
+        return True
+    except NoExitError as exc:
+        # The account has no exit, so the dial would have left from this machine's own IP
+        # (review T2). An answer rather than a failure, the way §258 files every refusal no
+        # retry can change: the door says it before anything is queued, and this is for work
+        # queued before the exit was cleared. Three attempts would find no exit three times.
+        with session_scope() as session:
+            declined = session.get(Task, task_id)
+            assert declined is not None
+            if declined.state is not TaskState.DEAD:
+                declined.state = TaskState.DONE
+                declined.result = {
+                    "phone": payload.get("phone"),
+                    "skipped": True,
+                    "reason": exc.message,
+                }
+                declined.lease_owner = None
+                declined.lease_until = None
+                declined.last_error = None
+        log.warning("task.skipped", task_id=task_id, kind=kind, reason=exc.message[:200])
         _current_task_id.reset(token)
         return True
     except Exception as exc:

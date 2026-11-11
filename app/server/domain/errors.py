@@ -70,3 +70,22 @@ class ImportPathError(AppError):
     code = "import.path_invalid"
     http_status = 422
     title = "That import path cannot be used"
+
+
+class NoExitError(ConflictError):
+    """An account with no exit was about to be dialled — from this machine's own IP (**T2**).
+
+    Every exit in the stock exists so that Telegram never sees one IP sign many accounts in
+    (**R5**). ``verification.build_credential`` raises this, so every dial of a stock account
+    meets it; the doors raise it in the same words before anything is queued, and the worker
+    files it as an answer rather than a failure to retry.
+    """
+
+    code = "account.no_exit"
+
+    @classmethod
+    def for_phone(cls, phone: str) -> NoExitError:
+        return cls(
+            f"{phone} has no exit, so a dial would leave from this machine's own IP. Give it one "
+            "first — Fresh exit, Change proxy, or an exit from a proxy account."
+        )

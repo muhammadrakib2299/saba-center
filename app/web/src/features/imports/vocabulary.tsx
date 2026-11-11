@@ -118,6 +118,7 @@ export const VERDICT_ORDER = [
   "banned",
   "needs_2fa",
   "unreachable",
+  "no_exit",
   "retrying",
   "pending",
   "stopped",
@@ -129,6 +130,8 @@ export const VERDICT_LABEL: Record<string, string> = {
   banned: "banned",
   needs_2fa: "cloud password",
   unreachable: "unreachable",
+  // Not dialled: it would have gone out from this machine's own IP (review T2).
+  no_exit: "no exit — not dialled",
   retrying: "getting a fresh exit",
   pending: "waiting",
   // Withdrawn by *Stop importing* before it ran — neither a verdict nor a wait.
@@ -141,6 +144,7 @@ export const VERDICT_TONE: Record<string, Tone> = {
   banned: "bad",
   needs_2fa: "warn",
   unreachable: "warn",
+  no_exit: "warn",
   retrying: "accent",
   pending: "neutral",
   stopped: "neutral",
@@ -153,6 +157,7 @@ export const VERDICT_COLOR: Record<string, string> = {
   banned: "var(--c-bad)",
   needs_2fa: "var(--c-warn)",
   unreachable: "var(--c-warn)",
+  no_exit: "var(--c-warn)",
   retrying: "var(--c-accent)",
   pending: "var(--c-line-strong)",
   stopped: "var(--c-line-strong)",

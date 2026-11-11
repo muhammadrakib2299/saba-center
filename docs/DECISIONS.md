@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D98. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D99. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -3152,3 +3152,46 @@ could be signed in.
 **Reconsider if:** held numbers pile up from one buyer's reworded receipt. Then the marker is
 the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's
 feature list) is the guard.
+
+### D99 — An account with no exit is never dialled
+
+*2026-11-11. From the review (`docs/REVIEW-2026-11-11.md`, T2): task 4 of the work list the
+operator set, "no dial without an exit (from the operator's own IP)".*
+
+**The rule.** Nothing dials a stock account that has no exit. `verification.build_credential`
+refuses to build its connection (`NoExitError`, `account.no_exit`), and every dial of a stock
+account goes through it: a verify, a run, the login-code reader, the sign-out of other devices,
+a clear, the cloud-password reset, a conversation scan and the sign-out a sale asks for. Both
+gateways refuse an empty proxy as a second lock, for any path that builds a connection by hand.
+
+Around the refusal:
+
+- *A verify* answers `no_exit` without dialling and writes it as `verify_result`. Liveness,
+  availability and the unreachable streak stay as they were: nobody asked Telegram anything.
+  The import's health scan counts it as *no exit — not dialled*, and can finish.
+- *A task* that meets the refusal is an answer, not a failure: done, skipped, with the
+  sentence (§258). No retry can find an exit.
+- *The doors* refuse in the same words before anything is queued: *Verify now*, *Read login
+  code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password
+  reset. The sign-out door answers `settlement.no_exit` before anything is written.
+- *The sweeps* (the 12-hourly re-verify, the possession sweep, the 2FA sweep) leave such an
+  account out, so nothing is queued to be refused every hour.
+- *The way out stays open.* *Fresh exit*, *Change proxy* and an exit from a proxy account are
+  allowed for it, alive or not. It has no exit to keep, so §28's guard on moving a working
+  account does not apply.
+
+**Why.** Every exit in the stock exists so that Telegram never sees one IP sign many accounts in
+(**R5**). A selling run has refused such an account since its pre-flight was written, and TG
+Lab's bridge refuses it (**D94**). Everything else dialled it from the operator's own IP. On the
+operator's stock machine 276 accounts had no exit (2026-10-20).
+
+**No `allow_direct`.** The review proposed a flag on the credential for a deliberate direct
+dial. No stock account has a reason for one, and a flag nobody sets is a door nobody guards.
+
+**What it costs.** Those accounts are not proved, read, cleared or reset until a person gives
+each one an exit. The app does not give one on its own: **D97** left that to the operator as a
+decision about stock. Moving an account that was signed in from this machine onto an exit is a
+new IP for its session, the risk §28 records; it is also the only move that ends the exposure.
+
+**Reconsider if:** the operator asks for accounts without an exit to be given one
+automatically. **D97**'s default proxy account is then the natural source.

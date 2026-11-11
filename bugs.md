@@ -2015,3 +2015,37 @@ login code read by the real reader. Nothing here was seen in the running app.
   seventeen are caught.
 - **Not changed:** the bell's notice for such an offer is still titled *Offers flagged during
   a run*.
+
+## 2026-11-11 (cont. 8, a cloud session) — an account with no exit was dialled from this machine's own IP (review T2)
+
+From `docs/REVIEW-2026-11-11.md`. Proved against the in-memory Telegram and, for the gateway's
+own refusal, against the real adapter without a network. Nothing here was seen in the running
+app.
+
+- **High — every dial but a run's built an empty proxy and dialled.**
+  `verification.build_credential` left the proxy empty when the account had no exit and refused
+  nothing, and Telethon reads `proxy=None` as *no proxy*. A run's pre-flight refused such an
+  account, and TG Lab's bridge refused it; nothing else asked.
+  *Evidence:* an account in stock with its exit cleared. A verify called `whoami` on it. The
+  login-code reader read its code. The sign-out of other devices ended the registrator's
+  device. A hand-sale recorded with a sign-out signed it out. A queued `read_login_code` task
+  finished *done*, having read the code. All through the in-memory Telegram, with no exit.
+  *What it risks:* Telegram seeing one IP sign many accounts in, which every exit in the stock
+  exists to prevent (**R5**). On the operator's stock machine 276 accounts had no exit.
+  *Fixed* (**D99**): `build_credential` raises `NoExitError` (`account.no_exit`), and both
+  gateways refuse an empty proxy. A verify answers `no_exit` without dialling and writes it on
+  the row. A task that meets the refusal is filed done and skipped, not retried. The doors
+  refuse in words; the sign-out door answers `settlement.no_exit` before writing anything. The
+  re-verify, possession and 2FA sweeps leave such an account out.
+- **Medium — a working account with no exit could not be given one.** *Change proxy* and
+  *Fresh exit* refuse to move an alive account off the exit it has (§28). An account verified
+  from this machine's own IP is alive and has no exit, and was refused as "working on the exit
+  it has". *Fixed:* an account with no exit is *in doubt* (`inventory.exit_in_doubt`).
+- **Five test rigs had dialled accounts with no exit** and passed only because nothing refused:
+  the sign-out tests in `test_receipt_handover.py`, `test_selling_duplicate_safety.py` and
+  `test_sign_out_eligibility_and_safety.py`, the frozen recheck, the 2FA batch, and the test
+  that a working account keeps its exit, which had no exit to keep. Each now has one.
+- Tests: `tests/test_nothing_dials_an_account_without_an_exit.py`, 14 (10 red first, 4 guards).
+  Thirteen mutations, each caught.
+- **Left open:** an account filed *unreachable* before **D99**, with no exit, is still picked by
+  the ladder and by *Fresh exit · N*, and given a composed exit (`docs/TODO.md`).

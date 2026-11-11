@@ -38,10 +38,10 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `0faf707` (PR #66, merged 2026-11-11 21:52 UTC on a green head, `b3dab18`): the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus S5 with the restart beside it — a number sold by hand is not put back on sale (`533d029`, **D98** amended), pushed five minutes after #66 was merged — and a merge of `main` that changes no file (`da0fa86`). Draft pull request #67 carries them. The rest of the review is `todo.md` → *The work list*. 58 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **645 passed, 2 skipped** in the cloud session (`pytest`, 98 files, 647 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 73 tests earlier, was 573 passed, 1 skipped |
+| **Branch** | `main` at `ae581a0` (PR #67, merged 2026-11-11 22:07 UTC on a green head: S5 with the restart beside it — a number sold by hand is not put back on sale, `533d029`, **D98** amended — and two record commits). Before it, PR #66 (`0faf707`, 21:52 UTC, on a green head, `b3dab18`) carried the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus T2 — no dial without an exit (**D99**); a draft pull request carries it. The rest of the review is `todo.md` → *The work list*, from W1. 59 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **660 passed, 2 skipped** in the cloud session (`pytest`, 99 files, 662 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 87 tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
-| **GitHub CI** | **`main` is green at its head.** The push run on `0faf707`, #66's merge, passed (`43106910605`, 2026-11-11 21:57 UTC). #66's own run on `b3dab18` (`43104900868`) had passed all four jobs at 21:41 — secrets, web, and `server` on Python 3.12 and 3.14 — as the runs on `c423a4e` (`43099550048`) and `ad0a625` (`43100402141`) had at 21:07 and 21:10. #67's run had not finished when this was written. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **GitHub CI** | **`main` is green at its head.** The push run on `ae581a0`, #67's merge, passed (`43109003094`, 2026-11-11 22:10 UTC), as did the one on `0faf707`, #66's merge (`43106910605`, 21:57). #67's own run on `4903be7` (`43108185989`) passed all four jobs at 22:05. #66's own run on `b3dab18` (`43104900868`) had passed all four jobs at 21:41 — secrets, web, and `server` on Python 3.12 and 3.14 — as the runs on `c423a4e` (`43099550048`) and `ad0a625` (`43100402141`) had at 21:07 and 21:10. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
@@ -65,9 +65,8 @@ history.*
    while a check is red or still running; a direct merge does not, and #61–#63 went in red
    that way, 12–19 seconds after they were opened. #65 went in the same way on 2026-11-11, 17
    seconds after it was opened. Its checks came out green afterwards, so nothing was lost that
-   time. #66 went in at 21:52 UTC, seven seconds after it was marked ready, on a head whose
-   checks had passed eleven minutes before. The next is #67, from `dev`; it is the one to
-   merge that way.
+   time. #66 went in at 21:52 UTC and #67 at 22:07, each on a head whose checks had already
+   passed. The next is the pull request for T2, from `dev`; it is the one to merge that way.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
@@ -25911,3 +25910,64 @@ request, #67, carries `533d029`. The records name `main`'s new head.
 **Asked.** *"whats you done update the docs and and push in dev now"*, then *"after push then
 report abou the works whats you done and whats task still left to do"*. The report is in the
 conversation. What is left is `todo.md` → *The work list*, from task 4.
+
+## Session 2026-11-11 (cont. 10, a cloud session): no dial without an exit (T2, task 4)
+
+**Asked.** Task 4 of the work list. Then, while it was being built: *"after complete the current
+task task T2 then update the full project all docs, md files, bat file then commit and push in
+dev branch, after push stop working for now, we will start working again after 4/5 hours
+latter"*. So this entry closes the session: everything is committed and pushed, and the next
+task is W1.
+
+**Before it.** #67 was merged at 22:07 UTC, and its push run on `main` (`ae581a0`) passed
+(`43109003094`). `dev` was moved up to `main` by a fast-forward; nothing was rewritten.
+
+**Read first.** Every caller of `verification.build_credential` and of `account_session` (eight
+services); the run's own pre-flight refusal and TG Lab's bridge, the two places that already
+refused; the real adapter's `_proxy_tuple`, which reads `proxy=None` as *no proxy*; the doors
+(`inventory.refuse_dial`, `refuse_undialable` and their callers); the three sweeps; and **D97**,
+which leaves giving an exit to accounts that carry none to the operator.
+
+**Decided before the code.** The six points are in `todo.md`'s checkpoint. In short: refuse in
+`build_credential`, where every dial passes, and again in both gateways; a verify answers
+`no_exit` without dialling; a task that meets the refusal is an answer; the doors and sweeps
+ask first; the ways to give an exit stay open; the app gives no exit on its own.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 8)*; **D99**).
+- `domain.errors.NoExitError` (`account.no_exit`), raised by `build_credential`.
+- The real adapter and the fake both refuse an empty proxy before building a client.
+- `verification.verify_account` answers `no_exit` before the lease and writes it as
+  `verify_result`.
+- `worker._execute` files `NoExitError` as done and skipped, with the sentence.
+- `settlement.settle` answers `settlement.no_exit` before anything is written.
+- `inventory.refuse_undialable(needs_exit=…)`, so every door that dials refuses in words, and
+  `refuse_dial(new_exit=True)` does not; `inventory.exit_in_doubt` is true for an account with
+  no exit.
+- `cloud_password.reset_eligibility`, `verification.stale_candidates` and the possession sweep
+  leave such an account out.
+- The import's health scan has a word for it: *no exit — not dialled*.
+- Five test rigs that had dialled accounts with no exit were given one.
+- Documents: `docs/DECISIONS.md` (**D99**), `docs/API.md`, `docs/DATABASE.md`,
+  `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`, `docs/UI-UX.md`, `README.md`, `docs/TODO.md`,
+  the review (T2).
+- The three `.bat` launchers were read. Nothing in them dials an account or names a count this
+  task changed, so none was edited.
+
+**Verified.**
+- **Red first.** `tests/test_nothing_dials_an_account_without_an_exit.py`, 14 tests first,
+  against the code with only the error class added: **10 red, 4 guards green.** The red that
+  names the fault: a queued `read_login_code` task finished *done*, having read the code from
+  this machine's own IP.
+- **Thirteen mutations.** Twelve were caught at once. The thirteenth, the real adapter's
+  refusal removed, survived: its test passed because the adapter dialled, failed, and its own
+  error happened to mention an exit — and the test had attempted a real connection. The test
+  now forbids the client from being built at all, and was split in two (15 tests). All thirteen
+  are caught.
+- **`scripts/check.py` end to end**, exit 0 at 22:31 UTC: secret scan clean · `ruff check`
+  and `ruff format --check` clean · **660 passed, 2 skipped (662 collected, 99 files)** · **118 node tests** · `tsc` clean · style gate
+  clean, allow-list empty · `vite build` clean.
+
+**Left open.**
+- An account filed *unreachable* before **D99**, with no exit, is still given a composed exit
+  by the ladder and by *Fresh exit · N* (`docs/TODO.md`).
+- Tasks 5–16. W1 is next.

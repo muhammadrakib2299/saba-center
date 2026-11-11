@@ -652,6 +652,9 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
                 Account.deleted_at.is_(None),
                 Account.availability.in_([Availability.SELLABLE, Availability.HELD]),
                 Account.other_sessions > 0,
+                # The reset is a dial, refused for an account with no exit (review T2): queued
+                # here it would be refused every hour, for every such account.
+                Account.proxy_id.is_not(None),
             )
         ).all()
         for account in shared:

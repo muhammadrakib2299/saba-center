@@ -668,6 +668,13 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
            Nothing is verified afterwards — a sign-in from this machine is the
            very thing an exit exists to avoid
 
+  An account with no exit                  (D99, review T2)
+        └─ nothing dials it: build_credential refuses (`account.no_exit`), and
+           both gateways refuse an empty proxy. A verify answers `no_exit`
+           without dialling; the doors refuse in words; the sweeps leave it
+           out. Fresh exit, Change proxy and a proxy account are its way out,
+           alive or not — it has no exit to keep
+
   Sign out other devices                   POST /accounts/{phone}/sessions/end
         └─ D57, unchanged: from the account's own connection, before a hand-over
            and never after one, and Telegram refuses it for a day after signup.

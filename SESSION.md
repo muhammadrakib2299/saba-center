@@ -34,11 +34,10 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `5fc69f5` (PR #63, 2026-11-09: BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said, `start.bat`'s `npm ci`); its tree is `6ca38b2`'s. `dev` carries two commits beyond it: `900f3d7` (the 2026-11-09 gate's result, pushed) and the CI fix of 2026-11-11 (one test file and the records). Both are pushed, and the CI fix
-is in a pull request to `main` that is open, not merged. 55 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **559 passed, 1 skipped** (`pytest`, 94 files, 560 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
+| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries three commits beyond it, all pushed: the record of the merge (`9c3e2a5`), the backend review (`20f15d7`, `docs/REVIEW-2026-11-11.md`), and the first fix from it — a handed-over number is never put back on sale (S2, S1, **D98**). The rest of the review is `todo.md` → *The work list*. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **573 passed, 1 skipped** (`pytest`, 95 files, 574 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft* |
-| **GitHub CI** | **Red on `main` since #61** (2026-11-09): three launcher tests whose fake machine read Windows paths with Linux's rules, and `pip-audit` skipped behind them. Fixed on `dev` on 2026-11-11 and green in Linux containers for the changed file, lint and format; the open pull request's checks are CI's verdict. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **GitHub CI** | **Green on `main`** at `362b2ff` (2026-11-11, run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It is the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
@@ -54,13 +53,13 @@ is in a pull request to `main` that is open, not merged. 55 merged pull requests
 | **The machine** | Windows 11, Python 3.12.10, Node v26.10.0 |
 
 **Next, in order (needs the operator):**
-1. **Push `dev`**, open the pull request, and merge it with `scripts/merge_when_green.py`. It
-   refuses while a check is red or still running; a direct merge does not, and #61–#63 went in
-   that way, 12–19 seconds after they were opened.
-2. **On the other machine:** click `start.bat` and sign in; a server older than its folder is
+1. **On the other machine:** click `start.bat` and sign in; a server older than its folder is
    restarted with this code. *Combosoft* did this at 20:49 on 2026-11-09, and its log shows the
    evening's work live (BOT - STAR `214 prices · 0 unreadable`, the NodeMaven gateway reachable,
    the balance job run). On Connects → Proxy, **Make default** if you want one.
+2. **Merge every pull request with `scripts/merge_when_green.py`**, as #64 was. It refuses
+   while a check is red or still running; a direct merge does not, and #61–#63 went in red
+   that way, 12–19 seconds after they were opened.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
@@ -25456,12 +25455,92 @@ The detail is in `bugs.md` → *2026-11-11*.
   skipped** (560 collected, 94 files; the skip wants a portable Chromium) · **118 node tests** ·
   `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
 
-**Pushed.** At the operator's word (*"after commit push it"*, then *"open the PR too"*), `dev` was
-pushed and a pull request opened to `main`. CI runs only on a pull request or a push to `main`,
-so that PR's checks are CI's verdict on this fix. Merging it is the operator's job, with
-`scripts/merge_when_green.py`.
+**Pushed and merged**, each at the operator's word (*"after commit push it"*, *"open the PR too"*,
+*"marge the pr"*).
+- `dev` was pushed at `eea0868`, and **PR #64** opened with the template filled in.
+- CI on the PR (run `43028336155`): all four checks green. On both `server` jobs, Lint, Format,
+  Test and Dependency audit each passed.
+- `scripts/merge_when_green.py 64` reported *All 4 checks passed* and merged it as `362b2ff`.
+  `main`'s tree is `eea0868`'s.
+- CI on `main` at `362b2ff` (run `43029164163`): all four jobs green, the first green run on
+  `main` since #60.
+
+**Corrected afterwards.** `eea0868` had split the *Branch* row of *Where this stands* across two
+lines, which breaks the table. It is one line again, in the follow-up commit that records the
+merge.
+
+**The backend review** — asked next: *"explore full project, backend workflows logics, try to find
+out gaps, any improvment for batter workflows, batter logic for scabele, faster, futurestic, AI
+frinedly, and also suggest some features for this our project"*.
+- Five read-only reviewers, one area each: import and verification, selling, prices and
+  reconciliation, the platform, and the Telegram and proxy layer. Each cited `file:line` and
+  checked the backlog first.
+- The top claim of every report was read again in the code before it was written down. Eight
+  held as reported: S2, S1, S3, T1, T2, I1, W1 and W3 in `docs/REVIEW-2026-11-11.md`.
+- One was corrected by measuring. The reviewer put BOT - STAR's price list at 4,081 of 4,096
+  UTF-16 units. Stored single messages are 4,285 units long, so the cap is not counted in
+  those. In characters the list is 3,838 of 4,096 and has grown about eleven a day since
+  2026-10-17. The data was read from a copy of `data/app.db` in a temporary folder; the copy
+  was deleted afterwards, and the original was not opened.
+- One more came from this machine's `run.logs`: the live stream retried every five seconds
+  while the app was locked, 301 warnings in 30 minutes on 2026-11-04 (L1).
+- Written to `docs/REVIEW-2026-11-11.md`: the findings with their evidence and fix, the
+  improvements, the AI-friendly ideas, the features and an order of work. The ten checked
+  findings are open lines at the top of `docs/TODO.md`. Nothing was fixed.
 
 **Left open.**
-- The two small items in `docs/TODO.md`.
+- Everything in the review. Its first group is the ways a number or the stock can be lost.
+- The two small items in `docs/TODO.md` from the CI fix.
 - Docker Desktop was started for the Linux runs and stopped again afterwards. Its two
   containers were removed.
+
+## Session 2026-11-11 (cont., *Combosoft*): a handed-over number is never put back on sale (S2, S1 — D98)
+
+**Asked.** *"push it, then start with S2 and S1"*. Then, at 20:11: *"setup full all task … set
+todo development workflows list and then one bye one complete, when complete one task, update md
+fiels then commit and push in dev … In 8.45 complete all task must be commit and push and we
+weill stop working 8.50 PM then we will start again our work in 10.15 PM"*.
+
+**The work list.** The review's findings as sixteen ordered tasks, in `todo.md` → *The work
+list*. For each: red tests, the fix, the gates, the md files, one commit, and a push to `dev`
+(a standing permission from the message above). This entry is task 1.
+
+**Read first.** The whole path an offer takes to its end: the interpreter, both filing blocks,
+`_offer_failed_mid_dialogue`, `settlement.recover()`, what reconciliation does with a late
+credit, and the run's confirmation. Three things decided the design:
+- The conversation that throws already asks *had the number gone over?* and holds the account.
+  The other two endings did not ask.
+- A conversation that ended properly knows whether it sent the code (`otp_submitted`,
+  `exchange.code_sent`). One cut short by a crash does not, so there the test is the number.
+- Reconciliation marks an account sold on the buyer's credit whatever its availability, so a
+  held number is still closed by the buyer's own word.
+
+**Built** (`bugs.md` → *2026-11-11 (cont.)*, **D98**).
+- `selling._hold_an_unconfirmed_handover`, called by `_offer_one` and `_offer_one_miniapp`:
+  code sent, no sign-out owed, not the buyer's own refusal → offer `needs_attention`
+  (`handover.unconfirmed`), account `held`. Nothing is signed out by it.
+- `settlement._may_be_with_the_buyer`, read by `recover()`: a handed-over stage, or the number
+  in something we sent → `needs_attention` (`run.interrupted_after_handover`), account `held`.
+  Not yet sent → aborted and released, as before.
+- No new state, column or screen. The audit line of each offer carries `held_unconfirmed`.
+
+**Verified.**
+- **Red first.** `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, 13 tests
+  against the unchanged code: 8 red, 5 guards green. The red that names the fault: after
+  TG-LioN answered the code with an unreadable line, a run for TG GET sent it
+  `['+526862462272', '12345']`. The two power-cut tests kill a real run with a `BaseException`
+  and assert the rows it left (`precheck`, a handed-over stage, `offered`) before `recover()`.
+- **Green after:** all 13, and the mini-app file's 8 (one new).
+- **The fix broken on purpose, four ways,** each caught by a test: the hold removed, *the code
+  was sent* dropped, the refusals list dropped, recovery's new branch removed. Both files were
+  restored byte for byte.
+- **`scripts/check.py` end to end** (Python 3.12.10, Node 24.21): exit 0. Secret scan clean ·
+  `ruff check` and `ruff format --check` clean (233 files) · **573 passed, 1 skipped** (574
+  collected, 95 files; the skip wants a portable Chromium) · **118 node tests** · `tsc` clean ·
+  style gate clean, allow-list empty · `vite build` clean.
+
+**Left open.**
+- Task 1's last part: an exception that escapes `run_exchange` loses *submitted*, because the
+  caller builds a fresh `MiniAppExchange`. First thing at 22:15.
+- Noticed, not changed: `owed_sign_out` never asks whether the login code went (`docs/TODO.md`).
+- Tasks 2–16 of the work list.

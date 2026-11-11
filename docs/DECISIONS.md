@@ -3025,3 +3025,35 @@ providers would end up on one.
 
 **Reconsider if:** the app is asked to give an exit to accounts that carry none (then the default
 is the natural source, and that is a new decision about stock, not this one).
+
+### D98 — Once the number is with the buyer, only an answer puts it back on sale
+
+*2026-11-11. From the review (`docs/REVIEW-2026-11-11.md`, S1 and S2). The operator read the
+rule as "if the code was sent and no sign-out is owed, hold the account for you to check", and
+said: "start with S2 and S1".*
+
+**The rule.** An offer that did not settle leaves its account `held`, not `sellable`, when the
+buyer can be signed in:
+
+- *The conversation ended properly:* the login code was sent, no sign-out is owed, and the
+  verdict is not the buyer's own refusal (`rejected`, `duplicate`, `country_full`, `needs_2fa`,
+  `failed`). The offer is `needs_attention`, `handover.unconfirmed`.
+- *The conversation threw, or the process died:* the number had gone out. The offer is
+  `needs_attention` (`run.offer_error`, or `run.interrupted_after_handover` at the next start).
+
+Nothing is signed out by this rule. That door is unchanged: a receipt, a price and a window.
+
+**Why the two tests differ.** A conversation that ended knows whether it sent the code, and a
+code that never went leaves the buyer with nothing: the number stays for sale, as an OTP that
+never arrives always has. A conversation that was cut short cannot say how far it got, and the
+code only ever follows the number, so the number is the test.
+
+**What it costs.** A person reads the buyer's chat for each held number. The other choice costs
+a number given to two buyers, which neither pays for.
+
+**How a held number leaves.** The buyer's credit marks it sold; *Sell by hand* completes it;
+*Release* returns it.
+
+**Reconsider if:** held numbers pile up from one buyer's reworded receipt. Then the marker is
+the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's
+feature list) is the guard.

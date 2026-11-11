@@ -7,10 +7,41 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-11 (machine *Combosoft*) — CI red on `main` since #61, fixed on `dev`.** Three
-launcher tests read their fake Windows paths with Linux's rules on CI's runner; `pip-audit`,
-the step after them, had not run since. Recorded in `SESSION.md` → *Session 2026-11-11*,
-`bugs.md` and `lessons.md` §33. Left open:
+**2026-11-11 — the backend review.** Asked for by the operator; written up in
+[`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
+for each finding. **Fixed so far:** S2 and S1 (**D98**, 2026-11-11; `bugs.md`), except the first
+line below. The order they are worked in is `todo.md` → *The work list*. Still open, the ones
+read twice in the code first:
+
+- `[~]` **S1, the mini-app's exception path.** An exception that escapes `run_exchange` makes
+  `_offer_one_miniapp` build a fresh `MiniAppExchange`, so *submitted* is lost and the number
+  goes back to stock. Pass the exchange in, so it survives the exception.
+- `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
+  receipt that arrives before the code, followed by a code that never comes, would be signed
+  out. The operator knows whether any buyer orders it that way.
+- `[ ]` **W1 — the encrypted backups cannot be opened once `data/app.db` is lost.** The key that
+  locks them is stored only inside the database, and they sit on the same disk.
+- `[ ]` **T1 — the hourly unreachable ladder gives a working account a new IP** after a
+  Telegram flood wait, without probing the exit it is on (`lessons.md` §28).
+- `[ ]` **T2 — an account with no exit is verified from the operator's own IP.** A run refuses
+  it; `build_credential` does not.
+- `[ ]` **S3 — the hourly possession sweep can sign the buyer out** of an account that is held
+  for its sign-out.
+- `[ ]` **I1 — the cloud-password reset never makes its day-seven ask.** `queue_reset` refuses
+  every account that is already waiting.
+- `[ ]` **P1 — a price list in two Telegram messages is half read, and the rest is delisted.**
+  BOT - STAR's list is at 94% of one message and growing. Item **3.2** below marks a quiet
+  period as done; `await_reply` still returns on the first message.
+- `[ ]` **W3 — `GET /api/v1/state` answers 500 once a backup exists** (`taken_at` for `at`).
+- `[ ]` **L1 — the live stream retries every five seconds while the app is locked** in a
+  background window: 301 warnings in 30 minutes on 2026-11-04.
+- `[ ]` The rest — T3–T7, I2–I8, P2–P6, W2, W4–W7, S4, S5, the improvements and the ideas — is
+  in the review, each marked *reported* or *inferred*.
+
+**2026-11-11 (machine *Combosoft*) — CI red on `main` since #61, fixed and merged (PR #64,
+`362b2ff`; `main` is green again).** Three launcher tests read their fake Windows paths with
+Linux's rules on CI's runner; `pip-audit`, the step after them, had not run since. Recorded in
+`SESSION.md` → *Session 2026-11-11*, `bugs.md` and `lessons.md` §33. Left open:
 
 - `[ ]` **An invalid escape in `app/server/tools_setup.py`'s docstring** (line 24, ``tools\``
   followed by a backtick). Python 3.12+ prints a `SyntaxWarning` whenever the file is compiled

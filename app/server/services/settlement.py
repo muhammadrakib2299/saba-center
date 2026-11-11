@@ -791,8 +791,36 @@ def runs_in_flight(session: Session) -> list[int]:
     )
 
 
+#: On an offer the process died on after its number had gone to the buyer.
+INTERRUPTED_AFTER_HANDOVER = "run.interrupted_after_handover"
+
+
+def _may_be_with_the_buyer(session: Session, offer: Offer) -> bool:
+    """Had this offer's number gone out when the process died?
+
+    Read from what the run wrote as it went: a stage past the login code, or the number
+    itself in something we sent. Wider than *the code was sent* on purpose — a conversation
+    that was cut short cannot say how far it got in the moment it died, and the login code
+    only ever follows the number. A dry run submits nothing, so it is never held.
+    """
+    from ..domain.states import HANDED_OVER_STAGES
+    from ..infra.models import Transcript
+    from .selling import _was_submitted
+
+    if offer.dry_run:
+        return False
+    if offer.stage in HANDED_OVER_STAGES:
+        return True
+    transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+    return _was_submitted(transcript.messages if transcript else [], offer.account_phone or "")
+
+
 def recover() -> dict:
     """The recovery pass. Never re-sends an offer; ambiguity stops and asks (**I9**).
+
+    An offer the process died on is aborted and its account handed back **only when the
+    number had not gone out**. Once it had, the buyer may be holding the account: the offer
+    waits for a person and the account is held (:func:`_may_be_with_the_buyer`).
 
     Run at startup, before the worker — and, since the 2026-11-01 review, only ever on
     purpose: it rewrites the state of every offer in flight, so a *read* of what it found is
@@ -830,6 +858,28 @@ def recover() -> dict:
                 # Do NOT resend: a duplicate command can sell an account that is already gone.
                 offer.state = OfferState.NEEDS_ATTENTION
                 offer.error_code = "run.interrupted_awaiting_reply"
+                attention.append(offer.id)
+            elif _may_be_with_the_buyer(session, offer):
+                # The process died after the number went out. A run's offer is `precheck`
+                # from its first message to its filing, so that state alone used to read as
+                # *nothing was sent*: the offer was aborted — out of **B6**'s count — and the
+                # account went back to `sellable` with the buyer possibly signed in (review
+                # **S2**, 2026-11-11). The question is the one a thrown conversation is asked.
+                buyer = session.get(Buyer, offer.buyer_id)
+                name = buyer.display_name if buyer is not None else "the buyer"
+                sentence = (
+                    f"the app stopped while this number was with {name}; check the buyer's "
+                    "side before offering it again"
+                )
+                offer.state = OfferState.NEEDS_ATTENTION
+                offer.error_code = INTERRUPTED_AFTER_HANDOVER
+                offer.error_detail = sentence
+                account = session.scalar(
+                    select(Account).where(Account.phone == offer.account_phone)
+                )
+                if account is not None and account.availability is Availability.OFFERED:
+                    account.availability = Availability.HELD
+                    account.held_reason = sentence
                 attention.append(offer.id)
             else:
                 offer.state = OfferState.ABORTED

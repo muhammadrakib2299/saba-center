@@ -38,6 +38,7 @@ from app.server.domain.states import (
     Availability,
     Liveness,
     OfferStage,
+    OfferState,
     SellerRole,
     Transport,
     Verdict,
@@ -45,6 +46,7 @@ from app.server.domain.states import (
 from app.server.infra.db import utcnow
 from app.server.infra.miniapp import MiniAppAuthError, set_miniapp
 from app.server.infra.miniapp.fake import FakeMiniApp, FakeMiniAppGateway, FakeMiniAppSession
+from app.server.infra.miniapp.gateway import SellSession
 from app.server.infra.models import (
     Account,
     Base,
@@ -266,6 +268,34 @@ async def test_a_banned_number_is_filed_banned_whenever_the_buyer_says_so(env):
         account = _account(session, phone)
         assert account.availability is Availability.QUARANTINED
         assert account.disposition is AccountDisposition.BANNED
+
+
+@pytest.mark.asyncio
+async def test_an_answer_nobody_can_read_after_the_code_holds_the_number(env):
+    """The code went to the buyer's app and its answer names a step this app does not know.
+
+    The buyer can be signed in, so the number does not go back to stock for the next run to
+    hand to someone else (review **S1**, 2026-11-11). Nothing is signed out: that still needs
+    the buyer's own *account added*.
+    """
+    phone = "5215512340041"
+    token = _seed(env, [phone])
+    env["app"].sign_in_reply = SellSession(session_uuid="s-1", awaiting="something_new")
+
+    outcome = await _run(env, token, [phone])
+
+    assert outcome.offers[0].verdict is Verdict.UNKNOWN
+    assert env["gw"].logged_out == []
+    with env["sf"]() as session:
+        account = _account(session, phone)
+        assert account.availability is Availability.HELD
+        assert BUYER["display_name"] in (account.held_reason or "")
+        offer = session.scalar(select(Offer).where(Offer.account_phone == phone))
+        assert offer is not None
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "handover.unconfirmed"
+        assert offer.signed_out is False
+        assert session.scalar(select(Sale)) is None
 
 
 # --------------------------------------------------------------- the sale, once

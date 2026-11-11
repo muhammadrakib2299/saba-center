@@ -106,6 +106,22 @@ NON_DESTRUCTIVE = frozenset(
     }
 )
 
+#: The buyer's own word that it is **not** keeping the number. Every other ending, once the
+#: login code has gone over, leaves the account somewhere only the buyer knows — see
+#: :func:`_hold_an_unconfirmed_handover`. The same five verdicts `owed_sign_out` refuses on.
+BUYER_DID_NOT_TAKE_IT = frozenset(
+    {
+        Verdict.REJECTED,
+        Verdict.DUPLICATE,
+        Verdict.COUNTRY_FULL,
+        Verdict.NEEDS_2FA,
+        Verdict.FAILED,
+    }
+)
+
+#: On the offer when the login code went to the buyer and nothing that followed settled it.
+HANDOVER_UNCONFIRMED = "handover.unconfirmed"
+
 
 @dataclass
 class OfferOutcome:
@@ -2884,6 +2900,54 @@ def _offer_failed_mid_dialogue(
     )
 
 
+def _hold_an_unconfirmed_handover(
+    offer: Offer,
+    account: Account,
+    *,
+    code_sent: bool,
+    owed_sign_out: bool,
+    verdict: Verdict,
+    buyer_display: str,
+    where: str = "chat",
+) -> str | None:
+    """Hold a number whose login code went to the buyer when the offer settled nothing.
+
+    The question `_offer_failed_mid_dialogue` asks of a conversation that threw, asked of one
+    that ended properly: *can the buyer be holding this account?* With the login code sent it
+    can be signed in, and three endings used to send the number straight back to `sellable`
+    all the same — a reply no marker reads, a receipt missing its price or its window, and a
+    *sold* with no price. The next run reads who else is signed in and hands the number over
+    as it is (**D83**), so a second buyer could be given an account the first was signed in to
+    (review **S1**, 2026-11-11).
+
+    Nothing is signed out here: that door still needs a receipt, a price and a window. The
+    number only stops being offered. It leaves `held` by the buyer's later credit
+    (reconciliation marks it sold whatever its availability), by *Sell by hand*, or by a
+    person releasing it.
+
+    Left as filed when the code never went (the buyer cannot be signed in), when a sign-out
+    is owed (already held), when the buyer said it is not taking the number
+    (`BUYER_DID_NOT_TAKE_IT`), and when the offer is on its way to settlement.
+
+    Returns the sentence written on the offer and the account, or ``None``.
+    """
+    if not code_sent or owed_sign_out or verdict in BUYER_DID_NOT_TAKE_IT:
+        return None
+    if offer.state is not OfferState.SETTLED:
+        return None
+    sentence = (
+        f"the login code went to {buyer_display} and its answer did not settle the sale; "
+        f"check the buyer's {where} before offering it again"
+    )
+    offer.state = OfferState.NEEDS_ATTENTION
+    offer.settled_at = None
+    offer.error_code = HANDOVER_UNCONFIRMED
+    offer.error_detail = sentence
+    account.availability = Availability.HELD
+    account.held_reason = sentence
+    return sentence
+
+
 def _stage_writer(offer_id: int):
     """A publisher the interpreter calls as it moves through the buyer's sequence.
 
@@ -3511,6 +3575,25 @@ async def _offer_one(
                 else Availability.SELLABLE
             )
 
+        # The code went over and nothing above settled it: the number waits for a person
+        # instead of going back to stock, where the next run would hand it to someone else.
+        held_unconfirmed = _hold_an_unconfirmed_handover(
+            offer,
+            account,
+            code_sent=interpreter.otp_submitted,
+            owed_sign_out=owed_sign_out,
+            verdict=result.verdict,
+            buyer_display=buyer_display,
+        )
+        if held_unconfirmed:
+            reason = held_unconfirmed
+            log.warning(
+                "offer.handover_unconfirmed",
+                phone=phone,
+                buyer=buyer_key,
+                verdict=result.verdict.value,
+            )
+
         set_aside_by_refusal = False
         if refused_after_ack and not dry_run:
             from . import refusals
@@ -3615,6 +3698,7 @@ async def _offer_one(
                 "rules_version": version,
                 "price_cents": result.price_cents,
                 "handover_ack": owed_sign_out,
+                "held_unconfirmed": bool(held_unconfirmed),
                 "dry_run": dry_run,
             },
         )
@@ -3983,6 +4067,26 @@ async def _offer_one_miniapp(
                 else Availability.SELLABLE
             )
 
+        # The same hold the chat path keeps: the code went to the buyer's app and its answer
+        # settled nothing, so the number waits for a person rather than going back to stock.
+        held_unconfirmed = _hold_an_unconfirmed_handover(
+            offer,
+            account,
+            code_sent=exchange.code_sent,
+            owed_sign_out=owed_sign_out,
+            verdict=result.verdict,
+            buyer_display=buyer_display,
+            where="app",
+        )
+        if held_unconfirmed:
+            reason = held_unconfirmed
+            log.warning(
+                "offer.handover_unconfirmed",
+                phone=phone,
+                buyer=buyer_key,
+                verdict=result.verdict.value,
+            )
+
         # Where the number goes, from the buyer's own error code rather than from parsed
         # chat text. Only the number's own faults leave the pool; everything else stays
         # sellable with a dated note, the same rule the chat path keeps (**D73**).
@@ -4010,6 +4114,7 @@ async def _offer_one_miniapp(
                 "rules_version": version,
                 "price_cents": result.price_cents,
                 "handover_ack": owed_sign_out,
+                "held_unconfirmed": bool(held_unconfirmed),
                 "dry_run": dry_run,
                 "transport": "mini_app",
             },

@@ -10,46 +10,96 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (machine *Combosoft*): GitHub CI red on `main` since PR #61
+## Now — 2026-11-11 (machine *Combosoft*): a handed-over number is never put back on sale (S2, S1)
 
-The previous checkpoint (BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy
-account, a dry proxy account said, `npm ci`) is closed and merged as PR #63 (`5fc69f5`); it stays
-in git (`git show 900f3d7:todo.md`). `900f3d7`, the final gate's result, is on `dev` and not yet in
-`main`. Branch `dev` at `900f3d7`; `main`'s tree is `6ca38b2`'s, so `dev` holds all of it.
+The previous checkpoint (CI red on `main` since #61, PR #64 merged as `362b2ff`, the backend
+review) is closed and pushed; it stays in git (`git show 20f15d7:todo.md`). Branch `dev` at
+`20f15d7`, equal to `origin/dev`. The review is `docs/REVIEW-2026-11-11.md`.
 
-Asked: *"yes fix the CI first"*, after the status read found CI red.
+Asked: *"push it, then start with S2 and S1"* — after reading the review's summary, which gave
+the rule as *"if the code was sent and no sign-out is owed, hold the account for you to check"*.
 
-Found: since PR #61 the `server (py3.12)` and `server (py3.14)` jobs fail three tests in
-`tests/test_the_launcher_uses_a_powershell_that_runs.py` with a `KeyError` on `C:\fake\pwsh` — on
-#61, #62 and #63, each merged within 20 seconds of opening, before CI had finished. The test's
-fake machine reads its own Windows paths with `Path(argv[0]).stem`; on CI's Linux runner `Path`
-does not split on `\`, so the stem is the whole path. The app's code is not involved.
-`scripts/check.py` runs on Windows, where the three pass, so every record since said *every gate
-clean*. And because `Test` failed, the job's last step, `pip-audit`, has not run since #61
-(`requirements.txt` is unchanged since the last green run, `af0691e`).
+**The rule.** Once a number is with the buyer and nothing says the buyer gave it back, the
+account is held for a person. It never goes back to *sellable* by itself.
 
-`[x]` Red here: the three tests under Linux's path rules (a throwaway plugin outside the repo) —
-the same three, the same `KeyError`, line 153. Then on real Linux: Docker, `python:3.12-slim`
-(3.12.16) and `3.14-slim` (3.14.10), the repo mounted read-only and cloned inside — `900f3d7`
-red with CI's three failures on both, green on both with the fix applied (13 passed)
-`[x]` A guard that is red on Windows too, then the fix (`PureWindowsPath`) —
-`test_the_fake_machine_works_on_a_linux_runner_too` red first (`KeyError`, line 153), green
-after; the file 13 passed, and 13 under Linux's path rules; the fix reverted → the guard red
-again (mutation *KILLED*), the file restored byte for byte
-`[x]` Green: ruff clean; the 11 neighbouring launcher files 83 passed, 1 skipped (Chromium);
-`pip-audit` in both containers: no known vulnerabilities (GitHub confirms it was *skipped* on
-both jobs of all three red runs); Lint and Format clean in both containers; `scripts/check.py`
-exit 0 — 559 passed, 1 skipped (560), 118 node tests, every step clean. The full suite in
-Docker reached 25% in ~15 min with no failure and was stopped: the PR's CI is the check
-`[x]` Docs — `lessons.md` §33, `docs/TODO.md`, `bugs.md`, `SESSION.md` (*Where this stands*, the
-new entry), this file — then commit on `dev`
-`[~]` Asked: *"after commit push it"*, then *"open the PR too"*. CI runs only on a pull request
-or a push to `main` (`ci.yml`), so the PR's checks are CI's verdict on the fix.
-`[ ]` Asked next: *"explore full project, backend workflows logics, try to find out gaps, any
-improvment for batter workflows, batter logic for scabele, faster, futurestic, AI frinedly, and
-also suggest some features for this our project"* — after the PR is open. A read-only review:
-gaps, improvements (workflow, scale, speed, AI-friendliness), feature ideas, each with evidence.
-Still open from 2026-11-09: **Make default** on Connects → Proxy, if you want one.
+**Decided before the code** (each from reading the paths, `services/selling.py` and
+`services/settlement.py`):
+
+1. *A conversation that ended properly* (the filing block of `_offer_one`): hold when the login
+   code was sent (`interpreter.otp_submitted`), no sign-out is owed, and the verdict is not one
+   of the buyer's own refusals (`rejected`, `duplicate`, `country_full`, `needs_2fa`, `failed`).
+   That covers an unread reply, a receipt with no price or window, and a *sold* with no price.
+   A code that was never sent changes nothing: the buyer cannot be signed in.
+2. *A conversation cut short by a crash* (`settlement.recover()`): hold when the number had
+   gone out — the transcript's own answer (`_was_submitted`) or a stage in
+   `HANDED_OVER_STAGES`. Wider than 1 on purpose: a cut-short conversation cannot say whether
+   the code went. It is the question `_offer_failed_mid_dialogue` already asks.
+3. *The mini-app path* gets the same two rules (`exchange.code_sent`, `exchange.submitted`), and
+   an exception out of `run_exchange` keeps the exchange it was filling. Today a fresh one is
+   built, so *submitted* is lost and the hold at `selling.py:3818` cannot fire.
+4. *How a held account leaves:* the buyer's later credit marks it sold (reconciliation does not
+   look at availability), *Sell by hand* completes it, *Release* returns it. No new screen.
+5. No new state or column. The offer is `needs_attention` with `handover.unconfirmed` (filing)
+   or `run.interrupted_after_handover` (recovery); the account is `held` with the sentence.
+
+**Not in this change:** S3 (the hourly sweep), buttons on the review queue, merging the two
+filing blocks, releasing a hold when a late refusal arrives.
+
+**Noticed, not changed:** `owed_sign_out` never asks whether the login code went. A receipt
+that arrives *before* the code, followed by a code that never comes, would be signed out.
+Whether a real buyer orders it that way is for the operator; it goes in the report.
+
+`[x]` 1. Red: `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, 13 tests, run
+against the unchanged code. **8 red, each for its own reason:** five endings after the code
+(unreadable, silence, a receipt with no price, *sold* with no price, a receipt with no window)
+leave the account `sellable`; a run for a **second buyer** then sends it the number and the
+login code (`['+526862462272', '12345']`); and two power cuts (after the code; after the number)
+are recovered as `aborted`. **5 guards green, as they must stay:** a code that never came, the
+buyer's own refusal, duplicate and 2FA answers, and a power cut before the number went out.
+The crash rows are made by a real run killed with a `BaseException`, not built by hand.
+`[x]` 2. The filing fix: `selling._hold_an_unconfirmed_handover`, called by `_offer_one` and
+by `_offer_one_miniapp`; the audit line carries `held_unconfirmed`. All 13 green.
+`[x]` 3. `settlement.recover()`: `_may_be_with_the_buyer` → `needs_attention`,
+`run.interrupted_after_handover`, the account `held`; not yet sent → aborted, as before.
+`[x]` 4a. Mini-app, the filing: `test_an_answer_nobody_can_read_after_the_code_holds_the_number`
+in the mini-app file (8 passed). Four mutations of the fix were each caught by a test: the hold
+removed, *code was sent* dropped, the refusals list dropped, recovery's branch removed.
+`[ ]` 4b. **Mini-app, an exception out of `run_exchange`** — the caller builds a fresh
+`MiniAppExchange`, so *submitted* is lost (`selling.py`, the `except Exception` after
+`run_exchange`). Pass the exchange in, so it survives. **First thing after the break.**
+`[x]` 5. `scripts/check.py`, exit 0 at 20:32: 573 passed, 1 skipped (574, 95 files), 118 node
+tests, every step clean
+`[x]` 6. Docs — `bugs.md`, `lessons.md` §34, `SESSION.md`, `docs/DECISIONS.md` D98,
+`docs/TODO.md` and the review (S2, S1) — committed and pushed to `dev`
+
+### The work list — one task at a time (operator, 2026-11-11 20:11)
+
+*"setup full all task … one bye one complete, when complete one task, update md fiels then
+commit and push in dev"*. So, for every task below: red tests → fix → neighbours and gates →
+the md files → one commit → **push `dev`** (standing permission). Stop **20:45**, everything
+committed and pushed; work starts again **22:15**. IDs are the review's.
+
+| # | Task | State |
+|---|---|---|
+| 1 | **S2 + S1** — a handed-over number is never put back on sale | `[~]` 4b left |
+| 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[ ]` |
+| 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[ ]` |
+| 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |
+| 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |
+| 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |
+| 7 | **P1** — a price list in two messages: a quiet period, no sweep at the cap | `[ ]` |
+| 8 | **P2** — a dead price feed in the bell | `[ ]` |
+| 9 | **T3** — `accounts.flood_until` | `[ ]` |
+| 10 | **T4** — a time limit on every call after the connect | `[ ]` |
+| 11 | **W2** — the attempts limit survives a restart | `[ ]` |
+| 12 | **W3** — `GET /api/v1/state` (500 once a backup exists) | `[ ]` |
+| 13 | **L1** — the live stream's retry while locked | `[ ]` |
+| 14 | The *reported* findings, each read again first: S4, S5, T5–T7, I2–I8, P3–P6, W4–W7 | `[ ]` |
+| 15 | Scale and sight: pruning, indexes, the live stream, the pool, task timing | `[ ]` |
+| 16 | The base for programs: `/state`, OpenAPI, `Idempotency-Key`, resumable events, the approval rail, then MCP | `[ ]` |
+
+`[!]` **Operator:** still open from 2026-11-09: **Make default** on Connects → Proxy, if you
+want one.
 
 ---
 

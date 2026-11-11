@@ -426,7 +426,7 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 15 | [`docs/TODO.md`](docs/TODO.md) | The live worklist: what is open right now, in order. |
 | 16 | [`docs/env.md`](docs/env.md) | Every setting the app reads, its default, and the two that are secret; [`.env.example`](.env.example) is the template. |
 | 17 | [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md) | The 2026-09-15 whole-project assessment, every recommendation classified. |
-| 18 | [`docs/REVIEW-2026-11-01.md`](docs/REVIEW-2026-11-01.md) | The 2026-11-01 repository review: git and CI, security, worker, frontend, hygiene, a better workflow, and what it fixed. |
+| 18 | [`docs/REVIEW-2026-11-01.md`](docs/REVIEW-2026-11-01.md) · [`docs/REVIEW-2026-11-11.md`](docs/REVIEW-2026-11-11.md) | The 2026-11-01 repository review: git and CI, security, worker, frontend, hygiene, a better workflow, and what it fixed. The 2026-11-11 backend review: gaps in selling, the Telegram and proxy layer, import, prices and the platform, with improvements, AI-friendly ideas and features; nothing in it is fixed yet. |
 | 19 | [`docs/MANUAL-WORK.md`](docs/MANUAL-WORK.md) | Where the manual work is, measured (2026-09-18 snapshot). |
 | 20 | [`docs/DESKTOP_BUILD.md`](docs/DESKTOP_BUILD.md) | The Windows installer: what it bundles, where it keeps data, how to build it. |
 | 21 | [`docs/ARCHIVE_CLEANUP_SYSTEM.md`](docs/ARCHIVE_CLEANUP_SYSTEM.md) | The permanent account archive and the 7-day cleanup — the design record, implemented 2026-10-11. |

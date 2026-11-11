@@ -873,7 +873,9 @@ last of those and fixed it in this drawer (`canSellByHand` excludes `offered`) w
 went on accepting it, which put the guard in the one layer that cannot enforce it. Now opening the
 drawer POSTs `manual-sale/start`: the account becomes **offered** — which is what *offered* has
 always meant — the subtitle reads *held for this sale* instead of a state pill, and closing gives
-it back to whatever it was (a *held* account returns *held*, not promoted). Starting is
+it back to whatever it was (a *held* account returns *held*, not promoted, and keeps the reason
+it carried). **After a login code was read, closing holds the number instead** and a toast says
+why — *is held, not released* — because the buyer may be signed in (**D98**). Starting is
 idempotent, so a reload or a second tab resumes the same sale; and the reservation *becomes* the
 sale on record, so one hand-sale is one row rather than two. A drawer abandoned with the tab
 rather than the button is released by `release_abandoned_sales` within the hour — and until then

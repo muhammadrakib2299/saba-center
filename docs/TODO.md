@@ -11,19 +11,19 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
 for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found
 while closing S1 (**D70**, amended); S3 (**D57**, amended twice: a second read found three
-holes in the first fix); and T1 (**D43** and **D88**, amended) — all 2026-11-11, in
-`bugs.md`.
+holes in the first fix); S5, with a restart that put a hand-sold number on sale (**D98**,
+amended); and T1 (**D43** and **D88**, amended) — all 2026-11-11, in `bugs.md`.
 The order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice
 in the code first:
 
 - `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
   receipt that arrives before the code, followed by a code that never comes, would be signed
   out. The operator knows whether any buyer orders it that way.
-- `[~]` **A hand-sold number goes back on sale after its login code** (the second read of S3,
-  and review **S5**; read in the code, the next commit). At start-up `settlement.recover()`
-  aborts every open hand-sale and sets its account `sellable`, whatever it was before the
-  drawer opened. `manual_sales.cancel` and the 60-minute reaper restore the earlier state
-  the same way. Neither asks whether a login code was read for the sale.
+- `[ ]` **A code the operator reads somewhere else is not seen** (noticed while fixing S5).
+  What says a buyer may be signed in to a hand-sold number is the line the app's own reader
+  writes. A code read on another device signed in to the account, and pasted to the buyer,
+  writes nothing. Closing the drawer then gives the number back. The watch on the buyer's
+  chat knows the buyer *asked*; a receipt read there would be the better evidence.
 - `[ ]` **A refusal at the archive leaves the release window and the hold to run out by
   themselves** (noticed in the second read of S3; *read, not tested*). `settle()` relocks
   and steps aside on a refused sale write and on a failed sign-out. Between them,

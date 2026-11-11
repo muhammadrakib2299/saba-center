@@ -153,15 +153,22 @@ export function ManualSellDrawer({
 
   // Closing without recording gives the account back. `cancel` is a no-op once the sale is
   // written (the reservation has a verdict and is no longer open), so this is safe either way.
+  // After a login code was read the server holds the number instead — the buyer may be signed
+  // in — and says so; the drawer is gone by then, so the sentence is a toast.
   const close = useCallback(() => {
     if (reserved.current && !settled.current) {
-      void api.cancelManualSale(account.phone).finally(() => {
-        queryClient.invalidateQueries({ queryKey: ["accounts"] });
-        queryClient.invalidateQueries({ queryKey: ["account-stats"] });
-      });
+      void api
+        .cancelManualSale(account.phone)
+        .then((answer) => {
+          if (answer.detail) toast.info(`+${account.phone} is held, not released`, answer.detail);
+        })
+        .finally(() => {
+          queryClient.invalidateQueries({ queryKey: ["accounts"] });
+          queryClient.invalidateQueries({ queryKey: ["account-stats"] });
+        });
     }
     onClose();
-  }, [account.phone, onClose, queryClient]);
+  }, [account.phone, onClose, queryClient, toast]);
 
   // Whether to sign out is the buyer's own policy, not a constant.
   //

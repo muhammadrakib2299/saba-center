@@ -451,8 +451,10 @@ inserts `Offer(source="manual", verdict=NULL)` and moves the account to `offered
 the reservation, and `source='manual' AND verdict IS NULL AND state NOT IN (settled, aborted,
 needs_attention)` is the whole query behind it. It keeps a run's pre-flight and a second tab off
 the number, it makes starting idempotent, and on record it is **reused** rather than joined by a
-second offer — one hand-sale is one row. `release_abandoned_sales` aborts one older than an hour,
-because closing the browser tab makes a reservation by accident.
+second offer — one hand-sale is one row. `release_abandoned_sales` closes one older than an hour,
+because closing the browser tab makes a reservation by accident: `aborted`, or — once a login
+code was read for it — `needs_attention` with `error_code = manual_sale.closed_after_code` and
+the account `held` (**D98**, amended). Start-up recovery leaves a reservation alone.
 
 `sign_out_required` means *a sign-out is owed on this offer*, not *this buyer demands one*: the
 automated path writes `interpreter.sign_out_required or requires_sign_out` and the manual path

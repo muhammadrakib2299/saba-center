@@ -822,6 +822,16 @@ def recover() -> dict:
     number had not gone out**. Once it had, the buyer may be holding the account: the offer
     waits for a person and the account is held (:func:`_may_be_with_the_buyer`).
 
+    **An open hand-sale is not one of them.** Its reservation is an offer with no verdict
+    yet, in the state a run's offer starts in, and this pass used to read it as a run's: it
+    wrote ``aborted`` and set the account ``sellable`` — whatever the account had been before
+    the drawer opened, and whether or not the buyer had its login code. A hand-sale is
+    between the operator and the buyer, in the operator's own Telegram. This process stopping
+    does not interrupt it. The drawer finds the reservation again, and one nobody comes back
+    to is closed by its own job (``manual_sales.release_abandoned``), which asks how far the
+    sale had got. Once it is recorded it has a verdict, and from then on it is recovered as
+    any other offer is.
+
     Run at startup, before the worker — and, since the 2026-11-01 review, only ever on
     purpose: it rewrites the state of every offer in flight, so a *read* of what it found is
     :func:`last_recovery`, and a deliberate re-run is `POST /sell/recovery`, which refuses
@@ -847,6 +857,8 @@ def recover() -> dict:
         ).all()
 
         for offer in stuck:
+            if offer.source == "manual" and offer.verdict is None:
+                continue  # a hand-sale's reservation: the operator's, not this process's
             if offer.state is OfferState.SETTLING:
                 sale = session.scalar(select(Sale).where(Sale.offer_id == offer.id))
                 if sale is not None and not offer.signed_out:

@@ -445,8 +445,10 @@ export const api = {
     request<ManualSaleReservation>(`/accounts/${phone}/manual-sale/handed-over`, {
       method: "POST",
     }),
+  /** Closing a hand-sale gives the number back — unless a login code was read for it. Then
+   *  the buyer may be signed in, the number is held, and `detail` is the sentence to show. */
   cancelManualSale: (phone: string) =>
-    request<{ cancelled: boolean; availability: string }>(
+    request<{ cancelled: boolean; availability: string; detail?: string | null }>(
       `/accounts/${phone}/manual-sale/cancel`,
       { method: "POST" },
     ),

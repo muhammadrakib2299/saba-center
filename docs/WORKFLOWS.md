@@ -578,9 +578,18 @@ It deserves the same treatment.
                        no  → settled here
 
   or, at any point before Record:
-      Close            → the account goes back to exactly what it was
+      Close            → before a login code was read: the account goes back
+                         to exactly what it was
+                       → after one: HELD, the offer left for a person, and a
+                         toast that says why — the buyer may be signed in (D98)
       a fate           → Frozen · Banned · Dead · Deleted, reversible   (D42)
-      neither (tab shut) → release_abandoned_sales gives it back within the hour
+      neither (tab shut) → release_abandoned_sales closes it within the hour,
+                         by the same rule as Close
+      a restart        → nothing: the reservation is still there, and the
+                         drawer opens on it again
+
+  A held number a buyer may have is sold by hand to that buyer only. For any
+  other, the door, the preview and Record say who has it (S5).
 ```
 
 **Four rules this flow enforces that the batch flow gets for free.**
@@ -1310,7 +1319,11 @@ What the process does at startup, before accepting requests (**N3**).
         → do NOT resend. Read the buyer chat for a reply after sent_at
           (late-confirmation catch-up, M12); classify if found, else needs_attention
      precheck / dialing / offered
-        → abort the offer; the account returns to sellable, nothing was promised
+        → the number had gone out (a stage past the login code, or the number
+          in something we sent): needs_attention, the account held (D98)
+        → it had not: abort the offer; the account returns to sellable
+     a hand-sale's reservation (source manual, no verdict yet)
+        → left as it is. The sale is the operator's, in their own Telegram
 4. Reconnect the channel listener and backfill posts missed while down.
 5. Dashboard: "1 run paused · 2 offers need attention" with a resume action.
 ```

@@ -124,6 +124,46 @@ def code_was_read(session: Session, offer: Offer) -> bool:
     )
 
 
+#: On a hand-sale that was closed, unrecorded, after a login code had been read for it.
+CLOSED_AFTER_THE_CODE = "manual_sale.closed_after_code"
+
+#: The refusal's code, when a number one buyer may have is being sold by hand to another.
+WITH_ANOTHER_BUYER = "account.with_another_buyer"
+
+
+def with_another_buyer(
+    session: Session, account, buyer, *, reservation: Offer | None = None
+) -> str | None:
+    """Who else has this number, as a sentence — or ``None`` when it is free to sell to ``buyer``.
+
+    A number is *held* by a person's decision, and also when a buyer may have it: the login
+    code went and nothing settled the sale (**D98**). *Sell by hand* is how such a sale is
+    finished, and it is finished with the buyer that has the number. This door used to take
+    a held number for any buyer, and the already-sold check is per buyer, so a number one
+    buyer was signed in to could be recorded as sold to a second (review **S5**).
+
+    Asked of what the account was **before** this hand-sale reserved it, so a reservation
+    opened for the right buyer and then recorded for another is refused too. A number a
+    person released is ``sellable``: their word that the first buyer does not have it.
+    """
+    was = (
+        account.availability
+        if reservation is None
+        else _availability_before_reservation(session, account)
+    )
+    if was is not Availability.HELD:
+        return None
+    standing = possession.open_offer(session, account.phone, besides=reservation)
+    if standing is None or standing.buyer_id == buyer.id:
+        return None
+    holder = session.get(Buyer, standing.buyer_id) if standing.buyer_id else None
+    name = holder.display_name if holder is not None else "another buyer"
+    return (
+        f"{account.phone} is with {name} (offer #{standing.id} is not closed). Finish that "
+        f"sale with {name}, or release the number first."
+    )
+
+
 def open_reservations_for(session: Session, accounts) -> dict[str, int]:
     """``{phone: offer_id}`` for every hand-sale open across these accounts, in one query.
 
@@ -211,6 +251,8 @@ def start(session: Session, phone: str, buyer_key: str, *, actor: str = "operato
         )
 
     buyer = get_buyer(session, buyer_key)
+    if (who := with_another_buyer(session, account, buyer)) is not None:
+        raise ConflictError(who, code=WITH_ANOTHER_BUYER)
     previous = account.availability
     offer = Offer(
         account_id=account.id,
@@ -388,11 +430,26 @@ def state(session: Session, phone: str) -> dict | None:
 
 
 def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
-    """Give a reserved account back, unsold. Nothing was dialled and nothing was promised."""
+    """Close a hand-sale that was not recorded.
+
+    Before the buyer has anything to sign in with, the account goes back where it was:
+    nothing was promised. **Once a login code has been read for the sale, it does not.** The
+    buyer may be on the account, and a number back in stock is one the next run hands to
+    somebody else. It is held, and its offer waits for a person, exactly as a run's is when
+    the code went and nothing settled the sale (**D98**; :func:`code_was_read` is the
+    evidence). The drawer closes by itself on Escape and on a click outside it, and the
+    reaper closes one left open for an hour, so this is not a rare path.
+
+    Returns ``{"cancelled", "availability", "detail"}``; ``detail`` is the sentence when the
+    number was held, for the drawer to show.
+    """
     account = inventory.get_account(session, phone)
     offer = open_reservation(session, account)
     if offer is None:
-        return {"cancelled": False, "availability": account.availability.value}
+        return {"cancelled": False, "availability": account.availability.value, "detail": None}
+
+    if account.availability is Availability.OFFERED and code_was_read(session, offer):
+        return _hold_after_the_code(session, account, offer, actor=actor)
 
     offer.state = OfferState.ABORTED
     offer.stage = OfferStage.DONE
@@ -408,7 +465,9 @@ def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
     if account.availability is Availability.OFFERED:
         restored = _availability_before_reservation(session, account)
         account.availability = restored
-        account.held_reason = None
+        account.held_reason = (
+            _why_it_was_held(session, account, offer) if restored is Availability.HELD else None
+        )
         account.updated_at = utcnow()
         audit.account_event(
             session,
@@ -428,7 +487,66 @@ def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
         entity_id=offer.id,
         after={"phone": account.phone, "restored": restored.value, "code_reads_dropped": dropped},
     )
-    return {"cancelled": True, "availability": restored.value}
+    return {"cancelled": True, "availability": restored.value, "detail": None}
+
+
+def _why_it_was_held(session: Session, account, reservation: Offer) -> str | None:
+    """What a held number's row said before this hand-sale wrote its own line over it.
+
+    A reservation replaces ``held_reason`` with *hand-sale to … in progress*, and closing it
+    used to leave nothing there. A number held because a buyer may have it went back to
+    *held* with no word about why. The offer that is still open carries the sentence. A
+    number a person was merely keeping has no such offer, and gets nothing invented for it.
+    """
+    standing = possession.open_offer(session, account.phone, besides=reservation)
+    if standing is None:
+        return None
+    return standing.error_detail or f"offer #{standing.id} is not closed"
+
+
+def _hold_after_the_code(session: Session, account, offer: Offer, *, actor: str) -> dict:
+    """The drawer closed after a login code was read: the number waits for a person.
+
+    Nothing is signed out and nothing is sold. The number only stops being offered. It leaves
+    ``held`` the way a run's does: by the buyer's later credit, by *Sell by hand* with the
+    same buyer, or by a person releasing it.
+    """
+    buyer = session.get(Buyer, offer.buyer_id) if offer.buyer_id else None
+    name = buyer.display_name if buyer is not None else "the buyer"
+    sentence = (
+        f"a login code was read for {name} in a hand-sale that was closed without a record; "
+        "check the buyer's chat, then record the sale or release the number"
+    )
+    offer.state = OfferState.NEEDS_ATTENTION
+    offer.stage_at = utcnow()
+    offer.error_code = CLOSED_AFTER_THE_CODE
+    offer.error_detail = sentence
+    account.availability = Availability.HELD
+    account.held_reason = sentence
+    account.updated_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.HELD,
+        from_state=Availability.OFFERED.value,
+        to_state=Availability.HELD.value,
+        actor=actor,
+        detail={"offer_id": offer.id, "manual": True, "login_code_read": True},
+    )
+    dropped = _abandon_code_reads(session, account)
+    audit.record(
+        session,
+        action="sale.closed_after_code",
+        actor=actor,
+        entity_type="offer",
+        entity_id=offer.id,
+        after={"phone": account.phone, "held": True, "code_reads_dropped": dropped},
+    )
+    return {
+        "cancelled": True,
+        "availability": Availability.HELD.value,
+        "detail": sentence[0].upper() + sentence[1:] + ".",
+    }
 
 
 def note_code_requested(session: Session, account) -> None:
@@ -481,8 +599,12 @@ def release_abandoned(session: Session, *, older_than_minutes: int = 60) -> int:
 
     A reservation costs nothing to make and an operator who closes the tab makes one by
     accident, so without this an account could sit out of `sellable` for ever with no way back
-    but the database. Bounded by age, and it only ever *releases* — a sale that was recorded is
-    no longer a reservation and is never touched.
+    but the database. Bounded by age, and a sale that was recorded is no longer a reservation
+    and is never touched.
+
+    It closes each one through :func:`cancel`, so it asks what that asks: a hand-sale a login
+    code was read for is **held**, not given back (review **S5**). The count is of
+    reservations closed, either way.
     """
     cutoff = utcnow() - timedelta(minutes=older_than_minutes)
     stale = session.scalars(
@@ -568,6 +690,8 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
         # One number, one sale, per buyer — said here, where *Record* would otherwise be the
         # first to find out (`ledger`).
         blockers.append(ledger.already_sold_words(buyer.display_name, paid))
+    elif (who := with_another_buyer(session, account, buyer, reservation=reservation)) is not None:
+        blockers.append(who)
     if account.last_verified_at is None:
         warnings.append("Never verified — the buyer may find it dead. Verify first if you can.")
     if account.twofa_present and not account.twofa_password_enc:
@@ -723,6 +847,11 @@ def record(
         raise ConflictError(
             f"An account that is {account.availability} cannot be recorded as sold."
         )
+    # A number one buyer may have is not recorded as sold to another (review S5). Asked here
+    # as well as at the drawer's door: a sale can be recorded without ever opening the drawer,
+    # and the drawer's buyer can be changed after its reservation was made.
+    if (who := with_another_buyer(session, account, buyer, reservation=reservation)) is not None:
+        raise ConflictError(who, code=WITH_ANOTHER_BUYER)
     # One number, one sale, per buyer (`ledger`): refused before anything is written, in the
     # words the preview already showed.
     if (paid := ledger.paid_sale(session, buyer.id, account.phone)) is not None:

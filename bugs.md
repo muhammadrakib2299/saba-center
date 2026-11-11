@@ -1700,3 +1700,40 @@ to add balance in proxy account"*.
 - Tests: `tests/test_a_proxy_account_with_no_balance_is_said.py` (5) and
   `tests/test_an_import_keeps_each_files_own_proxy_account.py` (5). 6 were red first; the 4
   guards were already true.
+
+## 2026-11-11 (machine *Combosoft*) — CI red on `main` for three merges, green on every Windows gate
+
+Found while reading GitHub's CI for a status report the operator asked for. The operator then
+said: *"yes fix the CI first"*.
+
+- **Medium — three launcher tests failed on CI's Linux runner, and only there.** The
+  `server (py3.12)` and `server (py3.14)` jobs failed on the merges of #61, #62 and #63
+  (2026-11-09). Each time, the same three tests in
+  `tests/test_the_launcher_uses_a_powershell_that_runs.py` raised a `KeyError` on `C:\fake\pwsh`.
+  The test's fake machine names its shells with Windows paths (`C:\fake\pwsh.exe`) and read them
+  back with `Path(argv[0]).stem`. On Linux, `Path` is a `PosixPath`, which does not split on `\`,
+  so the stem was the whole path without `.exe`. The app's code was not involved:
+  `infra/shell.py` runs only on Windows, and the failing line was in the fake.
+  *Evidence:* the three runs' logs (`gh run view --log-failed`). On this machine, the same three
+  failures with the same `KeyError` at line 153, first under Linux's path rules (a throwaway
+  pytest plugin that gives the module `PurePosixPath`), then on real Linux: a clean clone of
+  `900f3d7` in `python:3.12-slim` and `python:3.14-slim` containers.
+  *Fixed:* the fake reads its paths with `PureWindowsPath`, which splits on `\` on every host. A
+  guard, `test_the_fake_machine_works_on_a_linux_runner_too`, gives the fake Linux's rules on
+  whatever host runs it. It was red first on Windows with CI's `KeyError`, green after the fix,
+  and red again with the fix reverted. The file passes on both Linux containers.
+- **Medium — the job's last step had not run since #61 either.** `pip-audit` comes after `Test`
+  in the `server` job, so a red `Test` skipped it on all three merges. The 2026-11-09 records
+  left the audit to CI (*"CI runs it"*), and it had not run. `requirements.txt` is unchanged
+  since the last green run (`af0691e`, 2026-11-08). *Evidence:* GitHub's step list for the
+  three runs shows `Test` failed and `Dependency audit` skipped on both `server` jobs.
+  *Checked now:* `pip-audit==2.10.1 --strict --desc -r requirements.txt` in both containers
+  found no known vulnerabilities, exit 0.
+- **Low — every record said *every gate clean*.** `scripts/check.py` runs on the operator's
+  Windows PCs, where the three tests passed, and no session read CI. #61–#63 were merged 12–19
+  seconds after they were opened, before CI had finished; `scripts/merge_when_green.py` would
+  have refused all three. *Fixed in the routine:* `lessons.md` §33. A session reads the PR's
+  checks or `gh run list` before it writes that the gates are clean.
+- **Not fixed here:** `app/server/tools_setup.py:24` has an invalid escape in its docstring
+  (``tools\`` followed by a backtick). Python 3.12+ prints a `SyntaxWarning` when it compiles
+  the file without a cache, as the containers did. It is left open in `docs/TODO.md`.

@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-09 (evening)
+## Where this stands · 2026-11-11
 
 *Read from `git`, the migration files and the gates run on this machine — not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -23,7 +23,8 @@ history.*
 >   the operator has run the app from it since (proxy accounts connected, a sell run of 57).
 > - *Combosoft*, `D:\Software\SBpro\TG_Sell_Automation`, is its own installation since
 >   2026-11-04: 10 accounts (8 dead, 2 sold), one seller account, NodeMaven connected, no `.env`.
->   The evening's work was built there, and every gate below ran there.
+>   The evening's work of 2026-11-09 and the CI fix of 2026-11-11 were built there. Every gate
+>   below ran there, on Windows, or in Linux containers (Docker) on the same tree.
 >
 > §194's rule still holds: **code travels between machines, data and `.env` do not.** The
 > stock figures below are still the last careful read, 2026-10-20, and have moved. The next
@@ -33,11 +34,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `7718b79` (PR #62, 2026-11-09). `dev` carries the evening's six commits beyond it: BOT - STAR's arrow prices (`385860f`), NodeMaven's two doors (`5422a25`), the session record (`4b57bbe`), the default proxy account (`4a805e6`, **D97**), a dry proxy account said in the bell and at an import (`0bf53f9`), and `start.bat`'s `npm ci` with every document brought up. Pushed to `dev` for the next pull request. 53 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **558 passed, 1 skipped** (`pytest`, 94 files, 559 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
-| **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (`pip-audit` not run here: no Python dependency changed, and CI runs it). Run on Python **3.12.10** and Node **24.21** on *Combosoft* |
-| **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged today, because the default proxy account is a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
-| **Surface** | 18 routers. One route was added today (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
+| **Branch** | `main` at `5fc69f5` (PR #63, 2026-11-09: BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said, `start.bat`'s `npm ci`); its tree is `6ca38b2`'s. `dev` carries two commits beyond it: `900f3d7` (the 2026-11-09 gate's result, pushed) and the CI fix of 2026-11-11 (one test file and the records). Both are pushed, and the CI fix
+is in a pull request to `main` that is open, not merged. 55 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **559 passed, 1 skipped** (`pytest`, 94 files, 560 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
+| **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft* |
+| **GitHub CI** | **Red on `main` since #61** (2026-11-09): three launcher tests whose fake machine read Windows paths with Linux's rules, and `pip-audit` skipped behind them. Fixed on `dev` on 2026-11-11 and green in Linux containers for the changed file, lint and format; the open pull request's checks are CI's verdict. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
+| **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
 | **Secrets** | `.env`, `data/` and logs are untracked and gitignored; `.env.example` is back (it had been deleted in `b8cbf50`). **Still owed to the operator:** rotate the NodeMaven proxy password (it is in git history); delete NodeMaven's password-less IP-whitelist entry (2026-07-20, port 8082) now that the account carries traffic; rotate the TG-Lion API key kept in a plaintext note |
 
@@ -51,19 +54,20 @@ history.*
 | **The machine** | Windows 11, Python 3.12.10, Node v26.10.0 |
 
 **Next, in order (needs the operator):**
-1. **On each machine:** click `start.bat` and sign in. A server older than its folder is restarted
-   with this code. On *Combosoft* the screen PIN had four wrong tries at 18:40; the account
-   password is the way back. Then, on Connects → Proxy, **Make default** if you want one. BOT -
-   STAR's prices arrive at the next hourly price sync, and a dry proxy account shows in the bell
-   within the half hour.
-2. **Open the pull request from `dev`** and merge it with `scripts/merge_when_green.py`.
+1. **Push `dev`**, open the pull request, and merge it with `scripts/merge_when_green.py`. It
+   refuses while a check is red or still running; a direct merge does not, and #61–#63 went in
+   that way, 12–19 seconds after they were opened.
+2. **On the other machine:** click `start.bat` and sign in; a server older than its folder is
+   restarted with this code. *Combosoft* did this at 20:49 on 2026-11-09, and its log shows the
+   evening's work live (BOT - STAR `214 prices · 0 unreadable`, the NodeMaven gateway reachable,
+   the balance job run). On Connects → Proxy, **Make default** if you want one.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
 5. The secrets above. Also remove the test import rows #52–#74 from that machine's `data/app.db`.
 6. The small follow-ups in `docs/TODO.md`: the buyer-history sync reading on into a flood wait,
-   the two stale `allowScripts` pins, a cheap `desktop/` CI job, and the electron-builder
-   advisories.
+   the invalid escape in `tools_setup.py`'s docstring, the two stale `allowScripts` pins, a
+   cheap `desktop/` CI job, and the electron-builder advisories.
 
 ---
 
@@ -25402,3 +25406,62 @@ and `vite build` all clean — the figures this entry and *Where this stands* al
 
 **Pushed.** `dev` went to `origin` at the operator's word. `main` is untouched: the pull request is
 the operator's to open, and to merge with `scripts/merge_when_green.py`.
+
+## Session 2026-11-11 (machine *Combosoft*): CI red on `main` since #61 — a fake that read Windows paths with Linux's rules
+
+**Asked.** *"explore check the git history and last work status, whats you done for me, then will
+tell you whats we do today"*. Then, after the status report: *"yes fix the CI first"*.
+
+**Read.** `git`: `dev` = `origin/dev` at `900f3d7`, and PR #63 merged as `5fc69f5`, whose tree is
+`6ca38b2`'s. Also the checkpoint, *Where this stands*, the newest entries, `docs/TODO.md`, this
+machine's `run.logs` and GitHub's CI. The operator's start at 20:49 on 2026-11-09, after the push,
+showed the evening's work live:
+- BOT - STAR read `214 prices · 0 unreadable`; at 18:40 it had read 0, with 214 unreadable.
+- The NodeMaven gateway was reachable (1,062 ms), and ten exits passed on 8080.
+- `read_proxy_balances` ran as the vault opened.
+- The buyer-history sync stored 2,257 messages and 361 posts with no error. The flood-wait
+  finding did not fire that time. Its code is unchanged, so it stays open.
+
+**Found — CI red on `main` since #61.** On the merges of #61, #62 and #63, `server (py3.12)` and
+`server (py3.14)` failed the same three tests in
+`tests/test_the_launcher_uses_a_powershell_that_runs.py`, each with a `KeyError` on
+`C:\fake\pwsh`. The test's fake machine read its Windows paths with `Path(argv[0]).stem`, and on
+Linux `Path` does not split on `\`. No record said so, because `scripts/check.py` runs on
+Windows, where the three pass. `pip-audit`, the job's step after `Test`, had been skipped on all
+three merges. Each merge was made 12–19 seconds after the PR was opened, before CI had finished.
+The detail is in `bugs.md` → *2026-11-11*.
+
+**Built.**
+- The fake reads its paths with `PureWindowsPath`, which splits on `\` on every host.
+- A guard, `test_the_fake_machine_works_on_a_linux_runner_too`, gives the fake Linux's path rules
+  on whatever host runs it.
+- Docs: `bugs.md`, `lessons.md` §33, `docs/TODO.md` (two new open items: the docstring escape in
+  `tools_setup.py`, and CI's verdict beside the local gate), *Where this stands*, `todo.md`.
+
+**Verified.**
+- **Red first, on this machine.** The three tests under Linux's path rules (a throwaway pytest
+  plugin, outside the repo) failed with the same `KeyError` at line 153. The guard failed the
+  same way on Windows. After the fix the file passed, 13 tests, under both rules. With the fix
+  reverted, the guard failed again (mutation killed), and the file was restored byte for byte.
+- **Real Linux, in Docker.** `python:3.12-slim` (3.12.16) and `python:3.14-slim` (3.14.10), with
+  the repo mounted read-only and cloned inside. `900f3d7` failed CI's three tests on both. With
+  the fix, the changed file passed 13 of 13 on both, and CI's `Lint` and `Format` steps were
+  clean on both (232 files). The full `pytest -q` was much slower there than on GitHub's
+  runners: it reached 25% in about fifteen minutes with no failure, and I stopped it. The pull
+  request's CI runs the same job and is the check. `pip-audit==2.10.1 --strict --desc -r
+  requirements.txt` found no known vulnerabilities on either, exit 0.
+- **The 11 neighbouring launcher and tools-setup files:** 83 passed, 1 skipped (Chromium).
+- **`scripts/check.py` end to end on Windows** (Python 3.12.10, Node 24.21), exit 0: secret
+  scan clean · `ruff check` clean · `ruff format --check` clean (232 files) · **559 passed, 1
+  skipped** (560 collected, 94 files; the skip wants a portable Chromium) · **118 node tests** ·
+  `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**Pushed.** At the operator's word (*"after commit push it"*, then *"open the PR too"*), `dev` was
+pushed and a pull request opened to `main`. CI runs only on a pull request or a push to `main`,
+so that PR's checks are CI's verdict on this fix. Merging it is the operator's job, with
+`scripts/merge_when_green.py`.
+
+**Left open.**
+- The two small items in `docs/TODO.md`.
+- Docker Desktop was started for the Linux runs and stopped again afterwards. Its two
+  containers were removed.

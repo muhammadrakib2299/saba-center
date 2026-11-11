@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -148,9 +148,21 @@ class _Fake:
         return f"C:\\fake\\{name}.exe" if name in self.present else None
 
     def run(self, argv, **_kwargs):
-        exe = Path(argv[0]).stem
+        exe = PureWindowsPath(argv[0]).stem  # a Windows path on every runner; CI's is Linux
         self.probed.append(exe)
         return subprocess.CompletedProcess(argv, self.present[exe])
+
+
+def test_the_fake_machine_works_on_a_linux_runner_too(monkeypatch) -> None:
+    # CI runs this file on Linux, where ``pathlib.Path`` does not split on a backslash. The fake
+    # once read its own Windows paths with the host's rules: green on Windows, red in CI on #61,
+    # #62 and #63 (a ``KeyError`` on ``C:\fake\pwsh``). Linux's rules, on whatever host runs this:
+    monkeypatch.setitem(globals(), "Path", PurePosixPath)
+    fake = _Fake({"pwsh": 0, "powershell": 0})
+    exe = fake.which("pwsh")
+    assert exe == "C:\\fake\\pwsh.exe"
+    assert fake.run([exe, "-NoProfile", "-Command", "exit 0"]).returncode == 0
+    assert fake.probed == ["pwsh"]
 
 
 @pytest.fixture

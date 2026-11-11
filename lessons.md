@@ -582,3 +582,28 @@ assumed, and what to do differently next time.
   the final gate's log vanished mid-run, and the background task reported the exit code of the
   `tail` that read it, not the gate's. Run the gate so its own exit code is the task's, and
   re-run rather than guess.
+
+## 33. Green on Windows, red in CI
+
+- **The local gate is not CI.** `scripts/check.py` runs on the operator's Windows PCs; CI runs
+  Linux. Three tests passed on every Windows gate and failed on every CI run for three merges,
+  and each record said *every gate clean*, because no session read CI. Before writing that the
+  gates are clean, read the PR's checks or `gh run list --branch main` as well.
+- **A red step hides the steps after it.** `pip-audit` comes after `Test` in the `server` job, so
+  three merges went without a dependency audit while the records said *CI runs it*. When a job
+  is red, list what it skipped as well as what failed.
+- **A test that fakes Windows must not use the host's path rules.** `pathlib.Path` is a
+  `WindowsPath` on Windows and a `PosixPath` on Linux, and only the first splits
+  `C:\fake\pwsh.exe` on its backslashes. A fake that builds Windows paths reads them back with
+  `PureWindowsPath`, which parses the same on every host.
+- **A Linux-only failure can be reproduced on Windows in seconds.** Give the test module
+  `PurePosixPath` in place of `Path` (a throwaway pytest plugin, or
+  `monkeypatch.setitem(globals(), "Path", PurePosixPath)` in a guard) and CI's failure shows on
+  the Windows gate. For CI's real steps before a push: Docker, `python:3.12-slim` and
+  `3.14-slim`, the repo mounted read-only and `git clone`d inside, so the run sees only what a
+  push would carry. Run the failing file and the lint there. In Docker on this PC the whole
+  suite reached only a quarter in about fifteen minutes, while GitHub runs all of it in about
+  two, so leave the suite to the pull request's CI.
+- **Merging seconds after opening is merging before CI.** #61–#63 were merged 12–19 seconds
+  after they were opened; CI's `server` jobs take two to three minutes. `scripts/merge_when_green.py` exists for
+  exactly this, and would have refused all three.

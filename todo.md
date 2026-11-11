@@ -10,74 +10,46 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-09 (evening, machine *Combosoft*): BOT - STAR's arrow prices; NodeMaven without a protocol choice
+## Now — 2026-11-11 (machine *Combosoft*): GitHub CI red on `main` since PR #61
 
-The previous checkpoint (Stop importing, one launcher, the mini-app sale) is closed and merged as
-PR #62; it stays in git (`git show 7718b79:todo.md`). Its two backlog lines live in `docs/TODO.md`.
-This machine is its own installation: `D:\Software\SBpro\TG_Sell_Automation`, its own `data/`,
-no `.env`, no sellable stock. Branch `dev`, made from `main` at `7718b79`.
+The previous checkpoint (BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy
+account, a dry proxy account said, `npm ci`) is closed and merged as PR #63 (`5fc69f5`); it stays
+in git (`git show 900f3d7:todo.md`). `900f3d7`, the final gate's result, is on `dev` and not yet in
+`main`. Branch `dev` at `900f3d7`; `main`'s tree is `6ca38b2`'s, so `dev` holds all of it.
 
-Asked: *"yes"* to reading BOT - STAR's new `/cap` lines and putting the price parsers back under
-test. And: *"when i connected nodemaven account that modal need select Protocol — SOCKS5 · 1080 /
-HTTP · 8080 — why … remove … our system must be capable both ports … when account will imports
-that time if there have both ports accounts files then our system must be capable to handle both"*.
+Asked: *"yes fix the CI first"*, after the status read found CI red.
 
-`[x]` **BOT - STAR's arrow format.** Its `/cap` answers `🇫🇰+500 FK → $8` (Israel's line carries `💩`
-where the flag goes). `_BOTSTAR_ARROW` beside `_TGGET_CAP`, same branch, same dial↔ISO agreement;
-all 245 lines stored here now read. `pricing._retire_learned` also retires an alert whose line
-the parser reads on its own — 33 of the 245 were lines the buyer had since repriced.
-`[x]` **The price parsers under test again.** `tests/test_every_buyers_price_list_is_read.py`, 10
-tests (4 red first; the moved-on alert red again with only the parser fixed); every captured
-list read whole; `botstar_cap.txt` the new fixture. Neighbouring price/routing files: 31 passed.
-Docs: `bugs.md`, `docs/BUYERS.md` (§1 table, the parsing list), README (six formats, the BOT -
-STAR row no longer *dormant*), the fixtures' README. Committed on `dev`.
-`[x]` **NodeMaven: no protocol choice.** The modal's *SOCKS5 · 1080 / HTTP · 8080* is gone, and
-`NodeMavenIn` ignores both keys from an older client. `proxy_provider.NODEMAVEN_DOORS`: the test
-and the connect dial both doors at once; the first that answers is used (SOCKS5 before HTTP), each
-answer kept as `gateways`. *Check gateway* moves to the door that answers when the one in use did
-not. A move whose exits all miss at a shut door goes through the other door once. The card says
-*SOCKS5 + HTTP*. Imports were never affected (`kind_for` reads each exit's own port), and a guard
-now pins it. 16 pytest (11 red first) + 1 node test; 2 older tests updated on purpose; the
-neighbouring proxy suites, 75 passed; tsc, 114 node tests, style gate clean. `bugs.md`,
-`docs/API.md`, `docs/UI-UX.md`. Committed on `dev`.
-`[x]` **Docs, gate, commit** — `SESSION.md` (*Session 2026-11-09 (evening)*), `lessons.md` §32,
-`docs/TODO.md` (the flood-wait finding, open). `scripts/check.py` end to end: 539 passed, 1
-skipped (540, 90 files), 114 node tests, every gate clean. Committed on `dev`.
-`[x]` **A default proxy account** (built: `proxy_provider.default` + `set_default`, `POST
-/proxy-provider/{provider}/default`, `is_default` on the card and in *Change proxy*'s preview, the
-picker's `exitProviders.preselectedProvider`; **D97**; 6 pytest + 4 node tests, red first; 59
-neighbours and 118 node tests green) — asked mid-way: *"also in proxy account user can set default proxy
-account also"*. Read first: only one place picks a proxy account today, *Change proxy → From a
-proxy account*, and with two usable it preselects nothing (`AccountActions.tsx`); *Fresh exit*
-rotates inside the account's own provider and picks none. So the default is an **ordering**, the
-Telegram default's rule (D56): marked on its card (*default*, shown when both are connected), set
-by *Make default* in the card's menu, preselected by *Change proxy*, cleared by *Disconnect*, kept
-across *Edit*. It moves no account and composes no exit by itself.
-`[x]` **Imports use each file's own proxy account, and an empty proxy account is said** (built:
-the `read_proxy_balances` job, every 30 min and on unlock; `provider_accounts.balance_state` on
-the card's 200 MB line; the bell's `proxy_balance_<provider>`; `importing._say_proxy_accounts` in
-the Review; the mixed-folder guard. 10 pytest, 6 red first; 58 neighbours green) — asked next:
-*"some accounts files are kookey proxy and some are nodemaven and also nodemaven have both ports,
-user selected as default kookey proxy then when accounts will be imports … our system use both
-proxy accounts based on accounts files … if don't have balance then also notify to add balance in
-proxy account"*. (a) A guard: with kookeey the default, a folder of kookeey + NodeMaven 1080 + 8080
-sidecars imports each on its own provider and port (the default never overrides a file). (b) The
-balances read on a schedule, not only while the Proxy tab is open; a bell notice per proxy account
-with no balance (and one running low, the card's 200 MB line), pointing at *Connects → Proxy*.
-(c) The import's Review says when the folder's accounts dial through an account with no balance.
-`[x]` **`start.bat` installs with `npm ci`** — asked: *"must be update bat files"*. Both installs
-(`:install_modules`, and `:build_ui` when `node_modules` is absent) go through `:npm_ci`: `npm ci`,
-and `npm install` only if `ci` refuses, so a start no longer rewrites `package-lock.json`. The
-edit was CRLF-safe; 3 tests (2 red first); the routine was run under `cmd.exe` (lockfile MD5
-unchanged). The 45 launcher tests are green. `desktop.bat` and `tunnel.bat` had nothing stale.
-`[x]` **Every document brought up, then commit and push** — asked: *"update session, todo and all md
-files … then commit and push"*. README, TECHNOLOGY, OPERATIONS, WORKFLOWS, SECURITY, API,
-DATABASE, UI-UX, BUYERS, DECISIONS (D20, D68), ROADMAP, `docs/TODO.md`, *Where this stands*,
-`lessons.md`; the final `scripts/check.py`; one commit; `dev` pushed.
-`[!]` **Operator, after:** `start.bat` on each machine (a server older than its folder restarts), sign
-in. On Connects → Proxy, **Make default** if you want one. BOT - STAR's list is read at the next
-hourly price sync (`prices.ingested` for `botstar`), and a dry proxy account shows in the bell
-within the half hour. Then open the pull request from `dev`.
+Found: since PR #61 the `server (py3.12)` and `server (py3.14)` jobs fail three tests in
+`tests/test_the_launcher_uses_a_powershell_that_runs.py` with a `KeyError` on `C:\fake\pwsh` — on
+#61, #62 and #63, each merged within 20 seconds of opening, before CI had finished. The test's
+fake machine reads its own Windows paths with `Path(argv[0]).stem`; on CI's Linux runner `Path`
+does not split on `\`, so the stem is the whole path. The app's code is not involved.
+`scripts/check.py` runs on Windows, where the three pass, so every record since said *every gate
+clean*. And because `Test` failed, the job's last step, `pip-audit`, has not run since #61
+(`requirements.txt` is unchanged since the last green run, `af0691e`).
+
+`[x]` Red here: the three tests under Linux's path rules (a throwaway plugin outside the repo) —
+the same three, the same `KeyError`, line 153. Then on real Linux: Docker, `python:3.12-slim`
+(3.12.16) and `3.14-slim` (3.14.10), the repo mounted read-only and cloned inside — `900f3d7`
+red with CI's three failures on both, green on both with the fix applied (13 passed)
+`[x]` A guard that is red on Windows too, then the fix (`PureWindowsPath`) —
+`test_the_fake_machine_works_on_a_linux_runner_too` red first (`KeyError`, line 153), green
+after; the file 13 passed, and 13 under Linux's path rules; the fix reverted → the guard red
+again (mutation *KILLED*), the file restored byte for byte
+`[x]` Green: ruff clean; the 11 neighbouring launcher files 83 passed, 1 skipped (Chromium);
+`pip-audit` in both containers: no known vulnerabilities (GitHub confirms it was *skipped* on
+both jobs of all three red runs); Lint and Format clean in both containers; `scripts/check.py`
+exit 0 — 559 passed, 1 skipped (560), 118 node tests, every step clean. The full suite in
+Docker reached 25% in ~15 min with no failure and was stopped: the PR's CI is the check
+`[x]` Docs — `lessons.md` §33, `docs/TODO.md`, `bugs.md`, `SESSION.md` (*Where this stands*, the
+new entry), this file — then commit on `dev`
+`[~]` Asked: *"after commit push it"*, then *"open the PR too"*. CI runs only on a pull request
+or a push to `main` (`ci.yml`), so the PR's checks are CI's verdict on the fix.
+`[ ]` Asked next: *"explore full project, backend workflows logics, try to find out gaps, any
+improvment for batter workflows, batter logic for scabele, faster, futurestic, AI frinedly, and
+also suggest some features for this our project"* — after the PR is open. A read-only review:
+gaps, improvements (workflow, scale, speed, AI-friendliness), feature ideas, each with evidence.
+Still open from 2026-11-09: **Make default** on Connects → Proxy, if you want one.
 
 ---
 

@@ -1885,3 +1885,39 @@ running app.
 - Tests: `tests/test_the_buyers_own_sign_in_is_never_ended.py`, 20. Thirteen red against the
   unchanged code and four guards; two more red against the first version of the fix, and one
   more guard. Eleven mutations, each caught.
+
+## 2026-11-11 (cont. 5, a cloud session) — the hourly ladder gave a working account a new IP (review T1)
+
+From `docs/REVIEW-2026-11-11.md`. Proved against the in-memory Telegram with the probe as a
+seam. Nothing here was seen in the running app.
+
+- **High — an exit that still answered was replaced.** Verification files three misses as
+  *unreachable*: the exit did not answer, Telegram named a flood wait, or Telegram went quiet
+  after the exit had connected. Each starts the same streak. The hourly ladder queued
+  `reproxy_and_verify` for all of them, and that function composed fresh exits, probed *them*,
+  and wrote the first that answered onto the account. It never probed the exit the account was
+  on. Its own docstring said *"it never rotates a working exit"*.
+  *Evidence:* an account on its own NodeMaven exit, one verification that missed on a flood
+  wait, then the ladder's task: the account was on a new exit row (`(3, …) == (2, …)`) and the
+  trail said `account.exit_refreshed`. The same after a slow Telegram.
+  *What it risks:* a new IP under a session that is signed in. `lessons.md` §28 records that
+  move as what made Telegram revoke about 8 of 63 sessions on 2026-10-20, and *Change proxy*
+  and *Fresh exit* have refused it at their door for a working account since 2026-10-21. The
+  ladder and the task were not behind that door.
+  *Fixed:* `reproxy_and_verify` probes the exit the account is on before it composes anything.
+  An exit that carries a connection to Telegram is kept, the account is verified again through
+  it, and the trail says `account.exit_kept`. A fresh session is composed only when the current
+  exit does not answer. The rule is inside the function, so the ladder, the import's one retry
+  and the *Fresh exit* button all keep it.
+- **Low — three sentences promised *fresh exits* for every retry.** The bell's notice, the
+  review dialog's subtitle and the note *marked dead* writes on an account. They say *retries*.
+- **Two tests had passed for the wrong reason.** In `test_tglab_uses_the_current_exit.py` two
+  cases scripted *every exit answers* and expected a move. They passed only because the
+  current exit was never asked. Each now says why that exit does not answer.
+- Tests: `tests/test_a_working_exit_is_not_changed.py`, 6 (4 red first, 2 guards). Four
+  mutations, each caught.
+- **The cost, accepted** (**D43**, amended): an exit that answers the probe while Telegram
+  stays silent through it is no longer replaced by the app. *Change proxy* is the person's way.
+- **Left open:** `tgsell proxy-refresh` is a second writer of exits with no such guard (the
+  review's report, not read again here). The cause of a miss is still not written on the
+  account; T3 starts that.

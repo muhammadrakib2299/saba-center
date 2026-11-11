@@ -38,8 +38,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `5f00ee6` (PR #65, 2026-11-11 14:41 UTC: the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1, **D98**); its tree is `0acf90a`'s. It was merged 17 seconds after it was opened, before its checks had started. Before it, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries the work list's commits beyond it, all pushed: the mini-app's exception path (`21475e3`, S1's last path), S6, found on the way — a mini-app buyer that refuses the seller stops the run (`4ae20bd`, **D70** amended) — a merge that brought `main` into `dev` without changing a file (`1bf3665`), the record of it (`2a0e049`), and S3 — the buyer's own sign-in is never ended (**D57** amended). A draft pull request from `dev` to `main` is open for them. The rest of the review is `todo.md` → *The work list*. 57 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **605 passed, 2 skipped** in the cloud session (`pytest`, 96 files, 607 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 33 tests earlier, was 573 passed, 1 skipped |
+| **Branch** | `main` at `5f00ee6` (PR #65, 2026-11-11 14:41 UTC: the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1, **D98**); its tree is `0acf90a`'s. It was merged 17 seconds after it was opened, before its checks had started. Before it, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries the work list's commits beyond it, all pushed: the mini-app's exception path (`21475e3`, S1's last path), S6, found on the way — a mini-app buyer that refuses the seller stops the run (`4ae20bd`, **D70** amended) — a merge that brought `main` into `dev` without changing a file (`1bf3665`), the record of it (`2a0e049`), S3 — the buyer's own sign-in is never ended (`c423a4e`, **D57** amended) — and T1 — a working exit is not changed (**D43** and **D88** amended). A draft pull request from `dev` to `main` is open for them. The rest of the review is `todo.md` → *The work list*. 57 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **611 passed, 2 skipped** in the cloud session (`pytest`, 97 files, 613 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 39 tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
 | **GitHub CI** | **`main`'s tree is green; its head has no run of its own, and the pull request's run has not started.** Run `43096337194` on #66 has been *queued* since 2026-11-11 20:29 UTC and no job has begun; the repository's Actions page is where a billing or minutes limit would show. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
@@ -25741,3 +25741,53 @@ ahead. What it finds goes in a commit of its own.
   to `classified` is not in recovery's list (inferred).
 - *Held* still means two things. S5 is where that is settled.
 - Tasks 3–16. T1 is next: its tests are written and red, and its fix is drafted.
+
+## Session 2026-11-11 (cont. 6, a cloud session): a working exit is not changed (T1, task 3)
+
+**Asked.** Nothing new. Task 3 of the work list.
+
+**Read first.** Where each miss is filed (`verification.verify_account`: a flood wait at the
+connect, a time-out after the exit had connected, and anything else, all *unreachable*); the
+ladder (`unreachable.sweep`); `reproxy.reproxy_and_verify` and its three callers; the §28 guard
+(`inventory.refuse_dial`, called by the routes only); and `proxies.probe`, which goes through
+the exit to Telegram and so tells a dead exit from a live one.
+
+**Decided before the code.** The six points are in `todo.md`'s checkpoint. In short: the exit
+the account is on is probed first and kept when it answers; a fresh one is composed only when
+it does not; the rule is inside the function, so every caller keeps it; the cost is an exit
+that answers the probe while Telegram stays silent, which the app no longer replaces.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 5)*; **D43** and **D88** amended).
+- `reproxy.reproxy_and_verify`: the current exit is probed before anything is composed. An
+  answer keeps it (`account.exit_kept`) and the account is verified again through it.
+- Three sentences that promised *fresh exits* for every retry say *retries*: the bell's notice
+  (`notifications.py`), the review dialog's subtitle (`UnreachableReview.tsx`) and the note a
+  *marked dead* writes (`unreachable.py`). The interface's note reader matches both forms.
+- Two cases in `tests/test_tglab_uses_the_current_exit.py` say why the exit the account is on
+  does not answer. They had scripted *every exit answers* and passed because it was never asked.
+- Documents: `docs/WORKFLOWS.md`, `docs/API.md`, `docs/UI-UX.md`, `README.md`,
+  `docs/DECISIONS.md`.
+
+**Verified.**
+- **Red first.** `tests/test_a_working_exit_is_not_changed.py`, 6 tests against the unchanged
+  code: 4 red, 2 guards. The red that names the fault: after a flood wait the account was on
+  another exit row, `(3, …) == (2, …)`.
+- **Four mutations, each caught.** They were run in a separate worktree, because the main tree
+  was being read by S3's second reviewer at the time; the same patch was then applied here and
+  the worktree removed.
+- **`scripts/check.py` end to end**, exit 0 at 21:05 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (235 files) · **611 passed, 2 skipped** (613 collected, 97 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**Corrected.** The entry above this one says the second reader *"was still reading half an
+hour after the gate was green"*, and that commit's checkpoint said GitHub's run had been queued
+*40 minutes*. Both were written from memory. By the clock, S3's gate finished at 20:47 and the
+commit was made at 21:01: 14 minutes. The run had been queued 32 minutes.
+
+**Left open.**
+- The second read of S3 is still out.
+- GitHub has not started the pull request's checks (run `43096337194`, queued since 20:29).
+- `tgsell proxy-refresh` writes a new exit onto a working account with no guard. The review
+  reports it; it was not read again here.
+- The cause of a miss is not written on the account. T3 (`accounts.flood_until`) starts that.
+- Tasks 4–16. T2 is next.

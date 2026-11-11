@@ -290,9 +290,9 @@ def collect(session: Session) -> list[dict]:
         )
 
     # -- work waiting on a person -------------------------------------------
-    # The one question the unreachable ladder puts to a person (§260): a week of misses
-    # through fresh exits, still in the pool. One notice for all of them — the decision is one
-    # decision — naming the numbers, and the Inventory screen that answers it.
+    # The one question the unreachable ladder puts to a person (§260): a week of misses,
+    # still in the pool. One notice for all of them — the decision is one decision — naming
+    # the numbers, and the Inventory screen that answers it.
     from . import unreachable
 
     week = unreachable.proposal(session, now=now)
@@ -305,8 +305,7 @@ def collect(session: Session) -> list[dict]:
                 title="Accounts Telegram has not answered for a week",
                 detail=(
                     f"{len(week)} account(s) have not reached Telegram in {days} days of "
-                    "retries through fresh exits. Decide whether they are dead — nothing is "
-                    "marked without you."
+                    "retries. Decide whether they are dead — nothing is marked without you."
                 ),
                 to="/inventory?review=unreachable",
                 count=len(week),

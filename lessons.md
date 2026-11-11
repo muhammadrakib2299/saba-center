@@ -702,3 +702,27 @@ assumed, and what to do differently next time.
   hand-over here is a real run. The fake does not sign a buyer in, so the test adds the buyer's
   device to the account afterwards and asserts it is still there. The assertion is the loss:
   `"the buyer's server …" in []`.
+
+## 37. One word for three failures hides which one a cure is for
+
+- **Ask what the cure mends before applying it to a label.** *Unreachable* meant the exit did
+  not answer, or Telegram named a wait, or Telegram went quiet. A fresh exit mends the first
+  and harms the other two. The ladder read the label and applied the cure. When one status
+  covers several causes, the code that acts on it has to ask which cause it has, or test the
+  thing it is about to replace.
+- **Test the thing you are about to replace.** The function probed four new exits and never the
+  one in use. One probe of the current exit is the whole fix, and it is cheaper than the four.
+- **A sentence in a docstring is a claim, and a claim wants a test.** *"It never rotates a
+  working exit"* stood at the top of the module. Nothing checked it and the code did not do
+  it. Read a module's own promises as a list of tests to look for.
+- **A guard at the door does not cover the back of the house.** §28's rule lived in
+  `inventory.refuse_dial`, which the routes call. The ladder queues the same task with no
+  route in between. When a rule is put at a door, list who else can start the same work, the
+  scheduler first (§36 said this about possession, two tasks ago).
+- **A test that scripts "everything answers" proves nothing about what is asked.** Two tests
+  expected a move and returned *reachable* for every probe. They went red the moment the code
+  asked the current exit too. A stand-in should answer by what it is asked about.
+- **Write a duration from the clock.** The S3 record said *half an hour* and *40 minutes*. The
+  clock said 14 and 32. Minutes spent waiting feel longer than they are, and a record is read
+  by somebody who was not there. `git log --date` and `date -u` take a second (§30: measure
+  before you edit a number).

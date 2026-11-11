@@ -689,6 +689,21 @@ provider outage into a stampede. And the retry updates the **existing** row — 
 re-verification of an account already in inventory, so no second record and no second copy of the
 files can arise.
 
+**Amended 2026-11-11 — the exit it is on is asked first** (review **T1**). *Unreachable* is three
+misses, and this decision was written for one of them: the exit did not answer; or Telegram
+named a flood wait; or Telegram went quiet after the exit had connected. The import's retry, the
+ladder (**D88**) and the *Fresh exit* button sent every one of them here, and a fresh session
+was composed for each. For the last two that is a new IP under a session that is signed in and
+working — the move that made Telegram revoke sessions on 2026-10-20 (`lessons.md` §28), which
+*Change proxy* and *Fresh exit* have refused at their door for a working account since
+2026-10-21. So `reproxy_and_verify` probes the account's current exit before it composes
+anything. If that exit carries a connection to Telegram it is kept, the account is verified
+again through it, and the trail says so (`account.exit_kept`). A fresh session is composed
+only when the current exit does not answer. **Cost:** an exit that answers the probe while
+Telegram stays silent through it is no longer replaced by the app. Such an account stays in
+its streak and is proposed after a week like any other; *Change proxy* is the person's way to
+move it.
+
 ### D44 — The buyer sets the order, and one status field cannot carry it
 
 *2026-09-01, correcting the model the screens implied.*
@@ -2792,6 +2807,11 @@ the laptop's own data the first passes queue 87 — the 86 and one more.
 **Reconsider if:** Telegram rate-limits verification across the installation (one `api_id` is
 shared by the stock, **V5**) — the ladder is the first thing to slow down, not the operator's own
 *Verify now*.
+
+**Amended 2026-11-11** (review **T1**). The ladder's retry goes through the exit the account is
+on while that exit answers, and through a fresh one only when it does not (**D43**, amended).
+The proposal and the bell no longer say *through fresh exits*: they say *retries*, which is
+true of both.
 
 ### D89 — Clearing new stock is one installation-wide switch, off, and it holds a sale back
 

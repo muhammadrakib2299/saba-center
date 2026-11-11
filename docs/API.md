@@ -467,8 +467,11 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  way past a permission. There is no bulk **sign-out**: here a
                                  sign-out *is* the sale, and settlement is the one door
                                  (**B7**, **I3**)
-POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreachable account,
-                                 whatever page it is on — no phone list, because the query is
+POST   /accounts/reproxy:unreachable   the same *Fresh exit* for **every** unreachable account,
+                                 whatever page it is on. Each account's own exit is asked
+                                 first and kept when it answers (`account.exit_kept`); a
+                                 fresh one is composed only when it does not (review T1).
+                                 No phone list, because the query is
                                  the set, so the header button's count and its action cannot
                                  describe different accounts. Answers {unreachable, queued};
                                  a number already waiting for one is not queued twice. The set

@@ -13,11 +13,13 @@ in **one** proposal with the evidence, where there used to be a click per accoun
 * **The streak** — three columns on the account, written by verification (a miss starts or
   extends it, any answer ends it) and by the re-proxy (a fresh exit that finds no working exit
   moves the clock and charges no attempt).
-* **The ladder** — :func:`sweep`, hourly: a fresh exit and a re-verify for each account in a
-  streak whose wait is up — 1h after the first miss, then 3h, 6h, 12h, then daily — for
-  :data:`GIVE_UP_AFTER` from the streak's start. An account marked dead **by hand** is retried
-  too, inside the same window: a late *alive* clears a hand-dead fate and puts the number back
-  (**D69**), so a retry can only recover stock.
+* **The ladder** — :func:`sweep`, hourly: a re-verify for each account in a streak whose wait
+  is up — 1h after the first miss, then 3h, 6h, 12h, then daily — for :data:`GIVE_UP_AFTER`
+  from the streak's start. **Through the exit it is on while that exit answers, and through a
+  fresh one only when it does not** (review T1, 2026-11-11): a miss is the exit's, Telegram's
+  flood wait or Telegram's silence, and a new IP mends only the first. An account marked dead
+  **by hand** is retried too, inside the same window: a late *alive* clears a hand-dead fate
+  and puts the number back (**D69**), so a retry can only recover stock.
 * **The proposal** — :func:`proposal`: still in the pool after :data:`PROPOSE_AFTER` and
   :data:`PROPOSE_MIN_ATTEMPTS` real attempts. :func:`mark_dead` is the one act a person makes on
   it, and it checks every number again at the moment it is pressed.
@@ -59,8 +61,8 @@ PROPOSE_AFTER = timedelta(days=7)
 #: A week of *no working exit* is the provider's outage, not evidence about the account.
 PROPOSE_MIN_ATTEMPTS = 3
 
-#: When the ladder stops. Past this Telegram has had two weeks of fresh exits to answer, and
-#: the number is either proposed, decided, or waiting on the Fresh exit button.
+#: When the ladder stops. Past this Telegram has had two weeks of retries to answer, and the
+#: number is either proposed, decided, or waiting on the Fresh exit button.
 GIVE_UP_AFTER = timedelta(days=14)
 
 #: How many accounts one pass queues. The verify lane is a few wide and every one of these is
@@ -145,8 +147,9 @@ def due(session: Session, *, now: datetime | None = None) -> list[Account]:
 
 
 def sweep(session: Session, *, now: datetime | None = None, limit: int = SWEEP_LIMIT) -> dict:
-    """The hourly ``unreachable_sweep``: queue a fresh exit and a re-verify for every account
-    whose wait is up. Returns ``{queued, skipped}``."""
+    """The hourly ``unreachable_sweep``: queue a re-verify for every account whose wait is up,
+    with a fresh exit when the one it is on has stopped answering (``reproxy_and_verify`` asks
+    it first). Returns ``{queued, skipped}``."""
     from ..worker import enqueue
 
     if not automatic():
@@ -170,7 +173,7 @@ def sweep(session: Session, *, now: datetime | None = None, limit: int = SWEEP_L
 
 
 def proposal(session: Session, *, now: datetime | None = None) -> list[Account]:
-    """The accounts to put to a person: a week of misses through fresh exits, still in the pool.
+    """The accounts to put to a person: a week of misses, still in the pool.
 
     The hand-dead ones are not here — somebody has already decided them — and the ladder goes
     on asking Telegram about them regardless, inside its fourteen days.
@@ -226,7 +229,7 @@ def mark_dead(
         tries = account.unreachable_attempts
         line = (
             f"{now:%Y-%m-%d %H:%M}Z — Marked dead by {actor}: no answer from Telegram in "
-            f"{days} days, {tries} attempts through fresh exits"
+            f"{days} days, {tries} attempts"
         )
         existing = (account.notes or "").rstrip()
         account.notes = f"{existing}\n{line}" if existing else line

@@ -10,95 +10,89 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (cont., a cloud session): task 2 — the buyer's own sign-in is never ended (S3)
+## Now — 2026-11-11 (cont., a cloud session): task 3 — a working exit is not changed (T1)
 
-The previous checkpoint (task 1b, S6: a mini-app buyer that refuses the seller stops the run)
-is committed and pushed as `4ae20bd`, and the correction after it as `2a0e049`: PR #65 had
-merged `dev` into `main` while the records still said otherwise, so `main` was merged into
-`dev` (`1bf3665`, no file changes) and the records were put right. Both stay in git
-(`git show 2a0e049:todo.md`). A draft pull request, #66, carries the work list from `dev` to
-`main`; CI runs on every push to it.
+The previous checkpoint (task 2, S3: the buyer's own sign-in is never ended) is committed and
+pushed as `c423a4e`; it stays in git (`git show c423a4e:todo.md`). A draft pull request, #66,
+carries the work list from `dev` to `main`.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
 here, so nothing below was seen in the running app. Python 3.12.3 in a `.venv` built from
-`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC. The pre-commit hook is not
-executable on Linux, so its two checks are run by hand before each commit.
+`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC, read from the clock. The
+pre-commit hook is not executable on Linux, so its two checks are run by hand before each
+commit.
 
 Asked: *"explore the full projects work history and check the last working status last time
 whats you done for me and start work after that"*. The work list below is the standing order.
 
-**S3.** `possession` signs the other devices out of an account so that it is ours alone
-*before* it goes to a buyer (**D57**). Its first rule is *before, never after*: after a
-hand-over the buyer's own sign-in is one of the "others". Nothing asked which side of the
-hand-over an account was on.
+**T1.** Verification files three different misses as *unreachable*: the exit did not answer,
+Telegram named a flood wait, or Telegram went quiet after the exit had connected. The hourly
+ladder answered all three with `reproxy_and_verify`, which composed fresh exits, probed
+*them*, and wrote the first that answered onto the account. It never probed the exit the
+account was on. So a signed-in account that met a flood wait was dialled an hour later from a
+new IP, the move `lessons.md` §28 records as what made Telegram revoke sessions on 2026-10-20.
 
-**Read first, every door that ends other devices:** the hourly sweep; the task it queues; the
-drawer's button and the row and bulk action; the task a hand-sale's reservation queues; the
-run's own step (inline, before its first message — already right); and *Clear all data*, whose
-last step is the same call. The review named the first two.
+**Read first:** `verification.verify_account` (where each miss is filed), `unreachable.sweep`
+(the ladder), `reproxy.reproxy_and_verify` and its three callers (the ladder, the import's one
+retry, the *Fresh exit* button), `inventory.refuse_dial` (the §28 guard, at the doors only) and
+`proxies.probe`.
 
 **Decided before the code:**
 
-1. One question, `possession.with_a_buyer(session, account)`, answering with who has the
-   number or `None`. A number is with a buyer when it is `offered` — except a hand-sale that
-   has not got past its number, which is the moment the drawer's own step is for — or `held`
-   with its last standing offer waiting for a person (`needs_attention`).
-2. *The last standing offer* is the newest one that was not aborted. An aborted offer reached
-   nobody, and one written after the hand-over must not hide the offer that left. A hand-sale
-   opened on a held number is set aside the same way: *Sell by hand* is how such a sale is
-   finished (**D98**), and its reservation must not sign the buyer out.
-3. A release is the person's word that the buyer does not have the number. The account is
-   `sellable` again and the sweep prepares it as before.
-4. Asked at four doors. The sweep lists the number under `left_alone` and queues nothing. A
-   task that reaches it late dials nothing and answers `left_alone` with the sentence: an
-   answer, not a failure, so nothing is retried into it (the clear's precedent, §258). The
-   button and the clear refuse with the same sentence (`account.with_a_buyer`, 409).
-5. No new state, column, setting or route. The better fix the review names — splitting *held*
-   in two — is not done here: it changes every reader of the state, and S5 needs it more.
+1. `reproxy_and_verify` probes the exit the account is on before it composes anything. An exit
+   that carries a connection to Telegram is kept, and the account is verified again through
+   it. One rule inside the function, so the ladder, the import's retry and the button all keep
+   it.
+2. A fresh session is composed only when the current exit does not answer. When no fresh one
+   answers either, the account keeps its exit and no attempt is charged, as before.
+3. Keeping an exit is written down: `account.exit_kept` in the audit trail, with the probe's
+   time.
+4. The cost, accepted: an exit that answers the probe while Telegram stays silent through it
+   is no longer replaced by the app. Such an account stays in its streak and is proposed after
+   a week like any other. *Change proxy* is the person's way to move it.
+5. Not in this change: writing the cause of a miss on the account (T3's `flood_until` is the
+   first of those), and `tgsell proxy-refresh`, the second writer of exits the review reports.
+6. The sentences that promised *fresh exits* for every retry say *retries*: the bell's notice,
+   the review dialog's subtitle and the note a *marked dead* writes.
 
-`[x]` Red first. `tests/test_the_buyers_own_sign_in_is_never_ended.py`, against the unchanged
-code: **13 red, 4 guards green.** The states are made by real runs — an answer nobody could
-read, a sign-out that failed, a power cut after the code — and the buyer's device is then
-added to the account. Red: the sweep, a late task and a clear each ended the buyer's sign-in
-(`"the buyer's server …" in []`), and the button queued instead of refusing. Guards: stock
-another device is on, a number the operator is keeping, and a released number are still
-prepared; a kept number can still be cleared.
-`[x]` The fix, first version: all 17 green.
-`[x]` Two holes found by breaking that version, each red first and then closed: an aborted
-offer written after the hand-over hid the one that left, and a hand-sale opened on a held
-number signed its buyer out. One guard added: a number kept after a sale that came to nothing
-is still prepared. 20 tests.
-`[x]` Broken on purpose, eleven ways, each caught: the question answering *nobody*; *held* or
-*offered* dropped; a hand-sale never, or always, allowed; the aborted offer counted; the
-reservation counted; any state counted; and each of the four doors not asking.
-`[x]` `scripts/check.py`, exit 0 at 20:47 UTC: secret scan clean · `ruff check` and
-`ruff format --check` clean (234 files) · **605 passed, 2 skipped** (607 collected, 96 files)
+`[x]` Red first. `tests/test_a_working_exit_is_not_changed.py`, against the unchanged code:
+**4 red, 2 guards green.** After a flood wait, and after a slow Telegram, the account was on a
+new exit (`(3, …) == (2, …)`); the ladder's own task did the same two hours later; and the
+trail said `account.exit_refreshed`. Guards: a dead exit still gets a fresh one; when no exit
+answers the account keeps the one it has and no attempt is charged.
+`[x]` The fix. Two existing tests in `test_tglab_uses_the_current_exit.py` had scripted *every
+exit answers* and passed only because the current one was never asked. Each now says why the
+exit the account is on does not answer: it stopped, or kookeey no longer takes its password.
+`[x]` Broken on purpose, four ways, each caught: the current exit never asked; an exit that
+does not answer kept all the same; no line in the trail; kept without a re-verify.
+`[x]` `scripts/check.py`, exit 0 at 21:05 UTC: secret scan clean · `ruff check` and
+`ruff format --check` clean (235 files) · **611 passed, 2 skipped** (613 collected, 97 files)
 · **118 node tests** · `tsc` clean · style gate clean · `vite build` clean.
-`[~]` A second read of the change, by a reviewer that had not seen this reasoning, was asked
-for before the commit. It had not answered half an hour after the gate was green. What it
-finds goes in a commit of its own.
-`[x]` Docs — `bugs.md`, `lessons.md` §36, `SESSION.md`, `docs/DECISIONS.md` (**D57** amended),
-`docs/API.md`, `docs/WORKFLOWS.md`, `docs/OPERATIONS.md`, `docs/TODO.md`, the review (S3) — one
-commit, pushed to `dev`.
+`[x]` Docs — `bugs.md`, `lessons.md` §37, `SESSION.md`, `docs/DECISIONS.md` (**D43** and
+**D88** amended), `docs/WORKFLOWS.md`, `docs/API.md`, `docs/UI-UX.md`, `README.md`,
+`docs/TODO.md`, the review (T1) — one commit, pushed to `dev`.
 
-**Noticed, not changed** (each is in `docs/TODO.md`):
-- A *sold* answer with no sign-out owed leaves the account `sellable` while its offer is on
-  the way to the door. If that settlement is refused, or the app stops first, the number is on
-  sale with the buyer signed in. It needs a buyer set up with *requires sign-out* off; none of
-  the four is.
-- An offer that a mid-run reconcile moved to `classified` is not in start-up recovery's list.
-  After a power cut in that moment its account would stay `offered` [inferred, not run].
-- `owed_sign_out` never asks whether the login code went (open since `0acf90a`).
+**Corrected.** The checkpoint and the entry for S3 gave two durations from memory, and both
+were wrong by the clock. The second reader had been reading for 14 minutes after the gate when
+S3 was committed (21:01 UTC), not *half an hour*; the pull request's run had been queued for
+32 minutes, not *40*.
+
+`[~]` The second read of S3 is still out. What it finds goes in a commit of its own.
 
 `[!]` **Operator:** GitHub has not started the pull request's checks. Run `43096337194` on
-#66 has been *queued* since 20:29 UTC, 40 minutes at the last look. The run on `main` after
-#65 was *cancelled* after 48 seconds. Please look at the repository's Actions page: a billing
-or minutes limit shows there, and nothing in this session can see it. Until a run finishes,
-the gate above is the only check these commits have had, and it ran on Linux, on Python 3.12
-only.
+#66 has been *queued* since 20:29 UTC. The run on `main` after #65 was *cancelled* after 48
+seconds. Please look at the repository's Actions page: a billing or minutes limit shows there,
+and nothing in this session can see it. Until a run finishes, the gate above is the only check
+these commits have had, and it ran on Linux, on Python 3.12 only.
 
-**Next:** task 3, T1. Its tests are written and red (4 of 6), and the fix is drafted.
+**Noticed, not changed** (each is in `docs/TODO.md`): `tgsell proxy-refresh` writes a new exit
+onto a working account with no guard (the review's own report, not read again here); a *sold*
+answer with no sign-out owed leaves the account `sellable` on its way to the door; an offer a
+mid-run reconcile moved to `classified` is not in recovery's list (inferred); `owed_sign_out`
+never asks whether the login code went.
+
+**Next:** task 4, T2 — no dial without an exit.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -113,7 +107,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | 1 | **S2 + S1** — a handed-over number is never put back on sale | `[x]` **D98**; 4b closed it |
 | 1b | **S6** — a mini-app answer about the *seller* stops the run, and an unsent number is not filed as offered | `[x]` **D70** amended |
 | 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[x]` **D57** amended; the task, the button and the clear too |
-| 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[ ]` |
+| 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[x]` **D43**, **D88** amended |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |

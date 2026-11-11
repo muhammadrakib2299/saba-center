@@ -2336,7 +2336,7 @@ export function InventoryPage() {
         </Banner>
       )}
 
-      {/* The unreachable ladder's one question (§260): a week of misses through fresh exits,
+      {/* The unreachable ladder's one question (§260): a week of misses,
           put to a person once, with the evidence — where there used to be a hand-marked *dead*
           per account. The bell's notice opens it with `?review=unreachable`. */}
       <UnreachableReview />

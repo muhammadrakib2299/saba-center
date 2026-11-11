@@ -43,9 +43,23 @@ exit 0 — 559 passed, 1 skipped (560), 118 node tests, every step clean. The fu
 Docker reached 25% in ~15 min with no failure and was stopped: the PR's CI is the check
 `[x]` Docs — `lessons.md` §33, `docs/TODO.md`, `bugs.md`, `SESSION.md` (*Where this stands*, the
 new entry), this file — then commit on `dev`
-`[~]` Asked: *"after commit push it"*, then *"open the PR too"*. CI runs only on a pull request
-or a push to `main` (`ci.yml`), so the PR's checks are CI's verdict on the fix.
-`[ ]` Asked next: *"explore full project, backend workflows logics, try to find out gaps, any
+`[x]` Asked: *"after commit push it"*, then *"open the PR too"*. Committed `eea0868` (the
+pre-commit hook clean), `dev` pushed, **PR #64** opened to `main` with the template filled in.
+CI runs only on a pull request or a push to `main` (`ci.yml`), so #64's checks are CI's verdict
+on the fix: **all four green** (run `43028336155` at `eea0868`: secrets, web, and both `server`
+jobs with Lint, Format, Test and Dependency audit each *success*).
+`[x]` Asked: *"marge the pr"*. `scripts/merge_when_green.py 64` (a dry run first: *All 4 checks
+passed*) **merged PR #64 as `362b2ff`**; `main`'s tree is `eea0868`'s, and `dev` is still on
+`origin`. CI on `main` at `362b2ff` (run `43029164163`): **green**, all four jobs — the first
+green run on `main` since #60.
+`[x]` The record of the merge (this file, `SESSION.md`, `bugs.md`, `docs/TODO.md` — and one
+table row in *Where this stands* that `eea0868` had split across two lines, put back on one) —
+a small docs commit on `dev`, pushed at the operator's word (*"after commit push it"*). It is
+docs only, so it is not in `main` yet: it goes with the next pull request.
+`[~]` (dispatched 2026-11-11: five read-only reviewers — import/verify, selling, prices/routing/
+reconciliation, worker/DB/API platform, Telegram/proxy layer; each cites `file:line`, marks
+verified vs inferred, and checks `docs/TODO.md`/`ROADMAP.md` so known items are not re-proposed)
+Asked next: *"explore full project, backend workflows logics, try to find out gaps, any
 improvment for batter workflows, batter logic for scabele, faster, futurestic, AI frinedly, and
 also suggest some features for this our project"* — after the PR is open. A read-only review:
 gaps, improvements (workflow, scale, speed, AI-friendliness), feature ideas, each with evidence.

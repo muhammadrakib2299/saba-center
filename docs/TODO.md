@@ -7,10 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-**2026-11-11 (machine *Combosoft*) — CI red on `main` since #61, fixed on `dev`.** Three
-launcher tests read their fake Windows paths with Linux's rules on CI's runner; `pip-audit`,
-the step after them, had not run since. Recorded in `SESSION.md` → *Session 2026-11-11*,
-`bugs.md` and `lessons.md` §33. Left open:
+**2026-11-11 (machine *Combosoft*) — CI red on `main` since #61, fixed and merged (PR #64,
+`362b2ff`; `main` is green again).** Three launcher tests read their fake Windows paths with
+Linux's rules on CI's runner; `pip-audit`, the step after them, had not run since. Recorded in
+`SESSION.md` → *Session 2026-11-11*, `bugs.md` and `lessons.md` §33. Left open:
 
 - `[ ]` **An invalid escape in `app/server/tools_setup.py`'s docstring** (line 24, ``tools\``
   followed by a backtick). Python 3.12+ prints a `SyntaxWarning` whenever the file is compiled

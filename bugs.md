@@ -1721,7 +1721,8 @@ said: *"yes fix the CI first"*.
   *Fixed:* the fake reads its paths with `PureWindowsPath`, which splits on `\` on every host. A
   guard, `test_the_fake_machine_works_on_a_linux_runner_too`, gives the fake Linux's rules on
   whatever host runs it. It was red first on Windows with CI's `KeyError`, green after the fix,
-  and red again with the fix reverted. The file passes on both Linux containers.
+  and red again with the fix reverted. The file passes on both Linux containers. *Confirmed by
+  CI:* PR #64 was green on all four checks, and `main` is green at its merge, `362b2ff`.
 - **Medium — the job's last step had not run since #61 either.** `pip-audit` comes after `Test`
   in the `server` job, so a red `Test` skipped it on all three merges. The 2026-11-09 records
   left the audit to CI (*"CI runs it"*), and it had not run. `requirements.txt` is unchanged

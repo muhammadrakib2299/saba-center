@@ -309,10 +309,12 @@ POST   /accounts/{phone}/sessions/end
                                  (`account.frozen` — Telegram refuses the call on a frozen
                                  account) or one with no API credentials (§258). **A number
                                  a buyer has is 409 too** (`account.with_a_buyer`, review
-                                 S3): one `offered` in a sale past its login code, or one
-                                 `held` whose newest offer is waiting for a person — after
-                                 a hand-over the buyer's own sign-in is one of the other
-                                 devices. The sentence names the buyer. A task that reaches
+                                 S3): one `offered` by a run, one `offered` by hand once
+                                 a login code has been read for it, or one `held` with
+                                 any offer of it still open (neither `settled` nor
+                                 `aborted`) — after a hand-over the buyer's own sign-in
+                                 is one of the other devices. The sentence names the
+                                 buyer, and the offer when one is open. A task that reaches
                                  such a number anyway (it was queued while the number was
                                  in stock) dials nothing and answers `left_alone: true`
                                  with the same sentence in `detail`. Needs `sell.run`

@@ -1299,6 +1299,25 @@ left alone until it is released. That errs toward the buyer, and nothing is lost
 review's better fix — *held* split into *kept by the operator* and *handed over* — is not done
 here: it changes every reader of the state, and **S5** needs it more.
 
+**Amended again 2026-11-11 — any open offer, and a login code read** (a second read of the
+first amendment). It asked two things too narrowly.
+
+*Held with its last standing offer waiting for a person* missed an offer stopped inside the
+sign-out door, which is `settling`: the sale written, the archive not verified. It also let
+a newer row decide, and the history sync files a `settled` offer for every number another
+buyer's chat mentions. A held number is now with a buyer when **any** offer of it is still
+open: neither `settled` nor `aborted`.
+
+*A hand-sale that has not got past its number* read the reservation's stage. A click moves
+that stage, and a code read from the row's own action does not. *The buyer asked* is also
+not the buyer signing in. What ends the hand-sale's own step is a **login code read** for
+the number since the reservation began (`manual_sales.code_was_read`, from the line the
+reader writes on the trail). Until then the step is allowed, the buyer asking or not.
+
+**Cost, restated:** a number released, offered again, and then held with its old offer
+never closed is left alone until that offer is closed or the number released. The sentence
+names the offer. The first amendment let the newer offer decide.
+
 ### D58 — Prices have a history and a pulse: a step line, and a server-sent stream
 
 *2026-09-05. The operator asked for "a pricing up and down graph" on Sales, and for prices

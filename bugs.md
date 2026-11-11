@@ -1921,3 +1921,52 @@ seam. Nothing here was seen in the running app.
 - **Left open:** `tgsell proxy-refresh` is a second writer of exits with no such guard (the
   review's report, not read again here). The cause of a miss is still not written on the
   account; T3 starts that.
+
+## 2026-11-11 (cont. 6, a cloud session) — the guard for the buyer's sign-in read too little (the second read of S3)
+
+From a second reader of `c423a4e`, who was given the diff and not the reasoning. Each finding
+was read in the code again and then proved against the in-memory Telegram. Nothing here was
+seen in the running app.
+
+- **High — an offer stopped inside the sign-out door was read as "nobody has it".**
+  `with_a_buyer` asked whether the number's last standing offer was *waiting for a person*.
+  The door moves an offer to `settling` before it writes the sale. A refusal after that — the
+  archive copy does not verify, the ledger refuses the write — leaves it there, with the
+  account `held`. Recovery leaves it there too, because the money is safe and the door can be
+  entered again.
+  *Evidence:* a run, a receipt, an archive that did not verify; then the hourly sweep. The
+  buyer's device was gone (`THE_BUYER in []`). The task did the same, and the button and the
+  clear did not refuse.
+  *Fixed:* a held number is with a buyer when **any** offer of it is still open: neither
+  `settled` nor `aborted`.
+- **High — another buyer's history hid the offer that was waiting.** The history sync writes
+  an offer for every number a buyer's chat mentions. For a number that buyer has no offer of,
+  it is a new row: `settled`, with a newer id. The guard read the newest offer that was not
+  aborted, found that row, and answered "nobody".
+  *Evidence:* the number with TG-LioN, and an old TG GET receipt for it read from the record.
+  The sweep queued the reset and the task ended the buyer's device.
+  *Fixed:* by the same rule. Any open offer decides, whatever was written after it.
+- **Medium — a hand-sale was refused its own step once the buyer asked.** The guard read the
+  reservation's stage. *The buyer asked for the code* is the buyer asking; it has nothing to
+  sign in with yet. The reset the reservation queues may not have run by then, and the
+  drawer's button is still on screen. Both answered *left alone*, and the number would have
+  gone over with the registrator still on it.
+- **High — and a code read from anywhere but the drawer's button was not seen at all.** The
+  row's *Read login code* and TG Lab read codes without moving the reservation's stage. After
+  one, the buyer signs in, and the button still queued the reset.
+  *Evidence:* a reservation, a code read through `verification.read_login_code`, the buyer's
+  device added. The button did not raise.
+  *Fixed, both:* what says the buyer may be on the account is a login code **read** for the
+  number since the hand-sale began (`manual_sales.code_was_read`, from the line the reader
+  writes on the trail). Until then the hand-sale's step is allowed, the buyer asking or not.
+- Tests: `tests/test_the_buyers_own_sign_in_is_never_ended.py`, 20 → 33. Against `c423a4e`:
+  7 red, 26 green. Eleven mutations, each caught by the test meant for it.
+- **The cost, accepted** (**D57**, amended again): a number released, offered again, and then
+  held with its old offer never closed is left alone until that offer is closed or the number
+  released. The first version let the newer offer decide.
+- **Found by the same read, not fixed here** (the next commit): at start-up, recovery aborts
+  an open hand-sale and sets its account `sellable`, whatever it was before and whether or
+  not the buyer had the code. Closing the drawer after the code does the same (review **S5**).
+- **Read, not tested:** a refusal at the archive, in the `settle_offer` task, leaves the
+  account's release window and the task's hold to run out by themselves. The comment above
+  them says both exits relock at once.

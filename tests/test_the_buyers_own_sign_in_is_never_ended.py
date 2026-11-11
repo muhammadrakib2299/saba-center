@@ -16,6 +16,17 @@ is one of the "others" (**D46**). Three doors did not ask whether it had:
 The states here are made by real runs against the in-memory Telegram: a run hands the number
 over with the login-code round trip, the buyer's device is then added to the account the way
 Telegram would list it, and each door is asked to leave it there.
+
+A second read of that fix found what it had not asked (the same day):
+
+* **An offer stopped inside the sign-out door** is `settling`, not *waiting for a person*, and
+  the guard read only the second.
+* **Another buyer's history** writes a newer, `settled` offer for the number, and the guard
+  read only the newest.
+* **A hand-sale** was refused its own step from the moment the buyer *asked* for the code.
+  Asking is not signing in. What says the buyer may be on the account is a login code read
+  for it, and that was not asked at all — a code read from the row's own action left the
+  reservation at its number, and the buyer was signed out.
 """
 
 from __future__ import annotations
@@ -47,6 +58,7 @@ from app.server.infra.models import (
     Buyer,
     Offer,
     Proxy,
+    Sale,
     SellerAccount,
     Task,
 )
@@ -59,12 +71,21 @@ from app.server.infra.telegram.fake import (
     FakeSellerSession,
 )
 from app.server.infra.vault import Vault
-from app.server.services import inventory, manual_sales, possession, scrubbing, settlement
+from app.server.services import (
+    inventory,
+    manual_sales,
+    possession,
+    reconciliation,
+    scrubbing,
+    settlement,
+    verification,
+)
 from app.server.services.selling import run_offers, seed_markers
 from app.server.services.settlement import issue_confirm_token
 
 SELLER = "8801600000000"
 PHONE = "526862462272"
+ANOTHER_NUMBER = "526862462299"
 CODE = "12345"
 BUYER = {
     "key": "tglion",
@@ -83,6 +104,14 @@ A_RECEIPT = (
     "Account Received completed-[ \U0001f1f2\U0001f1fd ]\n"
     f"• Number: +{PHONE}\n"
     "• Sell price: 0.45 USD ✓"
+)
+
+#: TG GET's receipt for the same number, as its own chat keeps it from some earlier day.
+AN_OLD_RECEIPT_FROM_ANOTHER_BUYER = (
+    "- Account received\n"
+    f"- Number • +{PHONE} [ \U0001f1f2\U0001f1fd ]\n"
+    "- Price ( 0.40 )\n"
+    "! Account will be automatically verified after 7200 seconds •"
 )
 
 DIALOGUE = [
@@ -269,11 +298,43 @@ async def _a_power_cut_after_the_code(env, monkeypatch) -> None:
     settlement.recover()
 
 
+async def _a_sign_out_stopped_at_the_archive(env, monkeypatch) -> None:
+    """The buyer sent its receipt, the sale was written, and the archive copy did not verify.
+
+    The door refuses there, before it signs anything out (**B21**). The offer stays where the
+    door put it — `settling` — and so does the next start's recovery, because the money is
+    safe and the door can be entered again.
+    """
+    token = _seed(env, after_the_code=[A_RECEIPT])
+    readings = iter(range(1_000_000))
+    monkeypatch.setattr(settlement, "sha256_file", lambda path: f"reading {next(readings)}")
+    await _run(token)
+    settlement.recover()
+
+
+#: What each of them leaves on the offer. The account is *held* after all four.
+LEAVES = {
+    _an_answer_nobody_could_read: OfferState.NEEDS_ATTENTION,
+    _a_sign_out_that_failed: OfferState.NEEDS_ATTENTION,
+    _a_power_cut_after_the_code: OfferState.NEEDS_ATTENTION,
+    _a_sign_out_stopped_at_the_archive: OfferState.SETTLING,
+}
+
 WITH_THE_BUYER = pytest.mark.parametrize(
-    "handed_over",
-    [_an_answer_nobody_could_read, _a_sign_out_that_failed, _a_power_cut_after_the_code],
-    ids=["an_answer_nobody_could_read", "a_sign_out_that_failed", "a_power_cut_after_the_code"],
+    "handed_over", list(LEAVES), ids=[builder.__name__.lstrip("_") for builder in LEAVES]
 )
+
+
+async def test_a_sign_out_stopped_at_the_archive_has_written_its_sale(env, monkeypatch):
+    """What makes that state worth protecting: the money is on the books, and the buyer pays
+    only if it is still signed in when the door is entered again."""
+    await _a_sign_out_stopped_at_the_archive(env, monkeypatch)
+
+    with env["sf"]() as session:
+        offer, _ = _rows(session)
+        assert offer.signed_out is False
+        assert session.scalar(select(Sale).where(Sale.offer_id == offer.id)) is not None
+    assert settlement.last_recovery()["resumable"] == [offer.id]
 
 
 async def _with_the_buyer(env, monkeypatch, handed_over) -> None:
@@ -282,9 +343,9 @@ async def _with_the_buyer(env, monkeypatch, handed_over) -> None:
     assert (BUYER["peer_id"], CODE) in env["gw"].sent, "the login code went to the buyer"
     with env["sf"]() as session:
         offer, account = _rows(session)
-        # What every one of the three leaves behind: held, with an offer waiting for a person.
+        # What every one of them leaves behind: held, with an offer that is not closed.
         assert account.availability is Availability.HELD
-        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.state is LEAVES[handed_over]
         # The run looked before it handed the number over, and wrote down who was there.
         assert account.other_sessions == 1
     env["gw"].accounts[PHONE].other_authorizations.append(THE_BUYER)
@@ -400,6 +461,25 @@ async def test_a_number_kept_after_a_sale_that_came_to_nothing_is_still_made_our
     assert found["queued"] == [PHONE]
 
 
+async def test_a_number_kept_after_a_hand_sale_closed_unrecorded_is_still_made_ours_alone(env):
+    """An aborted offer reached nobody, so it says nothing about who has the number."""
+    _seed(env, after_the_code=[])
+    with env["sf"]() as session:
+        manual_sales.start(session, PHONE, BUYER["key"], actor="operator")
+        manual_sales.cancel(session, PHONE, actor="operator")
+        offer, account = _rows(session)
+        assert offer.state is OfferState.ABORTED
+        account.other_sessions = 1
+        inventory.set_availability(
+            session, account, Availability.HELD, reason="keeping this one", actor="operator"
+        )
+        session.commit()
+
+    found = _sweep(env)
+
+    assert found["queued"] == [PHONE]
+
+
 async def test_an_offer_that_never_left_does_not_hide_the_one_that_did(env, monkeypatch):
     """A hand-sale opened on the number and closed again leaves a newer, aborted offer behind.
 
@@ -441,6 +521,39 @@ async def test_finishing_a_held_sale_by_hand_does_not_sign_its_buyer_out(env, mo
     assert THE_BUYER in _devices(env), "the buyer's own sign-in was ended"
 
 
+async def test_another_buyers_history_does_not_hide_the_offer_that_is_waiting(env, monkeypatch):
+    """The history sync writes an offer for every number a buyer's own chat mentions.
+
+    For a number that buyer has no offer of, it is a new row: `settled`, under that buyer, with
+    a newer id than the offer that put the number in TG-LioN's hands. It is the newest offer
+    of the number that was not aborted, and it says nothing about who has the number now.
+    """
+    await _with_the_buyer(env, monkeypatch, _an_answer_nobody_could_read)
+    with env["sf"]() as session:
+        another = Buyer(
+            key="tg_get2",
+            display_name="TG GET",
+            bot_handle="@tg_get2_bot",
+            peer_id=7000000001,
+            active=True,
+        )
+        session.add(another)
+        session.flush()
+        reconciliation.ingest(session, another, [AN_OLD_RECEIPT_FROM_ANOTHER_BUYER])
+        session.commit()
+    with env["sf"]() as session:
+        offer, account = _rows(session)
+        assert offer.source == reconciliation.RECONSTRUCTED
+        assert offer.state is OfferState.SETTLED
+        assert account.availability is Availability.HELD
+
+    found = _sweep(env)
+    await _run_what_the_sweep_queued(env)
+
+    assert THE_BUYER in _devices(env), "the buyer's own sign-in was ended"
+    assert found["left_alone"] == [PHONE]
+
+
 def _rows_without_an_offer(session) -> tuple[None, Account]:
     account = session.scalar(select(Account).where(Account.phone == PHONE))
     assert account is not None
@@ -478,53 +591,200 @@ async def test_the_button_says_why_instead_of_queueing(env, monkeypatch, handed_
         manual_sales.end_other_sessions_now(session, PHONE, actor="operator")
 
     assert BUYER["display_name"] in refused.value.message
+    assert refused.value.code == possession.WITH_A_BUYER
     with env["sf"]() as session:
         assert session.scalar(select(Task).where(Task.kind == "end_other_sessions")) is None
+
+
+async def test_a_selection_skips_the_number_and_says_why(env, monkeypatch):
+    """The bulk bar's *Sign out other devices* reports a refused number as a skip, in words."""
+    from types import SimpleNamespace
+
+    from app.server.api.routes.accounts import bulk
+    from app.server.api.schemas import BulkAction
+
+    await _with_the_buyer(env, monkeypatch, _an_answer_nobody_could_read)
+
+    with env["sf"]() as session:
+        answer = bulk(
+            BulkAction(action="end_sessions", phones=[PHONE]),
+            session=session,
+            actor="operator",
+            principal=SimpleNamespace(allows=lambda permission: True),
+        )
+        session.commit()
+
+    assert answer["changed"] == 0
+    assert [skip["phone"] for skip in answer["skipped"]] == [PHONE]
+    assert BUYER["display_name"] in answer["skipped"][0]["reason"]
+    with env["sf"]() as session:
+        assert session.scalar(select(Task).where(Task.kind == "end_other_sessions")) is None
+
+
+async def test_a_number_a_run_is_selling_is_left_alone_until_the_run_is_done(env, monkeypatch):
+    """*Offered* by a run: the run takes possession itself, from its own connection.
+
+    Asked while the run waits for the buyer's answer to the login code, which is the moment
+    the buyer signs in.
+    """
+    token = _seed(env, after_the_code=[A_RECEIPT])
+    real = FakeSellerSession.await_reply
+    seen: dict = {}
+
+    async def await_reply(self, peer, after_id, timeout_s):
+        if (BUYER["peer_id"], CODE) in env["gw"].sent and not seen:
+            env["gw"].accounts[PHONE].other_authorizations.append(THE_BUYER)
+            with env["sf"]() as session:
+                _, account = _rows(session)
+                seen["availability"] = account.availability
+                try:
+                    manual_sales.end_other_sessions_now(session, PHONE, actor="operator")
+                except ConflictError as refused:
+                    seen["button"] = refused
+            seen["task"] = await possession.end_other_sessions_task(
+                PHONE, owner="worker-test", reason="the hourly sweep found another device"
+            )
+            seen["devices"] = _devices(env)
+        return await real(self, peer, after_id, timeout_s)
+
+    monkeypatch.setattr(FakeSellerSession, "await_reply", await_reply)
+    await _run(token)
+
+    assert seen["availability"] is Availability.OFFERED
+    assert seen["button"].code == possession.WITH_A_BUYER
+    assert "right now" in seen["button"].message
+    assert seen["task"]["left_alone"] is True
+    assert THE_BUYER in seen["devices"], "the buyer's own sign-in was ended"
 
 
 # ------------------------------------------------------------------------ a hand-sale
 
 
-async def test_a_hand_sale_takes_possession_only_until_the_buyer_asks_for_the_code(env):
-    """The drawer's own step is *before* the hand-over, and stops being offered after it.
-
-    A reservation queues the reset with itself, and the drawer has a button for it. Both are
-    for the moment before the number goes. Once the operator has said *the buyer asked — get
-    the code*, the buyer is signing in, and its login is about to be one of the "others".
-    """
+def _a_hand_sale_of_a_shared_number(env) -> None:
+    """A number in stock with the registrator still on it, and the drawer opened on it."""
     _seed(env, after_the_code=[])
     with env["sf"]() as session:
         _, account = _rows_without_an_offer(session)
         account.other_sessions = 1
         session.commit()
-
-    # Before the code: the reservation's own task, and it does what it was queued for.
     with env["sf"]() as session:
         manual_sales.start(session, PHONE, BUYER["key"], actor="operator")
         session.commit()
+
+
+async def test_a_hand_sale_is_made_ours_alone_before_the_number_goes(env):
+    """The reservation queues the reset with itself, and it does what it was queued for."""
+    _a_hand_sale_of_a_shared_number(env)
+
     results = await _run_what_the_sweep_queued(env)
+
     assert results and results[0]["alone"] is True
     assert _devices(env) == []
 
-    # The buyer asked for the code, and signs in with it.
+
+async def test_a_hand_sale_can_still_be_made_ours_alone_once_the_buyer_has_asked(env):
+    """*The buyer asked — get the code* is the buyer asking. It is not signed in yet.
+
+    The reset the reservation queued may not have run by then, and the drawer's button is
+    still there. Both are *before* the hand-over until a login code has been read: without
+    one the buyer has nothing to sign in with.
+    """
+    _a_hand_sale_of_a_shared_number(env)
     with env["sf"]() as session:
-        _, account = _rows(session)
+        offer, account = _rows(session)
         manual_sales.note_code_requested(session, account)
         session.commit()
+        assert offer.stage is OfferStage.OTP_REQUESTED
+    # The drawer's own button, which writes its own line about the account on the trail.
+    with env["sf"]() as session:
+        manual_sales.end_other_sessions_now(session, PHONE, actor="operator")
+        session.commit()
+
+    results = await _run_what_the_sweep_queued(env)
+
+    assert results and results[0]["alone"] is True
+    assert _devices(env) == [], "the registrator is still on a number about to be handed over"
+
+
+async def test_a_hand_sale_is_left_alone_once_a_login_code_has_been_read(env):
+    """A code read for the number is what the buyer signs in with, whichever button read it.
+
+    The row's own *Read login code* does not move the reservation off its number — only the
+    drawer's button does — so the stage cannot be what says the buyer may be on the account.
+    """
+    _a_hand_sale_of_a_shared_number(env)
+    await _run_what_the_sweep_queued(env)
+    report = await verification.read_login_code(PHONE, owner="worker-test")
+    assert report.code == CODE
     env["gw"].accounts[PHONE].other_authorizations.append(THE_BUYER)
     with env["sf"]() as session:
         offer, account = _rows(session)
         assert account.availability is Availability.OFFERED
-        assert offer.stage is OfferStage.OTP_REQUESTED
+        assert offer.stage is OfferStage.SUBMITTING_NUMBER
 
-    with env["sf"]() as session, pytest.raises(ConflictError):
+    with env["sf"]() as session, pytest.raises(ConflictError) as refused:
         manual_sales.end_other_sessions_now(session, PHONE, actor="operator")
     result = await possession.end_other_sessions_task(
         PHONE, owner="worker-test", reason="asked for from the drawer"
     )
 
+    assert refused.value.code == possession.WITH_A_BUYER
+    assert BUYER["display_name"] in refused.value.message
     assert result["left_alone"] is True
     assert THE_BUYER in _devices(env), "the buyer's own sign-in was ended"
+
+
+async def test_a_login_code_read_for_another_number_is_not_this_sales(env):
+    """The trail is one table for every account, and the line names the number."""
+    _a_hand_sale_of_a_shared_number(env)
+    with env["sf"]() as session:
+        _, account = _rows(session)
+        folder = env["vault"].account_dir(ANOTHER_NUMBER)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "account.session").write_bytes(b"another-auth-key")
+        session.add(
+            Account(
+                phone=ANOTHER_NUMBER,
+                country_iso="MX",
+                availability=Availability.SELLABLE,
+                liveness=Liveness.ALIVE,
+                proxy_id=account.proxy_id,
+                last_verified_at=utcnow(),
+                vault_path=str(folder),
+                api_id=12345,
+                api_hash_enc=secret_box.encrypt(
+                    "test_api_hash_abc", table="accounts", column="api_hash", row=ANOTHER_NUMBER
+                ),
+            )
+        )
+        session.commit()
+    env["gw"].accounts[ANOTHER_NUMBER] = FakeAccount(login_code="54321")
+    report = await verification.read_login_code(ANOTHER_NUMBER, owner="worker-test")
+    assert report.code == "54321"
+
+    results = await _run_what_the_sweep_queued(env)
+
+    assert results and results[0]["alone"] is True
+    assert _devices(env) == []
+
+
+async def test_a_login_code_read_before_the_hand_sale_began_is_not_this_sales(env):
+    """A code read yesterday — TG Lab's *Open*, an earlier sale that came to nothing — is
+    not what this buyer signs in with."""
+    _seed(env, after_the_code=[])
+    await verification.read_login_code(PHONE, owner="worker-test")
+    with env["sf"]() as session:
+        _, account = _rows_without_an_offer(session)
+        account.other_sessions = 1
+        session.commit()
+    with env["sf"]() as session:
+        manual_sales.start(session, PHONE, BUYER["key"], actor="operator")
+        session.commit()
+
+    results = await _run_what_the_sweep_queued(env)
+
+    assert results and results[0]["alone"] is True
+    assert _devices(env) == []
 
 
 # ---------------------------------------------------------------------- clear all data

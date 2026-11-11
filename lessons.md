@@ -726,3 +726,26 @@ assumed, and what to do differently next time.
   clock said 14 and 32. Minutes spent waiting feel longer than they are, and a record is read
   by somebody who was not there. `git log --date` and `date -u` take a second (§30: measure
   before you edit a number).
+
+## 38. A guard reads every state the thing can be in, not the ones you built
+
+- **List the states from the type, not from your tests.** The guard asked for an offer
+  *waiting for a person* because the three hand-overs I had built all ended there.
+  `OfferState` has eleven values and two of them close an offer. *Everything else is open*
+  needed no knowledge of which run leaves which state. When a guard names one state, write
+  down what it answers for each of the others.
+- **"The newest row" is a claim about every writer of the table.** Reconciliation writes
+  offers too, hours later, for another buyer. A rule about the latest row has to hold for
+  writers that do not know the rule exists. Ask the whole set instead: is there any row that
+  says so?
+- **A stage a person can move is not evidence of what happened.** *The buyer asked* is set by
+  a click and by a watcher. The reader writes a line on the trail when it finds a code. Prefer
+  the record the act itself makes.
+- **All the mutations died, and the fix still had three holes.** A mutation breaks code that
+  is there. It cannot find the question that was never written. The second reader got the
+  diff without the reasoning and asked what the code did in the states I had not built. Give
+  a reviewer the code, not the conclusion (§36 said to list the doors; this is the list of
+  states behind each door).
+- **Where the app cannot know, it errs toward what can be undone.** Leaving a number alone
+  costs a click. Signing a buyer out costs the sale. The guard leaves alone, and says which
+  offer it read so a person can close it.

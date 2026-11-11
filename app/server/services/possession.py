@@ -41,7 +41,6 @@ from ..domain.states import (
     AccountDisposition,
     AccountEventKind,
     Availability,
-    OfferStage,
     OfferState,
     TaskState,
 )
@@ -191,21 +190,32 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
 
     * ``offered`` — a sale is in progress. A run takes possession itself, from its own
       connection, before its first message. The one thing left for a task is a **hand-sale
-      that has not got past its number**: the reservation queues the reset with itself and the
-      drawer has a button for it, and both are for the moment before the buyer is given a
-      login code. Once the operator has said *the buyer asked — get the code*, that is over.
-    * ``held``, when the number's last standing offer is waiting for a person — for its
-      sign-out (a receipt, then a door that refused or was put off to the end of the batch),
-      for somebody to read an answer nobody could (**D98**), or after a power cut. A number
-      the operator is merely keeping has no such offer, and one a person released is
-      ``sellable`` again: their word that the buyer does not have it.
+      no login code has been read for**: the reservation queues the reset with itself and the
+      drawer has a button for it, and both are for the time before the buyer has something
+      to sign in with. *The buyer asked* is not that time's end. The code is: once one has
+      been read for the number since the hand-sale began, the buyer may be on the account.
+    * ``held``, when **any offer of the number is still open**: neither ``settled`` nor
+      ``aborted``. That is an offer waiting for a person — for its sign-out (a receipt, then
+      a door that refused or was put off to the end of the batch), for somebody to read an
+      answer nobody could (**D98**), or after a power cut — and it is also one that stopped
+      *inside* the sign-out door (``settling``: the sale written, the archive not verified).
+      A number the operator is merely keeping has no such offer, and one a person released
+      is ``sellable`` again: their word that the buyer does not have it.
 
-    *The last standing offer* is the newest one that is not ``aborted``. An aborted offer
-    reached nobody — a pre-flight stop, a hand-sale closed unrecorded — and one written after
-    the hand-over must not hide it. Any other offer after it means the number was released and
-    offered again, so that one decides. A hand-sale opened **on** a held number is set aside
-    too: *Sell by hand* is how such a sale is finished (**D98**), its reservation makes the
-    account ``offered`` at its number, and what stood before the reservation still decides.
+    *Any* offer, not the newest. An offer written after the hand-over says nothing about who
+    has the number: a hand-sale closed unrecorded is ``aborted``, and the history sync files
+    one as ``settled`` for every number another buyer's chat mentions. The first version of
+    this asked for the newest offer that was not aborted, and the second of those hid the
+    offer that was waiting (the second read of **S3**, 2026-11-11).
+
+    A hand-sale opened **on** a held number is set aside: *Sell by hand* is how such a sale
+    is finished (**D98**), its reservation makes the account ``offered``, and what was open
+    before the reservation still decides.
+
+    The cost of asking this widely is a number left alone that could have been cleared: one
+    released, offered again, and held with its old offer never closed. The button says which
+    offer, and closing it or releasing the number is one click. The other mistake signs a
+    buyer out of an account it has paid for.
 
     Asked by the hourly sweep, by the task at the moment it runs (it may have been queued
     while the number was still in stock), by the drawer's button, and by *Clear all data*,
@@ -216,16 +226,21 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
         from . import manual_sales  # it imports this module
 
         reservation = manual_sales.open_reservation(session, account)
-        if reservation is None or reservation.stage is not OfferStage.SUBMITTING_NUMBER:
-            offer = reservation or _newest_offer(session, account.phone)
+        if reservation is None:
+            offer = _newest_offer(session, account.phone)
             return f"{account.phone} is being sold to {_buyer_name(session, offer)} right now"
+        if manual_sales.code_was_read(session, reservation):
+            return (
+                f"{account.phone} is being sold by hand to {_buyer_name(session, reservation)}, "
+                "and a login code has been read for it"
+            )
     elif account.availability is not Availability.HELD:
         return None
-    standing = _last_standing_offer(session, account.phone, besides=reservation)
-    if standing is not None and standing.state is OfferState.NEEDS_ATTENTION:
+    still_open = _open_offer(session, account.phone, besides=reservation)
+    if still_open is not None:
         return (
-            f"{account.phone} is with {_buyer_name(session, standing)} "
-            f"(offer #{standing.id} is waiting for a person)"
+            f"{account.phone} is with {_buyer_name(session, still_open)} "
+            f"(offer #{still_open.id} is not closed)"
         )
     return None
 
@@ -250,18 +265,18 @@ def _newest_offer(session: Session, phone: str) -> Offer | None:
     )
 
 
-def _last_standing_offer(
-    session: Session, phone: str, *, besides: Offer | None = None
-) -> Offer | None:
-    """The newest offer of this number that was not aborted.
+def _open_offer(session: Session, phone: str, *, besides: Offer | None = None) -> Offer | None:
+    """The newest offer of this number that is still open, whatever was written after it.
 
-    ``aborted`` is how an offer that reached nobody is filed: a pre-flight stop, a hand-sale
-    closed unrecorded, and at start-up an offer whose number had not gone out. ``besides`` is
-    the hand-sale reservation the question is being asked through.
+    Two states close an offer. ``settled`` is one that reached its end: sold and signed out,
+    refused, or nothing to hand over. ``aborted`` is one that reached nobody: a pre-flight
+    stop, a hand-sale closed unrecorded, and at start-up an offer whose number had not gone
+    out. Everything else is in flight, in the sign-out door, or waiting for a person.
+    ``besides`` is the hand-sale reservation the question is being asked through.
     """
     query = select(Offer).where(
         Offer.account_phone == phone,
-        Offer.state != OfferState.ABORTED,
+        Offer.state.notin_([OfferState.SETTLED, OfferState.ABORTED]),
     )
     if besides is not None:
         query = query.where(Offer.id != besides.id)

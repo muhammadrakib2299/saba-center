@@ -666,9 +666,11 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
            it the moment the day is up and the row goes ready on its own, so this
            button — and its bulk form — are ways of asking *sooner*.
            *Never after* is enforced since 2026-11-11 (review S3): a number a
-           buyer has — `offered` in a sale past its login code, or `held` with
-           its newest offer waiting for a person — is refused here in words,
-           skipped by the sweep, and left alone by a task that reaches it late.
+           buyer has — `offered` by a run, `offered` by hand once a login code
+           has been read for it, or `held` with any offer of it still open —
+           is refused here in words, skipped by the sweep, and left alone by a
+           task that reaches it late. Until a code is read, a hand-sale's own
+           step still runs, whether or not the buyer has asked.
            *Clear all data* refuses it too: its step 8 is this same call
 
   Clear all data                           POST /accounts/{phone}/scrub   → 202

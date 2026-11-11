@@ -949,10 +949,10 @@ function possessionNote({
     };
   }
   if (taskState === "done" && result?.left_alone) {
-    /* The sale had moved on by the time the task ran — the buyer had asked for the code — so
-       nothing was signed out, on purpose: the buyer's own sign-in would have been one of the
-       devices. The server's sentence says who has the number. No button: asking again is
-       refused at the door with the same words. */
+    /* The sale had moved on by the time the task ran — a login code had been read for the
+       number, or an offer of it was still open — so nothing was signed out, on purpose: the
+       buyer's own sign-in would have been one of the devices. The server's sentence says who
+       has the number. No button: asking again is refused at the door with the same words. */
     return {
       tone: "info",
       body:

@@ -25469,9 +25469,27 @@ The detail is in `bugs.md` → *2026-11-11*.
 lines, which breaks the table. It is one line again, in the follow-up commit that records the
 merge.
 
+**The backend review** — asked next: *"explore full project, backend workflows logics, try to find
+out gaps, any improvment for batter workflows, batter logic for scabele, faster, futurestic, AI
+frinedly, and also suggest some features for this our project"*.
+- Five read-only reviewers, one area each: import and verification, selling, prices and
+  reconciliation, the platform, and the Telegram and proxy layer. Each cited `file:line` and
+  checked the backlog first.
+- The top claim of every report was read again in the code before it was written down. Eight
+  held as reported: S2, S1, S3, T1, T2, I1, W1 and W3 in `docs/REVIEW-2026-11-11.md`.
+- One was corrected by measuring. The reviewer put BOT - STAR's price list at 4,081 of 4,096
+  UTF-16 units. Stored single messages are 4,285 units long, so the cap is not counted in
+  those. In characters the list is 3,838 of 4,096 and has grown about eleven a day since
+  2026-10-17. The data was read from a copy of `data/app.db` in a temporary folder; the copy
+  was deleted afterwards, and the original was not opened.
+- One more came from this machine's `run.logs`: the live stream retried every five seconds
+  while the app was locked, 301 warnings in 30 minutes on 2026-11-04 (L1).
+- Written to `docs/REVIEW-2026-11-11.md`: the findings with their evidence and fix, the
+  improvements, the AI-friendly ideas, the features and an order of work. The ten checked
+  findings are open lines at the top of `docs/TODO.md`. Nothing was fixed.
+
 **Left open.**
-- The two small items in `docs/TODO.md`.
+- Everything in the review. Its first group is the ways a number or the stock can be lost.
+- The two small items in `docs/TODO.md` from the CI fix.
 - Docker Desktop was started for the Linux runs and stopped again afterwards. Its two
   containers were removed.
-- The project review the operator asked for next (backend workflows, gaps, improvements,
-  feature ideas) was in progress when this entry was written.

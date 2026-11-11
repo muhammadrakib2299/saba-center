@@ -7,6 +7,35 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
+**2026-11-11 — the backend review.** Asked for by the operator; written up in
+[`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
+for each finding. Nothing in it is fixed yet. The ones read twice in the code, most serious
+first:
+
+- `[ ]` **S2 — a power cut mid-sale puts a handed-over number back on sale.** `recover()` reads
+  the offer's state, which stays `precheck` for the whole conversation, and never its stage.
+- `[ ]` **S1 — a handed-over number goes back to *sellable*** when the receipt is late,
+  reworded or has no readable price. The exception path holds the account; the normal path
+  does not.
+- `[ ]` **W1 — the encrypted backups cannot be opened once `data/app.db` is lost.** The key that
+  locks them is stored only inside the database, and they sit on the same disk.
+- `[ ]` **T1 — the hourly unreachable ladder gives a working account a new IP** after a
+  Telegram flood wait, without probing the exit it is on (`lessons.md` §28).
+- `[ ]` **T2 — an account with no exit is verified from the operator's own IP.** A run refuses
+  it; `build_credential` does not.
+- `[ ]` **S3 — the hourly possession sweep can sign the buyer out** of an account that is held
+  for its sign-out.
+- `[ ]` **I1 — the cloud-password reset never makes its day-seven ask.** `queue_reset` refuses
+  every account that is already waiting.
+- `[ ]` **P1 — a price list in two Telegram messages is half read, and the rest is delisted.**
+  BOT - STAR's list is at 94% of one message and growing. Item **3.2** below marks a quiet
+  period as done; `await_reply` still returns on the first message.
+- `[ ]` **W3 — `GET /api/v1/state` answers 500 once a backup exists** (`taken_at` for `at`).
+- `[ ]` **L1 — the live stream retries every five seconds while the app is locked** in a
+  background window: 301 warnings in 30 minutes on 2026-11-04.
+- `[ ]` The rest — T3–T7, I2–I8, P2–P6, W2, W4–W7, S4, S5, the improvements and the ideas — is
+  in the review, each marked *reported* or *inferred*.
+
 **2026-11-11 (machine *Combosoft*) — CI red on `main` since #61, fixed and merged (PR #64,
 `362b2ff`; `main` is green again).** Three launcher tests read their fake Windows paths with
 Linux's rules on CI's runner; `pip-audit`, the step after them, had not run since. Recorded in

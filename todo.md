@@ -56,13 +56,17 @@ green run on `main` since #60.
 table row in *Where this stands* that `eea0868` had split across two lines, put back on one) —
 a small docs commit on `dev`, pushed at the operator's word (*"after commit push it"*). It is
 docs only, so it is not in `main` yet: it goes with the next pull request.
-`[~]` (dispatched 2026-11-11: five read-only reviewers — import/verify, selling, prices/routing/
-reconciliation, worker/DB/API platform, Telegram/proxy layer; each cites `file:line`, marks
-verified vs inferred, and checks `docs/TODO.md`/`ROADMAP.md` so known items are not re-proposed)
-Asked next: *"explore full project, backend workflows logics, try to find out gaps, any
+`[x]` Asked next: *"explore full project, backend workflows logics, try to find out gaps, any
 improvment for batter workflows, batter logic for scabele, faster, futurestic, AI frinedly, and
-also suggest some features for this our project"* — after the PR is open. A read-only review:
-gaps, improvements (workflow, scale, speed, AI-friendliness), feature ideas, each with evidence.
+also suggest some features for this our project"*. Five read-only reviewers (import/verify,
+selling, prices/reconciliation, the platform, the Telegram/proxy layer); the top claim of each
+read again in the code, one measured against a temporary copy of the database (deleted after).
+**Written to `docs/REVIEW-2026-11-11.md`**; the ten checked findings are open lines at the top
+of `docs/TODO.md`; README's document table and `SESSION.md` updated. Nothing was fixed.
+`[!]` **Operator: pick what to build from the review.** Its suggested first group is the ways a
+number or the stock can be lost: S2 and S1 (a handed-over number back on sale — after a power
+cut, or after a late or reworded receipt), W1 (backups that cannot be opened once `app.db` is
+lost), T1 and T2 (a new IP for a working account; dials from your own IP), S3 and I1.
 Still open from 2026-11-09: **Make default** on Connects → Proxy, if you want one.
 
 ---

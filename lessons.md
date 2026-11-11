@@ -607,3 +607,26 @@ assumed, and what to do differently next time.
 - **Merging seconds after opening is merging before CI.** #61–#63 were merged 12–19 seconds
   after they were opened; CI's `server` jobs take two to three minutes. `scripts/merge_when_green.py` exists for
   exactly this, and would have refused all three.
+
+## 34. One question, asked on every path that can end an offer
+
+- **A rule that lives on one path is not a rule.** *Had the number gone over?* was asked when a
+  conversation threw, and held the account. The conversation that ended properly and the one a
+  power cut ended never asked it, and both sent the number back to stock. When a guard is
+  found, list every way the same thing can end and check each one.
+- **A coarse state hides the fact that matters.** The offer's state stayed `precheck` for the
+  whole conversation while its stage moved, so recovery read *nothing was sent* off a row that
+  said *code sent* one column over. A list written for exactly this (`HANDED_OVER_STAGES`) had
+  no reader. A constant nothing imports is a decision that was never wired.
+- **Make the crash with the real code.** The recovery tests kill a real run with a
+  `BaseException` and assert what it left behind before they call `recover()`. Rows built by
+  hand would have encoded what the test's author believed a crash leaves.
+- **Assert the symptom, not the door.** The first version of the second-buyer test expected the
+  run to be refused, and failed with *did not raise*. What the operator loses is what reached
+  the second buyer, and that is the assertion: `['+526862462272', '12345'] == []`.
+- **Test the dialogue the buyers use.** Every end-to-end sale test ran a script without the
+  login code, because the fake had nothing to answer with. It did: the fake hands out `12345`,
+  and a reply can be keyed on it. The untested half of the script was the half that hands the
+  account over.
+- **After a fix, break it on purpose.** A guard that was green before the fix proves nothing
+  about the fix. Each condition in the new helper was removed in turn, and a test had to fail.

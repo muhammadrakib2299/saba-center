@@ -1738,3 +1738,46 @@ said: *"yes fix the CI first"*.
 - **Not fixed here:** `app/server/tools_setup.py:24` has an invalid escape in its docstring
   (``tools\`` followed by a backtick). Python 3.12+ prints a `SyntaxWarning` when it compiles
   the file without a cache, as the containers did. It is left open in `docs/TODO.md`.
+
+## 2026-11-11 (cont.) — a number the buyer may hold went back on sale (review S1, S2)
+
+From `docs/REVIEW-2026-11-11.md`. The operator: *"push it, then start with S2 and S1"*. Three
+paths answered *can the buyer be holding this account?* three ways, and only one was right.
+
+- **Critical — a reply that settled nothing, after the login code, put the number back in
+  stock.** `_offer_one` held the account only when a sign-out was owed: a receipt, a price and
+  a window. Every other ending was filed *settled* with the account *sellable* — an unread
+  reply, silence, a receipt with no price or no window, a *sold* with no price — whether or not
+  the login code had gone over. One offer per buyer (**B6**) stops only the same buyer, and the
+  next run hands a shared number over as it is (**D83**).
+  *Evidence:* a run against the in-memory Telegram with the login-code round trip in its
+  dialogue. After TG-LioN answered the code with a line no marker reads, a run for TG GET sent
+  it `['+526862462272', '12345']`: the same number, and its login code.
+  *Fixed:* `selling._hold_an_unconfirmed_handover`, called by both filing blocks. When the code
+  was sent, no sign-out is owed and the verdict is not one of the buyer's own refusals
+  (`BUYER_DID_NOT_TAKE_IT`), the offer is `needs_attention` with `handover.unconfirmed` and the
+  account is `held` with the sentence. Nothing is signed out on it. A code that never went
+  changes nothing.
+- **Critical — a power cut mid-sale did the same.** A run's offer is `precheck` from its first
+  message to its filing; only the stage moves. `settlement.recover()` read the state, wrote
+  *aborted*, and set the account back to *sellable*. An aborted offer is not counted by **B6**,
+  so the number could go back to the buyer that held it. `HANDED_OVER_STAGES` existed for this
+  and nothing read it.
+  *Evidence:* a real run killed with a `BaseException` after the code was sent left the offer
+  `precheck` at a handed-over stage with the account `offered`; `recover()` returned it under
+  `aborted`.
+  *Fixed:* `settlement._may_be_with_the_buyer` — a handed-over stage, or the number in something
+  we sent (`selling._was_submitted`). Such an offer is `needs_attention` with
+  `run.interrupted_after_handover` and its account is `held`. A number that had not gone out is
+  aborted and released, as before. A dry run is never held.
+- **How a held number leaves.** The buyer's later credit marks it sold (reconciliation does not
+  read availability); *Sell by hand* completes it; a person releases it. No new screen.
+- Tests: `tests/test_a_handed_over_number_is_never_put_back_on_sale.py` (13: 8 red first, 5
+  guards that were already true) and one in the mini-app file. Four mutations of the fix were
+  each caught: the hold removed, *the code was sent* dropped, the refusals list dropped, and
+  recovery's new branch removed.
+- **Left open:** an exception that escapes `run_exchange` still loses *submitted*, because the
+  caller builds a fresh `MiniAppExchange` (`selling._offer_one_miniapp`). Next.
+- **Noticed, not changed:** `owed_sign_out` never asks whether the login code went. A receipt
+  that arrives *before* the code, followed by a code that never comes, would be signed out.
+  Whether any buyer orders it that way is a question for the operator.

@@ -9,14 +9,16 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
-for each finding. Nothing in it is fixed yet. The ones read twice in the code, most serious
-first:
+for each finding. **Fixed so far:** S2 and S1 (**D98**, 2026-11-11; `bugs.md`), except the first
+line below. The order they are worked in is `todo.md` → *The work list*. Still open, the ones
+read twice in the code first:
 
-- `[ ]` **S2 — a power cut mid-sale puts a handed-over number back on sale.** `recover()` reads
-  the offer's state, which stays `precheck` for the whole conversation, and never its stage.
-- `[ ]` **S1 — a handed-over number goes back to *sellable*** when the receipt is late,
-  reworded or has no readable price. The exception path holds the account; the normal path
-  does not.
+- `[~]` **S1, the mini-app's exception path.** An exception that escapes `run_exchange` makes
+  `_offer_one_miniapp` build a fresh `MiniAppExchange`, so *submitted* is lost and the number
+  goes back to stock. Pass the exchange in, so it survives the exception.
+- `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
+  receipt that arrives before the code, followed by a code that never comes, would be signed
+  out. The operator knows whether any buyer orders it that way.
 - `[ ]` **W1 — the encrypted backups cannot be opened once `data/app.db` is lost.** The key that
   locks them is stored only inside the database, and they sit on the same disk.
 - `[ ]` **T1 — the hourly unreachable ladder gives a working account a new IP** after a

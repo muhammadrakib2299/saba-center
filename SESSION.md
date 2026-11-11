@@ -34,8 +34,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main`'s code plus the record of the merge. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **559 passed, 1 skipped** (`pytest`, 94 files, 560 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
+| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries three commits beyond it, all pushed: the record of the merge (`9c3e2a5`), the backend review (`20f15d7`, `docs/REVIEW-2026-11-11.md`), and the first fix from it — a handed-over number is never put back on sale (S2, S1, **D98**). The rest of the review is `todo.md` → *The work list*. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **573 passed, 1 skipped** (`pytest`, 95 files, 574 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft* |
 | **GitHub CI** | **Green on `main`** at `362b2ff` (2026-11-11, run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It is the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
@@ -25493,3 +25493,54 @@ frinedly, and also suggest some features for this our project"*.
 - The two small items in `docs/TODO.md` from the CI fix.
 - Docker Desktop was started for the Linux runs and stopped again afterwards. Its two
   containers were removed.
+
+## Session 2026-11-11 (cont., *Combosoft*): a handed-over number is never put back on sale (S2, S1 — D98)
+
+**Asked.** *"push it, then start with S2 and S1"*. Then, at 20:11: *"setup full all task … set
+todo development workflows list and then one bye one complete, when complete one task, update md
+fiels then commit and push in dev … In 8.45 complete all task must be commit and push and we
+weill stop working 8.50 PM then we will start again our work in 10.15 PM"*.
+
+**The work list.** The review's findings as sixteen ordered tasks, in `todo.md` → *The work
+list*. For each: red tests, the fix, the gates, the md files, one commit, and a push to `dev`
+(a standing permission from the message above). This entry is task 1.
+
+**Read first.** The whole path an offer takes to its end: the interpreter, both filing blocks,
+`_offer_failed_mid_dialogue`, `settlement.recover()`, what reconciliation does with a late
+credit, and the run's confirmation. Three things decided the design:
+- The conversation that throws already asks *had the number gone over?* and holds the account.
+  The other two endings did not ask.
+- A conversation that ended properly knows whether it sent the code (`otp_submitted`,
+  `exchange.code_sent`). One cut short by a crash does not, so there the test is the number.
+- Reconciliation marks an account sold on the buyer's credit whatever its availability, so a
+  held number is still closed by the buyer's own word.
+
+**Built** (`bugs.md` → *2026-11-11 (cont.)*, **D98**).
+- `selling._hold_an_unconfirmed_handover`, called by `_offer_one` and `_offer_one_miniapp`:
+  code sent, no sign-out owed, not the buyer's own refusal → offer `needs_attention`
+  (`handover.unconfirmed`), account `held`. Nothing is signed out by it.
+- `settlement._may_be_with_the_buyer`, read by `recover()`: a handed-over stage, or the number
+  in something we sent → `needs_attention` (`run.interrupted_after_handover`), account `held`.
+  Not yet sent → aborted and released, as before.
+- No new state, column or screen. The audit line of each offer carries `held_unconfirmed`.
+
+**Verified.**
+- **Red first.** `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, 13 tests
+  against the unchanged code: 8 red, 5 guards green. The red that names the fault: after
+  TG-LioN answered the code with an unreadable line, a run for TG GET sent it
+  `['+526862462272', '12345']`. The two power-cut tests kill a real run with a `BaseException`
+  and assert the rows it left (`precheck`, a handed-over stage, `offered`) before `recover()`.
+- **Green after:** all 13, and the mini-app file's 8 (one new).
+- **The fix broken on purpose, four ways,** each caught by a test: the hold removed, *the code
+  was sent* dropped, the refusals list dropped, recovery's new branch removed. Both files were
+  restored byte for byte.
+- **`scripts/check.py` end to end** (Python 3.12.10, Node 24.21): exit 0. Secret scan clean ·
+  `ruff check` and `ruff format --check` clean (233 files) · **573 passed, 1 skipped** (574
+  collected, 95 files; the skip wants a portable Chromium) · **118 node tests** · `tsc` clean ·
+  style gate clean, allow-list empty · `vite build` clean.
+
+**Left open.**
+- Task 1's last part: an exception that escapes `run_exchange` loses *submitted*, because the
+  caller builds a fresh `MiniAppExchange`. First thing at 22:15.
+- Noticed, not changed: `owed_sign_out` never asks whether the login code went (`docs/TODO.md`).
+- Tasks 2–16 of the work list.

@@ -1817,3 +1817,32 @@ Telegram and the in-memory buyer app. Nothing here was seen in the running app.
   permission to add accounts, `submit_throttled`) sets `buyer_unavailable`, and nothing reads
   the flag unless the exchange also carries an error. The run does not stop, and a number that
   was never sent is filed `settled`, which counts as offered (**B6**). It is the next task.
+
+## 2026-11-11 (cont. 3, a cloud session) — a mini-app buyer that refused the seller did not stop the run (review S6)
+
+Found while closing S1, by listing every way a mini-app offer can end, and then measured on
+three numbers per case. It is not from the review's five readers. Nothing here was seen in the
+running app.
+
+- **Medium-High — the run went on after the buyer's app refused the seller.** Four answers are
+  about the seller and not the number: not a member of the buyer's channel, no permission to
+  add accounts, `submit_throttled` and `account_action_not_allowed`. `run_exchange` set
+  `buyer_unavailable` for each, and its own comment said *the run stops, as D70 does*.
+  `_offer_one_miniapp` read the flag only inside `if exchange.error:`, and these answers carry
+  no error. The outcome that reached the run never had the flag set.
+  *Evidence, three numbers each:* not a member → nothing sent, three offers filed `settled /
+  unknown` (*"nothing happened"*), `stop_reason = completed`. `submit_throttled` at
+  `send-code` → three `send_code` calls. At `sign-in` → three numbers and three login codes.
+- **Medium-High — a number that never left was written down as offered.** A `settled` offer
+  counts as *already offered to this buyer* (**B6**). After the seller had joined the channel,
+  a second run for the same three numbers sold none of them. They were no longer in the set a
+  run can be confirmed for.
+  *Fixed, both:* the two before-the-number answers are an `error` beside the flag. That is the
+  pair the caller already files as *nothing was sent* — the offer `aborted`, the account
+  `sellable`, the buyer's sentence on the row — and carries to the run. A filed offer passes
+  the flag on too, so a throttle stops the run at the number that met it; that number's offer
+  stands as the buyer answered it. The run's sentence and the console's words say *not taking
+  numbers* instead of *under maintenance*.
+- Tests: five in the mini-app file, all red first. Five mutations, each caught.
+- **Decided, not a defect:** the one number that meets a throttle stays *offered* (**B6**). It
+  did go over. Offering it again is the operator's tick, as for any failed offer.

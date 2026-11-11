@@ -26,6 +26,7 @@ import contextlib
 import json
 import shutil
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -47,7 +48,7 @@ from app.server.domain.states import (
 from app.server.infra.db import utcnow
 from app.server.infra.miniapp import MiniAppAuthError, MiniAppError, set_miniapp
 from app.server.infra.miniapp.fake import FakeMiniApp, FakeMiniAppGateway, FakeMiniAppSession
-from app.server.infra.miniapp.gateway import SellSession
+from app.server.infra.miniapp.gateway import Channel, Membership, Permissions, SellSession
 from app.server.infra.models import (
     Account,
     Base,
@@ -581,6 +582,122 @@ async def test_a_power_cut_before_the_number_reaches_the_buyers_app_gives_it_bac
         assert offer.error_code == "run.interrupted"
         assert _account(session, phone).availability is Availability.SELLABLE
         assert offer.id in found["aborted"]
+
+
+# ------------------------------------- an answer about the seller, not the number
+#
+# The buyer's app can refuse the *seller*: it has not joined the buyer's channel, it may not
+# add accounts, or the app is throttling it. Every number in the selection would be answered
+# the same way, so the run stops on the first one — the rule a chat buyer under maintenance
+# already gets (**D70**). `run_exchange` has always raised the flag for these answers, and
+# nothing read it unless the exchange had also failed (review **S6**, 2026-11-11).
+
+
+def _not_a_member(env) -> None:
+    env["app"].membership = Membership(
+        is_member=False,
+        channels=(Channel(channel_id=3962208686, url="t.me/+x", is_member=False, title="News"),),
+    )
+
+
+def _may_not_add_accounts(env) -> None:
+    env["app"].account = replace(env["app"].account, permissions=Permissions(add_account=False))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refuses,says",
+    [(_not_a_member, "wants you to join"), (_may_not_add_accounts, "permission to add accounts")],
+    ids=["not_a_member", "may_not_add_accounts"],
+)
+async def test_a_seller_the_buyers_app_will_not_sell_for_stops_the_run_before_any_number(
+    env, refuses, says
+):
+    """Nothing is sent, nothing is spent, and the run stops on the first number."""
+    phones = ["5215512340121", "5215512340122", "5215512340123"]
+    token = _seed(env, phones)
+    refuses(env)
+
+    outcome = await _run(env, token, phones)
+
+    assert env["app"].sell_calls == [], "no number went to the buyer's app"
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert len(outcome.offers) == 1, "the run stopped on the first number"
+    assert outcome.offers[0].buyer_unavailable is True
+    assert says in outcome.offers[0].detail
+    with env["sf"]() as session:
+        assert [o.account_phone for o in session.scalars(select(Offer))] == [phones[0]]
+        offer, messages = _offer_and_transcript(session, phones[0])
+        # Aborted, the way a failed pre-flight is: not an offer this buyer has seen (**B6**).
+        assert offer.state is OfferState.ABORTED
+        assert says in (offer.error_detail or "")
+        assert any(says in m["text"] for m in messages), "the buyer's sentence is on the row"
+        for phone in phones:
+            account = _account(session, phone)
+            assert account.availability is Availability.SELLABLE
+            assert not account.held_reason
+        assert session.scalar(select(Sale)) is None
+
+
+@pytest.mark.asyncio
+async def test_numbers_the_buyers_app_never_saw_can_still_be_sold_to_it(env):
+    """What the operator loses otherwise: the whole selection, at this buyer, for nothing.
+
+    Filed `settled`, an offer counts as *already offered to this buyer* (**B6**). Three numbers
+    that never left were each written down that way, so the run after the seller had joined
+    the channel skipped all three.
+    """
+    phones = ["5215512340131", "5215512340132", "5215512340133"]
+    token = _seed(env, phones)
+    joined = env["app"].membership
+    _not_a_member(env)
+    await _run(env, token, phones)
+
+    env["app"].membership = joined
+    with env["sf"]() as session:
+        token, _ = issue_confirm_token(session, buyer_key=BUYER["key"], phones=phones)
+        session.commit()
+    # Numbers already offered to this buyer are not in the set a run may be confirmed for, so
+    # the second run is refused at its first step. What matters is what was sold.
+    with contextlib.suppress(SettlementRefused):
+        await _run(env, token, phones)
+
+    with env["sf"]() as session:
+        sold = session.scalars(select(Sale.account_phone).order_by(Sale.account_phone)).all()
+    assert sold == phones, "the numbers never left, so this buyer can still be offered them"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "where", ["send_code", "sign_in"], ids=["as_the_number_goes", "as_the_code_goes"]
+)
+async def test_a_throttled_seller_stops_the_run_at_the_number_that_met_it(env, where):
+    """`submit_throttled` is the app's answer to the seller. The next number would get it too.
+
+    The number that met it did go over, so its offer stands as the buyer answered it. What
+    stops is the run: no second number is submitted into the same answer.
+    """
+    phones = ["5215512340141", "5215512340142", "5215512340143"]
+    token = _seed(env, phones)
+    setattr(env["app"], f"{where}_error", "submit_throttled")
+
+    outcome = await _run(env, token, phones)
+
+    verbs = [verb for verb, _ in env["app"].sell_calls]
+    assert verbs.count("send_code") == 1, "one number met the throttle, and no other was sent"
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert len(outcome.offers) == 1
+    assert outcome.offers[0].verdict is Verdict.FAILED
+    assert outcome.offers[0].buyer_unavailable is True
+    assert "submit_throttled" in outcome.offers[0].detail
+    with env["sf"]() as session:
+        assert [o.account_phone for o in session.scalars(select(Offer))] == [phones[0]]
+        offer, _ = _offer_and_transcript(session, phones[0])
+        assert offer.verdict is Verdict.FAILED
+        assert offer.state is OfferState.SETTLED
+        for phone in phones:
+            assert _account(session, phone).availability is Availability.SELLABLE
+        assert session.scalar(select(Sale)) is None
 
 
 # --------------------------------------------------------------- the sale, once

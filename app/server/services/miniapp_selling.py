@@ -110,6 +110,10 @@ class MiniAppExchange:
     transcript: list[dict] = field(default_factory=list)
     raw_reply: str = ""
     buyer_unavailable: bool = False
+    """The buyer's app refused the **seller**, not this number: a sign-in blob it would not
+    take, a channel not joined, no permission to add accounts, or one of `_SELLER_STOPS`. The
+    next number would be answered the same way, so the caller carries this to the run, which
+    stops (**D70**) — whether or not the exchange also failed."""
     code_never_came: bool = False
     sign_out_required: bool = False
     handover_event: BuyerEvent | None = None
@@ -125,8 +129,10 @@ class MiniAppExchange:
     error_code: str = ""
     """The buyer's own ``error_code`` behind the verdict, verbatim, for the filing to read."""
     error: str = ""
-    """An infrastructure failure — initData refused, the app did not answer. The offer is
-    recorded as a failure, never as a verdict."""
+    """Why the exchange could not be carried out — initData refused, the app did not answer,
+    or the buyer's app refusing the *seller* before any number went (not a member of its
+    channel, no permission to add accounts). The offer is recorded as a failure, never as a
+    verdict."""
     publish: Callable[[list[dict]], None] | None = None
     """Called with the transcript so far on every line — so the console reads the exchange as
     it happens, not only at each stage change. Until 2026-11-09 the lines between two stages
@@ -350,24 +356,27 @@ async def run_exchange(
         # one, as they were read once per account before.
         if cache is None or not cache.checked:
             membership = await app.membership()
+            # Two answers about the **seller**, read before any number goes. They are an
+            # `error` beside the flag, the way a refused sign-in blob is above: the caller
+            # files that pair as *nothing was sent* — aborted, out of **B6**'s count — and
+            # stops the run. As a line in the transcript alone, each number in the selection
+            # was filed `settled / unknown` and the run walked on (review **S6**, 2026-11-11).
             if not membership.is_member:
                 missing = (
                     ", ".join(c.url or str(c.channel_id) for c in membership.missing) or "a channel"
                 )
                 ex.buyer_unavailable = True
-                ex.log_line(
-                    "system",
+                ex.error = (
                     f"{buyer.display_name} wants you to join {missing} before it will sell — "
-                    "the number was not sent",
+                    "the number was not sent"
                 )
                 return ex
             me = await app.account()
             if not me.permissions.add_account:
                 ex.buyer_unavailable = True
-                ex.log_line(
-                    "system",
+                ex.error = (
                     f"{buyer.display_name} has not granted this account permission to add "
-                    "accounts — the number was not sent",
+                    "accounts — the number was not sent"
                 )
                 return ex
             if cache is not None:

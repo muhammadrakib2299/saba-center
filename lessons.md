@@ -652,3 +652,15 @@ assumed, and what to do differently next time.
   session said 572 passed and 2 skipped, where the record says 573 and 1. The second skip
   wants `Telegram.apk`, which the first start downloads. A fresh clone is a third kind of
   machine, and its numbers are its own.
+- **A flag is a promise to whoever reads it, so find the reader.** `buyer_unavailable` was set
+  in five places and read in one, under a condition four of the five never met. The comment
+  beside the setter said *the run stops*. Follow a flag from where it is set to the line that
+  acts on it, on that same path, before believing the comment.
+- **Words on a shared code say what its causes have in common.** One stop reason had one
+  sentence, *the buyer is under maintenance*. A second cause arrived — a seller who had not
+  joined a channel — and the sentence became untrue of it. The code's words now say *not
+  taking numbers*, and the row carries the cause.
+- **When the door refuses, assert what was lost behind it.** The test for *these numbers can
+  still be sold to this buyer* first died on the run's own refusal (*the accounts changed since
+  you confirmed*). That is the door. The loss is three numbers with no sale, and the test now
+  says so: `[] == [three numbers]` (§34 again).

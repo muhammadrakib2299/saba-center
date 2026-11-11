@@ -471,6 +471,9 @@ row, possession and settlement, a different middle (`services/miniapp_selling.py
 
 ```
 membership → permissions.add_account → POST /telegram/send-code {phone, submit_type: "login"}
+    not a member, or no permission to add accounts → nothing is sent; the offer is aborted
+                              (B6 does not count it) and the run stops on this first number —
+                              the buyer said it of the seller, not the number (D70)
     the buyer's backend asks Telegram for a login code
     → read it from the account's own service chat (the same two calls the dialogue uses)
     → POST /telegram/{session_uuid}/sign-in {phone_code}
@@ -486,7 +489,10 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
          phone_number_banned → REJECTED, filed banned — Telegram's word, whenever it comes
          idempotency_key_reused → DUPLICATE (never signed out — B8)
          phone_code_invalid/expired → resend-code, read again, bounded attempts
-         submit_throttled → the run stops; the buyer asked us to slow down
+         submit_throttled, account_action_not_allowed → FAILED for the number that met it,
+                              and the run stops there; the buyer said it of the seller (D70).
+                              Until 2026-11-11 the run went on, and every number in the
+                              selection was submitted into the same answer
 ```
 
 A dry run opens the app and checks the door, then stops **before** `send-code` — the number

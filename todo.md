@@ -10,63 +10,63 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (cont., a cloud session): task 1 closed — the mini-app exchange that threw (S1, step 4b)
+## Now — 2026-11-11 (cont., a cloud session): task 1b — a mini-app answer about the seller stops the run (S6)
 
-The previous checkpoint (S2 and S1, **D98**, with step 4b left) is committed and pushed as
-`0acf90a`; it stays in git (`git show 0acf90a:todo.md`). This session started from `dev` at
-`0acf90a`, equal to `origin/dev`.
+The previous checkpoint (task 1's last step, 4b: a mini-app exchange that throws keeps what it
+had sent) is committed and pushed as `21475e3`; it stays in git (`git show 21475e3:todo.md`).
+Task 1 is closed. Branch `dev` at `21475e3`, equal to `origin/dev`.
 
-**Where this ran.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
+**Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
-here, so nothing below was seen in the running app. Python 3.12.3 in a new `.venv` from
-`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC.
+here, so nothing below was seen in the running app. Python 3.12.3 in a `.venv` built from
+`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC. The pre-commit hook is not
+executable on Linux, so its two checks are run by hand before each commit.
 
 Asked: *"explore the full projects work history and check the last working status last time
-whats you done for me and start work after that"*.
+whats you done for me and start work after that"*. The work list below is the standing order.
 
-`[x]` Read: `git` (`dev` = `origin/dev` at `0acf90a`), this checkpoint, *Where this stands*,
-the review, `lessons.md`, the last two entries of `SESSION.md`. Then the code step 4b is
-about: both selling paths, `miniapp_selling.run_exchange` and `settlement.recover()`.
-`[x]` The baseline, before any change: `pytest`, **572 passed, 2 skipped** (574 collected).
-That is one skip more than on *Combosoft*. `test_tglab_opens_in_one_click` wants
-`Telegram.apk` in `tools/softwares`; the first start downloads it, and a fresh clone has none.
-`[x]` 4b, red first. Eight tests added to the mini-app file and run against the unchanged
-code. **4 red:** an exchange that throws after the code (the sign-in call breaking; a fresh
-code that cannot be asked for) and one that throws after the number (the read of the login
-code) each left the account `sellable` and the offer `aborted`; and a run for a **second
-buyer** was then sent `['+5215512340091', '12345']`. **4 guards green:** an exchange that
-throws before the number gives it back; and three power cuts inside the exchange, recovered at
-the next start (as the number went and as the code went: held; before the number: released).
-`[x]` The fix. `_offer_one_miniapp` makes the `MiniAppExchange` and hands it to
-`run_exchange(exchange=…)`. What the exchange had done — *submitted*, *code sent*, every line
-it wrote — is still in hand when a call dies under it, so the hold that was already written
-for a submitted number fires. The row also keeps the conversation, which the fresh exchange
-had wiped. No new state, column or screen; **D98** already says it.
-`[x]` Broken on purpose, seven ways, each caught by a test: `run_exchange` ignoring the
-exchange it was handed; the caller filing a fresh one again; the hold removed; the hold made
-unconditional; recovery reading the stage alone; the *submitted* line no longer written;
-recovery holding everything.
-`[x]` `scripts/check.py`, exit 0 at 20:09 UTC: secret scan clean · `ruff check` and
-`ruff format --check` clean (233 files) · **580 passed, 2 skipped** (582 collected, 95 files)
-· **118 node tests** · `tsc` clean · style gate clean · `vite build` clean. On *Combosoft*
-the same tree is 581 passed, 1 skipped.
-`[x]` Docs — `bugs.md`, `lessons.md` §35, `SESSION.md`, `docs/TODO.md`, the review (S1) —
-one commit, pushed to `dev`.
+**S6, found while closing task 1.** The buyer's app can refuse the *seller*, not the number:
+not a member of its channel, no permission to add accounts, `submit_throttled`,
+`account_action_not_allowed`. `run_exchange` raised `buyer_unavailable` for each, and
+`_offer_one_miniapp` read the flag only beside an error, so the run's stop (**D70**) never
+fired for a mini-app buyer.
 
-**Found while testing 4b, not in the review — S6.** The buyer's app can say the *seller* may
-not sell right now: not a member of its channel, no permission to add accounts,
-`submit_throttled`, `account_action_not_allowed`. `run_exchange` sets `buyer_unavailable` for
-each, and `_offer_one_miniapp` reads that flag only when the exchange also carries an error.
-So the run does not stop. Measured on three numbers, in a scratch test outside the repo:
-- *Not a member:* nothing is sent, and all three numbers are filed `settled / unknown`
-  (*"nothing happened"*). A settled offer counts as *already offered to this buyer* (**B6**).
-- *`submit_throttled` at `send-code`:* all three numbers are submitted to a buyer that has
-  just said it is throttling the seller.
-- *`submit_throttled` at `sign-in`:* the login codes of all three go over.
-It is the next task (1b), with its own tests and commit.
+**Decided before the code:**
 
-**Noticed, not changed** (still open from 0acf90a): `owed_sign_out` never asks whether the
-login code went. It is in `docs/TODO.md`, for the operator.
+1. *Before the number* (not a member, no permission): nothing was sent. The offer is `aborted`,
+   out of **B6**'s count, the account stays `sellable`, and the run stops on that first number.
+   It is what a chat buyer under maintenance already gets.
+2. *After the number* (`submit_throttled` or `account_action_not_allowed` at `send-code` or
+   `sign-in`): that number did go over, so its offer stands as the buyer answered it (`failed`,
+   `settled`), and the run stops there. Re-offering that one number stays the operator's
+   choice (**B6**).
+3. The stop is the existing one: `stop_reason = buyer_unavailable`. Its words on screen change
+   from *"the buyer is under maintenance"* to *"the buyer is not taking numbers"*, because the
+   first is untrue of a seller who has not joined a channel. The offer's row says which it was.
+4. No new state, column, setting or route. **D70** carries an amendment.
+
+`[x]` Red first. Five tests in the mini-app file against the unchanged code, **all 5 red**:
+not a member and no permission each let the run complete, with three offers filed `settled /
+unknown`; those three numbers could not then be sold to that buyer (`[] == [three numbers]`);
+and a throttle at `send-code` and at `sign-in` each submitted all three numbers
+(`['send_code', 'sign_in'] × 3`).
+`[x]` The fix. `run_exchange` sets the two before-the-number answers as an `error` beside the
+flag, which the caller already files as *nothing was sent* and carries to the run.
+`_offer_one_miniapp` passes `buyer_unavailable` on from a filed offer too. The run's sentence
+and the console's words say *not taking numbers*.
+`[x]` Broken on purpose, five ways, each caught: either before-the-number answer put back as a
+transcript line; the flag dropped from the filed offer; the flag dropped from the aborted one;
+the run ignoring the flag.
+`[x]` `scripts/check.py`, exit 0 at 20:21 UTC: secret scan clean · `ruff check` and
+`ruff format --check` clean (233 files) · **585 passed, 2 skipped** (587 collected, 95 files)
+· **118 node tests** · `tsc` clean · style gate clean · `vite build` clean.
+`[x]` Docs — `bugs.md`, `lessons.md` §35, `SESSION.md`, `docs/DECISIONS.md` (**D70** amended),
+`docs/WORKFLOWS.md` §4.4, `docs/TODO.md`, the review (S6) — one commit, pushed to `dev`.
+
+**Noticed, not changed** (open since `0acf90a`): `owed_sign_out` never asks whether the login
+code went. It is in `docs/TODO.md`, for the operator.
+
+**Next:** task 2, S3.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -79,7 +79,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 | # | Task | State |
 |---|---|---|
 | 1 | **S2 + S1** — a handed-over number is never put back on sale | `[x]` **D98**; 4b closed it |
-| 1b | **S6** — a mini-app answer about the *seller* stops the run, and an unsent number is not filed as offered | `[~]` |
+| 1b | **S6** — a mini-app answer about the *seller* stops the run, and an unsent number is not filed as offered | `[x]` **D70** amended |
 | 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[ ]` |
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[ ]` |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |

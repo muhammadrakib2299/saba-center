@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D97. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D98. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -1821,6 +1821,17 @@ operator has to read the reason for — which the console and the board now name
 (*"stopped — the buyer is under maintenance"*) rather than printing the column value.
 **Reconsider if:** a buyer starts saying it is under maintenance while still serving, which would
 make this an expensive false stop.
+
+**Amended 2026-11-11 — a mini-app buyer says it of the seller** (review **S6**). NewOne has no
+maintenance sentence. Its app refuses the *seller* instead: not a member of its channel, no
+permission to add accounts, `submit_throttled`, `account_action_not_allowed`. For a run each is
+the same fact — the next number would be answered the same way — and each set the flag this
+decision reads, on a path that dropped it. The stop now applies there, in two forms. *Before
+the number,* the offer is `aborted` and out of **B6**'s count, as above. *After the number*
+(`submit_throttled` at `send-code` or `sign-in`), that number did go over: its offer stands as
+the buyer answered it, and the run stops there. The console's words for the stop are now
+*"stopped — the buyer is not taking numbers"*, because *under maintenance* is untrue of a
+seller who has not joined a channel. The offer's own row says which it was.
 
 
 ### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own

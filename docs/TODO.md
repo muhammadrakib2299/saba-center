@@ -9,15 +9,10 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
-for each finding. **Fixed so far:** S2 and S1 on every path (**D98**, 2026-11-11; `bugs.md`).
-The order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice in
-the code first:
+for each finding. **Fixed so far:** S2 and S1 on every path (**D98**), and S6, which was found
+while closing S1 (**D70**, amended) — all 2026-11-11, in `bugs.md`. The order they are worked
+in is `todo.md` → *The work list*. Still open, the ones read twice in the code first:
 
-- `[~]` **S6 — a mini-app answer about the *seller* does not stop the run** (found 2026-11-11
-  while closing S1; `REVIEW-2026-11-11.md` §1). Not a member, no permission to add accounts,
-  `submit_throttled`: `run_exchange` sets `buyer_unavailable`, and `_offer_one_miniapp` reads it
-  only beside an error. Every number in the selection goes the same way, and a number that was
-  never sent is filed `settled`, which counts as *already offered to this buyer* (**B6**).
 - `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
   receipt that arrives before the code, followed by a code that never comes, would be signed
   out. The operator knows whether any buyer orders it that way.

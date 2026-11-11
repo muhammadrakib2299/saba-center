@@ -38,8 +38,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries four commits beyond it, all pushed: the record of the merge (`9c3e2a5`), the backend review (`20f15d7`, `docs/REVIEW-2026-11-11.md`), and the first fix from it in two commits — a handed-over number is never put back on sale (S2, S1, **D98**: `0acf90a`, then the mini-app's exception path). The rest of the review is `todo.md` → *The work list*. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **580 passed, 2 skipped** in the cloud session (`pytest`, 95 files, 582 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, eight tests earlier, was 573 passed, 1 skipped |
+| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries five commits beyond it, all pushed: the record of the merge (`9c3e2a5`), the backend review (`20f15d7`, `docs/REVIEW-2026-11-11.md`), the first fix from it in two commits — a handed-over number is never put back on sale (S2, S1, **D98**: `0acf90a`, then the mini-app's exception path, `21475e3`) — and S6, found on the way: a mini-app buyer that refuses the seller stops the run (**D70**, amended). The rest of the review is `todo.md` → *The work list*. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **585 passed, 2 skipped** in the cloud session (`pytest`, 95 files, 587 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, thirteen tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
 | **GitHub CI** | **Green on `main`** at `362b2ff` (2026-11-11, run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It is the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
@@ -25609,3 +25609,39 @@ It is written into the review beside S1 and is task 1b of the work list.
 - `owed_sign_out` never asks whether the login code went (`docs/TODO.md`, for the operator).
 - Nothing in this entry was seen in the running app. The first start on an operator's PC after
   a pull is the first time this code meets a real buyer.
+
+## Session 2026-11-11 (cont. 3, a cloud session): a mini-app buyer that refuses the seller stops the run (S6, task 1b)
+
+**Asked.** Nothing new. The work list is the standing order (*"one bye one complete, when
+complete one task, update md fiels then commit and push in dev"*). S6 was found in the entry
+above, and it is the kind of loss the list's first group is about, so it went in as task 1b.
+
+**Read first.** Every place `buyer_unavailable` is set and read: five setters in
+`run_exchange`, one reader in `_offer_one_miniapp` (inside `if exchange.error:`), and the run
+loop's stop. Then **D70**, which is the rule, and `docs/WORKFLOWS.md` §4.4, which already said
+*"`submit_throttled` → the run stops"*.
+
+**Decided before the code.** The four points are in `todo.md`'s checkpoint. In short: before
+the number, the offer is aborted and the run stops; after the number, the offer stands and the
+run stops; the stop is the existing `buyer_unavailable`, with words that are true of both
+causes.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 3)*; **D70** amended).
+- `run_exchange`: not a member, and no permission to add accounts, are an `error` beside the
+  flag. That is the pair the caller already files as *nothing was sent*.
+- `_offer_one_miniapp`: a filed offer carries `buyer_unavailable` to the run.
+- The run's sentence, and `STOP_REASON_WORDS.buyer_unavailable` in the interface, say *the
+  buyer is not taking numbers*.
+- `docs/DECISIONS.md`'s opening line said *D1–D97* with D98 below it. It says D1–D98.
+
+**Verified.**
+- **Red first**, five tests, all red, each for its own reason (the checkpoint lists them).
+- **Five mutations, each caught**; the files restored byte for byte.
+- **`scripts/check.py` end to end**, exit 0 at 20:21 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (233 files) · **585 passed, 2 skipped** (587 collected, 95 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**Left open.**
+- Tasks 2–16 of the work list. Task 2, S3, is next.
+- `owed_sign_out` never asks whether the login code went (`docs/TODO.md`, for the operator).
+- As above, nothing here was seen in the running app.

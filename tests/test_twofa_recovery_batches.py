@@ -10,7 +10,7 @@ from app.server.api.schemas import TwofaRecoveryBatchPreviewRequest
 from app.server.domain.errors import ConflictError
 from app.server.domain.states import AccountDisposition, Availability, Liveness, TaskState
 from app.server.infra.db import utcnow
-from app.server.infra.models import Account, Base, Task, TwofaRecoveryBatch
+from app.server.infra.models import Account, Base, Proxy, Task, TwofaRecoveryBatch
 from app.server.services import cloud_password, twofa_recovery
 
 
@@ -22,6 +22,15 @@ def session():
     with factory() as db:
         yield db
     engine.dispose()
+
+
+def _an_exit(session: Session) -> int:
+    exit_ = session.scalar(select(Proxy).limit(1))
+    if exit_ is None:
+        exit_ = Proxy(kind="socks5", host="127.0.0.1", port=1080, health="ok")
+        session.add(exit_)
+        session.flush()
+    return exit_.id
 
 
 def _account(session: Session, phone: str, **overrides) -> Account:
@@ -37,6 +46,9 @@ def _account(session: Session, phone: str, **overrides) -> Account:
         "api_hash_enc": b"encrypted-api-hash",
     }
     values.update(overrides)
+    if "proxy_id" not in overrides:
+        # Every dial goes through the account's exit, and one with none is refused (review T2).
+        values["proxy_id"] = _an_exit(session)
     row = Account(**values)
     session.add(row)
     session.flush()

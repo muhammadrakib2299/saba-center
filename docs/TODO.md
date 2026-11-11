@@ -12,7 +12,7 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found
 while closing S1 (**D70**, amended); S3 (**D57**, amended twice: a second read found three
 holes in the first fix); S5, with a restart that put a hand-sold number on sale (**D98**,
-amended); and T1 (**D43** and **D88**, amended) — all 2026-11-11, in `bugs.md`.
+amended); T1 (**D43** and **D88**, amended); and T2 (**D99**) — all 2026-11-11, in `bugs.md`.
 The order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice
 in the code first:
 
@@ -44,8 +44,12 @@ in the code first:
   account that is working on the exit it has (`inventory.refuse_dial`, `lessons.md` §28),
   and since T1 the re-proxy task asks the exit first. The tool does neither. Read it against
   what it is for — renewed credentials on the *same* exit are not a move — before guarding.
-- `[ ]` **T2 — an account with no exit is verified from the operator's own IP.** A run refuses
-  it; `build_credential` does not.
+- `[ ]` **An unreachable account with no exit is given one by the app** (noticed while fixing
+  T2; *read*, not run). Since **D99** a verify answers `no_exit` and no account enters the
+  unreachable ladder that way. But one already filed `unreachable` before **D99**, with no
+  exit, is still picked by the ladder and by *Fresh exit · N*, and `reproxy_and_verify`
+  composes it a kookeey exit. **D97** left giving an exit to accounts that carry none to
+  the operator. The count of such rows on the operator's machine is not known here.
 - `[ ]` **A *sold* answer with no sign-out owed leaves the account `sellable` on its way to
   the door** (noticed while fixing S3). `_offer_one` files it `needs_attention` /
   `settlement.pending` with the account `sellable`, and **D98**'s hold skips an offer that

@@ -1591,6 +1591,10 @@ operator something later — a failing exit, a sidecar too thin to dial — and 
 grouped by outcome with the exit each would dial through. It ends with what the button will
 do, named: *Copy files → Create records → Dial each account → Quarantine refusals → Report*.
 
+**An account with no exit is not dialled** (**D99**): the health scan counts it as *no exit — not
+dialled*, in the warning colour, and *Verify now*, *Read login code*, *Sign out other devices* and
+*Clear all data* answer with the server's sentence. *Fresh exit* and *Change proxy* stay open for it.
+
 **Each pair says what its sidecar knows about a cloud password** (§236): a *password held*
 pill where the file carries it, a *cloud password* pill where the registrator says one stands
 and did not hand it over, a *password wall* pill where the registrator saved the session at the

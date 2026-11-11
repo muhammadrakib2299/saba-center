@@ -744,6 +744,13 @@ class FakeGateway:
 
     # -- the port ----------------------------------------------------------
     async def account_session(self, credential: AccountCredential) -> FakeAccountSession:
+        # The real adapter's refusal, kept here so that a path which builds a credential by
+        # hand meets it in a test before it meets it in the operator's stock (review T2).
+        if credential.proxy is None:
+            raise TelegramError(
+                f"{credential.phone} has no exit; refusing to dial Telegram directly from this "
+                "machine's own IP"
+            )
         return FakeAccountSession(self, credential)
 
     async def seller_session(self, phone: str, session_path: Path) -> FakeSellerSession:

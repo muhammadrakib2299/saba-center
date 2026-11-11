@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domain.errors import ConflictError
+from ..domain.errors import ConflictError, NoExitError
 from ..domain.states import AccountDisposition, Availability, Liveness, TaskState
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
@@ -261,6 +261,10 @@ def reset_eligibility(session: Session, account: Account) -> dict:
         return blocked("Telegram's cloud-password gap is no longer eligible for reset.")
     if not account.dialable:
         return blocked("The account has no usable Telegram session credentials.")
+    if account.proxy_id is None:
+        # Review T2: the request is a dial, and it would leave from this machine's own IP. One
+        # check here covers the drawer's preview, its button and the hourly sweep.
+        return blocked(NoExitError.for_phone(account.phone).message)
     if account.lease_until is not None and account.lease_until > now:
         return blocked("Another operation currently holds this account; retry after it finishes.")
 

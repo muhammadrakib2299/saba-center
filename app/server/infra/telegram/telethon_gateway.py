@@ -219,6 +219,20 @@ def _proxy_tuple(proxy: ProxySpec | None):
     return (kind, host, proxy.port, proxy.rdns, proxy.username, proxy.password)
 
 
+def _refuse_no_exit(credential: AccountCredential) -> None:
+    """A stock account is never dialled without an exit (review **T2**).
+
+    Telethon reads ``proxy=None`` as *no proxy*: a direct dial from this machine's own IP.
+    ``verification.build_credential`` refuses to build such a credential; this is the second
+    lock, for any path that builds one by hand.
+    """
+    if credential.proxy is None:
+        raise TelegramError(
+            f"{credential.phone} has no exit; refusing to dial Telegram directly from this "
+            "machine's own IP"
+        )
+
+
 def _require_proxy_support(proxy: ProxySpec | None) -> None:
     """Fail loud when Telethon cannot honour the proxy.
 
@@ -1488,6 +1502,7 @@ class TelethonGateway:
     async def account_session(self, credential: AccountCredential) -> TelethonAccountSession:
         from telethon import TelegramClient, errors
 
+        _refuse_no_exit(credential)
         _require_proxy_support(credential.proxy)
         client = TelegramClient(
             str(credential.session_path),

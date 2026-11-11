@@ -29,7 +29,7 @@ from app.server.domain.states import (
     Verdict,
 )
 from app.server.infra.db import utcnow
-from app.server.infra.models import Account, Base, Buyer, Offer, Sale, SellRun
+from app.server.infra.models import Account, Base, Buyer, Offer, Proxy, Sale, SellRun
 from app.server.infra.secrets import secret_box
 from app.server.infra.telegram import set_gateway
 from app.server.infra.telegram.fake import FakeAccount, FakeGateway
@@ -114,11 +114,16 @@ def _seed_account(
     (folder / "sidecar.json").write_text(json.dumps(sidecar), encoding="utf-8")
 
     with session_factory() as session:
+        # The sign-out dials through the account's exit; with none it is refused (review T2).
+        exit_ = Proxy(kind="socks5", host="127.0.0.1", port=1080, health="ok")
+        session.add(exit_)
+        session.flush()
         account = Account(
             phone=phone,
             country_iso="US",
             availability=availability,
             liveness=Liveness.ALIVE,
+            proxy_id=exit_.id,
             vault_path=str(folder),
             api_id=12345,
             api_hash_enc=secret_box.encrypt(

@@ -772,3 +772,21 @@ assumed, and what to do differently next time.
   on Escape and on a click outside it, from memory of how drawers work. Then I read
   `ui.tsx`. It was true. It could have been false, and the next reader would have built on it
   (§37: a claim wants a test).
+
+## 40. Put the refusal where every path has to pass, then count the paths that passed it
+
+- **One choke point beats a guard at every door.** Eight services dial a stock account. Each had
+  its own idea of what to check, and only the selling run checked for an exit. All eight build
+  their connection through one function. One refusal there covered every path, including the
+  ones nobody listed, and the door checks became the courtesy they should be: the same sentence,
+  said earlier.
+- **A second lock where the danger is, not where the code is.** The gateway is the last thing
+  before Telegram. A refusal there catches a path that builds a credential by hand, and the
+  fake gateway carrying the same refusal makes every test enforce the rule.
+- **The tests that break are a list of places that did the thing.** Five rigs had dialled
+  accounts with no exit for months and passed, because nothing refused. Read each failure as a
+  path, not as a fixture to patch: here each one needed an exit to mean what it said.
+- **A refusal that no retry can change is an answer.** Raised into the worker it is three
+  failures and a dead task (§258). Filed as *done, skipped*, it is one line that says why.
+- **A guard about moving something must ask whether there is anything to move.** *A working
+  account keeps its exit* refused an exit to an account that had none.

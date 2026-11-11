@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..config import MAX_PAGE_SIZE
 from ..domain.buyer_messages import BuyerEvent
-from ..domain.errors import ConflictError, NotFoundError
+from ..domain.errors import ConflictError, NoExitError, NotFoundError
 from ..domain.states import (
     AccountDisposition,
     AccountEventKind,
@@ -624,17 +624,23 @@ def refuse_frozen(account: Account, act: str) -> None:
         )
 
 
-def refuse_undialable(account: Account) -> None:
+def refuse_undialable(account: Account, *, needs_exit: bool = True) -> None:
     """Refuse to queue a dial for a row no Telegram client can be built for (§258).
 
     The same sentence ``verification.build_credential`` raises at dial time, said at the door
     instead — where it used to be learned three times over, one failed attempt at a time.
+
+    **An account with no exit is one of them** (review T2): the dial would leave from this
+    machine's own IP. ``needs_exit=False`` is for the doors that *give* an exit — *Fresh exit*,
+    *Change proxy* — and verify through it afterwards.
     """
     if not account.dialable:
         raise ConflictError(
             f"{account.phone} has no API credentials in its sidecar; it cannot be dialled.",
             code="account.undialable",
         )
+    if needs_exit and account.proxy_id is None:
+        raise NoExitError.for_phone(account.phone)
 
 
 def fresh_exit_can_reach() -> tuple:
@@ -671,6 +677,9 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
     SESSION_REVOKED). So *Change proxy* and *Try a fresh exit* refuse an alive account; only one
     whose exit is in doubt — unreachable, unknown, a revoked session that might recover — is
     re-exited. The operator chose this after that loss (2026-10-21: "block moving alive accounts").
+
+    An account with **no** exit has nothing to keep (:func:`exit_in_doubt`), and these doors are
+    its way out; every other door refuses to dial it (review T2).
     """
     if account.availability is Availability.SOLD:
         raise ConflictError(
@@ -689,7 +698,7 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             "account stops being reachable.",
             code="account.alive",
         )
-    refuse_undialable(account)
+    refuse_undialable(account, needs_exit=not new_exit)
 
 
 def exit_in_doubt(account: Account) -> bool:
@@ -699,8 +708,12 @@ def exit_in_doubt(account: Account) -> bool:
     died is ``alive`` *and* ``unreachable`` — the state the *Fresh exit* button exists for.
     :func:`refuse_dial` used to test liveness alone and refuse it as "working on the exit it
     has", while ``POST /accounts/reproxy:unreachable`` queued the very same account.
+
+    An account with no exit at all is in doubt by definition (review T2). One verified from this
+    machine's own IP is *alive* and was refused an exit as "working on the exit it has" — the
+    one it did not have.
     """
-    return (account.verify_result or "") == "unreachable"
+    return account.proxy_id is None or (account.verify_result or "") == "unreachable"
 
 
 def refuse_account(

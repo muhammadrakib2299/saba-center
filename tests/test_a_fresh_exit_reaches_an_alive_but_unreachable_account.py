@@ -25,6 +25,8 @@ def _account(verify_result: str) -> Account:
         verify_result=verify_result,
         api_id=12345,
         api_hash_enc=b"sealed",
+        # The exit it is working on. An account with none has nothing to keep (review T2).
+        proxy_id=1,
     )
 
 

@@ -293,6 +293,10 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  same endpoint — a number that signs in again loses that fate
                                  and becomes sellable, while any *other* fate (a buyer's
                                  refusal, **D62**) outranks a fresh sign-in and stands.
+                                 409 for an account with **no exit** (`account.no_exit`, **D99**):
+                                 the dial would leave from this machine's own IP. A task that
+                                 reaches one anyway answers `no_exit` without dialling and
+                                 writes it as `verify_result`; liveness and availability stay.
                                  409 for a sold account (terminal) and for a row with no API
                                  credentials (`account.undialable`): both used to be queued and
                                  fail three times into a dead task (§258). A task that reaches
@@ -510,7 +514,8 @@ PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password
 GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
 
 POST   /accounts/{phone}/login-code          → 202 task; result {code_available, source,
-                                             waited_s}. Reads the login code Telegram sends to
+                                             waited_s}. 409 `account.no_exit` for an account
+                                             with no exit (**D99**). Reads the login code Telegram sends to
                                              the account while a buyer signs in (manual sale).
                                              Body {timeout_s?, fresh_only?, hand_sale?}:
                                              `fresh_only` takes only a code that arrives after
@@ -1861,6 +1866,8 @@ are explicit:
 | `seller.not_authorized` | The named seller is signed out |
 | `run.already_active` | One run at a time (**B23**) |
 | `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
+| `account.no_exit` | The account has no exit, so a dial would leave from this machine's own IP (**D99**). *Verify now*, *Read login code*, *Sign out other devices*, *Clear all data*, the frozen recheck and the cloud-password reset all answer it. Give the account an exit first |
+| `settlement.no_exit` | The sign-out door met an account with no exit. Nothing was written and the account is untouched (**D99**) |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |
 
 ## 6. Errors

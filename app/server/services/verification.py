@@ -23,7 +23,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..domain.errors import ConflictError, NotFoundError
+from ..domain.errors import ConflictError, NoExitError, NotFoundError
 from ..domain.sidecar import parse_sidecar
 from ..domain.states import Availability, Liveness, QuarantineReason
 from ..infra.db import session_scope, utcnow
@@ -119,6 +119,12 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
 
     Secrets are decrypted here, in the service layer, so the adapter never touches the
     database or the secret box.
+
+    **No exit, no credential** (review **T2**). An empty proxy used to be assembled and dialled:
+    a direct connection from this machine's own IP, which every exit in the stock exists to
+    prevent (**R5**). Every dial of a stock account comes through here — a verify, a run, the
+    login-code reader, a sign-out, a clear, a reset, a scan — so this one refusal covers them
+    all, and :class:`NoExitError` says how to give the account an exit.
     """
     vault = Vault()
     api_hash = secret_box.decrypt(
@@ -129,7 +135,6 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
             f"{account.phone} has no API credentials in its sidecar; it cannot be dialled."
         )
 
-    proxy_spec = None
     # Both credential halves are resolved at *dial* time, not only at import. The username
     # carries the account's security name, an account-wide setting the sidecar cannot know has
     # changed; the stored password is the sidecar's, and for kookeey exits it is a template that
@@ -139,15 +144,16 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     from .proxies import current_exit
 
     exit_value = current_exit(session, account)
-    if exit_value is not None:
-        proxy_spec = ProxySpec(
-            kind=exit_value.kind,
-            host=exit_value.host,
-            port=exit_value.port,
-            username=exit_value.username,
-            password=exit_value.password,
-            rdns=exit_value.rdns,
-        )
+    if exit_value is None:
+        raise NoExitError.for_phone(account.phone)
+    proxy_spec = ProxySpec(
+        kind=exit_value.kind,
+        host=exit_value.host,
+        port=exit_value.port,
+        username=exit_value.username,
+        password=exit_value.password,
+        rdns=exit_value.rdns,
+    )
 
     fingerprint = dict(account.device_fingerprint or {})
     if not fingerprint:
@@ -264,6 +270,30 @@ def _undialable(session: Session, account: Account, owner: str) -> VerificationR
     )
 
 
+#: What a verify writes when it would have dialled from this machine's own IP (review T2).
+NO_EXIT = "no_exit"
+
+
+def _no_exit(session: Session, account: Account) -> VerificationReport:
+    """The answer for an account with no exit: not dialled, and nothing Telegram says changed.
+
+    ``verify_result`` is written so the import's health scan can count the account and finish,
+    and so the row says why it is not being proved. Its liveness, availability and unreachable
+    streak are left as they were: nobody asked Telegram anything. Giving it an exit — *Fresh
+    exit*, *Change proxy*, a proxy account — is the way out, and each of those verifies after.
+    """
+    account.verify_result = NO_EXIT
+    account.updated_at = utcnow()
+    log.info("verify.no_exit", phone=account.phone)
+    return VerificationReport(
+        account.phone,
+        NO_EXIT,
+        account.liveness.value,
+        account.availability.value,
+        NoExitError.for_phone(account.phone).message,
+    )
+
+
 async def verify_account(phone: str, *, owner: str = "worker") -> VerificationReport:
     """Verify one account. Safe to call concurrently for different accounts."""
     with session_scope() as session:
@@ -291,6 +321,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             # rows on the operator's other machine, and nothing filed. No attempt can find
             # credentials the sidecar never carried.
             return _undialable(session, account, owner)
+        from .proxies import stored_exit
+
+        if stored_exit(session, account) is None:
+            # The same, for the exit (review T2): asked before the lease, so the answer holds
+            # nothing. `build_credential` refuses it too, for every other dial.
+            return _no_exit(session, account)
         if not _acquire_lease(session, account, owner, seconds=verify_lease_seconds()):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = build_credential(session, account)
@@ -791,12 +827,17 @@ async def read_login_code(
 
 
 def stale_candidates(session: Session, *, limit: int = 500) -> list[str]:
-    """Accounts due a re-check: never verified, or verified longer ago than the window."""
+    """Accounts due a re-check: never verified, or verified longer ago than the window.
+
+    Not an account with no exit (review T2): its verify answers *no exit* without dialling and
+    leaves ``last_verified_at`` as it was, so it would be due again at every sweep, for ever.
+    """
     cutoff = utcnow() - timedelta(days=int(app_settings.value("verification_stale_days")))
     rows = session.scalars(
         select(Account.phone)
         .where(
             Account.deleted_at.is_(None),
+            Account.proxy_id.is_not(None),
             Account.availability.in_(
                 [Availability.UNVERIFIED, Availability.SELLABLE, Availability.HELD]
             ),

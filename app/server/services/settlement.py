@@ -34,7 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..domain.errors import AppError
+from ..domain.errors import AppError, NoExitError
 from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
     AccountEventKind,
@@ -508,7 +508,16 @@ async def settle(
                 code="settlement.account_in_use",
             )
 
-        credential = verification.build_credential(session, account)
+        try:
+            credential = verification.build_credential(session, account)
+        except NoExitError as exc:
+            # Before anything is written, and inside this transaction, so the hold taken above
+            # goes with it (review T2). A sign-out from this machine's own IP is the one call
+            # here that cannot be taken back, made from the one IP every exit hides.
+            raise SettlementRefused(
+                f"{exc.message} Nothing was written and the account is untouched.",
+                code="settlement.no_exit",
+            ) from exc
         offer.state = OfferState.SETTLING
         offer.stage = OfferStage.SIGNING_OUT
         offer.stage_at = utcnow()

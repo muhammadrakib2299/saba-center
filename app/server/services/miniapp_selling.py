@@ -285,6 +285,7 @@ async def run_exchange(
     should_cancel=None,
     notes: list[dict] | None = None,
     cache: MiniAppSessionCache | None = None,
+    exchange: MiniAppExchange | None = None,
 ) -> MiniAppExchange:
     """Drive one mini-app sale end to end and come back with a verdict-shaped result.
 
@@ -295,8 +296,14 @@ async def run_exchange(
     ``notes`` are the lines the hand-over preparation already wrote (other devices signed out,
     or left alone); they open the transcript so every publication carries them. ``cache`` is the
     run's one session to the buyer's app; without one, a session is opened and closed here.
+
+    ``exchange`` is the record to fill, when the caller made one. Every answer the buyer's app
+    can give comes back as a verdict, but a call that dies under this function leaves it as an
+    exception — and then the only record of *the number was submitted* and *the code was sent*
+    is the object being filled. A caller that has to file the offer whatever happens hands its
+    own in, so those facts and the conversation so far are still in its hands (2026-11-11).
     """
-    ex = MiniAppExchange()
+    ex = exchange if exchange is not None else MiniAppExchange()
     ex.transcript.extend(notes or [])
     current: list[OfferStage | None] = [None]
 

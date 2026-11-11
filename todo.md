@@ -10,78 +10,76 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (machine *Combosoft*): a handed-over number is never put back on sale (S2, S1)
+## Now — 2026-11-11 (cont., a cloud session): task 1 closed — the mini-app exchange that threw (S1, step 4b)
 
-The previous checkpoint (CI red on `main` since #61, PR #64 merged as `362b2ff`, the backend
-review) is closed and pushed; it stays in git (`git show 20f15d7:todo.md`). Branch `dev` at
-`20f15d7`, equal to `origin/dev`. The review is `docs/REVIEW-2026-11-11.md`.
+The previous checkpoint (S2 and S1, **D98**, with step 4b left) is committed and pushed as
+`0acf90a`; it stays in git (`git show 0acf90a:todo.md`). This session started from `dev` at
+`0acf90a`, equal to `origin/dev`.
 
-Asked: *"push it, then start with S2 and S1"* — after reading the review's summary, which gave
-the rule as *"if the code was sent and no sign-out is owed, hold the account for you to check"*.
+**Where this ran.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
+container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
+here, so nothing below was seen in the running app. Python 3.12.3 in a new `.venv` from
+`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC.
 
-**The rule.** Once a number is with the buyer and nothing says the buyer gave it back, the
-account is held for a person. It never goes back to *sellable* by itself.
+Asked: *"explore the full projects work history and check the last working status last time
+whats you done for me and start work after that"*.
 
-**Decided before the code** (each from reading the paths, `services/selling.py` and
-`services/settlement.py`):
+`[x]` Read: `git` (`dev` = `origin/dev` at `0acf90a`), this checkpoint, *Where this stands*,
+the review, `lessons.md`, the last two entries of `SESSION.md`. Then the code step 4b is
+about: both selling paths, `miniapp_selling.run_exchange` and `settlement.recover()`.
+`[x]` The baseline, before any change: `pytest`, **572 passed, 2 skipped** (574 collected).
+That is one skip more than on *Combosoft*. `test_tglab_opens_in_one_click` wants
+`Telegram.apk` in `tools/softwares`; the first start downloads it, and a fresh clone has none.
+`[x]` 4b, red first. Eight tests added to the mini-app file and run against the unchanged
+code. **4 red:** an exchange that throws after the code (the sign-in call breaking; a fresh
+code that cannot be asked for) and one that throws after the number (the read of the login
+code) each left the account `sellable` and the offer `aborted`; and a run for a **second
+buyer** was then sent `['+5215512340091', '12345']`. **4 guards green:** an exchange that
+throws before the number gives it back; and three power cuts inside the exchange, recovered at
+the next start (as the number went and as the code went: held; before the number: released).
+`[x]` The fix. `_offer_one_miniapp` makes the `MiniAppExchange` and hands it to
+`run_exchange(exchange=…)`. What the exchange had done — *submitted*, *code sent*, every line
+it wrote — is still in hand when a call dies under it, so the hold that was already written
+for a submitted number fires. The row also keeps the conversation, which the fresh exchange
+had wiped. No new state, column or screen; **D98** already says it.
+`[x]` Broken on purpose, seven ways, each caught by a test: `run_exchange` ignoring the
+exchange it was handed; the caller filing a fresh one again; the hold removed; the hold made
+unconditional; recovery reading the stage alone; the *submitted* line no longer written;
+recovery holding everything.
+`[x]` `scripts/check.py`, exit 0 at 20:09 UTC: secret scan clean · `ruff check` and
+`ruff format --check` clean (233 files) · **580 passed, 2 skipped** (582 collected, 95 files)
+· **118 node tests** · `tsc` clean · style gate clean · `vite build` clean. On *Combosoft*
+the same tree is 581 passed, 1 skipped.
+`[x]` Docs — `bugs.md`, `lessons.md` §35, `SESSION.md`, `docs/TODO.md`, the review (S1) —
+one commit, pushed to `dev`.
 
-1. *A conversation that ended properly* (the filing block of `_offer_one`): hold when the login
-   code was sent (`interpreter.otp_submitted`), no sign-out is owed, and the verdict is not one
-   of the buyer's own refusals (`rejected`, `duplicate`, `country_full`, `needs_2fa`, `failed`).
-   That covers an unread reply, a receipt with no price or window, and a *sold* with no price.
-   A code that was never sent changes nothing: the buyer cannot be signed in.
-2. *A conversation cut short by a crash* (`settlement.recover()`): hold when the number had
-   gone out — the transcript's own answer (`_was_submitted`) or a stage in
-   `HANDED_OVER_STAGES`. Wider than 1 on purpose: a cut-short conversation cannot say whether
-   the code went. It is the question `_offer_failed_mid_dialogue` already asks.
-3. *The mini-app path* gets the same two rules (`exchange.code_sent`, `exchange.submitted`), and
-   an exception out of `run_exchange` keeps the exchange it was filling. Today a fresh one is
-   built, so *submitted* is lost and the hold at `selling.py:3818` cannot fire.
-4. *How a held account leaves:* the buyer's later credit marks it sold (reconciliation does not
-   look at availability), *Sell by hand* completes it, *Release* returns it. No new screen.
-5. No new state or column. The offer is `needs_attention` with `handover.unconfirmed` (filing)
-   or `run.interrupted_after_handover` (recovery); the account is `held` with the sentence.
+**Found while testing 4b, not in the review — S6.** The buyer's app can say the *seller* may
+not sell right now: not a member of its channel, no permission to add accounts,
+`submit_throttled`, `account_action_not_allowed`. `run_exchange` sets `buyer_unavailable` for
+each, and `_offer_one_miniapp` reads that flag only when the exchange also carries an error.
+So the run does not stop. Measured on three numbers, in a scratch test outside the repo:
+- *Not a member:* nothing is sent, and all three numbers are filed `settled / unknown`
+  (*"nothing happened"*). A settled offer counts as *already offered to this buyer* (**B6**).
+- *`submit_throttled` at `send-code`:* all three numbers are submitted to a buyer that has
+  just said it is throttling the seller.
+- *`submit_throttled` at `sign-in`:* the login codes of all three go over.
+It is the next task (1b), with its own tests and commit.
 
-**Not in this change:** S3 (the hourly sweep), buttons on the review queue, merging the two
-filing blocks, releasing a hold when a late refusal arrives.
-
-**Noticed, not changed:** `owed_sign_out` never asks whether the login code went. A receipt
-that arrives *before* the code, followed by a code that never comes, would be signed out.
-Whether a real buyer orders it that way is for the operator; it goes in the report.
-
-`[x]` 1. Red: `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, 13 tests, run
-against the unchanged code. **8 red, each for its own reason:** five endings after the code
-(unreadable, silence, a receipt with no price, *sold* with no price, a receipt with no window)
-leave the account `sellable`; a run for a **second buyer** then sends it the number and the
-login code (`['+526862462272', '12345']`); and two power cuts (after the code; after the number)
-are recovered as `aborted`. **5 guards green, as they must stay:** a code that never came, the
-buyer's own refusal, duplicate and 2FA answers, and a power cut before the number went out.
-The crash rows are made by a real run killed with a `BaseException`, not built by hand.
-`[x]` 2. The filing fix: `selling._hold_an_unconfirmed_handover`, called by `_offer_one` and
-by `_offer_one_miniapp`; the audit line carries `held_unconfirmed`. All 13 green.
-`[x]` 3. `settlement.recover()`: `_may_be_with_the_buyer` → `needs_attention`,
-`run.interrupted_after_handover`, the account `held`; not yet sent → aborted, as before.
-`[x]` 4a. Mini-app, the filing: `test_an_answer_nobody_can_read_after_the_code_holds_the_number`
-in the mini-app file (8 passed). Four mutations of the fix were each caught by a test: the hold
-removed, *code was sent* dropped, the refusals list dropped, recovery's branch removed.
-`[ ]` 4b. **Mini-app, an exception out of `run_exchange`** — the caller builds a fresh
-`MiniAppExchange`, so *submitted* is lost (`selling.py`, the `except Exception` after
-`run_exchange`). Pass the exchange in, so it survives. **First thing after the break.**
-`[x]` 5. `scripts/check.py`, exit 0 at 20:32: 573 passed, 1 skipped (574, 95 files), 118 node
-tests, every step clean
-`[x]` 6. Docs — `bugs.md`, `lessons.md` §34, `SESSION.md`, `docs/DECISIONS.md` D98,
-`docs/TODO.md` and the review (S2, S1) — committed and pushed to `dev`
+**Noticed, not changed** (still open from 0acf90a): `owed_sign_out` never asks whether the
+login code went. It is in `docs/TODO.md`, for the operator.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
 *"setup full all task … one bye one complete, when complete one task, update md fiels then
 commit and push in dev"*. So, for every task below: red tests → fix → neighbours and gates →
-the md files → one commit → **push `dev`** (standing permission). Stop **20:45**, everything
-committed and pushed; work starts again **22:15**. IDs are the review's.
+the md files → one commit → **push `dev`** (standing permission). IDs are the review's; **S6**
+was found on 2026-11-11 while closing task 1 and is written into the review beside S1. (That
+evening's hours — stop 20:45, start again 22:15 — are past.)
 
 | # | Task | State |
 |---|---|---|
-| 1 | **S2 + S1** — a handed-over number is never put back on sale | `[~]` 4b left |
+| 1 | **S2 + S1** — a handed-over number is never put back on sale | `[x]` **D98**; 4b closed it |
+| 1b | **S6** — a mini-app answer about the *seller* stops the run, and an unsent number is not filed as offered | `[~]` |
 | 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[ ]` |
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[ ]` |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |

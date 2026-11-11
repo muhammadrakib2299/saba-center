@@ -630,3 +630,25 @@ assumed, and what to do differently next time.
   account over.
 - **After a fix, break it on purpose.** A guard that was green before the fix proves nothing
   about the fix. Each condition in the new helper was removed in turn, and a test had to fail.
+
+## 35. A record made after the failure knows nothing
+
+- **Make the record before the call that can die, and hand it in.** What the mini-app exchange
+  had done lived in an object the exchange made for itself. When a call threw, that object went
+  with the stack, and the caller built an empty one to file. A function that can leave by an
+  exception must not be the only holder of what it did.
+- **A guard whose input cannot be true is not a guard.** The branch *if the number was
+  submitted, hold the account* stood a few lines under the code that built a record in which
+  nothing was submitted. It read correctly and could not run. When a check is found, ask what
+  must be true for it to fire on this path, and whether anything sets that. §2 met the same
+  shape: an `except` for an error the library never raised.
+- **The same mistake took the evidence.** The fresh record also overwrote the row's
+  conversation. A person told to *check the buyer's app* would have opened a transcript with
+  nothing in it. Assert on what is left for the person, not only on the state.
+- **List the endings, then run each one.** Writing down every way a mini-app offer can end, to
+  place the new tests, turned up four endings that set a flag nothing reads (S6). Each of the
+  review's readers had followed a path; the list crossed them.
+- **A total that differs is explained before it is trusted.** The first full run in the cloud
+  session said 572 passed and 2 skipped, where the record says 573 and 1. The second skip
+  wants `Telegram.apk`, which the first start downloads. A fresh clone is a third kind of
+  machine, and its numbers are its own.

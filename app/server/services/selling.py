@@ -3837,9 +3837,15 @@ async def _offer_one_miniapp(
     account_client = prep.client
     sessions_ended = prep.sessions_ended
 
-    exchange: MiniAppExchange | None = None
+    # Made here and handed in, so that what the exchange had already done — the number
+    # submitted, the login code sent, every line it wrote — is still in hand when a call dies
+    # under it. Until 2026-11-11 the `except` below built a *fresh* exchange to file: one that
+    # had submitted nothing, so the hold further down could not fire, the number went back to
+    # stock with the buyer possibly signed in, and the conversation was wiped from the row
+    # (review **S1**, the last path).
+    exchange = MiniAppExchange()
     try:
-        exchange = await run_exchange(
+        await run_exchange(
             seller_client=seller_client,
             account_client=account_client,
             peer=peer,
@@ -3850,14 +3856,13 @@ async def _offer_one_miniapp(
             should_cancel=lambda: _stop_requested(run_id),
             notes=prep.notes,
             cache=miniapp_cache,
+            exchange=exchange,
         )
     except Exception as exc:
         from .possession import session_revoked
 
         if session_revoked(exc):
             _verify_after_revoked(phone)
-        exchange = MiniAppExchange()
-        exchange.transcript.extend(prep.notes)
         exchange.error = f"{exc.__class__.__name__}: {str(exc)[:300]}"
     finally:
         if account_client is not None:

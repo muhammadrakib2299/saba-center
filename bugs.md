@@ -1781,3 +1781,39 @@ paths answered *can the buyer be holding this account?* three ways, and only one
 - **Noticed, not changed:** `owed_sign_out` never asks whether the login code went. A receipt
   that arrives *before* the code, followed by a code that never comes, would be signed out.
   Whether any buyer orders it that way is a question for the operator.
+
+## 2026-11-11 (cont. 2, a cloud session) — a mini-app exchange that threw forgot what it had sent (review S1, the last path)
+
+The step the entry above left open. Found by reading; proved by runs against the in-memory
+Telegram and the in-memory buyer app. Nothing here was seen in the running app.
+
+- **Critical — an exception out of the mini-app exchange put the number back in stock, and
+  wiped the conversation.** `run_exchange` turns every answer of the buyer's app into a
+  verdict. A call that dies under it leaves as an exception: the HTTP client, the account's own
+  connection while the login code is read, a request for a fresh code. `_offer_one_miniapp`
+  caught it and built a **fresh** `MiniAppExchange` to file. That one had submitted nothing, so
+  the branch written to hold a submitted number could not fire. The offer was `aborted`, the
+  account `sellable`, and the row's transcript was overwritten with the preparation's notes.
+  *Evidence:* NewOne's `sign-in` call broken after the code had gone left the account
+  `sellable`, and a run for TG-LioN then sent it `['+5215512340091', '12345']`. The same
+  happened with a fresh code that could not be asked for, and with the login-code read throwing
+  after the number was submitted.
+  *Fixed:* the caller makes the exchange and hands it in (`run_exchange(exchange=…)`), so
+  *submitted*, *code sent* and every line are still in hand. The offer is `needs_attention`
+  (`run.offer_error`), the account is `held` with *"the run failed after the number was sent
+  to …"*, and the row keeps the conversation. A call that dies before the number still
+  releases the account. This is **D98**'s second line, kept on the path that had missed it.
+- **Checked, and already right: a power cut inside the exchange.** A mini-app exchange reaches
+  no handed-over *stage* until its last call returns, so recovery has only the conversation to
+  go on. The line that says the number was submitted is written before the call that carries
+  it, and `recover()` reads it. Three guards now hold that: a cut as the number went, or as the
+  code went, is held at the next start; a cut before the number is released.
+- Tests: eight in `tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py` (4
+  red first, 4 guards). Seven mutations were each caught: `run_exchange` ignoring the exchange
+  it was handed, the caller filing a fresh one, the hold removed, the hold made unconditional,
+  recovery reading the stage alone, the *submitted* line not written, and recovery holding
+  everything.
+- **Found on the way, open — S6.** A mini-app answer about the *seller* (not a member, no
+  permission to add accounts, `submit_throttled`) sets `buyer_unavailable`, and nothing reads
+  the flag unless the exchange also carries an error. The run does not stop, and a number that
+  was never sent is filed `settled`, which counts as offered (**B6**). It is the next task.

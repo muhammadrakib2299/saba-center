@@ -14,7 +14,22 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 The previous checkpoint (task 1's last step, 4b: a mini-app exchange that throws keeps what it
 had sent) is committed and pushed as `21475e3`; it stays in git (`git show 21475e3:todo.md`).
-Task 1 is closed. Branch `dev` at `21475e3`, equal to `origin/dev`.
+Task 1 is closed. S6 below is `4ae20bd`.
+
+**`main` had moved, and the records did not say so.** PR #65 merged `dev` at `0acf90a` into
+`main` as `5f00ee6` on 2026-11-11 at 14:41 UTC, 17 seconds after it was opened and before
+its checks had started. This session had read the records, which still said `main` at
+`362b2ff`, and not GitHub. It was found when the pull request for this session's commits
+was about to be opened. What was done about it:
+- `main` was merged into `dev` (`1bf3665`). The merge changes no file, because `main`'s
+  tree was `0acf90a`'s. `dev` now contains `main`'s head, so a pull request from it shows
+  only the new work. No pushed commit was rewritten. A rebase onto `main` was tried first;
+  it needs a force-push, which this session's own safety rule refused, so it was undone.
+- CI, read from GitHub: the pull request's own run on #65 is green on all four jobs (run
+  `43040937701`, on the tree `main` now has). The push run on `main` at `5f00ee6` shows
+  *cancelled* (run `43040837610`), so `main`'s head has no run of its own.
+- A draft pull request from `dev` to `main` is open for the work list, so every push is
+  checked by CI. It is merged at the operator's word, with `scripts/merge_when_green.py`.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows

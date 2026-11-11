@@ -38,10 +38,10 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries five commits beyond it, all pushed: the record of the merge (`9c3e2a5`), the backend review (`20f15d7`, `docs/REVIEW-2026-11-11.md`), the first fix from it in two commits — a handed-over number is never put back on sale (S2, S1, **D98**: `0acf90a`, then the mini-app's exception path, `21475e3`) — and S6, found on the way: a mini-app buyer that refuses the seller stops the run (**D70**, amended). The rest of the review is `todo.md` → *The work list*. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Branch** | `main` at `5f00ee6` (PR #65, 2026-11-11 14:41 UTC: the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1, **D98**); its tree is `0acf90a`'s. It was merged 17 seconds after it was opened, before its checks had started. Before it, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries the work list's commits beyond it, all pushed: the mini-app's exception path (`21475e3`, S1's last path), S6, found on the way — a mini-app buyer that refuses the seller stops the run (`4ae20bd`, **D70** amended) — a merge that brought `main` into `dev` without changing a file (`1bf3665`), and the records after them. A draft pull request from `dev` to `main` is open for them. The rest of the review is `todo.md` → *The work list*. 57 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
 | **Tests** | **585 passed, 2 skipped** in the cloud session (`pytest`, 95 files, 587 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, thirteen tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
-| **GitHub CI** | **Green on `main`** at `362b2ff` (2026-11-11, run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It is the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **GitHub CI** | **`main`'s tree is green; its head has no run of its own.** PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
@@ -63,7 +63,10 @@ history.*
    the balance job run). On Connects → Proxy, **Make default** if you want one.
 2. **Merge every pull request with `scripts/merge_when_green.py`**, as #64 was. It refuses
    while a check is red or still running; a direct merge does not, and #61–#63 went in red
-   that way, 12–19 seconds after they were opened.
+   that way, 12–19 seconds after they were opened. #65 went in the same way on 2026-11-11, 17
+   seconds after it was opened. Its checks came out green afterwards, so nothing was lost that
+   time. The work list's commits wait in a draft pull request from `dev`; it is the one to
+   merge that way.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
@@ -25645,3 +25648,39 @@ causes.
 - Tasks 2–16 of the work list. Task 2, S3, is next.
 - `owed_sign_out` never asks whether the login code went (`docs/TODO.md`, for the operator).
 - As above, nothing here was seen in the running app.
+
+## Session 2026-11-11 (cont. 4, a cloud session): `main` had moved — PR #65; `main` merged into `dev`
+
+**Found.** When the pull request for the two commits above was about to be opened, GitHub
+showed that the last one had already been merged. PR #65 took `dev` at `0acf90a` into `main` as
+`5f00ee6` on 2026-11-11 at 14:41:05 UTC. It was opened at 14:40:49, so it was merged 17 seconds
+later, before its checks had started (14:42:00).
+
+**What this session had got wrong.** It read where `main` stood from *Where this stands*,
+which said `362b2ff`, and wrote that on into two commits' records: *"`dev` carries four
+commits beyond it"*, then five. The record was right when it was written, eight minutes before
+the merge. `lessons.md` §33 says to read GitHub before writing such a line, and this session
+had read the lesson and not GitHub.
+
+**CI, read from GitHub.**
+- PR #65's own run is green on all four jobs: secrets, web, `server (py3.12)` and
+  `server (py3.14)` (run `43040937701`, finished 14:44:40 UTC). Its tree is the tree `main` has.
+- The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`, 48 seconds after
+  it started). Nothing in the run says who or what cancelled it. So `main`'s head has no run of
+  its own; the last push run that finished on `main` is the green one at `362b2ff`.
+
+**Done.**
+- `main` merged into `dev` (`1bf3665`). `main`'s tree was `0acf90a`'s, so the merge changes no
+  file and the gate's result stands (the tree is `8a9d393` before and after). `dev` now
+  contains `main`'s head, and a pull request from it shows only the new work.
+- No pushed commit was rewritten. A rebase onto `main` was tried first. It needs a force-push,
+  and this session's own safety rule refused that, so the rebase was undone and the merge used.
+- The records corrected: *Where this stands* (`main`, `dev`, CI and the count of merged pull
+  requests), the checkpoint in `todo.md`, and item 2 of *Next, in order*.
+- A draft pull request from `dev` to `main` opened for the work list, so every push from here
+  is checked by CI on Linux, on Python 3.12 and 3.14.
+
+**Left open.**
+- The pull request stays a draft until the operator says to merge. `scripts/merge_when_green.py`
+  is the way to do it.
+- Why the push run on `main` was cancelled is not known.

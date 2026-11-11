@@ -664,3 +664,13 @@ assumed, and what to do differently next time.
   still be sold to this buyer* first died on the run's own refusal (*the accounts changed since
   you confirmed*). That is the door. The loss is three numbers with no sale, and the test now
   says so: `[] == [three numbers]` (§34 again).
+- **A record of where `main` stands is true until the next merge, so read GitHub first.** The
+  record said `main` at `362b2ff`. PR #65 had merged `dev` eight minutes after that line was
+  written, and this session copied the line into two commits before looking. One call to
+  GitHub at the start (the pull requests, newest first) would have shown it. §33 already said
+  so about CI; it holds for the branch too. Read the remote before the records, and before the
+  first push.
+- **Once commits are pushed, bring `main` in by a merge.** A rebase gives a cleaner line and
+  needs a force-push. This session's was refused, rightly: `dev` is the branch every machine
+  pulls. The merge changed no file and rewrote nothing. Ask whether the push a plan ends in
+  is allowed before starting the plan.

@@ -9,9 +9,10 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
-for each finding. **Fixed so far:** S2 and S1 on every path (**D98**), and S6, which was found
-while closing S1 (**D70**, amended) — all 2026-11-11, in `bugs.md`. The order they are worked
-in is `todo.md` → *The work list*. Still open, the ones read twice in the code first:
+for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found
+while closing S1 (**D70**, amended); and S3 (**D57**, amended) — all 2026-11-11, in `bugs.md`.
+The order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice
+in the code first:
 
 - `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
   receipt that arrives before the code, followed by a code that never comes, would be signed
@@ -22,8 +23,20 @@ in is `todo.md` → *The work list*. Still open, the ones read twice in the code
   Telegram flood wait, without probing the exit it is on (`lessons.md` §28).
 - `[ ]` **T2 — an account with no exit is verified from the operator's own IP.** A run refuses
   it; `build_credential` does not.
-- `[ ]` **S3 — the hourly possession sweep can sign the buyer out** of an account that is held
-  for its sign-out.
+- `[ ]` **A *sold* answer with no sign-out owed leaves the account `sellable` on its way to
+  the door** (noticed while fixing S3). `_offer_one` files it `needs_attention` /
+  `settlement.pending` with the account `sellable`, and **D98**'s hold skips an offer that
+  is on its way to settlement. If the door then refuses, or the app stops first, the number
+  is on sale with the buyer signed in. It needs a buyer with *requires sign-out* off and no
+  `sign_out_required` step; none of the four seeded buyers is set up that way, three of the
+  five templates for a new buyer are.
+- `[ ]` **An offer a mid-run reconcile moved to `classified` is not in recovery's list**
+  (noticed while fixing S3; *inferred*, not run). `reconciliation._apply` moves an in-flight
+  offer to `classified` when it reads the buyer's receipt. `settlement.recover()` selects
+  `precheck`, `dialing`, `offered`, `awaiting_reply` and `settling`. A power cut between
+  the two would leave the offer `classified` and its account `offered`, which only the daily
+  consistency report would name. To confirm: kill a run after a reconcile pass has read its
+  receipt and before the run files it.
 - `[ ]` **I1 — the cloud-password reset never makes its day-seven ask.** `queue_reset` refuses
   every account that is already waiting.
 - `[ ]` **P1 — a price list in two Telegram messages is half read, and the rest is delisted.**

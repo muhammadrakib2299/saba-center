@@ -255,6 +255,10 @@ def end_other_sessions_now(session: Session, phone: str, *, actor: str) -> Task:
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("A sold account is not ours to touch.")
+    # **Before, never after** (D57). A number a buyer has — a sale past its login code, or one
+    # held for its sign-out or for a person to look at — carries the buyer's own sign-in among
+    # its other devices. Said here in words, with who has it, rather than queued (review S3).
+    possession.refuse_with_a_buyer(session, account)
     # Said at the door rather than learned from a dead task (§258): Telegram refuses the call on
     # a frozen account, and nothing can dial a row with no credentials.
     inventory.refuse_frozen(account, "signing the other devices out")

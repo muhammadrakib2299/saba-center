@@ -1261,6 +1261,29 @@ rather than by the buyer a day later. **Reconsider if:** a buyer is observed pay
 account — the step would become per-buyer (it already only *stops* for a buyer that requires
 sole possession) — or if Telegram changes the day-old rule.
 
+**Amended 2026-11-11 — *never after* is asked, not assumed** (review **S3**). *"Nothing here runs
+after a receipt"* was true of the run and of the drawer, and of nothing else. The hourly sweep
+queued the reset for every *held* account another device was on, and *held* is also where a
+handed-over number waits: for its sign-out, for a person to read an answer nobody could
+(**D98**), or after a power cut. The task refused a sold account and nothing else. *Clear all
+data* ends the other devices as its last step. Each of them could end the buyer's own sign-in.
+
+One question now stands at all four doors, `possession.with_a_buyer`. A number is with a buyer
+when it is `offered` — except a hand-sale that has not got past its number, which is the moment
+this decision is for — or `held` with its last standing offer waiting for a person. The sweep
+lists such a number as *left alone*. A task that reaches one late dials nothing and says who has
+it. The button and the clear refuse in the same words (`account.with_a_buyer`).
+
+**What settles it.** A release is the person's word that the buyer does not have the number,
+and the sweep takes it. An aborted offer written after the hand-over reached nobody, so it does
+not hide the offer that left. Opening *Sell by hand* on a held number, which is how such a sale
+is finished, does not either.
+
+**Cost:** a number that was released and then held again by hand, with no offer since, is still
+left alone until it is released. That errs toward the buyer, and nothing is lost by it. The
+review's better fix — *held* split into *kept by the operator* and *handed over* — is not done
+here: it changes every reader of the state, and **S5** needs it more.
+
 ### D58 — Prices have a history and a pulse: a step line, and a server-sent stream
 
 *2026-09-05. The operator asked for "a pricing up and down graph" on Sales, and for prices

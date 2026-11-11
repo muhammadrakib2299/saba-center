@@ -10,26 +10,14 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (cont., a cloud session): task 1b — a mini-app answer about the seller stops the run (S6)
+## Now — 2026-11-11 (cont., a cloud session): task 2 — the buyer's own sign-in is never ended (S3)
 
-The previous checkpoint (task 1's last step, 4b: a mini-app exchange that throws keeps what it
-had sent) is committed and pushed as `21475e3`; it stays in git (`git show 21475e3:todo.md`).
-Task 1 is closed. S6 below is `4ae20bd`.
-
-**`main` had moved, and the records did not say so.** PR #65 merged `dev` at `0acf90a` into
-`main` as `5f00ee6` on 2026-11-11 at 14:41 UTC, 17 seconds after it was opened and before
-its checks had started. This session had read the records, which still said `main` at
-`362b2ff`, and not GitHub. It was found when the pull request for this session's commits
-was about to be opened. What was done about it:
-- `main` was merged into `dev` (`1bf3665`). The merge changes no file, because `main`'s
-  tree was `0acf90a`'s. `dev` now contains `main`'s head, so a pull request from it shows
-  only the new work. No pushed commit was rewritten. A rebase onto `main` was tried first;
-  it needs a force-push, which this session's own safety rule refused, so it was undone.
-- CI, read from GitHub: the pull request's own run on #65 is green on all four jobs (run
-  `43040937701`, on the tree `main` now has). The push run on `main` at `5f00ee6` shows
-  *cancelled* (run `43040837610`), so `main`'s head has no run of its own.
-- A draft pull request from `dev` to `main` is open for the work list, so every push is
-  checked by CI. It is merged at the operator's word, with `scripts/merge_when_green.py`.
+The previous checkpoint (task 1b, S6: a mini-app buyer that refuses the seller stops the run)
+is committed and pushed as `4ae20bd`, and the correction after it as `2a0e049`: PR #65 had
+merged `dev` into `main` while the records still said otherwise, so `main` was merged into
+`dev` (`1bf3665`, no file changes) and the records were put right. Both stay in git
+(`git show 2a0e049:todo.md`). A draft pull request, #66, carries the work list from `dev` to
+`main`; CI runs on every push to it.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
@@ -40,48 +28,77 @@ executable on Linux, so its two checks are run by hand before each commit.
 Asked: *"explore the full projects work history and check the last working status last time
 whats you done for me and start work after that"*. The work list below is the standing order.
 
-**S6, found while closing task 1.** The buyer's app can refuse the *seller*, not the number:
-not a member of its channel, no permission to add accounts, `submit_throttled`,
-`account_action_not_allowed`. `run_exchange` raised `buyer_unavailable` for each, and
-`_offer_one_miniapp` read the flag only beside an error, so the run's stop (**D70**) never
-fired for a mini-app buyer.
+**S3.** `possession` signs the other devices out of an account so that it is ours alone
+*before* it goes to a buyer (**D57**). Its first rule is *before, never after*: after a
+hand-over the buyer's own sign-in is one of the "others". Nothing asked which side of the
+hand-over an account was on.
+
+**Read first, every door that ends other devices:** the hourly sweep; the task it queues; the
+drawer's button and the row and bulk action; the task a hand-sale's reservation queues; the
+run's own step (inline, before its first message — already right); and *Clear all data*, whose
+last step is the same call. The review named the first two.
 
 **Decided before the code:**
 
-1. *Before the number* (not a member, no permission): nothing was sent. The offer is `aborted`,
-   out of **B6**'s count, the account stays `sellable`, and the run stops on that first number.
-   It is what a chat buyer under maintenance already gets.
-2. *After the number* (`submit_throttled` or `account_action_not_allowed` at `send-code` or
-   `sign-in`): that number did go over, so its offer stands as the buyer answered it (`failed`,
-   `settled`), and the run stops there. Re-offering that one number stays the operator's
-   choice (**B6**).
-3. The stop is the existing one: `stop_reason = buyer_unavailable`. Its words on screen change
-   from *"the buyer is under maintenance"* to *"the buyer is not taking numbers"*, because the
-   first is untrue of a seller who has not joined a channel. The offer's row says which it was.
-4. No new state, column, setting or route. **D70** carries an amendment.
+1. One question, `possession.with_a_buyer(session, account)`, answering with who has the
+   number or `None`. A number is with a buyer when it is `offered` — except a hand-sale that
+   has not got past its number, which is the moment the drawer's own step is for — or `held`
+   with its last standing offer waiting for a person (`needs_attention`).
+2. *The last standing offer* is the newest one that was not aborted. An aborted offer reached
+   nobody, and one written after the hand-over must not hide the offer that left. A hand-sale
+   opened on a held number is set aside the same way: *Sell by hand* is how such a sale is
+   finished (**D98**), and its reservation must not sign the buyer out.
+3. A release is the person's word that the buyer does not have the number. The account is
+   `sellable` again and the sweep prepares it as before.
+4. Asked at four doors. The sweep lists the number under `left_alone` and queues nothing. A
+   task that reaches it late dials nothing and answers `left_alone` with the sentence: an
+   answer, not a failure, so nothing is retried into it (the clear's precedent, §258). The
+   button and the clear refuse with the same sentence (`account.with_a_buyer`, 409).
+5. No new state, column, setting or route. The better fix the review names — splitting *held*
+   in two — is not done here: it changes every reader of the state, and S5 needs it more.
 
-`[x]` Red first. Five tests in the mini-app file against the unchanged code, **all 5 red**:
-not a member and no permission each let the run complete, with three offers filed `settled /
-unknown`; those three numbers could not then be sold to that buyer (`[] == [three numbers]`);
-and a throttle at `send-code` and at `sign-in` each submitted all three numbers
-(`['send_code', 'sign_in'] × 3`).
-`[x]` The fix. `run_exchange` sets the two before-the-number answers as an `error` beside the
-flag, which the caller already files as *nothing was sent* and carries to the run.
-`_offer_one_miniapp` passes `buyer_unavailable` on from a filed offer too. The run's sentence
-and the console's words say *not taking numbers*.
-`[x]` Broken on purpose, five ways, each caught: either before-the-number answer put back as a
-transcript line; the flag dropped from the filed offer; the flag dropped from the aborted one;
-the run ignoring the flag.
-`[x]` `scripts/check.py`, exit 0 at 20:21 UTC: secret scan clean · `ruff check` and
-`ruff format --check` clean (233 files) · **585 passed, 2 skipped** (587 collected, 95 files)
+`[x]` Red first. `tests/test_the_buyers_own_sign_in_is_never_ended.py`, against the unchanged
+code: **13 red, 4 guards green.** The states are made by real runs — an answer nobody could
+read, a sign-out that failed, a power cut after the code — and the buyer's device is then
+added to the account. Red: the sweep, a late task and a clear each ended the buyer's sign-in
+(`"the buyer's server …" in []`), and the button queued instead of refusing. Guards: stock
+another device is on, a number the operator is keeping, and a released number are still
+prepared; a kept number can still be cleared.
+`[x]` The fix, first version: all 17 green.
+`[x]` Two holes found by breaking that version, each red first and then closed: an aborted
+offer written after the hand-over hid the one that left, and a hand-sale opened on a held
+number signed its buyer out. One guard added: a number kept after a sale that came to nothing
+is still prepared. 20 tests.
+`[x]` Broken on purpose, eleven ways, each caught: the question answering *nobody*; *held* or
+*offered* dropped; a hand-sale never, or always, allowed; the aborted offer counted; the
+reservation counted; any state counted; and each of the four doors not asking.
+`[x]` `scripts/check.py`, exit 0 at 20:47 UTC: secret scan clean · `ruff check` and
+`ruff format --check` clean (234 files) · **605 passed, 2 skipped** (607 collected, 96 files)
 · **118 node tests** · `tsc` clean · style gate clean · `vite build` clean.
-`[x]` Docs — `bugs.md`, `lessons.md` §35, `SESSION.md`, `docs/DECISIONS.md` (**D70** amended),
-`docs/WORKFLOWS.md` §4.4, `docs/TODO.md`, the review (S6) — one commit, pushed to `dev`.
+`[~]` A second read of the change, by a reviewer that had not seen this reasoning, was asked
+for before the commit. It had not answered half an hour after the gate was green. What it
+finds goes in a commit of its own.
+`[x]` Docs — `bugs.md`, `lessons.md` §36, `SESSION.md`, `docs/DECISIONS.md` (**D57** amended),
+`docs/API.md`, `docs/WORKFLOWS.md`, `docs/OPERATIONS.md`, `docs/TODO.md`, the review (S3) — one
+commit, pushed to `dev`.
 
-**Noticed, not changed** (open since `0acf90a`): `owed_sign_out` never asks whether the login
-code went. It is in `docs/TODO.md`, for the operator.
+**Noticed, not changed** (each is in `docs/TODO.md`):
+- A *sold* answer with no sign-out owed leaves the account `sellable` while its offer is on
+  the way to the door. If that settlement is refused, or the app stops first, the number is on
+  sale with the buyer signed in. It needs a buyer set up with *requires sign-out* off; none of
+  the four is.
+- An offer that a mid-run reconcile moved to `classified` is not in start-up recovery's list.
+  After a power cut in that moment its account would stay `offered` [inferred, not run].
+- `owed_sign_out` never asks whether the login code went (open since `0acf90a`).
 
-**Next:** task 2, S3.
+`[!]` **Operator:** GitHub has not started the pull request's checks. Run `43096337194` on
+#66 has been *queued* since 20:29 UTC, 40 minutes at the last look. The run on `main` after
+#65 was *cancelled* after 48 seconds. Please look at the repository's Actions page: a billing
+or minutes limit shows there, and nothing in this session can see it. Until a run finishes,
+the gate above is the only check these commits have had, and it ran on Linux, on Python 3.12
+only.
+
+**Next:** task 3, T1. Its tests are written and red (4 of 6), and the fix is drafted.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
@@ -95,7 +112,7 @@ evening's hours — stop 20:45, start again 22:15 — are past.)
 |---|---|---|
 | 1 | **S2 + S1** — a handed-over number is never put back on sale | `[x]` **D98**; 4b closed it |
 | 1b | **S6** — a mini-app answer about the *seller* stops the run, and an unsent number is not filed as offered | `[x]` **D70** amended |
-| 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[ ]` |
+| 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[x]` **D57** amended; the task, the button and the clear too |
 | 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[ ]` |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |

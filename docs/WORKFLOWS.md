@@ -655,7 +655,12 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
            and never after one, and Telegram refuses it for a day after signup.
            Nobody has to remember that date: the hourly `possession_sweep` does
            it the moment the day is up and the row goes ready on its own, so this
-           button — and its bulk form — are ways of asking *sooner*
+           button — and its bulk form — are ways of asking *sooner*.
+           *Never after* is enforced since 2026-11-11 (review S3): a number a
+           buyer has — `offered` in a sale past its login code, or `held` with
+           its newest offer waiting for a person — is refused here in words,
+           skipped by the sweep, and left alone by a task that reaches it late.
+           *Clear all data* refuses it too: its step 8 is this same call
 
   Clear all data                           POST /accounts/{phone}/scrub   → 202
         │  typed confirmation: CLEAR

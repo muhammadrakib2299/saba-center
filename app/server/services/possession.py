@@ -36,10 +36,18 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domain.states import AccountDisposition, AccountEventKind, Availability, TaskState
+from ..domain.errors import ConflictError
+from ..domain.states import (
+    AccountDisposition,
+    AccountEventKind,
+    Availability,
+    OfferStage,
+    OfferState,
+    TaskState,
+)
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Buyer, Task
+from ..infra.models import Account, Buyer, Offer, Task
 from ..infra.telegram import Authorization, SessionTooYoung, account_frozen, get_gateway
 from ..infra.telegram.gateway import iso_utc
 from . import app_settings, audit, inventory, outcomes
@@ -163,6 +171,106 @@ def record_sessions(session: Session, account: Account, entries: list[Authorizat
     if mine is not None and mine.created_at is not None:
         account.session_created_at = mine.created_at
     account.updated_at = utcnow()
+
+
+# ------------------------------------------------------- before, never after
+
+#: The refusal's code, when a door is asked to end the other devices of a number a buyer has.
+WITH_A_BUYER = "account.with_a_buyer"
+
+
+def with_a_buyer(session: Session, account: Account) -> str | None:
+    """Who has this account's number right now, as a sentence — or ``None`` when nobody does.
+
+    **Before, never after** is this module's first rule, and nothing in it used to ask which
+    side of the hand-over an account was on. After one, the buyer's own login is one of the
+    "others" (**D46**), so ending them ends the sale: the buyer is signed out and never pays
+    (review **S3**, 2026-11-11).
+
+    Two states say the number is with a buyer:
+
+    * ``offered`` — a sale is in progress. A run takes possession itself, from its own
+      connection, before its first message. The one thing left for a task is a **hand-sale
+      that has not got past its number**: the reservation queues the reset with itself and the
+      drawer has a button for it, and both are for the moment before the buyer is given a
+      login code. Once the operator has said *the buyer asked — get the code*, that is over.
+    * ``held``, when the number's last standing offer is waiting for a person — for its
+      sign-out (a receipt, then a door that refused or was put off to the end of the batch),
+      for somebody to read an answer nobody could (**D98**), or after a power cut. A number
+      the operator is merely keeping has no such offer, and one a person released is
+      ``sellable`` again: their word that the buyer does not have it.
+
+    *The last standing offer* is the newest one that is not ``aborted``. An aborted offer
+    reached nobody — a pre-flight stop, a hand-sale closed unrecorded — and one written after
+    the hand-over must not hide it. Any other offer after it means the number was released and
+    offered again, so that one decides. A hand-sale opened **on** a held number is set aside
+    too: *Sell by hand* is how such a sale is finished (**D98**), its reservation makes the
+    account ``offered`` at its number, and what stood before the reservation still decides.
+
+    Asked by the hourly sweep, by the task at the moment it runs (it may have been queued
+    while the number was still in stock), by the drawer's button, and by *Clear all data*,
+    whose last step ends the other devices too.
+    """
+    reservation = None
+    if account.availability is Availability.OFFERED:
+        from . import manual_sales  # it imports this module
+
+        reservation = manual_sales.open_reservation(session, account)
+        if reservation is None or reservation.stage is not OfferStage.SUBMITTING_NUMBER:
+            offer = reservation or _newest_offer(session, account.phone)
+            return f"{account.phone} is being sold to {_buyer_name(session, offer)} right now"
+    elif account.availability is not Availability.HELD:
+        return None
+    standing = _last_standing_offer(session, account.phone, besides=reservation)
+    if standing is not None and standing.state is OfferState.NEEDS_ATTENTION:
+        return (
+            f"{account.phone} is with {_buyer_name(session, standing)} "
+            f"(offer #{standing.id} is waiting for a person)"
+        )
+    return None
+
+
+def refuse_with_a_buyer(session: Session, account: Account) -> None:
+    """The same question at a door a person pushes. Raises :class:`ConflictError` in words."""
+    who = with_a_buyer(session, account)
+    if who is not None:
+        raise ConflictError(_left_alone(who), code=WITH_A_BUYER)
+
+
+def _left_alone(who: str) -> str:
+    return (
+        f"{who}. Its other devices are left alone, because the buyer's own sign-in is one of "
+        "them — close the sale or release the number first."
+    )
+
+
+def _newest_offer(session: Session, phone: str) -> Offer | None:
+    return session.scalar(
+        select(Offer).where(Offer.account_phone == phone).order_by(Offer.id.desc()).limit(1)
+    )
+
+
+def _last_standing_offer(
+    session: Session, phone: str, *, besides: Offer | None = None
+) -> Offer | None:
+    """The newest offer of this number that was not aborted.
+
+    ``aborted`` is how an offer that reached nobody is filed: a pre-flight stop, a hand-sale
+    closed unrecorded, and at start-up an offer whose number had not gone out. ``besides`` is
+    the hand-sale reservation the question is being asked through.
+    """
+    query = select(Offer).where(
+        Offer.account_phone == phone,
+        Offer.state != OfferState.ABORTED,
+    )
+    if besides is not None:
+        query = query.where(Offer.id != besides.id)
+    return session.scalar(query.order_by(Offer.id.desc()).limit(1))
+
+
+def _buyer_name(session: Session, offer: Offer | None) -> str:
+    buyer = session.get(Buyer, offer.buyer_id) if offer is not None and offer.buyer_id else None
+    return buyer.display_name if buyer is not None else "a buyer"
 
 
 # ------------------------------------------------------------------ the act
@@ -321,12 +429,24 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
     with session_scope() as session:
         account = inventory.get_account(session, phone)
         if account.availability is Availability.SOLD:
-            from ..domain.errors import ConflictError
-
             raise ConflictError("A sold account is not ours to touch.")
+        who = with_a_buyer(session, account)
+        if who is not None:
+            # Queued while the number was ours to prepare, reached after it had gone to a
+            # buyer. An answer rather than a failure, the way a clear reached too late is
+            # (§258): nothing is dialled, and the task is not retried into the same answer.
+            others = account.other_sessions
+            log.info("possession.left_alone", phone=phone, reason=who)
+            return {
+                "phone": phone,
+                "others_before": others,
+                "ended": 0,
+                "others_after": others,
+                "alone": False,
+                "left_alone": True,
+                "detail": _left_alone(who),
+            }
         if not verification._acquire_lease(session, account, owner):
-            from ..domain.errors import ConflictError
-
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = verification.build_credential(session, account)
 
@@ -461,12 +581,17 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
 
     Two lists, one reason: a shared account should sell itself the moment it can, without a
     person remembering a date. Nothing dials here — each account gets its own task.
+
+    A third list since 2026-11-11: the numbers **left alone** because a buyer has them
+    (:func:`with_a_buyer`). *Held* is where a number in stock is kept and also where a
+    handed-over one waits, and the reset used to be queued for both.
     """
     from ..worker import enqueue
 
     now = now or utcnow()
     released: list[str] = []
     queued: list[str] = []
+    left_alone: list[str] = []
 
     due = session.scalars(
         select(Account).where(
@@ -517,9 +642,17 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
         for account in shared:
             if account.phone in queued or endable_at(account, now=now) is not None:
                 continue
+            if with_a_buyer(session, account) is not None:
+                left_alone.append(account.phone)
+                continue
             if _queue_reset(session, account, "the hourly sweep found another device"):
                 queued.append(account.phone)
 
-    if released or queued:
-        log.info("possession.sweep", released=len(released), queued=len(queued))
-    return {"released": released, "queued": queued}
+    if released or queued or left_alone:
+        log.info(
+            "possession.sweep",
+            released=len(released),
+            queued=len(queued),
+            left_alone=len(left_alone),
+        )
+    return {"released": released, "queued": queued, "left_alone": left_alone}

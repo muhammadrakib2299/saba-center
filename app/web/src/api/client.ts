@@ -2229,6 +2229,9 @@ export type ManualSaleReservation = {
     others_after?: number;
     alone?: boolean;
     too_young_until?: string | null;
+    /** The task ran after the number had gone to a buyer and ended nothing (`detail` says
+     *  who has it): after a hand-over the buyer's own sign-in is one of the other devices. */
+    left_alone?: boolean;
     detail?: string;
   } | null;
 };

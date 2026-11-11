@@ -674,3 +674,31 @@ assumed, and what to do differently next time.
   needs a force-push. This session's was refused, rightly: `dev` is the branch every machine
   pulls. The merge changed no file and rewrote nothing. Ask whether the push a plan ends in
   is allowed before starting the plan.
+
+## 36. A rule written in a docstring is asked at every door, or it is a hope
+
+- **Count the doors before fixing one.** The review named the hourly sweep and its task. The
+  same call — end the other devices — is also behind a button, a bulk action, a hand-sale's
+  reservation and the last step of *Clear all data*. A fix at two of six doors is a fix until
+  somebody uses the third. Search for the act (`end_other_sessions`), not for the caller the
+  finding happened to name.
+- **One state with two meanings needs a second fact.** *Held* is a number the operator is
+  keeping and also a number a buyer has. The module could not tell them apart from the account
+  alone, so the question reads the offer too. When a state answers two questions, find the row
+  that separates them before adding a special case to each reader.
+- **Break the fix before a reviewer does.** The first version read *the newest offer*. Two
+  ordinary things write a newer one after a hand-over: a pre-flight stop (an aborted row) and a
+  hand-sale opened on the number. Both were found by asking of each condition *what else writes
+  this?*, and each was a red test before it was a change.
+- **A condition no test can tell from its absence comes out.** The first version skipped
+  rehearsals when it looked for the last offer. No sequence of real steps made that matter: a
+  held number cannot be rehearsed, so a rehearsal after the hand-over means a release came
+  first. An unkillable mutation is either a missing test or a line that does nothing. This was
+  the second.
+- **Late work answers; it does not fail.** A task queued while the number was in stock and
+  reached after it had gone says *left alone* and why. Raising would have been retried into the
+  same answer and filed as a dead task for a person to triage (§258's lesson, again).
+- **Make the state with the real code, then add the one thing the fake cannot know.** Each
+  hand-over here is a real run. The fake does not sign a buyer in, so the test adds the buyer's
+  device to the account afterwards and asserts it is still there. The assertion is the loss:
+  `"the buyer's server …" in []`.

@@ -1846,3 +1846,42 @@ running app.
 - Tests: five in the mini-app file, all red first. Five mutations, each caught.
 - **Decided, not a defect:** the one number that meets a throttle stays *offered* (**B6**). It
   did go over. Offering it again is the operator's tick, as for any failed offer.
+
+## 2026-11-11 (cont. 4, a cloud session) — the buyer's own sign-in could be ended after a hand-over (review S3)
+
+From `docs/REVIEW-2026-11-11.md`. `possession` signs the other devices out of an account so
+that it is ours alone before it goes to a buyer (**D57**), and its first rule is *before, never
+after*: after a hand-over the buyer's login is one of the "others". Nothing asked which side
+of the hand-over an account was on. Proved by real runs against the in-memory Telegram, with
+the buyer's device added to the account after each hand-over. Nothing here was seen in the
+running app.
+
+- **High — the hourly sweep queued the reset for a number a buyer had.** It selected every
+  *sellable* **and held** account another device was on. *Held* is also where a handed-over
+  number waits: for its sign-out, for a person to read an answer nobody could (**D98**), or
+  after a power cut. The count of other devices is written when a run looks at the account
+  before the hand-over, so such a number already carries it.
+  *Evidence:* in all three states the sweep queued the task, and the task ended the buyer's
+  device: `"the buyer's server / Telegram Desktop / 203.0.113.9" in []`.
+- **High — the task itself refused a sold account and nothing else.** One queued while the
+  number was in stock ran after it had been handed over.
+- **High — *Clear all data* did the same.** Its last step is the same call, and it refused only
+  *sold* and *offered*. It would also have emptied an account the buyer was signed in to.
+- **Medium — the drawer's button and the bulk action queued it without asking.**
+  *Fixed, all four:* one question, `possession.with_a_buyer`. A number is with a buyer when it
+  is `offered` (except a hand-sale that has not got past its number, which is the moment the
+  drawer's own step is for), or `held` with its last standing offer waiting for a person. The
+  sweep lists it under `left_alone` and queues nothing. A task that reaches it late dials
+  nothing and answers `left_alone`, with who has it. The button and the clear refuse with the
+  same sentence (`account.with_a_buyer`, 409). A release is the person's word that the buyer
+  does not have the number, and the sweep takes it.
+- **Found by breaking the first version of the fix, and closed:**
+  - An aborted offer written after the hand-over hid the offer that left. A hand-sale opened on
+    the number and closed again leaves one; so does a pre-flight stop. The question now reads
+    the newest offer that was *not* aborted.
+  - A hand-sale opened on a held number signed its buyer out. *Sell by hand* is how such a sale
+    is finished (**D98**), and its reservation queues the reset with itself. The reservation is
+    now set aside, and what stood before it decides.
+- Tests: `tests/test_the_buyers_own_sign_in_is_never_ended.py`, 20. Thirteen red against the
+  unchanged code and four guards; two more red against the first version of the fix, and one
+  more guard. Eleven mutations, each caught.

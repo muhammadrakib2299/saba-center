@@ -307,8 +307,15 @@ POST   /accounts/{phone}/sessions/end
                                  (`too_young_until`). Before a hand-over only; a sold
                                  account is 409, and so is one filed **frozen**
                                  (`account.frozen` — Telegram refuses the call on a frozen
-                                 account) or one with no API credentials (§258). Needs
-                                 `sell.run`
+                                 account) or one with no API credentials (§258). **A number
+                                 a buyer has is 409 too** (`account.with_a_buyer`, review
+                                 S3): one `offered` in a sale past its login code, or one
+                                 `held` whose newest offer is waiting for a person — after
+                                 a hand-over the buyer's own sign-in is one of the other
+                                 devices. The sentence names the buyer. A task that reaches
+                                 such a number anyway (it was queued while the number was
+                                 in stock) dials nothing and answers `left_alone: true`
+                                 with the same sentence in `detail`. Needs `sell.run`
 POST   /accounts/{phone}/exit    {line | proxy_id, kind?, verify?} → the exit this account dials
                                  through, typed by hand. `line` is `host:port` or
                                  `host:port:username:password` — the shape the providers
@@ -337,7 +344,10 @@ POST   /accounts/{phone}/scrub   → 202 task. *Clear all data*: photos, bio and
                                  credential is untouched, the account stays signed in and as
                                  sellable as it was, and the task's result asserts it —
                                  `still_signed_in`, plus every step and what it did. 409 for a
-                                 sold account, one `offered` to a buyer right now, one filed
+                                 sold account, one `offered` to a buyer right now, one `held`
+                                 while a buyer has it (its newest offer is waiting for a
+                                 person — a clear's last step would end the buyer's own
+                                 sign-in; review S3), one filed
                                  **frozen** (Telegram refuses every writing step on a frozen
                                  account) and a row with no API credentials (§258). The task
                                  answers what it meets: a step refused with Telegram's *frozen*
@@ -1810,7 +1820,9 @@ One more is destructive for *other people's* sessions and never for ours:
 `POST /accounts/{phone}/sessions/end`, and the same step inside a live run and a hand-sale
 (**D57**). It ends the registrator's login, or an earlier buyer's attempt, from the account's
 own connection — before the number goes out, when no buyer has a session it could touch —
-and it is refused for a sold account. Audited under `account.sessions_ended`.
+and it is refused for a sold account and for a number a buyer has (`account.with_a_buyer`).
+The hourly sweep, the task, the button and *Clear all data* all ask that one question
+(`possession.with_a_buyer`). Audited under `account.sessions_ended`.
 
 ```
 preview → confirm_token = HMAC(server_key, {account_id_set_hash, buyer_id, limit, issued_at})

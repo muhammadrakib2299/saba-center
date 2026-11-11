@@ -236,7 +236,7 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
             )
     elif account.availability is not Availability.HELD:
         return None
-    still_open = _open_offer(session, account.phone, besides=reservation)
+    still_open = open_offer(session, account.phone, besides=reservation)
     if still_open is not None:
         return (
             f"{account.phone} is with {_buyer_name(session, still_open)} "
@@ -265,7 +265,7 @@ def _newest_offer(session: Session, phone: str) -> Offer | None:
     )
 
 
-def _open_offer(session: Session, phone: str, *, besides: Offer | None = None) -> Offer | None:
+def open_offer(session: Session, phone: str, *, besides: Offer | None = None) -> Offer | None:
     """The newest offer of this number that is still open, whatever was written after it.
 
     Two states close an offer. ``settled`` is one that reached its end: sold and signed out,

@@ -811,6 +811,10 @@ accident, so without a reaper an account could sit out of stock for ever. And ca
 overrides a fate recorded meanwhile**: the drawer can end with *frozen* and then close, and
 restoring `sellable` on top of that would silently undo what the operator had just recorded.
 
+**Amended 2026-11-11.** Giving it back stops at the login code. Once one has been read for
+the sale, closing the drawer and the reaper both **hold** the number (**D98**, amended), and
+start-up recovery no longer closes a reservation at all.
+
 **Cost:** the account leaves `sellable` the moment the drawer opens, so inventory counts move on
 a sale that may not happen, and an operator watching the list sees a number go `offered` before
 anything is agreed. That is the honest reading — it *is* spoken for — and it is the price of the
@@ -3126,6 +3130,24 @@ a number given to two buyers, which neither pays for.
 
 **How a held number leaves.** The buyer's credit marks it sold; *Sell by hand* completes it;
 *Release* returns it.
+
+**Amended 2026-11-11 — the rule holds for a sale made by hand** (the second read of S3, and
+review **S5**). A hand-sale had three ways back to stock that did not ask whether the buyer
+could be signed in.
+
+- *A restart.* Start-up recovery read a hand-sale's reservation as a run's offer the process
+  had died on, and set the account `sellable`. It now leaves a reservation alone.
+- *Closing the drawer*, and the job that closes one left open for an hour. Both gave the
+  number back. Once a login code has been read for the sale they hold it instead, and the
+  offer is `needs_attention`, `manual_sale.closed_after_code`. The evidence is the line the
+  reader writes on the trail (`manual_sales.code_was_read`), the same one **D57** now reads.
+- *A second buyer.* *Sell by hand completes it* means with the buyer that has it. The
+  drawer's door, its preview and *Record* refuse a held number with an open offer for any
+  other buyer (`account.with_another_buyer`). A release is the person's word that the first
+  buyer does not have it, and after one the number can be sold to anybody.
+
+**Cost:** an operator who closes the drawer after the buyer refused the number finds it
+*held*, and releases it with one click. The toast on close says why.
 
 **Reconsider if:** held numbers pile up from one buyer's reworded receipt. Then the marker is
 the fix, and a stop rule for "code sent, nothing recognised, N times running" (the review's

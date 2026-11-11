@@ -749,3 +749,26 @@ assumed, and what to do differently next time.
 - **Where the app cannot know, it errs toward what can be undone.** Leaving a number alone
   costs a click. Signing a buyer out costs the sale. The guard leaves alone, and says which
   offer it read so a person can close it.
+
+## 39. A pass that selects by state takes every row in that state
+
+- **Ask who else writes the state you select on.** Recovery asked for offers in `precheck`.
+  A run's offer starts there, and so does a hand-sale's reservation. The query had no way to
+  tell them apart and nobody had asked it to. Before a pass acts on "every row in state X",
+  list every writer of X.
+- **"Give it back" needs to know how far it got.** `cancel` was written for a drawer opened
+  and closed. The same function ran after the login code, on Escape, and from an hourly job.
+  An undo is safe only up to the first step that cannot be undone. Find that step, and ask
+  for it by its own evidence.
+- **One meaning added to a state reaches every door that reads it.** **D98** made *held* mean
+  *a buyer may have it* as well as *kept by a person*. The hand-sale door read *held* as it
+  always had. When a state gains a meaning, read every `in` and `is` on it again (§36 said
+  this of doors; this is the same list, kept per state).
+- **A surviving mutation is a question about a state, not always dead code.** Two survived.
+  I first took one for a redundant argument. Asking "in which state would this differ?"
+  found a real one, a kept number opened for one buyer and recorded for another, and it
+  needed a test. Remove a clause only after that question has no answer.
+- **Check a sentence in a docstring before it is committed.** I wrote that the drawer closes
+  on Escape and on a click outside it, from memory of how drawers work. Then I read
+  `ui.tsx`. It was true. It could have been false, and the next reader would have built on it
+  (§37: a claim wants a test).

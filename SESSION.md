@@ -38,10 +38,10 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `5f00ee6` (PR #65, 2026-11-11 14:41 UTC: the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1, **D98**); its tree is `0acf90a`'s. It was merged 17 seconds after it was opened, before its checks had started. Before it, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries the work list's commits beyond it, all pushed: the mini-app's exception path (`21475e3`, S1's last path), S6, found on the way — a mini-app buyer that refuses the seller stops the run (`4ae20bd`, **D70** amended) — a merge that brought `main` into `dev` without changing a file (`1bf3665`), the record of it (`2a0e049`), S3 — the buyer's own sign-in is never ended (`c423a4e`, **D57** amended) — T1 — a working exit is not changed (`ad0a625`, **D43** and **D88** amended) — and the three holes a second read found in S3 (**D57** amended again). A draft pull request from `dev` to `main` is open for them. The rest of the review is `todo.md` → *The work list*. 57 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **624 passed, 2 skipped** in the cloud session (`pytest`, 97 files, 626 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 52 tests earlier, was 573 passed, 1 skipped |
+| **Branch** | `main` at `0faf707` (PR #66, merged 2026-11-11 21:52 UTC on a green head, `b3dab18`): the work list from S1's last path to the second read of S3 — `21475e3`, `4ae20bd` (S6, **D70** amended), `1bf3665` and `2a0e049` (`main` brought into `dev`, and the record of it), `c423a4e` (S3, **D57** amended), `ad0a625` (T1, **D43** and **D88** amended) and `b3dab18` (**D57** amended again). Before it, PR #65 (`5f00ee6`, 2026-11-11 14:41 UTC) carried the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1 (**D98**); it was merged 17 seconds after it was opened, before its checks had started. Before that, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` is `main` plus S5 with the restart beside it — a number sold by hand is not put back on sale (`533d029`, **D98** amended), pushed five minutes after #66 was merged — and a merge of `main` that changes no file (`da0fa86`). Draft pull request #67 carries them. The rest of the review is `todo.md` → *The work list*. 58 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **645 passed, 2 skipped** in the cloud session (`pytest`, 98 files, 647 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 73 tests earlier, was 573 passed, 1 skipped |
 | **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
-| **GitHub CI** | **The pull request's head is green, and so is `main`'s tree; `main`'s head has no run of its own.** #66's runs on `c423a4e` (run `43099550048`) and on `ad0a625` (run `43100402141`) both passed on 2026-11-11, at 21:07 and 21:10 UTC. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **GitHub CI** | **`main` is green at its head.** The push run on `0faf707`, #66's merge, passed (`43106910605`, 2026-11-11 21:57 UTC). #66's own run on `b3dab18` (`43104900868`) had passed all four jobs at 21:41 — secrets, web, and `server` on Python 3.12 and 3.14 — as the runs on `c423a4e` (`43099550048`) and `ad0a625` (`43100402141`) had at 21:07 and 21:10. #67's run had not finished when this was written. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
@@ -65,7 +65,8 @@ history.*
    while a check is red or still running; a direct merge does not, and #61–#63 went in red
    that way, 12–19 seconds after they were opened. #65 went in the same way on 2026-11-11, 17
    seconds after it was opened. Its checks came out green afterwards, so nothing was lost that
-   time. The work list's commits wait in a draft pull request from `dev`; it is the one to
+   time. #66 went in at 21:52 UTC, seven seconds after it was marked ready, on a head whose
+   checks had passed eleven minutes before. The next is #67, from `dev`; it is the one to
    merge that way.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
@@ -25845,3 +25846,68 @@ the operator about a billing or minutes limit is withdrawn.
 - An idea, not built: the act itself could refuse when a device on the list is newer than
   the hand-over. It would not depend on any state being right.
 - Tasks 4–16. T2 follows the hand-sale commit.
+
+## Session 2026-11-11 (cont. 8, a cloud session): a number sold by hand is not put back on sale (S5, and the restart beside it)
+
+**Asked.** Nothing new. The rest of what the second reader of S3 found, with the review's S5,
+which sits on the same code. It came before task 4 because one of its paths is a restart.
+
+**Read first.** `settlement.recover` (its query selects by state, with no word about the
+source); `manual_sales.start`, `cancel`, `release_abandoned`, `record` and `preview`; the
+drawer's `close` in `ManualSell.tsx`, and `Drawer` and `useDismiss` in `ui.tsx` (what calls
+`cancel`: the button, Escape, a click on the scrim); the bell's notice for an offer that
+needs attention.
+
+**Decided before the code.** The six points are in `todo.md`'s checkpoint. In short: recovery
+leaves a reservation alone; closing after a login code was read holds the number; a held
+number with an open offer is sold by hand to that buyer only; the evidence is the line the
+reader writes, the one **D57** now reads too.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 7)*; **D98** amended).
+- `settlement.recover`: an offer with `source="manual"` and no verdict is skipped.
+- `manual_sales.cancel`: after `code_was_read`, the account is `held` and the offer
+  `needs_attention` (`manual_sale.closed_after_code`); the answer carries the sentence as
+  `detail`. `release_abandoned` goes through the same function. A held number given back
+  keeps the reason its open offer carries.
+- `manual_sales.with_another_buyer`, asked by `start`, `preview` and `record`
+  (`account.with_another_buyer`).
+- `possession.open_offer` is the public name of the question both modules ask.
+- The drawer shows the sentence as a toast when a close held the number.
+- Documents: `docs/DECISIONS.md` (**D98** and **D45**), `docs/API.md`, `docs/OPERATIONS.md`,
+  `docs/WORKFLOWS.md` (the hand-sale flow, and §13, whose third step still described the
+  recovery of before **D98**), `docs/DATABASE.md`, `docs/UI-UX.md`.
+
+**Verified.**
+- **Red first.** `tests/test_a_hand_sale_keeps_the_number_once_its_code_has_been_read.py`,
+  21 tests. Against `b3dab18`: **10 red, 11 green.** The red that names the fault: a
+  hand-sale opened on a `locked_2fa` number, then a restart, and the number was `sellable`.
+- **Seventeen mutations.** Fifteen were caught at once. Two survived, and each was a missing
+  test, not dead code. Both tests were added and all seventeen are caught.
+- **`scripts/check.py` end to end**, exit 0 at 21:56 UTC: secret scan clean · `ruff check`
+  and `ruff format --check` clean (236 files) · **645 passed, 2 skipped** (647 collected, 98
+  files) · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build`
+  clean.
+
+**GitHub CI.** Read at 21:57 UTC: the pull request's run on `b3dab18` (run `43104900868`) is green on
+all four jobs — secrets, web, and `server` on Python 3.12 and on 3.14.
+
+**Left open.**
+- A code the operator reads on another device is not seen by the hold (`docs/TODO.md`).
+- The bell's notice for a held hand-sale is still titled *Offers flagged during a run*.
+- Tasks 4–16. T2 is next.
+
+## Session 2026-11-11 (cont. 9, a cloud session): #66 merged; the hand-sale fix follows in #67
+
+**What happened.** The operator marked #66 ready and merged it at 21:52:47 UTC, seven seconds
+later. Its head was `b3dab18`, whose run (`43104900868`) had passed all four jobs at 21:41;
+the push run on the merge, `0faf707`, passed too (`43106910605`, 21:57). The hand-sale fix,
+`533d029`, was pushed to `dev` at 21:57:46, five minutes after the merge, so it is not in
+`main`.
+
+**Done.** `main` merged into `dev` as `da0fa86`. It changes no file and rewrites nothing
+(`lessons.md` §35: once commits are pushed, bring `main` in by a merge). A new draft pull
+request, #67, carries `533d029`. The records name `main`'s new head.
+
+**Asked.** *"whats you done update the docs and and push in dev now"*, then *"after push then
+report abou the works whats you done and whats task still left to do"*. The report is in the
+conversation. What is left is `todo.md` → *The work list*, from task 4.

@@ -1334,6 +1334,9 @@ class ManualSaleCancelOut(BaseModel):
     """False when there was nothing to give back — the sale was already recorded, or never
     started. Not an error: closing a drawer twice is not a failure."""
     availability: str
+    detail: str | None = None
+    """Set when the number was **held** rather than given back: a login code had been read
+    for the sale, so the buyer may be signed in (**D98**). The sentence to show."""
 
 
 class ManualSalePreviewOut(BaseModel):

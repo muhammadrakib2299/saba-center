@@ -558,7 +558,11 @@ POST   /accounts/{phone}/manual-sale/start   {buyer} → reserves the account fo
                                              already reserved returns that same reservation,
                                              so a reload resumes the sale instead of opening
                                              another. → {offer_id, phone, buyer, stage,
-                                             started_at, availability}
+                                             started_at, availability}. **409
+                                             `account.with_another_buyer`** for a `held`
+                                             number with an offer still open for a different
+                                             buyer (review S5): the sentence names who has
+                                             it. The buyer that has it is accepted
 POST   /accounts/{phone}/manual-sale/handed-over  the number has gone to the buyer — sent
                                              when the operator copies it. Starts the watch on
                                              that buyer's chat and starts the clock; both used
@@ -568,12 +572,18 @@ POST   /accounts/{phone}/manual-sale/handed-over  the number has gone to the buy
                                              `stage_at`; the stage stays `submitting_number`.
                                              Idempotent — a second click, a reload and a second
                                              tab all join the one watch
-POST   /accounts/{phone}/manual-sale/cancel  gives a reserved account back, unsold, restoring
-                                             the availability it had before. → {cancelled,
-                                             availability}. `cancelled:false` when there was
-                                             nothing to give back — not an error. Never
-                                             overrides a fate recorded meanwhile: an account
-                                             the operator marked frozen stays frozen. The
+POST   /accounts/{phone}/manual-sale/cancel  closes a hand-sale that was not recorded. →
+                                             {cancelled, availability, detail}. Before any
+                                             login code was read for the sale, the account
+                                             goes back to the availability it had. **After
+                                             one, it is `held`** and its offer waits for a
+                                             person (`manual_sale.closed_after_code`): the
+                                             buyer may be signed in (**D98**, amended), and
+                                             `detail` is the sentence to show.
+                                             `cancelled:false` when there was nothing to
+                                             close — not an error. Never overrides a fate
+                                             recorded meanwhile: an account the operator
+                                             marked frozen stays frozen. The
                                              `release_abandoned_sales` job does the same for a
                                              reservation older than an hour, since closing the
                                              tab reserves an account by accident
@@ -595,6 +605,10 @@ POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_c
                                              so a double-click cannot book one number twice.
                                              An `offer_id` that is not the reservation now
                                              open is refused (409) rather than guessed at.
+                                             So is a number another buyer may have
+                                             (`account.with_another_buyer`), whether or not
+                                             the drawer was opened; the preview lists the
+                                             same sentence under `blockers`.
                                              Optional — a sale recorded without ever opening
                                              the drawer still works
 

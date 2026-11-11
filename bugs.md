@@ -1970,3 +1970,48 @@ seen in the running app.
 - **Read, not tested:** a refusal at the archive, in the `settle_offer` task, leaves the
   account's release window and the task's hold to run out by themselves. The comment above
   them says both exits relock at once.
+
+## 2026-11-11 (cont. 7, a cloud session) — a number sold by hand went back on sale (the second read of S3, and review S5)
+
+From the second reader of S3, and from the review's own S5, which it had reported and not
+checked. Each was read in the code and then proved against the in-memory Telegram, with the
+login code read by the real reader. Nothing here was seen in the running app.
+
+- **High — a restart put a hand-sold number on sale.** A hand-sale is a reservation: an offer
+  with `source="manual"`, no verdict, in the state a run's offer starts in. Start-up recovery
+  selects offers by state. It read the reservation as a run's offer the process had died on,
+  wrote `aborted`, and set the account `sellable`.
+  *Evidence:* a hand-sale opened on an `unverified`, a `held` and a `locked_2fa` number, then
+  `settlement.recover()`. Each was `sellable`. So was one whose login code had been read.
+  *What it risks:* a number no run would take is offered by the next run; and after the code,
+  the buyer is signed in to a number that is back in stock.
+  *Fixed:* recovery leaves a hand-sale's reservation alone. The sale is the operator's, in
+  the operator's own Telegram; the app stopping does not interrupt it. Once it is recorded it
+  has a verdict and is recovered as any other offer is.
+- **High — closing the drawer after the login code put the number back in stock.** `cancel`
+  restored what the account had been, whatever stage the sale had reached. The drawer calls
+  it on every close that is not a record: the button, Escape, a click on the scrim. The
+  60-minute job calls it for a drawer left open (review **S5**).
+  *Evidence:* a reservation, a code read through `verification.read_login_code`, then
+  `cancel`: the account was `sellable` and the offer `aborted`. The same from the job.
+  *Fixed:* once a login code has been read for the sale, closing **holds** the number. The
+  offer waits for a person (`manual_sale.closed_after_code`), the row says why, and the
+  drawer's close shows the sentence. Before any code, closing gives the number back as before.
+- **Medium — a number one buyer may have could be sold by hand to another** (review **S5**).
+  The drawer's door takes a `held` number, and the already-sold check is per buyer. *Held* is
+  also where a number waits when a buyer may have it (**D98**).
+  *Evidence:* a number held after TG-LioN's unread answer: `start` for TG GET did not raise.
+  *Fixed:* the door, the preview and *Record* say who has the number
+  (`account.with_another_buyer`) and write nothing. The buyer that has it can still be sold
+  it, which is how **D98** says such a sale is finished. A release is the person's word, and
+  after one the number can be sold to anybody.
+- **Low — a held number opened by hand and closed again lost its reason.** The reservation
+  writes *hand-sale to … in progress* over `held_reason`, and closing left nothing there. The
+  offer that is still open carries the sentence, and closing now puts it back.
+- Tests: `tests/test_a_hand_sale_keeps_the_number_once_its_code_has_been_read.py`, 21.
+  Against `b3dab18`: 10 red, 11 green. Seventeen mutations. Fifteen were caught at once. Two
+  survived and each showed a missing test: a kept number opened for one buyer and recorded
+  for another, and a released number given back with no old reason. With those, all
+  seventeen are caught.
+- **Not changed:** the bell's notice for such an offer is still titled *Offers flagged during
+  a run*.

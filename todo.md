@@ -13,8 +13,9 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 ## Now — 2026-11-11 (cont., a cloud session): a number sold by hand is not put back on sale (S5, task 2b)
 
 The previous checkpoint (the second read of S3: the guard reads every open offer) is committed
-and pushed as `b3dab18`; it stays in git (`git show b3dab18:todo.md`). A draft pull request,
-#66, carries the work list from `dev` to `main`.
+and pushed as `b3dab18`; it stays in git (`git show b3dab18:todo.md`). Pull request #66 took
+`dev` up to `b3dab18` into `main` (`0faf707`, merged at 21:52 UTC on green checks). This
+task's commit, `533d029`, reached `dev` five minutes later; draft pull request #67 carries it.
 
 **Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
 container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows

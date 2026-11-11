@@ -10,80 +10,95 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-11 (machine *Combosoft*): a handed-over number is never put back on sale (S2, S1)
+## Now — 2026-11-11 (cont., a cloud session): the second read of S3 — the guard reads every open offer
 
-The previous checkpoint (CI red on `main` since #61, PR #64 merged as `362b2ff`, the backend
-review) is closed and pushed; it stays in git (`git show 20f15d7:todo.md`). Branch `dev` at
-`20f15d7`, equal to `origin/dev`. The review is `docs/REVIEW-2026-11-11.md`.
+The previous checkpoint (task 3, T1: a working exit is not changed) is committed and pushed as
+`ad0a625`; it stays in git (`git show ad0a625:todo.md`). A draft pull request, #66, carries
+the work list from `dev` to `main`.
 
-Asked: *"push it, then start with S2 and S1"* — after reading the review's summary, which gave
-the rule as *"if the code was sent and no sign-out is owed, hold the account for you to check"*.
+**Where this runs.** Not one of the operator's PCs. It is Claude Code on the web: a Linux
+container with a fresh clone of `dev`. There is no `data/`, no `.env`, no stock and no Windows
+here, so nothing below was seen in the running app. Python 3.12.3 in a `.venv` built from
+`requirements.txt`; Node 22.23 with `npm ci`. Times are UTC, read from the clock. The
+pre-commit hook is not executable on Linux, so its two checks are run by hand before each
+commit.
 
-**The rule.** Once a number is with the buyer and nothing says the buyer gave it back, the
-account is held for a person. It never goes back to *sellable* by itself.
+Asked: *"explore the full projects work history and check the last working status last time
+whats you done for me and start work after that"*. The work list below is the standing order.
 
-**Decided before the code** (each from reading the paths, `services/selling.py` and
-`services/settlement.py`):
+**What the second reader found in S3** (`c423a4e`). It was given the diff, not the reasoning.
 
-1. *A conversation that ended properly* (the filing block of `_offer_one`): hold when the login
-   code was sent (`interpreter.otp_submitted`), no sign-out is owed, and the verdict is not one
-   of the buyer's own refusals (`rejected`, `duplicate`, `country_full`, `needs_2fa`, `failed`).
-   That covers an unread reply, a receipt with no price or window, and a *sold* with no price.
-   A code that was never sent changes nothing: the buyer cannot be signed in.
-2. *A conversation cut short by a crash* (`settlement.recover()`): hold when the number had
-   gone out — the transcript's own answer (`_was_submitted`) or a stage in
-   `HANDED_OVER_STAGES`. Wider than 1 on purpose: a cut-short conversation cannot say whether
-   the code went. It is the question `_offer_failed_mid_dialogue` already asks.
-3. *The mini-app path* gets the same two rules (`exchange.code_sent`, `exchange.submitted`), and
-   an exception out of `run_exchange` keeps the exchange it was filling. Today a fresh one is
-   built, so *submitted* is lost and the hold at `selling.py:3818` cannot fire.
-4. *How a held account leaves:* the buyer's later credit marks it sold (reconciliation does not
-   look at availability), *Sell by hand* completes it, *Release* returns it. No new screen.
-5. No new state or column. The offer is `needs_attention` with `handover.unconfirmed` (filing)
-   or `run.interrupted_after_handover` (recovery); the account is `held` with the sentence.
+1. An offer stopped **inside the sign-out door** is `settling`, with the account `held`. The
+   guard asked only for an offer *waiting for a person*, and answered "nobody has it".
+2. **Another buyer's history** writes a newer `settled` offer for the number. The guard read
+   the newest offer that was not aborted, so that row hid the one that was waiting.
+3. **A hand-sale** was refused its own step from the moment the buyer *asked* for the code.
+   Asking is not signing in. And a code read from the row's own action, which does not move
+   the reservation's stage, was not seen at all: the buyer was signed out.
+4. Recovery and the drawer's close put a hand-sold number back on sale after the code. That
+   is the next commit, with review **S5**.
 
-**Not in this change:** S3 (the hourly sweep), buttons on the review queue, merging the two
-filing blocks, releasing a hold when a late refusal arrives.
+**Read first:** `settlement.settle` and `recover` (which refusals leave an offer `settling`),
+`reconciliation._apply` (the reconstructed offer), `verification.read_login_code` and the two
+login-code routes (what a read writes, and which button moves the stage).
 
-**Noticed, not changed:** `owed_sign_out` never asks whether the login code went. A receipt
-that arrives *before* the code, followed by a code that never comes, would be signed out.
-Whether a real buyer orders it that way is for the operator; it goes in the report.
+**Decided before the code:**
 
-`[x]` 1. Red: `tests/test_a_handed_over_number_is_never_put_back_on_sale.py`, 13 tests, run
-against the unchanged code. **8 red, each for its own reason:** five endings after the code
-(unreadable, silence, a receipt with no price, *sold* with no price, a receipt with no window)
-leave the account `sellable`; a run for a **second buyer** then sends it the number and the
-login code (`['+526862462272', '12345']`); and two power cuts (after the code; after the number)
-are recovered as `aborted`. **5 guards green, as they must stay:** a code that never came, the
-buyer's own refusal, duplicate and 2FA answers, and a power cut before the number went out.
-The crash rows are made by a real run killed with a `BaseException`, not built by hand.
-`[x]` 2. The filing fix: `selling._hold_an_unconfirmed_handover`, called by `_offer_one` and
-by `_offer_one_miniapp`; the audit line carries `held_unconfirmed`. All 13 green.
-`[x]` 3. `settlement.recover()`: `_may_be_with_the_buyer` → `needs_attention`,
-`run.interrupted_after_handover`, the account `held`; not yet sent → aborted, as before.
-`[x]` 4a. Mini-app, the filing: `test_an_answer_nobody_can_read_after_the_code_holds_the_number`
-in the mini-app file (8 passed). Four mutations of the fix were each caught by a test: the hold
-removed, *code was sent* dropped, the refusals list dropped, recovery's branch removed.
-`[ ]` 4b. **Mini-app, an exception out of `run_exchange`** — the caller builds a fresh
-`MiniAppExchange`, so *submitted* is lost (`selling.py`, the `except Exception` after
-`run_exchange`). Pass the exchange in, so it survives. **First thing after the break.**
-`[x]` 5. `scripts/check.py`, exit 0 at 20:32: 573 passed, 1 skipped (574, 95 files), 118 node
-tests, every step clean
-`[x]` 6. Docs — `bugs.md`, `lessons.md` §34, `SESSION.md`, `docs/DECISIONS.md` D98,
-`docs/TODO.md` and the review (S2, S1) — committed and pushed to `dev`
+1. A *held* number is with a buyer when **any** offer of it is still open: neither `settled`
+   nor `aborted`. Not the newest one, and not only one waiting for a person.
+2. A hand-sale's own step (the reset its reservation queues, the drawer's button) is allowed
+   until a **login code has been read** for the number since the reservation began. The
+   reader writes one line on the trail for each code it finds; that line is the evidence.
+3. The reservation's stage is not read. A click moves it, and a read from the row does not.
+4. The cost, accepted: a number released, offered again, and then held with its old offer
+   never closed is left alone until that offer is closed or the number released. The other
+   mistake signs a buyer out of an account it has paid for.
+5. Not in this change: recovery and the drawer's close after the code (the next commit).
+
+`[x]` Red first. The test file went from 20 to 33 tests. Against `c423a4e`: **7 red, 26
+green.** After a sign-out stopped at the archive, the sweep's task ended the buyer's device
+(`THE_BUYER in []`); the task did the same, and the button and the clear did not refuse. The
+same after another buyer's old receipt was read from the record. A hand-sale was left alone
+once the buyer had asked, and was not left alone after a code was read.
+`[x]` The fix: `possession.with_a_buyer` and `_open_offer`; `manual_sales.code_was_read`.
+`[x]` Broken on purpose, eleven ways, each caught by the test meant for it. One clause no test
+could break (a filter on the trail's `entity_type`) was removed.
+`[x]` `scripts/check.py`, exit 0 at 21:35 UTC: secret scan clean · `ruff check` and
+`ruff format --check` clean (235 files) · **624 passed, 2 skipped** (626 collected, 97 files)
+· **118 node tests** · `tsc` clean · style gate clean · `vite build` clean.
+`[x]` Docs — `bugs.md`, `lessons.md` §38, `SESSION.md`, `docs/DECISIONS.md` (**D57** amended
+again), `docs/API.md`, `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`, `docs/TODO.md`, the review
+(S3) — one commit, pushed to `dev`.
+
+**GitHub CI started, and is green.** Read at 21:36 UTC: the pull request's runs on `c423a4e`
+(`43099550048`) and on `ad0a625` (`43100402141`) both passed. The run on `2a0e049`
+(`43096337194`) still shows *queued*; two later runs have passed it. The earlier note asking
+the operator to look for a billing or minutes limit is withdrawn.
+
+**Noticed, not changed** (each is in `docs/TODO.md`): a refusal at the archive, in the
+`settle_offer` task, leaves the release window and the hold to run out by themselves (read,
+not tested); `tgsell proxy-refresh` writes a new exit onto a working account with no guard; a
+*sold* answer with no sign-out owed leaves the account `sellable` on its way to the door; an
+offer a mid-run reconcile moved to `classified` is not in recovery's list (inferred);
+`owed_sign_out` never asks whether the login code went.
+
+**Next:** the hand-sale commit — recovery leaves an open hand-sale alone, and closing one
+after a login code was read holds the number (review **S5**). Then task 4, T2.
 
 ### The work list — one task at a time (operator, 2026-11-11 20:11)
 
 *"setup full all task … one bye one complete, when complete one task, update md fiels then
 commit and push in dev"*. So, for every task below: red tests → fix → neighbours and gates →
-the md files → one commit → **push `dev`** (standing permission). Stop **20:45**, everything
-committed and pushed; work starts again **22:15**. IDs are the review's.
+the md files → one commit → **push `dev`** (standing permission). IDs are the review's; **S6**
+was found on 2026-11-11 while closing task 1 and is written into the review beside S1. (That
+evening's hours — stop 20:45, start again 22:15 — are past.)
 
 | # | Task | State |
 |---|---|---|
-| 1 | **S2 + S1** — a handed-over number is never put back on sale | `[~]` 4b left |
-| 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[ ]` |
-| 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[ ]` |
+| 1 | **S2 + S1** — a handed-over number is never put back on sale | `[x]` **D98**; 4b closed it |
+| 1b | **S6** — a mini-app answer about the *seller* stops the run, and an unsent number is not filed as offered | `[x]` **D70** amended |
+| 2 | **S3** — the hourly possession sweep must not sign the buyer out | `[x]` **D57** amended twice; the task, the button and the clear too; a second read's three holes closed |
+| 3 | **T1** — the unreachable ladder probes the current exit before a new IP | `[x]` **D43**, **D88** amended |
 | 4 | **T2** — no dial without an exit (from the operator's own IP) | `[ ]` |
 | 5 | **W1** — backups that open without `app.db`: key file, second disk, restore test | `[ ]` |
 | 6 | **I1** — the cloud-password reset's day-seven ask | `[ ]` |

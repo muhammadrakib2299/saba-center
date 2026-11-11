@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D97. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D98. P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
@@ -689,6 +689,21 @@ provider outage into a stampede. And the retry updates the **existing** row — 
 re-verification of an account already in inventory, so no second record and no second copy of the
 files can arise.
 
+**Amended 2026-11-11 — the exit it is on is asked first** (review **T1**). *Unreachable* is three
+misses, and this decision was written for one of them: the exit did not answer; or Telegram
+named a flood wait; or Telegram went quiet after the exit had connected. The import's retry, the
+ladder (**D88**) and the *Fresh exit* button sent every one of them here, and a fresh session
+was composed for each. For the last two that is a new IP under a session that is signed in and
+working — the move that made Telegram revoke sessions on 2026-10-20 (`lessons.md` §28), which
+*Change proxy* and *Fresh exit* have refused at their door for a working account since
+2026-10-21. So `reproxy_and_verify` probes the account's current exit before it composes
+anything. If that exit carries a connection to Telegram it is kept, the account is verified
+again through it, and the trail says so (`account.exit_kept`). A fresh session is composed
+only when the current exit does not answer. **Cost:** an exit that answers the probe while
+Telegram stays silent through it is no longer replaced by the app. Such an account stays in
+its streak and is proposed after a week like any other; *Change proxy* is the person's way to
+move it.
+
 ### D44 — The buyer sets the order, and one status field cannot carry it
 
 *2026-09-01, correcting the model the screens implied.*
@@ -1261,6 +1276,48 @@ rather than by the buyer a day later. **Reconsider if:** a buyer is observed pay
 account — the step would become per-buyer (it already only *stops* for a buyer that requires
 sole possession) — or if Telegram changes the day-old rule.
 
+**Amended 2026-11-11 — *never after* is asked, not assumed** (review **S3**). *"Nothing here runs
+after a receipt"* was true of the run and of the drawer, and of nothing else. The hourly sweep
+queued the reset for every *held* account another device was on, and *held* is also where a
+handed-over number waits: for its sign-out, for a person to read an answer nobody could
+(**D98**), or after a power cut. The task refused a sold account and nothing else. *Clear all
+data* ends the other devices as its last step. Each of them could end the buyer's own sign-in.
+
+One question now stands at all four doors, `possession.with_a_buyer`. A number is with a buyer
+when it is `offered` — except a hand-sale that has not got past its number, which is the moment
+this decision is for — or `held` with its last standing offer waiting for a person. The sweep
+lists such a number as *left alone*. A task that reaches one late dials nothing and says who has
+it. The button and the clear refuse in the same words (`account.with_a_buyer`).
+
+**What settles it.** A release is the person's word that the buyer does not have the number,
+and the sweep takes it. An aborted offer written after the hand-over reached nobody, so it does
+not hide the offer that left. Opening *Sell by hand* on a held number, which is how such a sale
+is finished, does not either.
+
+**Cost:** a number that was released and then held again by hand, with no offer since, is still
+left alone until it is released. That errs toward the buyer, and nothing is lost by it. The
+review's better fix — *held* split into *kept by the operator* and *handed over* — is not done
+here: it changes every reader of the state, and **S5** needs it more.
+
+**Amended again 2026-11-11 — any open offer, and a login code read** (a second read of the
+first amendment). It asked two things too narrowly.
+
+*Held with its last standing offer waiting for a person* missed an offer stopped inside the
+sign-out door, which is `settling`: the sale written, the archive not verified. It also let
+a newer row decide, and the history sync files a `settled` offer for every number another
+buyer's chat mentions. A held number is now with a buyer when **any** offer of it is still
+open: neither `settled` nor `aborted`.
+
+*A hand-sale that has not got past its number* read the reservation's stage. A click moves
+that stage, and a code read from the row's own action does not. *The buyer asked* is also
+not the buyer signing in. What ends the hand-sale's own step is a **login code read** for
+the number since the reservation began (`manual_sales.code_was_read`, from the line the
+reader writes on the trail). Until then the step is allowed, the buyer asking or not.
+
+**Cost, restated:** a number released, offered again, and then held with its old offer
+never closed is left alone until that offer is closed or the number released. The sentence
+names the offer. The first amendment let the newer offer decide.
+
 ### D58 — Prices have a history and a pulse: a step line, and a server-sent stream
 
 *2026-09-05. The operator asked for "a pricing up and down graph" on Sales, and for prices
@@ -1821,6 +1878,17 @@ operator has to read the reason for — which the console and the board now name
 (*"stopped — the buyer is under maintenance"*) rather than printing the column value.
 **Reconsider if:** a buyer starts saying it is under maintenance while still serving, which would
 make this an expensive false stop.
+
+**Amended 2026-11-11 — a mini-app buyer says it of the seller** (review **S6**). NewOne has no
+maintenance sentence. Its app refuses the *seller* instead: not a member of its channel, no
+permission to add accounts, `submit_throttled`, `account_action_not_allowed`. For a run each is
+the same fact — the next number would be answered the same way — and each set the flag this
+decision reads, on a path that dropped it. The stop now applies there, in two forms. *Before
+the number,* the offer is `aborted` and out of **B6**'s count, as above. *After the number*
+(`submit_throttled` at `send-code` or `sign-in`), that number did go over: its offer stands as
+the buyer answered it, and the run stops there. The console's words for the stop are now
+*"stopped — the buyer is not taking numbers"*, because *under maintenance* is untrue of a
+seller who has not joined a channel. The offer's own row says which it was.
 
 
 ### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own
@@ -2758,6 +2826,11 @@ the laptop's own data the first passes queue 87 — the 86 and one more.
 **Reconsider if:** Telegram rate-limits verification across the installation (one `api_id` is
 shared by the stock, **V5**) — the ladder is the first thing to slow down, not the operator's own
 *Verify now*.
+
+**Amended 2026-11-11** (review **T1**). The ladder's retry goes through the exit the account is
+on while that exit answers, and through a fresh one only when it does not (**D43**, amended).
+The proposal and the bell no longer say *through fresh exits*: they say *retries*, which is
+true of both.
 
 ### D89 — Clearing new stock is one installation-wide switch, off, and it holds a sale back
 

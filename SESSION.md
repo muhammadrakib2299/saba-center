@@ -25,6 +25,10 @@ history.*
 >   2026-11-04: 10 accounts (8 dead, 2 sold), one seller account, NodeMaven connected, no `.env`.
 >   The evening's work of 2026-11-09 and the CI fix of 2026-11-11 were built there. Every gate
 >   below ran there, on Windows, or in Linux containers (Docker) on the same tree.
+> - *A cloud session* (Claude Code on the web) took the work list on from 2026-11-11, after
+>   that evening's stop: a Linux container with a fresh clone of `dev`, Python 3.12.3 and
+>   Node 22.23. It has no `data/`, no `.env` and no Windows, so it proves code by tests and the
+>   gate, and has seen nothing in the running app.
 >
 > §194's rule still holds: **code travels between machines, data and `.env` do not.** The
 > stock figures below are still the last careful read, 2026-10-20, and have moved. The next
@@ -34,10 +38,10 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at `362b2ff` (PR #64, 2026-11-11: the CI fix, with `900f3d7`, the 2026-11-09 gate's result); its tree is `eea0868`'s. Before it, PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries three commits beyond it, all pushed: the record of the merge (`9c3e2a5`), the backend review (`20f15d7`, `docs/REVIEW-2026-11-11.md`), and the first fix from it — a handed-over number is never put back on sale (S2, S1, **D98**). The rest of the review is `todo.md` → *The work list*. 56 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
-| **Tests** | **573 passed, 1 skipped** (`pytest`, 95 files, 574 collected; the skip wants a portable Chromium in `browser\`) · **118 node tests** |
-| **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft* |
-| **GitHub CI** | **Green on `main`** at `362b2ff` (2026-11-11, run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It is the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
+| **Branch** | `main` at `5f00ee6` (PR #65, 2026-11-11 14:41 UTC: the record of #64, the backend review `docs/REVIEW-2026-11-11.md`, and S2 and S1, **D98**); its tree is `0acf90a`'s. It was merged 17 seconds after it was opened, before its checks had started. Before it, PR #64 (`362b2ff`, 2026-11-11) carried the CI fix, and PR #63 (`5fc69f5`, 2026-11-09) carried BOT - STAR's arrow prices, NodeMaven's two doors, the default proxy account **D97**, a dry proxy account said and `start.bat`'s `npm ci`. `dev` carries the work list's commits beyond it, all pushed: the mini-app's exception path (`21475e3`, S1's last path), S6, found on the way — a mini-app buyer that refuses the seller stops the run (`4ae20bd`, **D70** amended) — a merge that brought `main` into `dev` without changing a file (`1bf3665`), the record of it (`2a0e049`), S3 — the buyer's own sign-in is never ended (`c423a4e`, **D57** amended) — T1 — a working exit is not changed (`ad0a625`, **D43** and **D88** amended) — and the three holes a second read found in S3 (**D57** amended again). A draft pull request from `dev` to `main` is open for them. The rest of the review is `todo.md` → *The work list*. 57 merged pull requests; one launcher (`start.bat`; `desktop.bat` and `tunnel.bat` hand to it); one todo file, `todo.md` |
+| **Tests** | **624 passed, 2 skipped** in the cloud session (`pytest`, 97 files, 626 collected; one skip wants a portable Chromium in `browser\`, the other `Telegram.apk` in `tools\softwares`, which a fresh clone does not have) · **118 node tests**. *Combosoft*'s last full gate, 52 tests earlier, was 573 passed, 1 skipped |
+| **Gates** | `ruff check` and `ruff format --check` clean · `scan_secrets --tracked` clean · `tsc -b` clean · `vite build` clean · `npm run gate` clean, allow-list empty · `npm audit --omit=dev` 0 vulnerabilities (2026-11-09) · `pip-audit --strict` no known vulnerabilities (2026-11-11, in Linux containers on 3.12.16 and 3.14.10). Run on Python **3.12.10** and Node **24.21** on *Combosoft*; the cloud session's `scripts/check.py` runs on Python **3.12.3** and Node **22.23** (Linux), exit 0 on 2026-11-11 |
+| **GitHub CI** | **The pull request's head is green, and so is `main`'s tree; `main`'s head has no run of its own.** #66's runs on `c423a4e` (run `43099550048`) and on `ad0a625` (run `43100402141`) both passed on 2026-11-11, at 21:07 and 21:10 UTC. An earlier run on `2a0e049` (`43096337194`) has shown *queued* since 20:29 UTC, and both later runs have passed it. PR #65's run on the tree `main` now has is green on all four jobs (2026-11-11, run `43040937701`: secrets, web, both `server` jobs). The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`). The last push run that finished on `main` is green, at `362b2ff` (run `43029164163`): secrets, web, and both `server` jobs with Lint, Format, Test and Dependency audit each passing. It was the first green run on `main` since #60; the merges of #61–#63 (2026-11-09) were red on three launcher tests whose fake machine read Windows paths with Linux's rules, with `pip-audit` skipped behind them. Read CI (`gh run list`, the PR's checks) before writing that the gates are clean (`lessons.md` §33) |
 | **Schema** | **72 revisions, head `e1f6a9c3b7d2`**; unchanged since 2026-11-09, when the default proxy account went in as a `settings` row. 36 tables, every one in `docs/DATABASE.md` |
 | **Surface** | 18 routers. One route was added on 2026-11-09 (`POST /proxy-provider/{provider}/default`) to the 258 the morning's docs pass counted, every one in `docs/API.md`. 40 worker handlers, 22 scheduled jobs (`read_proxy_balances` new), 55 settings, every one in `docs/env.md` and `.env.example` |
 | **Dependencies** | Telethon 1.45.0 · FastAPI 0.162 · SQLAlchemy 2.1 · Pydantic 2.14 · cryptography 50 · React 19.3 · Vite 8.3 · TypeScript 7.0 · Tailwind 4.3 · Electron 45.2 — all exact pins, Dependabot weekly, the audits blocking. `start.bat` installs the web packages with `npm ci`, so a start no longer rewrites `package-lock.json` |
@@ -59,7 +63,10 @@ history.*
    the balance job run). On Connects → Proxy, **Make default** if you want one.
 2. **Merge every pull request with `scripts/merge_when_green.py`**, as #64 was. It refuses
    while a check is red or still running; a direct merge does not, and #61–#63 went in red
-   that way, 12–19 seconds after they were opened.
+   that way, 12–19 seconds after they were opened. #65 went in the same way on 2026-11-11, 17
+   seconds after it was opened. Its checks came out green afterwards, so nothing was lost that
+   time. The work list's commits wait in a draft pull request from `dev`; it is the one to
+   merge that way.
 3. **Decide the fate of the 310 wall sessions** (Inventory → *Never Signed In (Wall)* → one bulk
    fate) — stock, not cleanup.
 4. **Decide whether the app should run as Administrator at all** (REVIEW §4.5/§4.6).
@@ -25544,3 +25551,297 @@ credit, and the run's confirmation. Three things decided the design:
   caller builds a fresh `MiniAppExchange`. First thing at 22:15.
 - Noticed, not changed: `owed_sign_out` never asks whether the login code went (`docs/TODO.md`).
 - Tasks 2–16 of the work list.
+
+## Session 2026-11-11 (cont. 2, a cloud session): task 1 closed — the mini-app exchange that threw (S1's last path)
+
+**Asked.** *"Connected my github and selected TG_Sell_Automation repo , now we start work this
+so explore the full projects work history and check the last working status last time whats you
+done for me and start work after that"*.
+
+**Where.** Claude Code on the web: a Linux container with a fresh clone of `dev` at `0acf90a`.
+It is not *Combosoft* and not the operator's stock machine. There is no `data/`, no `.env`, no
+Windows and no running app here. Python 3.12.3 in a new `.venv`, Node 22.23, `npm ci`. Times
+are UTC.
+
+**Read.** `git` (`dev` = `origin/dev` at `0acf90a`), the checkpoint in `todo.md`, *Where this
+stands*, the review, `lessons.md` and the two entries above. The checkpoint named the next
+step: 4b, an exception that escapes `run_exchange`. Then the code: both filing paths in
+`selling.py`, `miniapp_selling.run_exchange`, the in-memory buyer app and
+`settlement.recover()`.
+
+**The baseline.** `pytest` before any change: 572 passed, 2 skipped (574 collected). That is one
+skip more than the record. `test_tglab_opens_in_one_click` wants `Telegram.apk` in
+`tools/softwares`, which the first start downloads and a fresh clone does not have.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 2)*; the rule is **D98**, unchanged).
+- `_offer_one_miniapp` makes the `MiniAppExchange` and hands it to `run_exchange(exchange=…)`.
+  An exception that escapes the exchange no longer leaves the caller with an empty record: the
+  number submitted, the code sent and every line written are still in hand.
+- The hold that was already written for a submitted number now fires: the offer is
+  `needs_attention` (`run.offer_error`) and the account is `held`. The row keeps the
+  conversation, which the fresh record had overwritten with the preparation's notes.
+- Nothing else moved. A call that dies before the number still releases the account.
+
+**Verified.**
+- **Red first.** Eight tests in the mini-app file against the unchanged code: 4 red, 4 guards
+  green. The red that names the fault: with NewOne's sign-in call broken after the code, a run
+  for TG-LioN sent the number `['+5215512340091', '12345']`.
+- **The guards are real.** Three power cuts inside the exchange (a real run killed with a
+  `BaseException`) and one exception before the number. Each was shown to fail when the thing
+  it guards is broken.
+- **Seven mutations, each caught.** Both files were restored byte for byte; the script that
+  breaks them checks the hash.
+- **`scripts/check.py` end to end**, exit 0 at 20:09 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (233 files) · **580 passed, 2 skipped** (582 collected, 95 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+  The whole gate took 2 min 12 s here.
+
+**Found, not yet fixed — S6.** Listing every way a mini-app offer can end, to place the tests,
+showed four endings that set `buyer_unavailable` with no error beside it: not a member of the
+buyer's channel, no permission to add accounts, and `submit_throttled` or
+`account_action_not_allowed` at `send-code` or `sign-in`. `_offer_one_miniapp` reads the flag
+only beside an error, so the run goes on. A scratch test outside the repo ran three numbers
+through each case:
+- *Not a member:* nothing sent; three offers filed `settled / unknown`, each counted by **B6**.
+- *Throttled at `send-code`:* three numbers submitted to a buyer that was throttling the seller.
+- *Throttled at `sign-in`:* three login codes sent.
+It is written into the review beside S1 and is task 1b of the work list.
+
+**Left open.**
+- S6, next. Then tasks 2–16 of the work list.
+- `owed_sign_out` never asks whether the login code went (`docs/TODO.md`, for the operator).
+- Nothing in this entry was seen in the running app. The first start on an operator's PC after
+  a pull is the first time this code meets a real buyer.
+
+## Session 2026-11-11 (cont. 3, a cloud session): a mini-app buyer that refuses the seller stops the run (S6, task 1b)
+
+**Asked.** Nothing new. The work list is the standing order (*"one bye one complete, when
+complete one task, update md fiels then commit and push in dev"*). S6 was found in the entry
+above, and it is the kind of loss the list's first group is about, so it went in as task 1b.
+
+**Read first.** Every place `buyer_unavailable` is set and read: five setters in
+`run_exchange`, one reader in `_offer_one_miniapp` (inside `if exchange.error:`), and the run
+loop's stop. Then **D70**, which is the rule, and `docs/WORKFLOWS.md` §4.4, which already said
+*"`submit_throttled` → the run stops"*.
+
+**Decided before the code.** The four points are in `todo.md`'s checkpoint. In short: before
+the number, the offer is aborted and the run stops; after the number, the offer stands and the
+run stops; the stop is the existing `buyer_unavailable`, with words that are true of both
+causes.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 3)*; **D70** amended).
+- `run_exchange`: not a member, and no permission to add accounts, are an `error` beside the
+  flag. That is the pair the caller already files as *nothing was sent*.
+- `_offer_one_miniapp`: a filed offer carries `buyer_unavailable` to the run.
+- The run's sentence, and `STOP_REASON_WORDS.buyer_unavailable` in the interface, say *the
+  buyer is not taking numbers*.
+- `docs/DECISIONS.md`'s opening line said *D1–D97* with D98 below it. It says D1–D98.
+
+**Verified.**
+- **Red first**, five tests, all red, each for its own reason (the checkpoint lists them).
+- **Five mutations, each caught**; the files restored byte for byte.
+- **`scripts/check.py` end to end**, exit 0 at 20:21 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (233 files) · **585 passed, 2 skipped** (587 collected, 95 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**Left open.**
+- Tasks 2–16 of the work list. Task 2, S3, is next.
+- `owed_sign_out` never asks whether the login code went (`docs/TODO.md`, for the operator).
+- As above, nothing here was seen in the running app.
+
+## Session 2026-11-11 (cont. 4, a cloud session): `main` had moved — PR #65; `main` merged into `dev`
+
+**Found.** When the pull request for the two commits above was about to be opened, GitHub
+showed that the last one had already been merged. PR #65 took `dev` at `0acf90a` into `main` as
+`5f00ee6` on 2026-11-11 at 14:41:05 UTC. It was opened at 14:40:49, so it was merged 17 seconds
+later, before its checks had started (14:42:00).
+
+**What this session had got wrong.** It read where `main` stood from *Where this stands*,
+which said `362b2ff`, and wrote that on into two commits' records: *"`dev` carries four
+commits beyond it"*, then five. The record was right when it was written, eight minutes before
+the merge. `lessons.md` §33 says to read GitHub before writing such a line, and this session
+had read the lesson and not GitHub.
+
+**CI, read from GitHub.**
+- PR #65's own run is green on all four jobs: secrets, web, `server (py3.12)` and
+  `server (py3.14)` (run `43040937701`, finished 14:44:40 UTC). Its tree is the tree `main` has.
+- The push run on `main` at `5f00ee6` shows *cancelled* (run `43040837610`, 48 seconds after
+  it started). Nothing in the run says who or what cancelled it. So `main`'s head has no run of
+  its own; the last push run that finished on `main` is the green one at `362b2ff`.
+
+**Done.**
+- `main` merged into `dev` (`1bf3665`). `main`'s tree was `0acf90a`'s, so the merge changes no
+  file and the gate's result stands (the tree is `8a9d393` before and after). `dev` now
+  contains `main`'s head, and a pull request from it shows only the new work.
+- No pushed commit was rewritten. A rebase onto `main` was tried first. It needs a force-push,
+  and this session's own safety rule refused that, so the rebase was undone and the merge used.
+- The records corrected: *Where this stands* (`main`, `dev`, CI and the count of merged pull
+  requests), the checkpoint in `todo.md`, and item 2 of *Next, in order*.
+- A draft pull request from `dev` to `main` opened for the work list, so every push from here
+  is checked by CI on Linux, on Python 3.12 and 3.14.
+
+**Left open.**
+- The pull request stays a draft until the operator says to merge. `scripts/merge_when_green.py`
+  is the way to do it.
+- Why the push run on `main` was cancelled is not known.
+
+## Session 2026-11-11 (cont. 5, a cloud session): the buyer's own sign-in is never ended (S3, task 2)
+
+**Asked.** Nothing new. Task 2 of the work list.
+
+**Read first.** `services/possession.py` whole, and then every door that ends the other
+devices on an account, found by searching for the act (`end_other_sessions`) rather than for
+the two callers the review named:
+- the hourly `possession_sweep`, and the `end_other_sessions` task it queues;
+- the drawer's button and the row and bulk action (`manual_sales.end_other_sessions_now`);
+- the task a hand-sale's reservation queues with itself (`_queue_possession`);
+- the run's own step, inline and before its first message, which was already right;
+- *Clear all data*, whose last step is the same call (`scrubbing`).
+
+**Decided before the code.** The five points are in `todo.md`'s checkpoint. In short: one
+question, `possession.with_a_buyer`, asked at four doors; a number is with a buyer when it is
+`offered` (except a hand-sale that has not got past its number) or `held` with its last
+standing offer waiting for a person; a release is the person's word; late work answers *left
+alone* and is not retried.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 4)*; **D57** amended).
+- `possession.with_a_buyer` and `refuse_with_a_buyer`, with the sentence that names the buyer.
+- `possession.sweep` skips such a number and lists it under `left_alone`.
+- `possession.end_other_sessions_task` dials nothing for one and answers `left_alone`.
+- `manual_sales.end_other_sessions_now` refuses with `account.with_a_buyer` (409).
+- `scrubbing.guard` takes the session and refuses the same way; a clear reached late is
+  `skipped`, as before.
+- The drawer shows a *left alone* result with the server's sentence and no button.
+- Documents: `docs/API.md` (the two endpoints and §5), `docs/WORKFLOWS.md`, `docs/OPERATIONS.md`
+  (the sweep's row), `docs/DECISIONS.md` (**D57** amended).
+
+**Verified.**
+- **Red first.** `tests/test_the_buyers_own_sign_in_is_never_ended.py` against the unchanged
+  code: 13 red, 4 guards. Each hand-over is a real run (an answer nobody could read, a sign-out
+  that failed, a power cut after the code), and the buyer's device is then added to the
+  account. The red that names the fault: `"the buyer's server …" in []`.
+- **The first version of the fix was broken on purpose, and two holes came out.** An aborted
+  offer written after the hand-over hid the offer that left; a hand-sale opened on a held
+  number signed its buyer out. Each was a red test first. One condition that no test could
+  tell from its absence (rehearsals skipped) was removed.
+- **Eleven mutations, each caught**; the files restored byte for byte.
+- **`scripts/check.py` end to end**, exit 0 at 20:47 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (234 files) · **605 passed, 2 skipped** (607 collected, 96 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**Not yet answered.** A second read of the change was asked of a reviewer that had not seen
+this reasoning. It was still reading half an hour after the gate was green, so the commit went
+ahead. What it finds goes in a commit of its own.
+
+**Left open.**
+- GitHub has not started the pull request's checks: run `43096337194` on #66 has been *queued*
+  since 20:29 UTC. It needs the operator's eyes on the repository's Actions page.
+- Two things noticed and written to `docs/TODO.md`: a *sold* answer with no sign-out owed
+  leaves the account `sellable` on its way to the door; and an offer a mid-run reconcile moved
+  to `classified` is not in recovery's list (inferred).
+- *Held* still means two things. S5 is where that is settled.
+- Tasks 3–16. T1 is next: its tests are written and red, and its fix is drafted.
+
+## Session 2026-11-11 (cont. 6, a cloud session): a working exit is not changed (T1, task 3)
+
+**Asked.** Nothing new. Task 3 of the work list.
+
+**Read first.** Where each miss is filed (`verification.verify_account`: a flood wait at the
+connect, a time-out after the exit had connected, and anything else, all *unreachable*); the
+ladder (`unreachable.sweep`); `reproxy.reproxy_and_verify` and its three callers; the §28 guard
+(`inventory.refuse_dial`, called by the routes only); and `proxies.probe`, which goes through
+the exit to Telegram and so tells a dead exit from a live one.
+
+**Decided before the code.** The six points are in `todo.md`'s checkpoint. In short: the exit
+the account is on is probed first and kept when it answers; a fresh one is composed only when
+it does not; the rule is inside the function, so every caller keeps it; the cost is an exit
+that answers the probe while Telegram stays silent, which the app no longer replaces.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 5)*; **D43** and **D88** amended).
+- `reproxy.reproxy_and_verify`: the current exit is probed before anything is composed. An
+  answer keeps it (`account.exit_kept`) and the account is verified again through it.
+- Three sentences that promised *fresh exits* for every retry say *retries*: the bell's notice
+  (`notifications.py`), the review dialog's subtitle (`UnreachableReview.tsx`) and the note a
+  *marked dead* writes (`unreachable.py`). The interface's note reader matches both forms.
+- Two cases in `tests/test_tglab_uses_the_current_exit.py` say why the exit the account is on
+  does not answer. They had scripted *every exit answers* and passed because it was never asked.
+- Documents: `docs/WORKFLOWS.md`, `docs/API.md`, `docs/UI-UX.md`, `README.md`,
+  `docs/DECISIONS.md`.
+
+**Verified.**
+- **Red first.** `tests/test_a_working_exit_is_not_changed.py`, 6 tests against the unchanged
+  code: 4 red, 2 guards. The red that names the fault: after a flood wait the account was on
+  another exit row, `(3, …) == (2, …)`.
+- **Four mutations, each caught.** They were run in a separate worktree, because the main tree
+  was being read by S3's second reviewer at the time; the same patch was then applied here and
+  the worktree removed.
+- **`scripts/check.py` end to end**, exit 0 at 21:05 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (235 files) · **611 passed, 2 skipped** (613 collected, 97 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**Corrected.** The entry above this one says the second reader *"was still reading half an
+hour after the gate was green"*, and that commit's checkpoint said GitHub's run had been queued
+*40 minutes*. Both were written from memory. By the clock, S3's gate finished at 20:47 and the
+commit was made at 21:01: 14 minutes. The run had been queued 32 minutes.
+
+**Left open.**
+- The second read of S3 is still out.
+- GitHub has not started the pull request's checks (run `43096337194`, queued since 20:29).
+- `tgsell proxy-refresh` writes a new exit onto a working account with no guard. The review
+  reports it; it was not read again here.
+- The cause of a miss is not written on the account. T3 (`accounts.flood_until`) starts that.
+- Tasks 4–16. T2 is next.
+
+## Session 2026-11-11 (cont. 7, a cloud session): the second read of S3 — any open offer, and a login code read
+
+**Asked.** Nothing new. The second reader of S3 (`c423a4e`) reported after T1 was pushed. It
+had been given the diff and not the reasoning. Its findings came before task 4, because the
+commit they are about is already on `dev`.
+
+**Read first.** Each finding in the code before it was believed:
+`settlement.settle` (where an offer becomes `settling`, and which refusals leave it there);
+`settlement.recover` (a `settling` offer with a sale is left to be entered again);
+`reconciliation._apply` (a new `settled` offer for a number that buyer has no offer of);
+`verification.read_login_code` and the two login-code routes (what is written when a code is
+read, and which button moves the reservation's stage).
+
+**Decided before the code.** The five points are in `todo.md`'s checkpoint. In short: a held
+number is with a buyer when any offer of it is still open; a hand-sale's own step ends at a
+login code read for the number, not at *the buyer asked*; the cost is a number left alone
+because an old offer was never closed.
+
+**Built** (`bugs.md` → *2026-11-11 (cont. 6)*; **D57** amended again).
+- `possession.with_a_buyer`: *held* with any offer that is neither `settled` nor `aborted`
+  (`_open_offer`, which replaces `_last_standing_offer`); *offered* by a run; *offered* by
+  hand once `manual_sales.code_was_read` says a code has been read since the reservation
+  began. The sentence names the offer: *"… (offer #7 is not closed)"*.
+- `manual_sales.code_was_read`: the line `verification.read_login_code` writes on the trail
+  (`account.login_code_read`), for this number, at or after the reservation's start.
+- Documents: `docs/DECISIONS.md`, `docs/API.md`, `docs/OPERATIONS.md`, `docs/WORKFLOWS.md`.
+  The drawer's code is unchanged; one comment in `ManualSell.tsx` says what the server now
+  reads.
+
+**Verified.**
+- **Red first.** The test file went from 20 to 33 tests. Against `c423a4e`: **7 red, 26
+  green.** The red that names the fault: after a sign-out stopped at the archive, the sweep's
+  task had ended the buyer's device (`THE_BUYER in []`).
+- **Eleven mutations, each caught** by the test meant for it; the files restored byte for
+  byte. A twelfth clause, a filter on the trail's `entity_type`, could not be broken by any
+  test because nothing else carries that action. It was removed.
+- **`scripts/check.py` end to end**, exit 0 at 21:35 UTC: secret scan clean · `ruff check` and
+  `ruff format --check` clean (235 files) · **624 passed, 2 skipped** (626 collected, 97 files)
+  · **118 node tests** · `tsc` clean · style gate clean, allow-list empty · `vite build` clean.
+
+**GitHub CI started.** Read at 21:36 UTC: the pull request's runs on `c423a4e` (run
+`43099550048`) and on `ad0a625` (run `43100402141`) both finished **green**. The run on
+`2a0e049` (`43096337194`) still shows *queued*; two later runs have passed it. The note to
+the operator about a billing or minutes limit is withdrawn.
+
+**Left open.**
+- From the same read, the next commit: at start-up, recovery aborts an open hand-sale and
+  sets its account `sellable`; closing the drawer after the code does the same (review S5).
+- Read, not tested: a refusal at the archive, in the `settle_offer` task, leaves the release
+  window and the hold to run out by themselves.
+- An idea, not built: the act itself could refuse when a device on the list is newer than
+  the hand-over. It would not depend on any state being right.
+- Tasks 4–16. T2 follows the hand-sale commit.

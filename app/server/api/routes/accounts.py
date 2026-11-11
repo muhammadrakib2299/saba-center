@@ -472,7 +472,7 @@ def unreachable_proposal(
     """The accounts the retry ladder has not reached Telegram for in a week, with the evidence.
 
     One question where there used to be a click per account (§260): *these have not answered in
-    seven days, through fresh exits — mark them dead?* Only accounts still in the pool; the ones
+    seven days of retries — mark them dead?* Only accounts still in the pool; the ones
     already marked dead by hand are decided, and the ladder keeps asking Telegram about them.
     """
     from ...services import unreachable

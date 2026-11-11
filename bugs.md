@@ -1781,3 +1781,192 @@ paths answered *can the buyer be holding this account?* three ways, and only one
 - **Noticed, not changed:** `owed_sign_out` never asks whether the login code went. A receipt
   that arrives *before* the code, followed by a code that never comes, would be signed out.
   Whether any buyer orders it that way is a question for the operator.
+
+## 2026-11-11 (cont. 2, a cloud session) — a mini-app exchange that threw forgot what it had sent (review S1, the last path)
+
+The step the entry above left open. Found by reading; proved by runs against the in-memory
+Telegram and the in-memory buyer app. Nothing here was seen in the running app.
+
+- **Critical — an exception out of the mini-app exchange put the number back in stock, and
+  wiped the conversation.** `run_exchange` turns every answer of the buyer's app into a
+  verdict. A call that dies under it leaves as an exception: the HTTP client, the account's own
+  connection while the login code is read, a request for a fresh code. `_offer_one_miniapp`
+  caught it and built a **fresh** `MiniAppExchange` to file. That one had submitted nothing, so
+  the branch written to hold a submitted number could not fire. The offer was `aborted`, the
+  account `sellable`, and the row's transcript was overwritten with the preparation's notes.
+  *Evidence:* NewOne's `sign-in` call broken after the code had gone left the account
+  `sellable`, and a run for TG-LioN then sent it `['+5215512340091', '12345']`. The same
+  happened with a fresh code that could not be asked for, and with the login-code read throwing
+  after the number was submitted.
+  *Fixed:* the caller makes the exchange and hands it in (`run_exchange(exchange=…)`), so
+  *submitted*, *code sent* and every line are still in hand. The offer is `needs_attention`
+  (`run.offer_error`), the account is `held` with *"the run failed after the number was sent
+  to …"*, and the row keeps the conversation. A call that dies before the number still
+  releases the account. This is **D98**'s second line, kept on the path that had missed it.
+- **Checked, and already right: a power cut inside the exchange.** A mini-app exchange reaches
+  no handed-over *stage* until its last call returns, so recovery has only the conversation to
+  go on. The line that says the number was submitted is written before the call that carries
+  it, and `recover()` reads it. Three guards now hold that: a cut as the number went, or as the
+  code went, is held at the next start; a cut before the number is released.
+- Tests: eight in `tests/test_a_mini_app_sale_keeps_the_number_until_it_is_handed_over.py` (4
+  red first, 4 guards). Seven mutations were each caught: `run_exchange` ignoring the exchange
+  it was handed, the caller filing a fresh one, the hold removed, the hold made unconditional,
+  recovery reading the stage alone, the *submitted* line not written, and recovery holding
+  everything.
+- **Found on the way, open — S6.** A mini-app answer about the *seller* (not a member, no
+  permission to add accounts, `submit_throttled`) sets `buyer_unavailable`, and nothing reads
+  the flag unless the exchange also carries an error. The run does not stop, and a number that
+  was never sent is filed `settled`, which counts as offered (**B6**). It is the next task.
+
+## 2026-11-11 (cont. 3, a cloud session) — a mini-app buyer that refused the seller did not stop the run (review S6)
+
+Found while closing S1, by listing every way a mini-app offer can end, and then measured on
+three numbers per case. It is not from the review's five readers. Nothing here was seen in the
+running app.
+
+- **Medium-High — the run went on after the buyer's app refused the seller.** Four answers are
+  about the seller and not the number: not a member of the buyer's channel, no permission to
+  add accounts, `submit_throttled` and `account_action_not_allowed`. `run_exchange` set
+  `buyer_unavailable` for each, and its own comment said *the run stops, as D70 does*.
+  `_offer_one_miniapp` read the flag only inside `if exchange.error:`, and these answers carry
+  no error. The outcome that reached the run never had the flag set.
+  *Evidence, three numbers each:* not a member → nothing sent, three offers filed `settled /
+  unknown` (*"nothing happened"*), `stop_reason = completed`. `submit_throttled` at
+  `send-code` → three `send_code` calls. At `sign-in` → three numbers and three login codes.
+- **Medium-High — a number that never left was written down as offered.** A `settled` offer
+  counts as *already offered to this buyer* (**B6**). After the seller had joined the channel,
+  a second run for the same three numbers sold none of them. They were no longer in the set a
+  run can be confirmed for.
+  *Fixed, both:* the two before-the-number answers are an `error` beside the flag. That is the
+  pair the caller already files as *nothing was sent* — the offer `aborted`, the account
+  `sellable`, the buyer's sentence on the row — and carries to the run. A filed offer passes
+  the flag on too, so a throttle stops the run at the number that met it; that number's offer
+  stands as the buyer answered it. The run's sentence and the console's words say *not taking
+  numbers* instead of *under maintenance*.
+- Tests: five in the mini-app file, all red first. Five mutations, each caught.
+- **Decided, not a defect:** the one number that meets a throttle stays *offered* (**B6**). It
+  did go over. Offering it again is the operator's tick, as for any failed offer.
+
+## 2026-11-11 (cont. 4, a cloud session) — the buyer's own sign-in could be ended after a hand-over (review S3)
+
+From `docs/REVIEW-2026-11-11.md`. `possession` signs the other devices out of an account so
+that it is ours alone before it goes to a buyer (**D57**), and its first rule is *before, never
+after*: after a hand-over the buyer's login is one of the "others". Nothing asked which side
+of the hand-over an account was on. Proved by real runs against the in-memory Telegram, with
+the buyer's device added to the account after each hand-over. Nothing here was seen in the
+running app.
+
+- **High — the hourly sweep queued the reset for a number a buyer had.** It selected every
+  *sellable* **and held** account another device was on. *Held* is also where a handed-over
+  number waits: for its sign-out, for a person to read an answer nobody could (**D98**), or
+  after a power cut. The count of other devices is written when a run looks at the account
+  before the hand-over, so such a number already carries it.
+  *Evidence:* in all three states the sweep queued the task, and the task ended the buyer's
+  device: `"the buyer's server / Telegram Desktop / 203.0.113.9" in []`.
+- **High — the task itself refused a sold account and nothing else.** One queued while the
+  number was in stock ran after it had been handed over.
+- **High — *Clear all data* did the same.** Its last step is the same call, and it refused only
+  *sold* and *offered*. It would also have emptied an account the buyer was signed in to.
+- **Medium — the drawer's button and the bulk action queued it without asking.**
+  *Fixed, all four:* one question, `possession.with_a_buyer`. A number is with a buyer when it
+  is `offered` (except a hand-sale that has not got past its number, which is the moment the
+  drawer's own step is for), or `held` with its last standing offer waiting for a person. The
+  sweep lists it under `left_alone` and queues nothing. A task that reaches it late dials
+  nothing and answers `left_alone`, with who has it. The button and the clear refuse with the
+  same sentence (`account.with_a_buyer`, 409). A release is the person's word that the buyer
+  does not have the number, and the sweep takes it.
+- **Found by breaking the first version of the fix, and closed:**
+  - An aborted offer written after the hand-over hid the offer that left. A hand-sale opened on
+    the number and closed again leaves one; so does a pre-flight stop. The question now reads
+    the newest offer that was *not* aborted.
+  - A hand-sale opened on a held number signed its buyer out. *Sell by hand* is how such a sale
+    is finished (**D98**), and its reservation queues the reset with itself. The reservation is
+    now set aside, and what stood before it decides.
+- Tests: `tests/test_the_buyers_own_sign_in_is_never_ended.py`, 20. Thirteen red against the
+  unchanged code and four guards; two more red against the first version of the fix, and one
+  more guard. Eleven mutations, each caught.
+
+## 2026-11-11 (cont. 5, a cloud session) — the hourly ladder gave a working account a new IP (review T1)
+
+From `docs/REVIEW-2026-11-11.md`. Proved against the in-memory Telegram with the probe as a
+seam. Nothing here was seen in the running app.
+
+- **High — an exit that still answered was replaced.** Verification files three misses as
+  *unreachable*: the exit did not answer, Telegram named a flood wait, or Telegram went quiet
+  after the exit had connected. Each starts the same streak. The hourly ladder queued
+  `reproxy_and_verify` for all of them, and that function composed fresh exits, probed *them*,
+  and wrote the first that answered onto the account. It never probed the exit the account was
+  on. Its own docstring said *"it never rotates a working exit"*.
+  *Evidence:* an account on its own NodeMaven exit, one verification that missed on a flood
+  wait, then the ladder's task: the account was on a new exit row (`(3, …) == (2, …)`) and the
+  trail said `account.exit_refreshed`. The same after a slow Telegram.
+  *What it risks:* a new IP under a session that is signed in. `lessons.md` §28 records that
+  move as what made Telegram revoke about 8 of 63 sessions on 2026-10-20, and *Change proxy*
+  and *Fresh exit* have refused it at their door for a working account since 2026-10-21. The
+  ladder and the task were not behind that door.
+  *Fixed:* `reproxy_and_verify` probes the exit the account is on before it composes anything.
+  An exit that carries a connection to Telegram is kept, the account is verified again through
+  it, and the trail says `account.exit_kept`. A fresh session is composed only when the current
+  exit does not answer. The rule is inside the function, so the ladder, the import's one retry
+  and the *Fresh exit* button all keep it.
+- **Low — three sentences promised *fresh exits* for every retry.** The bell's notice, the
+  review dialog's subtitle and the note *marked dead* writes on an account. They say *retries*.
+- **Two tests had passed for the wrong reason.** In `test_tglab_uses_the_current_exit.py` two
+  cases scripted *every exit answers* and expected a move. They passed only because the
+  current exit was never asked. Each now says why that exit does not answer.
+- Tests: `tests/test_a_working_exit_is_not_changed.py`, 6 (4 red first, 2 guards). Four
+  mutations, each caught.
+- **The cost, accepted** (**D43**, amended): an exit that answers the probe while Telegram
+  stays silent through it is no longer replaced by the app. *Change proxy* is the person's way.
+- **Left open:** `tgsell proxy-refresh` is a second writer of exits with no such guard (the
+  review's report, not read again here). The cause of a miss is still not written on the
+  account; T3 starts that.
+
+## 2026-11-11 (cont. 6, a cloud session) — the guard for the buyer's sign-in read too little (the second read of S3)
+
+From a second reader of `c423a4e`, who was given the diff and not the reasoning. Each finding
+was read in the code again and then proved against the in-memory Telegram. Nothing here was
+seen in the running app.
+
+- **High — an offer stopped inside the sign-out door was read as "nobody has it".**
+  `with_a_buyer` asked whether the number's last standing offer was *waiting for a person*.
+  The door moves an offer to `settling` before it writes the sale. A refusal after that — the
+  archive copy does not verify, the ledger refuses the write — leaves it there, with the
+  account `held`. Recovery leaves it there too, because the money is safe and the door can be
+  entered again.
+  *Evidence:* a run, a receipt, an archive that did not verify; then the hourly sweep. The
+  buyer's device was gone (`THE_BUYER in []`). The task did the same, and the button and the
+  clear did not refuse.
+  *Fixed:* a held number is with a buyer when **any** offer of it is still open: neither
+  `settled` nor `aborted`.
+- **High — another buyer's history hid the offer that was waiting.** The history sync writes
+  an offer for every number a buyer's chat mentions. For a number that buyer has no offer of,
+  it is a new row: `settled`, with a newer id. The guard read the newest offer that was not
+  aborted, found that row, and answered "nobody".
+  *Evidence:* the number with TG-LioN, and an old TG GET receipt for it read from the record.
+  The sweep queued the reset and the task ended the buyer's device.
+  *Fixed:* by the same rule. Any open offer decides, whatever was written after it.
+- **Medium — a hand-sale was refused its own step once the buyer asked.** The guard read the
+  reservation's stage. *The buyer asked for the code* is the buyer asking; it has nothing to
+  sign in with yet. The reset the reservation queues may not have run by then, and the
+  drawer's button is still on screen. Both answered *left alone*, and the number would have
+  gone over with the registrator still on it.
+- **High — and a code read from anywhere but the drawer's button was not seen at all.** The
+  row's *Read login code* and TG Lab read codes without moving the reservation's stage. After
+  one, the buyer signs in, and the button still queued the reset.
+  *Evidence:* a reservation, a code read through `verification.read_login_code`, the buyer's
+  device added. The button did not raise.
+  *Fixed, both:* what says the buyer may be on the account is a login code **read** for the
+  number since the hand-sale began (`manual_sales.code_was_read`, from the line the reader
+  writes on the trail). Until then the hand-sale's step is allowed, the buyer asking or not.
+- Tests: `tests/test_the_buyers_own_sign_in_is_never_ended.py`, 20 → 33. Against `c423a4e`:
+  7 red, 26 green. Eleven mutations, each caught by the test meant for it.
+- **The cost, accepted** (**D57**, amended again): a number released, offered again, and then
+  held with its old offer never closed is left alone until that offer is closed or the number
+  released. The first version let the newer offer decide.
+- **Found by the same read, not fixed here** (the next commit): at start-up, recovery aborts
+  an open hand-sale and sets its account `sellable`, whatever it was before and whether or
+  not the buyer had the code. Closing the drawer after the code does the same (review **S5**).
+- **Read, not tested:** a refusal at the archive, in the `settle_offer` task, leaves the
+  account's release window and the task's hold to run out by themselves. The comment above
+  them says both exits relock at once.

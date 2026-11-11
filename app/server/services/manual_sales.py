@@ -38,6 +38,7 @@ from ..infra.db import utcnow
 from ..infra.models import (
     Account,
     AccountEvent,
+    AuditEvent,
     Buyer,
     BuyerCountryPrice,
     Offer,
@@ -89,6 +90,37 @@ def open_reservation(session: Session, account) -> Offer | None:
             Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
         )
         .order_by(Offer.id.desc())
+    )
+
+
+#: What the reader writes on the trail when it found a code (``verification.read_login_code``).
+#: That a code was read, never what it was.
+CODE_READ = "account.login_code_read"
+
+
+def code_was_read(session: Session, offer: Offer) -> bool:
+    """Has a login code been read for this number since this hand-sale began?
+
+    The one thing the app can see that says the buyer may be signed in. The stage cannot: it
+    moves to *the buyer asked* on the drawer's button and on the watch of the buyer's chat,
+    and a code read from the row's own action or from TG Lab moves nothing. Asking is not
+    signing in either. A code is what the buyer signs in with, and the reader writes one line
+    for each it finds.
+
+    Counted from the reservation, because a code read before it — an earlier sale that came
+    to nothing, an account opened in TG Lab — is not this buyer's.
+    """
+    return (
+        session.scalar(
+            select(AuditEvent.id)
+            .where(
+                AuditEvent.action == CODE_READ,
+                AuditEvent.entity_id == offer.account_phone,
+                AuditEvent.at >= offer.queued_at,
+            )
+            .limit(1)
+        )
+        is not None
     )
 
 
@@ -255,6 +287,10 @@ def end_other_sessions_now(session: Session, phone: str, *, actor: str) -> Task:
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("A sold account is not ours to touch.")
+    # **Before, never after** (D57). A number a buyer has — a sale a login code has been read
+    # for, or one held with an offer that is not closed — carries the buyer's own sign-in among
+    # its other devices. Said here in words, with who has it, rather than queued (review S3).
+    possession.refuse_with_a_buyer(session, account)
     # Said at the door rather than learned from a dead task (§258): Telegram refuses the call on
     # a frozen account, and nothing can dial a row with no credentials.
     inventory.refuse_frozen(account, "signing the other devices out")

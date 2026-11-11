@@ -22,9 +22,11 @@ What is pinned:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,9 +46,9 @@ from app.server.domain.states import (
     Verdict,
 )
 from app.server.infra.db import utcnow
-from app.server.infra.miniapp import MiniAppAuthError, set_miniapp
+from app.server.infra.miniapp import MiniAppAuthError, MiniAppError, set_miniapp
 from app.server.infra.miniapp.fake import FakeMiniApp, FakeMiniAppGateway, FakeMiniAppSession
-from app.server.infra.miniapp.gateway import SellSession
+from app.server.infra.miniapp.gateway import Channel, Membership, Permissions, SellSession
 from app.server.infra.models import (
     Account,
     Base,
@@ -59,11 +61,12 @@ from app.server.infra.models import (
 )
 from app.server.infra.secrets import secret_box
 from app.server.infra.telegram import PinnedPeer, set_gateway
-from app.server.infra.telegram.fake import FakeAccount, FakeGateway
+from app.server.infra.telegram.fake import FakeAccount, FakeAccountSession, FakeGateway
 from app.server.infra.vault import Vault
+from app.server.services import settlement
 from app.server.services.miniapp_selling import MiniAppSessionCache, run_exchange
-from app.server.services.selling import run_offers
-from app.server.services.settlement import issue_confirm_token
+from app.server.services.selling import run_offers, seed_markers
+from app.server.services.settlement import SettlementRefused, issue_confirm_token
 
 SELLER = "8801600000000"
 BUYER = {
@@ -295,6 +298,405 @@ async def test_an_answer_nobody_can_read_after_the_code_holds_the_number(env):
         assert offer.state is OfferState.NEEDS_ATTENTION
         assert offer.error_code == "handover.unconfirmed"
         assert offer.signed_out is False
+        assert session.scalar(select(Sale)) is None
+
+
+# ------------------------------------------------------- an exchange that threw
+#
+# `run_exchange` returns a verdict for everything the buyer's app can answer. What it cannot
+# answer for is a call that dies under it: the HTTP client, the account's own connection while
+# the login code is read, a request for a fresh code. Those leave `run_exchange` as an
+# exception, and the caller used to build a *fresh* exchange to file — one that had submitted
+# nothing — so the number went back to stock and the conversation was wiped from the row
+# (review **S1**, 2026-11-11, the last path).
+
+
+class _PowerCut(BaseException):
+    """The process dying mid-exchange. Not an `Exception`, so nothing files the offer."""
+
+
+def _the_sign_in_call_breaks(env, monkeypatch) -> None:
+    """The call that carries the login code dies in the client, not in the buyer's answer."""
+
+    async def sign_in(self, session_uuid, *, phone_code, password, idempotency_key):
+        self._record("sign_in", session_uuid, idempotency_key[:8])
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+
+    monkeypatch.setattr(FakeMiniAppSession, "sign_in", sign_in)
+
+
+def _a_fresh_code_cannot_be_asked_for(env, monkeypatch) -> None:
+    """The buyer refuses the first code as expired, and asking for another one times out."""
+    env["app"].sign_in_error = "phone_code_expired"
+
+    async def resend_code(self, session_uuid, *, idempotency_key):
+        self._record("resend_code", session_uuid, idempotency_key[:8])
+        raise MiniAppError("The buyer's app did not answer: timed out")
+
+    monkeypatch.setattr(FakeMiniAppSession, "resend_code", resend_code)
+
+
+def _offer_and_transcript(session, phone: str) -> tuple[Offer, list[dict]]:
+    offer = session.scalar(select(Offer).where(Offer.account_phone == phone))
+    assert offer is not None
+    transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+    return offer, list(transcript.messages) if transcript is not None else []
+
+
+def _the_number_is_in_what_we_sent(messages: list[dict], phone: str) -> bool:
+    return any(
+        phone in "".join(ch for ch in str(m.get("text") or "") if ch.isdigit())
+        for m in messages
+        if m.get("direction") == "out"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "breaks",
+    [_the_sign_in_call_breaks, _a_fresh_code_cannot_be_asked_for],
+    ids=["the_sign_in_call_broke", "a_fresh_code_could_not_be_asked_for"],
+)
+async def test_an_exchange_that_throws_after_the_code_holds_the_number(env, monkeypatch, breaks):
+    """The login code went to the buyer's app, and the exchange then died under the run.
+
+    The buyer can be signed in. The offer waits for a person and the account is held — the
+    question a thrown chat conversation is already asked — and the row keeps what the exchange
+    said, because that is what the person reads before deciding.
+    """
+    phone = "5215512340061"
+    token = _seed(env, [phone])
+    breaks(env, monkeypatch)
+
+    outcome = await _run(env, token, [phone])
+
+    verbs = [verb for verb, _ in env["app"].sell_calls]
+    assert "sign_in" in verbs, "the test is about what happens after the code"
+    assert outcome.offers[0].verdict is Verdict.FAILED
+    assert outcome.offers[0].error is True
+    assert env["gw"].logged_out == [], "nothing is signed out on an exchange that broke"
+    with env["sf"]() as session:
+        account = _account(session, phone)
+        assert account.availability is Availability.HELD
+        assert BUYER["display_name"] in (account.held_reason or "")
+        assert "after the number was sent" in (account.held_reason or "")
+        offer, messages = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "run.offer_error"
+        assert offer.signed_out is False
+        assert _the_number_is_in_what_we_sent(messages, phone), "the exchange's own record"
+        assert messages[-1]["text"].startswith("run failed:")
+        assert session.scalar(select(Sale)) is None
+
+
+@pytest.mark.asyncio
+async def test_an_exchange_that_throws_after_the_number_holds_it_too(env, monkeypatch):
+    """The number is with the buyer's app, and the read of the login code threw.
+
+    The account's own connection can drop while the code is read: its exit, or a session
+    Telegram has just revoked. The run cannot say what the buyer's app did with the number in
+    the meantime, so a person looks — the rule the chat path keeps for a conversation that
+    threw once the number had gone out.
+    """
+    phone = "5215512340071"
+    token = _seed(env, [phone])
+
+    async def recent_login_code(self, max_age_s):
+        raise ConnectionError("the exit dropped the connection")
+
+    monkeypatch.setattr(FakeAccountSession, "recent_login_code", recent_login_code)
+
+    outcome = await _run(env, token, [phone])
+
+    verbs = [verb for verb, _ in env["app"].sell_calls]
+    assert verbs == ["send_code"], "the number went over, the code did not"
+    assert outcome.offers[0].verdict is Verdict.FAILED
+    assert env["gw"].logged_out == []
+    with env["sf"]() as session:
+        account = _account(session, phone)
+        assert account.availability is Availability.HELD
+        assert BUYER["display_name"] in (account.held_reason or "")
+        offer, messages = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "run.offer_error"
+        assert _the_number_is_in_what_we_sent(messages, phone)
+        assert session.scalar(select(Sale)) is None
+
+
+@pytest.mark.asyncio
+async def test_an_exchange_that_throws_before_the_number_gives_it_back(env, monkeypatch):
+    """Nothing reached the buyer's app, so nothing is held: the number is still ours to sell."""
+    phone = "5215512340081"
+    token = _seed(env, [phone])
+
+    async def membership(self):
+        raise MiniAppError("The buyer's app did not answer: timed out")
+
+    monkeypatch.setattr(FakeMiniAppSession, "membership", membership)
+
+    outcome = await _run(env, token, [phone])
+
+    assert env["app"].sell_calls == [], "the number never left"
+    assert outcome.offers[0].verdict is Verdict.FAILED
+    with env["sf"]() as session:
+        account = _account(session, phone)
+        assert account.availability is Availability.SELLABLE
+        assert not account.held_reason
+        offer, messages = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.ABORTED
+        assert offer.error_code == "run.offer_error"
+        assert not _the_number_is_in_what_we_sent(messages, phone)
+
+
+@pytest.mark.asyncio
+async def test_a_number_held_after_a_broken_exchange_reaches_no_other_buyer(env, monkeypatch):
+    """What the operator loses: the first buyer may be signed in, and a second is sent the number.
+
+    One offer per buyer (**B6**) only ever stopped the *same* buyer. Back in stock, the number
+    is taken by the next run for anybody else, which hands it over as it is (**D83**).
+    """
+    phone = "5215512340091"
+    token = _seed(env, [phone])
+    _the_sign_in_call_breaks(env, monkeypatch)
+    await _run(env, token, [phone])
+
+    second = {"key": "tglion", "peer_id": 7407502440, "bot_handle": "@TGLionAPI_bot"}
+    with env["sf"]() as session:
+        buyer = Buyer(
+            key=second["key"],
+            display_name="TG-LioN | API",
+            bot_handle=second["bot_handle"],
+            peer_id=second["peer_id"],
+            active=True,
+            live_runs_enabled=True,
+            requires_sign_out=True,
+            supports_automated_settlement=True,
+            transport=Transport.BOT_CHAT,
+            verification_seconds=64800,
+            code_attempts=1,
+            code_wait_seconds=1,
+            dialogue=[
+                {"step": "submit_account"},
+                {"step": "await", "kind": "code_requested", "timeout_s": 5},
+                {"step": "read_otp", "delay_s": 0},
+                {"step": "await", "kind": "received", "timeout_s": 5},
+                {"step": "sign_out_required"},
+                {"step": "await_final", "timeout_s": 2},
+                {"step": "classify"},
+            ],
+        )
+        session.add(buyer)
+        session.flush()
+        assert seed_markers(session, buyer) > 0
+        token, _ = issue_confirm_token(session, buyer_key=second["key"], phones=[phone])
+        session.commit()
+    chat = env["gw"].add_chat(second["peer_id"], handle=second["bot_handle"])
+    chat.replies = {phone: [f"[\U0001f1f2\U0001f1fd]-Send Code +{phone}"]}
+
+    # A held number is no longer in the set the operator confirmed, so the run is refused at
+    # its first step. What matters here is what the second buyer was sent, whichever door shut.
+    with contextlib.suppress(SettlementRefused):
+        await run_offers(
+            buyer_key=second["key"],
+            phones=[phone],
+            dry_run=False,
+            seller_phone=SELLER,
+            actor="test",
+            confirm_token=token,
+        )
+
+    reached_the_second_buyer = [text for peer, text in env["gw"].sent if peer == second["peer_id"]]
+    assert reached_the_second_buyer == [], "a held number must not reach another buyer"
+
+
+def _cut_the_power(monkeypatch, call: str) -> None:
+    """Kill the run inside one call to the buyer's app."""
+
+    async def dies(self, *args, **kwargs):
+        raise _PowerCut
+
+    monkeypatch.setattr(FakeMiniAppSession, call, dies)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "call", ["send_code", "sign_in"], ids=["as_the_number_went", "as_the_code_went"]
+)
+async def test_a_power_cut_while_the_buyers_app_has_the_number_holds_it_at_the_next_start(
+    env, monkeypatch, call
+):
+    """The process dies inside the exchange. Start-up recovery reads what the run wrote as it went.
+
+    A mini-app exchange never reaches a handed-over *stage* before its last call returns, so
+    what recovery has to go on is the conversation: the line that says the number was
+    submitted, written before the call that carries it.
+    """
+    phone = "5215512340101"
+    token = _seed(env, [phone])
+    _cut_the_power(monkeypatch, call)
+
+    with pytest.raises(_PowerCut):
+        await _run(env, token, [phone])
+
+    # What a dead process leaves behind: the offer still `precheck`, the account `offered`.
+    with env["sf"]() as session:
+        offer, messages = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.PRECHECK
+        assert _the_number_is_in_what_we_sent(messages, phone)
+        assert _account(session, phone).availability is Availability.OFFERED
+
+    found = settlement.recover()
+
+    with env["sf"]() as session:
+        offer, _ = _offer_and_transcript(session, phone)
+        account = _account(session, phone)
+        assert offer.state is OfferState.NEEDS_ATTENTION
+        assert offer.error_code == "run.interrupted_after_handover"
+        assert account.availability is Availability.HELD
+        assert BUYER["display_name"] in (account.held_reason or "")
+        assert offer.id in found["needs_attention"]
+        assert offer.id not in found["aborted"]
+
+
+@pytest.mark.asyncio
+async def test_a_power_cut_before_the_number_reaches_the_buyers_app_gives_it_back(env, monkeypatch):
+    """Nothing was submitted, so nothing is held: the number is offered again later."""
+    phone = "5215512340111"
+    token = _seed(env, [phone])
+    _cut_the_power(monkeypatch, "membership")
+
+    with pytest.raises(_PowerCut):
+        await _run(env, token, [phone])
+
+    with env["sf"]() as session:
+        offer, messages = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.PRECHECK
+        assert not _the_number_is_in_what_we_sent(messages, phone)
+        assert _account(session, phone).availability is Availability.OFFERED
+
+    found = settlement.recover()
+
+    with env["sf"]() as session:
+        offer, _ = _offer_and_transcript(session, phone)
+        assert offer.state is OfferState.ABORTED
+        assert offer.error_code == "run.interrupted"
+        assert _account(session, phone).availability is Availability.SELLABLE
+        assert offer.id in found["aborted"]
+
+
+# ------------------------------------- an answer about the seller, not the number
+#
+# The buyer's app can refuse the *seller*: it has not joined the buyer's channel, it may not
+# add accounts, or the app is throttling it. Every number in the selection would be answered
+# the same way, so the run stops on the first one — the rule a chat buyer under maintenance
+# already gets (**D70**). `run_exchange` has always raised the flag for these answers, and
+# nothing read it unless the exchange had also failed (review **S6**, 2026-11-11).
+
+
+def _not_a_member(env) -> None:
+    env["app"].membership = Membership(
+        is_member=False,
+        channels=(Channel(channel_id=3962208686, url="t.me/+x", is_member=False, title="News"),),
+    )
+
+
+def _may_not_add_accounts(env) -> None:
+    env["app"].account = replace(env["app"].account, permissions=Permissions(add_account=False))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refuses,says",
+    [(_not_a_member, "wants you to join"), (_may_not_add_accounts, "permission to add accounts")],
+    ids=["not_a_member", "may_not_add_accounts"],
+)
+async def test_a_seller_the_buyers_app_will_not_sell_for_stops_the_run_before_any_number(
+    env, refuses, says
+):
+    """Nothing is sent, nothing is spent, and the run stops on the first number."""
+    phones = ["5215512340121", "5215512340122", "5215512340123"]
+    token = _seed(env, phones)
+    refuses(env)
+
+    outcome = await _run(env, token, phones)
+
+    assert env["app"].sell_calls == [], "no number went to the buyer's app"
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert len(outcome.offers) == 1, "the run stopped on the first number"
+    assert outcome.offers[0].buyer_unavailable is True
+    assert says in outcome.offers[0].detail
+    with env["sf"]() as session:
+        assert [o.account_phone for o in session.scalars(select(Offer))] == [phones[0]]
+        offer, messages = _offer_and_transcript(session, phones[0])
+        # Aborted, the way a failed pre-flight is: not an offer this buyer has seen (**B6**).
+        assert offer.state is OfferState.ABORTED
+        assert says in (offer.error_detail or "")
+        assert any(says in m["text"] for m in messages), "the buyer's sentence is on the row"
+        for phone in phones:
+            account = _account(session, phone)
+            assert account.availability is Availability.SELLABLE
+            assert not account.held_reason
+        assert session.scalar(select(Sale)) is None
+
+
+@pytest.mark.asyncio
+async def test_numbers_the_buyers_app_never_saw_can_still_be_sold_to_it(env):
+    """What the operator loses otherwise: the whole selection, at this buyer, for nothing.
+
+    Filed `settled`, an offer counts as *already offered to this buyer* (**B6**). Three numbers
+    that never left were each written down that way, so the run after the seller had joined
+    the channel skipped all three.
+    """
+    phones = ["5215512340131", "5215512340132", "5215512340133"]
+    token = _seed(env, phones)
+    joined = env["app"].membership
+    _not_a_member(env)
+    await _run(env, token, phones)
+
+    env["app"].membership = joined
+    with env["sf"]() as session:
+        token, _ = issue_confirm_token(session, buyer_key=BUYER["key"], phones=phones)
+        session.commit()
+    # Numbers already offered to this buyer are not in the set a run may be confirmed for, so
+    # the second run is refused at its first step. What matters is what was sold.
+    with contextlib.suppress(SettlementRefused):
+        await _run(env, token, phones)
+
+    with env["sf"]() as session:
+        sold = session.scalars(select(Sale.account_phone).order_by(Sale.account_phone)).all()
+    assert sold == phones, "the numbers never left, so this buyer can still be offered them"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "where", ["send_code", "sign_in"], ids=["as_the_number_goes", "as_the_code_goes"]
+)
+async def test_a_throttled_seller_stops_the_run_at_the_number_that_met_it(env, where):
+    """`submit_throttled` is the app's answer to the seller. The next number would get it too.
+
+    The number that met it did go over, so its offer stands as the buyer answered it. What
+    stops is the run: no second number is submitted into the same answer.
+    """
+    phones = ["5215512340141", "5215512340142", "5215512340143"]
+    token = _seed(env, phones)
+    setattr(env["app"], f"{where}_error", "submit_throttled")
+
+    outcome = await _run(env, token, phones)
+
+    verbs = [verb for verb, _ in env["app"].sell_calls]
+    assert verbs.count("send_code") == 1, "one number met the throttle, and no other was sent"
+    assert outcome.stop_reason == "buyer_unavailable"
+    assert len(outcome.offers) == 1
+    assert outcome.offers[0].verdict is Verdict.FAILED
+    assert outcome.offers[0].buyer_unavailable is True
+    assert "submit_throttled" in outcome.offers[0].detail
+    with env["sf"]() as session:
+        assert [o.account_phone for o in session.scalars(select(Offer))] == [phones[0]]
+        offer, _ = _offer_and_transcript(session, phones[0])
+        assert offer.verdict is Verdict.FAILED
+        assert offer.state is OfferState.SETTLED
+        for phone in phones:
+            assert _account(session, phone).availability is Availability.SELLABLE
         assert session.scalar(select(Sale)) is None
 
 

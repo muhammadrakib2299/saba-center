@@ -1647,8 +1647,9 @@ one is given a new exit IP in its own country and dialled again (**D43**). While
 account is counted under **getting a fresh exit** — neither a settled result nor "waiting" — and
 what is still unreachable afterwards is called what it is: an unresolved **network** case,
 retryable from Inventory's *Fresh exit*, and explicitly **not** a dead account. Since §260 the
-app retries it too, on its own ladder — a fresh exit and a re-verify at 1, 3, 6 and 12 hours,
-then daily for fourteen days — and after a week puts the ones still unanswered to the operator
+app retries it too, on its own ladder — a re-verify at 1, 3, 6 and 12 hours, then daily for
+fourteen days, through its own exit while that answers and a fresh one when it does not
+(review T1) — and after a week puts the ones still unanswered to the operator
 once, as a banner on Inventory with the evidence (**D88**).
 
 **The verdict, in words.** The step closes with the truth rather than a green tick: *"5 of 62

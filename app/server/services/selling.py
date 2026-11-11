@@ -167,9 +167,10 @@ class OfferOutcome:
     each other in a batch is the ordinary case, not a signal, and a run over 500 would stop on
     the first pair it met with 498 numbers left unoffered."""
     buyer_unavailable: bool = False
-    """The buyer said **it** was not taking anything — under maintenance. Not this account's
-    fault and not the next one's, so the run stops on the first one rather than walking the
-    selection into the same silence (**D70**)."""
+    """The buyer said **it** was not taking anything — a bot under maintenance, or a mini-app
+    refusing the seller (not a member of its channel, no permission to add accounts,
+    throttled). Not this account's fault and not the next one's, so the run stops on the
+    first one rather than walking the selection into the same answer (**D70**)."""
     settlement_refused: str | None = None
     """The door's own code when it refused this account *after* the hand-over — `logout_failed`,
     `archive_mismatch`, `account_in_use`. One refusal is this number's story and the run goes
@@ -1774,10 +1775,12 @@ async def run_offers(
             _publish_progress(run_id, outcome)
             # The buyer, not the account. One is enough: a bot under maintenance answers every
             # number the same way, and the two-in-a-row rules below would spend a second number
-            # to learn what the first one already said (**D70**).
+            # to learn what the first one already said (**D70**). A mini-app buyer says it of
+            # the seller instead — not a member of its channel, throttled — and that is the
+            # same stop, so the sentence names neither cause: `result.detail` does.
             if result.buyer_unavailable:
                 outcome.stop_reason = "buyer_unavailable"
-                failure = f"{buyer_key} is under maintenance: {result.detail}"[:300]
+                failure = f"{buyer_key} is not taking numbers: {result.detail}"[:300]
                 log.warning("run.stopped_buyer_unavailable", run_id=run_id, buyer=buyer_key)
                 break
 
@@ -3837,9 +3840,15 @@ async def _offer_one_miniapp(
     account_client = prep.client
     sessions_ended = prep.sessions_ended
 
-    exchange: MiniAppExchange | None = None
+    # Made here and handed in, so that what the exchange had already done — the number
+    # submitted, the login code sent, every line it wrote — is still in hand when a call dies
+    # under it. Until 2026-11-11 the `except` below built a *fresh* exchange to file: one that
+    # had submitted nothing, so the hold further down could not fire, the number went back to
+    # stock with the buyer possibly signed in, and the conversation was wiped from the row
+    # (review **S1**, the last path).
+    exchange = MiniAppExchange()
     try:
-        exchange = await run_exchange(
+        await run_exchange(
             seller_client=seller_client,
             account_client=account_client,
             peer=peer,
@@ -3850,14 +3859,13 @@ async def _offer_one_miniapp(
             should_cancel=lambda: _stop_requested(run_id),
             notes=prep.notes,
             cache=miniapp_cache,
+            exchange=exchange,
         )
     except Exception as exc:
         from .possession import session_revoked
 
         if session_revoked(exc):
             _verify_after_revoked(phone)
-        exchange = MiniAppExchange()
-        exchange.transcript.extend(prep.notes)
         exchange.error = f"{exc.__class__.__name__}: {str(exc)[:300]}"
     finally:
         if account_client is not None:
@@ -3875,6 +3883,9 @@ async def _offer_one_miniapp(
         # quietly returning to the pool.
         detail = exchange.error
         if exchange.buyer_unavailable:
+            # The buyer's app refused the seller before any number went: a sign-in blob it
+            # would not take, a channel not joined, no permission to add accounts. Aborted,
+            # the way a chat buyer under maintenance is (**D70**), and the flag stops the run.
             outcome = _offer_failed_before_contact(
                 offer_id, phone, detail, actor=actor, run_id=run_id
             )
@@ -4142,6 +4153,10 @@ async def _offer_one_miniapp(
         sign_out_required=exchange.sign_out_required or bool(requires_sign_out),
         handover_ack=owed_sign_out and not dry_run,
         spent_with_this_buyer=spent_with_this_buyer,
+        # `submit_throttled`, `account_action_not_allowed`: the app's answer to the seller,
+        # given for a number that did go over. The offer stands as the buyer answered it, and
+        # the run stops here rather than submitting the next number into the same answer.
+        buyer_unavailable=exchange.buyer_unavailable,
     )
 
 

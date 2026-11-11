@@ -948,6 +948,18 @@ function possessionNote({
         : "No other device is signed in — this account is yours alone.",
     };
   }
+  if (taskState === "done" && result?.left_alone) {
+    /* The sale had moved on by the time the task ran — a login code had been read for the
+       number, or an offer of it was still open — so nothing was signed out, on purpose: the
+       buyer's own sign-in would have been one of the devices. The server's sentence says who
+       has the number. No button: asking again is refused at the door with the same words. */
+    return {
+      tone: "info",
+      body:
+        result.detail ??
+        "The other devices were left alone: the sale had moved past the hand-over.",
+    };
+  }
   if (taskState === "done" && result && !result.alone && result.too_young_until) {
     return {
       tone: "warn",

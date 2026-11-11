@@ -11,6 +11,15 @@ It never rotates a *working* exit and never touches a non-kookeey one — there 
 re-verify. And it refuses to spend a verify through an exit it already knows is dead: if no
 fresh session is reachable, it says why (a stale security identity reads as ``auth_failed``; a
 down country pool reads as ``unreachable``) instead of blaming the account.
+
+**The exit the account is on is asked first** (review **T1**, 2026-11-11). *Never rotates a
+working exit* was this module's own sentence and nothing kept it: the fresh candidates were
+probed, the current exit never was. But *unreachable* is three different misses — the exit did
+not answer, Telegram named a flood wait, Telegram went quiet after the exit had connected — and
+only the first is the exit's. The hourly ladder sent all three here, so a signed-in account
+that had met a flood wait was dialled an hour later from a new IP: the move that made Telegram
+revoke sessions on 2026-10-20 (`lessons.md` §28). An exit that answers is kept, the account is
+verified again through it, and the trail says so (``account.exit_kept``).
 """
 
 from __future__ import annotations
@@ -98,6 +107,30 @@ async def reproxy_and_verify(
         # exit may simply have recovered, and verify retries a transient hang once on its own.
         log.info("reproxy.not_dynamic_provider", phone=phone)
         return await verify_account(phone, owner=owner)
+
+    # Ask the exit the account is on before composing another. If it carries a connection
+    # to Telegram, whatever made the last dial miss was not this exit, and a new IP under a
+    # live session is the one thing that can cost the account (the module's opening).
+    with session_scope() as session:
+        current = proxy_service.current_exit(session, inventory.get_account(session, phone))
+    if current is not None:
+        asked = await asyncio.to_thread(proxy_service.probe_many, [current])
+        answer = asked.get(current.identity)
+        if answer is not None and answer.ok:
+            with session_scope() as session:
+                audit.record(
+                    session,
+                    action="account.exit_kept",
+                    actor=owner,
+                    entity_type="account",
+                    entity_id=phone,
+                    after={
+                        "probe_ms": answer.ms,
+                        "detail": "the exit it is on answered, so it was not changed",
+                    },
+                )
+            log.info("reproxy.exit_kept", phone=phone, probe_ms=answer.ms)
+            return await verify_account(phone, owner=owner)
 
     candidates = proxy_service.fresh_exit_candidates(template, count=tries)
     if not candidates:

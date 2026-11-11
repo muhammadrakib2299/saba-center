@@ -202,6 +202,11 @@ async def test_a_fresh_exit_for_an_account_moved_to_nodemaven_stays_on_nodemaven
 
     def answer(value):
         probed.append(value)
+        # The exit it is on has stopped answering — the only reason a fresh one is composed
+        # (review T1, 2026-11-11). Until then this scripted *every* exit as reachable, and the
+        # test passed because the current one was never asked.
+        if value.username == NM_USERNAME:
+            return ProxyProbe(False, "unreachable", "the exit did not answer")
         return ProxyProbe(True, "reachable", "ok", ms=300)
 
     monkeypatch.setattr(proxy_service, "probe_many", _probes(answer))
@@ -259,6 +264,11 @@ async def test_an_account_still_on_its_imported_kookeey_exit_rotates_from_the_te
     probed: list = []
 
     def answer(value):
+        # The row an earlier rotation wrote carries the security password of its day, and
+        # kookeey no longer takes it: that is why this account needs a fresh exit at all
+        # (review T1, 2026-11-11 — the exit it is on is asked first now).
+        if value.password == "anOldSecPass-MX-11111111":
+            return ProxyProbe(False, "auth_failed", "the exit refused the credentials")
         probed.append(value)
         return ProxyProbe(True, "reachable", "ok", ms=300)
 

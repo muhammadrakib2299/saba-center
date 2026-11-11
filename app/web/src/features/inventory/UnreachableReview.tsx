@@ -142,7 +142,7 @@ function ReviewDialog({
     <Modal
       width="xl"
       title="Not answered for a week"
-      subtitle={`Still unreachable after ${days} days of retries through fresh exits`}
+      subtitle={`Still unreachable after ${days} days of retries`}
       onClose={onClose}
       footer={
         <>

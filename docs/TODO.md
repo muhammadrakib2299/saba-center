@@ -9,24 +9,57 @@ Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
 **2026-11-11 — the backend review.** Asked for by the operator; written up in
 [`REVIEW-2026-11-11.md`](REVIEW-2026-11-11.md), with the evidence, the fix and an order of work
-for each finding. **Fixed so far:** S2 and S1 (**D98**, 2026-11-11; `bugs.md`), except the first
-line below. The order they are worked in is `todo.md` → *The work list*. Still open, the ones
-read twice in the code first:
+for each finding. **Fixed so far:** S2 and S1 on every path (**D98**); S6, which was found
+while closing S1 (**D70**, amended); S3 (**D57**, amended twice: a second read found three
+holes in the first fix); and T1 (**D43** and **D88**, amended) — all 2026-11-11, in
+`bugs.md`.
+The order they are worked in is `todo.md` → *The work list*. Still open, the ones read twice
+in the code first:
 
-- `[~]` **S1, the mini-app's exception path.** An exception that escapes `run_exchange` makes
-  `_offer_one_miniapp` build a fresh `MiniAppExchange`, so *submitted* is lost and the number
-  goes back to stock. Pass the exchange in, so it survives the exception.
 - `[ ]` **`owed_sign_out` never asks whether the login code went** (noticed while fixing S1). A
   receipt that arrives before the code, followed by a code that never comes, would be signed
   out. The operator knows whether any buyer orders it that way.
+- `[~]` **A hand-sold number goes back on sale after its login code** (the second read of S3,
+  and review **S5**; read in the code, the next commit). At start-up `settlement.recover()`
+  aborts every open hand-sale and sets its account `sellable`, whatever it was before the
+  drawer opened. `manual_sales.cancel` and the 60-minute reaper restore the earlier state
+  the same way. Neither asks whether a login code was read for the sale.
+- `[ ]` **A refusal at the archive leaves the release window and the hold to run out by
+  themselves** (noticed in the second read of S3; *read, not tested*). `settle()` relocks
+  and steps aside on a refused sale write and on a failed sign-out. Between them,
+  `_archive` raises with neither. A run's own `finally` covers it; the `settle_offer` task
+  has none, so the window and the task's hold last until they expire. The offer stays
+  `settling`, which the possession guard now reads as *with a buyer*.
+- `[ ]` **The act could refuse a device newer than the hand-over** (an idea from the second
+  read of S3, not built). `possession.with_a_buyer` infers who has the number from the
+  account's state and its offers. `take_sole_possession` reads the device list before it
+  ends anything, and a device that signed in after the number went out is the buyer's by
+  definition. A check there would hold whatever the states say. It needs each device's
+  date from Telegram, and one reset call ends every device at once.
 - `[ ]` **W1 — the encrypted backups cannot be opened once `data/app.db` is lost.** The key that
   locks them is stored only inside the database, and they sit on the same disk.
-- `[ ]` **T1 — the hourly unreachable ladder gives a working account a new IP** after a
-  Telegram flood wait, without probing the exit it is on (`lessons.md` §28).
+- `[ ]` **`tgsell proxy-refresh` writes a new exit onto a working account with no guard**
+  (the review's report under T1, *reported*, not read again). `proxy_refresh.apply` sets
+  `Account.proxy_id` to the row its source sidecar names. The routes refuse that for an
+  account that is working on the exit it has (`inventory.refuse_dial`, `lessons.md` §28),
+  and since T1 the re-proxy task asks the exit first. The tool does neither. Read it against
+  what it is for — renewed credentials on the *same* exit are not a move — before guarding.
 - `[ ]` **T2 — an account with no exit is verified from the operator's own IP.** A run refuses
   it; `build_credential` does not.
-- `[ ]` **S3 — the hourly possession sweep can sign the buyer out** of an account that is held
-  for its sign-out.
+- `[ ]` **A *sold* answer with no sign-out owed leaves the account `sellable` on its way to
+  the door** (noticed while fixing S3). `_offer_one` files it `needs_attention` /
+  `settlement.pending` with the account `sellable`, and **D98**'s hold skips an offer that
+  is on its way to settlement. If the door then refuses, or the app stops first, the number
+  is on sale with the buyer signed in. It needs a buyer with *requires sign-out* off and no
+  `sign_out_required` step; none of the four seeded buyers is set up that way, three of the
+  five templates for a new buyer are.
+- `[ ]` **An offer a mid-run reconcile moved to `classified` is not in recovery's list**
+  (noticed while fixing S3; *inferred*, not run). `reconciliation._apply` moves an in-flight
+  offer to `classified` when it reads the buyer's receipt. `settlement.recover()` selects
+  `precheck`, `dialing`, `offered`, `awaiting_reply` and `settling`. A power cut between
+  the two would leave the offer `classified` and its account `offered`, which only the daily
+  consistency report would name. To confirm: kill a run after a reconcile pass has read its
+  receipt and before the run files it.
 - `[ ]` **I1 — the cloud-password reset never makes its day-seven ask.** `queue_reset` refuses
   every account that is already waiting.
 - `[ ]` **P1 — a price list in two Telegram messages is half read, and the rest is delisted.**

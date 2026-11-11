@@ -168,10 +168,19 @@ on its own, which is the whole move. It never spends a verify through an exit it
 probed dead, and if *every* fresh session is rejected it says so — `auth_failed` across the board
 is the stale-security-identity signature (**kookeey/TROUBLESHOOTING.md**), not a dead account.
 
+**The exit the account is on is asked first** (review T1, 2026-11-11). *Unreachable* is also
+what a flood wait and a slow Telegram are filed as, and for those the exit is fine: a new IP
+under a session that is signed in is what made Telegram revoke sessions on 2026-10-20
+(`lessons.md` §28). So before anything is composed the current exit is probed. If it carries
+a connection to Telegram it is kept, the account is verified again through it, and the audit
+trail says `account.exit_kept`. A fresh session is composed only when it does not answer.
+
 The import's own proofs carry `retry_unreachable`, so step 8 finishes the job:
 
 ```
-verify_account → unreachable → reproxy_and_verify (fresh exit) → verify → alive | dead | 2FA
+verify_account → unreachable → reproxy_and_verify → verify → alive | dead | 2FA
+                               (its exit, if it answers;
+                                else a fresh one)
                                                                         | unreachable (unresolved)
 ```
 
@@ -185,8 +194,8 @@ that guard exists to prevent. While a retry is queued the report counts the acco
 
 **After the import's one retry, the ladder (§260, D88).** An account left *unreachable* is in a
 **streak** — `unreachable_since`, `unreachable_attempts`, `unreachable_last_at`, written by
-verification and cleared by any answer from Telegram — and the hourly `unreachable_sweep` gives it a
-fresh exit and a re-verify when its wait is up:
+verification and cleared by any answer from Telegram — and the hourly `unreachable_sweep` verifies it
+again when its wait is up, with a fresh exit only when the one it is on has stopped answering:
 
 ```
 miss 1 ──1h── miss 2 ──3h── miss 3 ──6h── miss 4 ──12h── miss 5 ──24h── … daily, for 14 days
@@ -471,6 +480,9 @@ row, possession and settlement, a different middle (`services/miniapp_selling.py
 
 ```
 membership → permissions.add_account → POST /telegram/send-code {phone, submit_type: "login"}
+    not a member, or no permission to add accounts → nothing is sent; the offer is aborted
+                              (B6 does not count it) and the run stops on this first number —
+                              the buyer said it of the seller, not the number (D70)
     the buyer's backend asks Telegram for a login code
     → read it from the account's own service chat (the same two calls the dialogue uses)
     → POST /telegram/{session_uuid}/sign-in {phone_code}
@@ -486,7 +498,10 @@ membership → permissions.add_account → POST /telegram/send-code {phone, subm
          phone_number_banned → REJECTED, filed banned — Telegram's word, whenever it comes
          idempotency_key_reused → DUPLICATE (never signed out — B8)
          phone_code_invalid/expired → resend-code, read again, bounded attempts
-         submit_throttled → the run stops; the buyer asked us to slow down
+         submit_throttled, account_action_not_allowed → FAILED for the number that met it,
+                              and the run stops there; the buyer said it of the seller (D70).
+                              Until 2026-11-11 the run went on, and every number in the
+                              selection was submitted into the same answer
 ```
 
 A dry run opens the app and checks the door, then stops **before** `send-code` — the number
@@ -649,7 +664,14 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
            and never after one, and Telegram refuses it for a day after signup.
            Nobody has to remember that date: the hourly `possession_sweep` does
            it the moment the day is up and the row goes ready on its own, so this
-           button — and its bulk form — are ways of asking *sooner*
+           button — and its bulk form — are ways of asking *sooner*.
+           *Never after* is enforced since 2026-11-11 (review S3): a number a
+           buyer has — `offered` by a run, `offered` by hand once a login code
+           has been read for it, or `held` with any offer of it still open —
+           is refused here in words, skipped by the sweep, and left alone by a
+           task that reaches it late. Until a code is read, a hand-sale's own
+           step still runs, whether or not the buyer has asked.
+           *Clear all data* refuses it too: its step 8 is this same call
 
   Clear all data                           POST /accounts/{phone}/scrub   → 202
         │  typed confirmation: CLEAR

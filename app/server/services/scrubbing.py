@@ -168,17 +168,28 @@ def sweep(session, *, limit: int = SWEEP_LIMIT) -> dict:
     return {"queued": queued, "skipped": ""}
 
 
-def guard(account: Account) -> None:
+def guard(session, account: Account) -> None:
     """Refuse the accounts a clear must never touch. Raises :class:`ConflictError`.
 
     Two more since §258, both said before anything is queued: an account filed **frozen**,
     whose every writing step Telegram refuses (five clears on the operator's laptop met exactly
     that, three of them after §224 had taught the reset and the sign-out to file it), and a row
     with no credentials, which nothing can dial.
+
+    And one since 2026-11-11 (review **S3**): a number **a buyer has**. A clear empties the
+    account and then ends its other devices, and after a hand-over the buyer's own sign-in is
+    one of them. *Held* used to pass, and it is where a handed-over number waits.
     """
     refusal = REFUSED.get(account.availability)
     if refusal is not None:
         raise ConflictError(refusal, code="account.not_scrubbable")
+    who = possession.with_a_buyer(session, account)
+    if who is not None:
+        raise ConflictError(
+            f"{who}. It is not cleared while the buyer may be signed in — close the sale or "
+            "release the number first.",
+            code="account.not_scrubbable",
+        )
     inventory.refuse_frozen(account, "clearing its data")
     inventory.refuse_undialable(account)
 
@@ -200,7 +211,7 @@ def queue(session, phone: str, *, actor: str):
     from ..worker import enqueue
 
     account = inventory.get_account(session, phone)
-    guard(account)
+    guard(session, account)
     waiting = session.scalar(
         select(Task).where(
             Task.kind == "scrub_account",
@@ -245,12 +256,12 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
     with session_scope() as session:
         account = inventory.get_account(session, phone)
         try:
-            guard(account)
+            guard(session, account)
         except ConflictError as exc:
             # Queued while the account could be cleared, reached after it could not: a run took
-            # the number, it sold, or it was filed frozen. The guard is right, and it is an
-            # answer rather than a failure — raising made the worker try twice more and file a
-            # dead task for a clear nobody is owed any more (§258).
+            # the number, it sold, a buyer has it, or it was filed frozen. The guard is right,
+            # and it is an answer rather than a failure — raising made the worker try twice
+            # more and file a dead task for a clear nobody is owed any more (§258).
             log.info("scrub.not_owed", phone=phone, reason=exc.message)
             return {"phone": phone, "ok": False, "skipped": True, "reason": exc.message}
         if not verification._acquire_lease(session, account, owner):

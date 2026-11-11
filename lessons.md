@@ -630,3 +630,122 @@ assumed, and what to do differently next time.
   account over.
 - **After a fix, break it on purpose.** A guard that was green before the fix proves nothing
   about the fix. Each condition in the new helper was removed in turn, and a test had to fail.
+
+## 35. A record made after the failure knows nothing
+
+- **Make the record before the call that can die, and hand it in.** What the mini-app exchange
+  had done lived in an object the exchange made for itself. When a call threw, that object went
+  with the stack, and the caller built an empty one to file. A function that can leave by an
+  exception must not be the only holder of what it did.
+- **A guard whose input cannot be true is not a guard.** The branch *if the number was
+  submitted, hold the account* stood a few lines under the code that built a record in which
+  nothing was submitted. It read correctly and could not run. When a check is found, ask what
+  must be true for it to fire on this path, and whether anything sets that. §2 met the same
+  shape: an `except` for an error the library never raised.
+- **The same mistake took the evidence.** The fresh record also overwrote the row's
+  conversation. A person told to *check the buyer's app* would have opened a transcript with
+  nothing in it. Assert on what is left for the person, not only on the state.
+- **List the endings, then run each one.** Writing down every way a mini-app offer can end, to
+  place the new tests, turned up four endings that set a flag nothing reads (S6). Each of the
+  review's readers had followed a path; the list crossed them.
+- **A total that differs is explained before it is trusted.** The first full run in the cloud
+  session said 572 passed and 2 skipped, where the record says 573 and 1. The second skip
+  wants `Telegram.apk`, which the first start downloads. A fresh clone is a third kind of
+  machine, and its numbers are its own.
+- **A flag is a promise to whoever reads it, so find the reader.** `buyer_unavailable` was set
+  in five places and read in one, under a condition four of the five never met. The comment
+  beside the setter said *the run stops*. Follow a flag from where it is set to the line that
+  acts on it, on that same path, before believing the comment.
+- **Words on a shared code say what its causes have in common.** One stop reason had one
+  sentence, *the buyer is under maintenance*. A second cause arrived — a seller who had not
+  joined a channel — and the sentence became untrue of it. The code's words now say *not
+  taking numbers*, and the row carries the cause.
+- **When the door refuses, assert what was lost behind it.** The test for *these numbers can
+  still be sold to this buyer* first died on the run's own refusal (*the accounts changed since
+  you confirmed*). That is the door. The loss is three numbers with no sale, and the test now
+  says so: `[] == [three numbers]` (§34 again).
+- **A record of where `main` stands is true until the next merge, so read GitHub first.** The
+  record said `main` at `362b2ff`. PR #65 had merged `dev` eight minutes after that line was
+  written, and this session copied the line into two commits before looking. One call to
+  GitHub at the start (the pull requests, newest first) would have shown it. §33 already said
+  so about CI; it holds for the branch too. Read the remote before the records, and before the
+  first push.
+- **Once commits are pushed, bring `main` in by a merge.** A rebase gives a cleaner line and
+  needs a force-push. This session's was refused, rightly: `dev` is the branch every machine
+  pulls. The merge changed no file and rewrote nothing. Ask whether the push a plan ends in
+  is allowed before starting the plan.
+
+## 36. A rule written in a docstring is asked at every door, or it is a hope
+
+- **Count the doors before fixing one.** The review named the hourly sweep and its task. The
+  same call — end the other devices — is also behind a button, a bulk action, a hand-sale's
+  reservation and the last step of *Clear all data*. A fix at two of six doors is a fix until
+  somebody uses the third. Search for the act (`end_other_sessions`), not for the caller the
+  finding happened to name.
+- **One state with two meanings needs a second fact.** *Held* is a number the operator is
+  keeping and also a number a buyer has. The module could not tell them apart from the account
+  alone, so the question reads the offer too. When a state answers two questions, find the row
+  that separates them before adding a special case to each reader.
+- **Break the fix before a reviewer does.** The first version read *the newest offer*. Two
+  ordinary things write a newer one after a hand-over: a pre-flight stop (an aborted row) and a
+  hand-sale opened on the number. Both were found by asking of each condition *what else writes
+  this?*, and each was a red test before it was a change.
+- **A condition no test can tell from its absence comes out.** The first version skipped
+  rehearsals when it looked for the last offer. No sequence of real steps made that matter: a
+  held number cannot be rehearsed, so a rehearsal after the hand-over means a release came
+  first. An unkillable mutation is either a missing test or a line that does nothing. This was
+  the second.
+- **Late work answers; it does not fail.** A task queued while the number was in stock and
+  reached after it had gone says *left alone* and why. Raising would have been retried into the
+  same answer and filed as a dead task for a person to triage (§258's lesson, again).
+- **Make the state with the real code, then add the one thing the fake cannot know.** Each
+  hand-over here is a real run. The fake does not sign a buyer in, so the test adds the buyer's
+  device to the account afterwards and asserts it is still there. The assertion is the loss:
+  `"the buyer's server …" in []`.
+
+## 37. One word for three failures hides which one a cure is for
+
+- **Ask what the cure mends before applying it to a label.** *Unreachable* meant the exit did
+  not answer, or Telegram named a wait, or Telegram went quiet. A fresh exit mends the first
+  and harms the other two. The ladder read the label and applied the cure. When one status
+  covers several causes, the code that acts on it has to ask which cause it has, or test the
+  thing it is about to replace.
+- **Test the thing you are about to replace.** The function probed four new exits and never the
+  one in use. One probe of the current exit is the whole fix, and it is cheaper than the four.
+- **A sentence in a docstring is a claim, and a claim wants a test.** *"It never rotates a
+  working exit"* stood at the top of the module. Nothing checked it and the code did not do
+  it. Read a module's own promises as a list of tests to look for.
+- **A guard at the door does not cover the back of the house.** §28's rule lived in
+  `inventory.refuse_dial`, which the routes call. The ladder queues the same task with no
+  route in between. When a rule is put at a door, list who else can start the same work, the
+  scheduler first (§36 said this about possession, two tasks ago).
+- **A test that scripts "everything answers" proves nothing about what is asked.** Two tests
+  expected a move and returned *reachable* for every probe. They went red the moment the code
+  asked the current exit too. A stand-in should answer by what it is asked about.
+- **Write a duration from the clock.** The S3 record said *half an hour* and *40 minutes*. The
+  clock said 14 and 32. Minutes spent waiting feel longer than they are, and a record is read
+  by somebody who was not there. `git log --date` and `date -u` take a second (§30: measure
+  before you edit a number).
+
+## 38. A guard reads every state the thing can be in, not the ones you built
+
+- **List the states from the type, not from your tests.** The guard asked for an offer
+  *waiting for a person* because the three hand-overs I had built all ended there.
+  `OfferState` has eleven values and two of them close an offer. *Everything else is open*
+  needed no knowledge of which run leaves which state. When a guard names one state, write
+  down what it answers for each of the others.
+- **"The newest row" is a claim about every writer of the table.** Reconciliation writes
+  offers too, hours later, for another buyer. A rule about the latest row has to hold for
+  writers that do not know the rule exists. Ask the whole set instead: is there any row that
+  says so?
+- **A stage a person can move is not evidence of what happened.** *The buyer asked* is set by
+  a click and by a watcher. The reader writes a line on the trail when it finds a code. Prefer
+  the record the act itself makes.
+- **All the mutations died, and the fix still had three holes.** A mutation breaks code that
+  is there. It cannot find the question that was never written. The second reader got the
+  diff without the reasoning and asked what the code did in the states I had not built. Give
+  a reviewer the code, not the conclusion (§36 said to list the doors; this is the list of
+  states behind each door).
+- **Where the app cannot know, it errs toward what can be undone.** Leaving a number alone
+  costs a click. Signing a buyer out costs the sale. The guard leaves alone, and says which
+  offer it read so a person can close it.

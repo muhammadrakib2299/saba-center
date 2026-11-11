@@ -81,8 +81,10 @@ export const STOP_REASON_WORDS: Record<string, string> = {
   blocked: "stopped — the buyer had blocked us",
   stopped_by_operator: "you stopped it",
   // The buyer, not the account: a bot under maintenance answers every number the same way, so
-  // the run stops on the first one rather than spending the rest of the selection (D70).
-  buyer_unavailable: "stopped — the buyer is under maintenance",
+  // the run stops on the first one rather than spending the rest of the selection (D70). A
+  // mini-app buyer says the same of the seller — not a member of its channel, throttled — so
+  // the words name neither cause; the offer's own row does.
+  buyer_unavailable: "stopped — the buyer is not taking numbers",
   // Twenty numbers in a row that would not dial (D82). One bad number is skipped and the run
   // walks on — that is the whole point of the split — so reaching this many in a row is not
   // bad stock, it is the exits, the vault or the network, and the sentence says where to look.

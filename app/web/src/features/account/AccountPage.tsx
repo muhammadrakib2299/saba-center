@@ -38,7 +38,6 @@ import {
   Pill,
   RelativeTime,
   Row,
-  SecretInput,
   SkeletonText,
   Stat,
   Tabs,
@@ -49,11 +48,9 @@ import {
   useTicker,
 } from "../../components/ui";
 import { Avatar } from "./Avatar";
-import { ClaimDialog } from "./Claim";
 import { LoginEventsTable, REASON_LABEL, deviceOf } from "./LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "./session";
 import { ScreenLockCard } from "./ScreenLock";
-import { TwoFactorCard } from "./TwoFactor";
 import { Tooltip } from "../../components/tooltip";
 import { DevicePermissionsTab } from "./DevicePermissionsTab";
 
@@ -266,11 +263,9 @@ function IdentityBand({ user, device }: { user: User; device: string }) {
   );
 }
 
-/** The same card, for a session that has no person behind it yet. */
+/** The same card, for a session that has no person behind it. */
 function EmptySeat() {
-  const [claiming, setClaiming] = useState(false);
   return (
-    <>
     <section className="panel flex flex-col overflow-hidden">
       <div className="flex flex-wrap items-start gap-5 px-5 pb-5 pt-5">
         <span
@@ -290,21 +285,11 @@ function EmptySeat() {
             <span className="text-faint">№ —</span>
           </p>
           <p className="mt-2 text-base text-muted">
-            Opened with the vault key alone; an owner account puts a name on every sign-in
+            Opened with the vault key alone. People sign in with their Saba MoBeLa account
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button variant="primary" onClick={() => setClaiming(true)}>
-              <Icon.AddPerson size={12} {...ICON} />
-              Create the owner account
-            </Button>
-          </div>
         </div>
       </div>
     </section>
-      {/* Beside the card, not inside it: the card animates in with a transform, and a fixed
-          dialog inside a transformed box is positioned by the box and clipped by it. */}
-      {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
-    </>
   );
 }
 
@@ -508,111 +493,30 @@ function PermissionsPanel({ user }: { user: User }) {
 function SecurityTab({ user }: { user: User }) {
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <PasswordCard user={user} />
-      <TwoFactorCard />
+      <CenterAccountCard user={user} />
       <ScreenLockCard />
       <SessionsCard />
     </div>
   );
 }
 
-/** The policy, as a checklist that ticks itself while the person types. */
-function passwordChecks(next: string, again: string, user: User) {
-  const local = user.email.split("@")[0]?.toLowerCase() ?? "";
-  const lowered = next.toLowerCase();
-  return [
-    { label: "At least 10 characters", ok: next.length >= 10 },
-    { label: "A letter and a digit", ok: /[A-Za-z]/.test(next) && /\d/.test(next) },
-    {
-      label: "Not your username or email",
-      ok:
-        next.length > 0 &&
-        !(user.username.length >= 3 && lowered.includes(user.username.toLowerCase())) &&
-        !(local.length >= 3 && lowered.includes(local)),
-    },
-    { label: "Typed the same twice", ok: next.length > 0 && next === again },
-  ];
-}
-
-function PasswordCard({ user }: { user: User }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [again, setAgain] = useState("");
-  const checks = passwordChecks(next, again, user);
-  const ready = current.length > 0 && checks.every((check) => check.ok);
-
-  const change = useMutation({
-    mutationFn: () => api.changePassword(current, next),
-    onSuccess: () => {
-      toast.success("Password changed", "Every other session you held has been signed out.");
-      setCurrent("");
-      setNext("");
-      setAgain("");
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      queryClient.invalidateQueries({ queryKey: ["session"] });
-      queryClient.invalidateQueries({ queryKey: ["sessions"] });
-    },
-    onError: (error) => toast.error("Not changed", problemOf(error)?.detail),
-  });
-
+/**
+ * The password and the authenticator are the Saba MoBeLa account's (D115): Saba Center checks
+ * them at every sign-in, so they are changed there, not here. This app keeps the password only
+ * as a hash of the one the gateway last accepted, for the seven days it may be offline.
+ */
+function CenterAccountCard({ user }: { user: User }) {
   return (
-    <Panel title="Password" icon={<Icon.Password size={13} {...ICON} />}>
-      {user.must_change_password && (
-        <Callout tone="warn" compact className="mb-3">
-          This password is temporary: choose your own
-        </Callout>
-      )}
-      <form
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) change.mutate();
-        }}
-      >
-        <Field label="Current password">
-          <SecretInput autoComplete="current-password" value={current} onChange={setCurrent} />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="New password">
-            <SecretInput autoComplete="new-password" value={next} onChange={setNext} />
-          </Field>
-          {/* A red border said it and nothing else did; the words, and the field marked, now. */}
-          <Field
-            label="New password, again"
-            error={again.length > 0 && again !== next ? "These do not match." : null}
-          >
-            <SecretInput autoComplete="new-password" value={again} onChange={setAgain} />
-          </Field>
-        </div>
-        <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-          {checks.map((check) => (
-            <li
-              key={check.label}
-              className={cx(
-                "flex items-center gap-1.5 text-sm transition-colors duration-150",
-                check.ok ? "text-good" : "text-faint",
-              )}
-            >
-              {check.ok ? (
-                <Icon.Check size={12} strokeWidth={2.5} className="shrink-0" />
-              ) : (
-                <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-current" />
-              )}
-              {check.label}
-            </li>
-          ))}
-        </ul>
-        <div className="flex items-center gap-3 pt-0.5">
-          <Button variant="primary" type="submit" loading={change.isPending} disabled={!ready}>
-            Change password
-          </Button>
-          <span className="text-xs leading-snug text-faint">
-            Every other session of yours ends when it changes.
-          </span>
-        </div>
-      </form>
+    <Panel title="Password and authenticator" icon={<Icon.Password size={13} {...ICON} />}>
+      <p className="text-base leading-relaxed text-muted">
+        You sign in with your Saba MoBeLa account,{" "}
+        <span className="font-mono text-ink">{user.email}</span>: its password and the code from
+        its authenticator. Change either in the Admin Portal at sabamobela.com.
+      </p>
+      <p className="mt-2 text-sm leading-relaxed text-faint">
+        After a password change, this PC asks once for the recovery key or your previous password,
+        then the new one opens it.
+      </p>
     </Panel>
   );
 }

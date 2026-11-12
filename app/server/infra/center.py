@@ -1,0 +1,250 @@
+"""Saba Center, from this side: the four calls TG Sell makes to the gateway (**D115**).
+
+The website's gateway (``saba-mobela-website-platform``, ``DOCS/center-gateway/plan.md``) is
+where a person's email, password and authenticator code are checked, and where their team
+manager turns the project switch *TG Sell* on or off. This module only carries the calls:
+
+* ``sign_in`` — email, password, code and what this PC says about itself, for a pair of
+  tokens and the member's name;
+* ``refresh`` — a refresh token, spent once, for the next pair;
+* ``me`` — the access token, for *may this person still use TG Sell?*;
+* ``sign_out`` — ends this PC's session at the gateway.
+
+**Two kinds of failure, and they mean different things.** :class:`CenterRefusal` is the
+gateway's answer — a wrong password, a used code, the switch off — and is final.
+:class:`CenterUnreachable` is no answer at all — no network, a timeout, a server error, a
+page that is not the gateway — and is what the seven offline days are for.
+
+**No proxy, no redirects, HTTPS.** The request leaves directly: an ``HTTPS_PROXY`` in the
+environment is not given the password to read (``trust_env=False``, the MCP server's lesson).
+A redirect is not followed with a password in the body. And the address must be ``https://``
+unless it is this PC itself, where a website run for development answers on plain HTTP.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+import httpx
+
+from .. import __version__
+from ..config import get_settings
+
+#: This app's key in the gateway's project registry.
+PROJECT = "tg_sell"
+
+#: How long a person who has signed in on this PC before may sign in here without reaching
+#: the gateway: seven days after the last time it answered (the operator, 2026-11-12).
+OFFLINE_DAYS = 7
+
+#: A gateway that takes longer than this is treated as unreachable, not waited for.
+TIMEOUT_SECONDS = 10.0
+
+_transport: httpx.BaseTransport | None = None
+
+
+class CenterUnreachable(Exception):
+    """The gateway gave no answer this side can trust: what the offline days are for."""
+
+
+class CenterRefusal(Exception):
+    """The gateway's own refusal, final: its code, its words and, for a wrong authenticator
+    code, the field it names."""
+
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        retry_after: int | None = None,
+        field_reason: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+        self.retry_after = retry_after
+        self.field_reason = field_reason
+
+
+@dataclass(frozen=True, slots=True)
+class Tokens:
+    access_token: str
+    refresh_token: str
+    expires_in: int
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    email: str
+    display_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class SignedIn:
+    tokens: Tokens
+    member: Member
+
+
+@dataclass(frozen=True, slots=True)
+class Device:
+    """What this PC says about itself. Shown to the member in their list of where they are
+    signed in; the gateway never decides anything on it."""
+
+    reference: str
+    name: str | None
+    platform: str
+    architecture: str
+    version: str = __version__
+
+
+def use_transport_for_tests(transport: httpx.BaseTransport | None) -> None:
+    """A fake gateway for the tests; ``None`` puts the network back."""
+    global _transport
+    _transport = transport
+
+
+def _on_this_pc(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def base_url() -> str:
+    """The gateway's API root, or :class:`CenterUnreachable` for an address that may not be
+    given a password: anything but HTTPS, unless it is this PC."""
+    configured = (get_settings().center_url or "").strip().rstrip("/")
+    parts = urlsplit(configured)
+    if not parts.hostname or parts.username or parts.password:
+        raise CenterUnreachable("Saba Center's address is not set correctly (TGSELL_CENTER_URL).")
+    if parts.scheme != "https" and not (parts.scheme == "http" and _on_this_pc(parts.hostname)):
+        raise CenterUnreachable(
+            "Saba Center's address must start with https:// (TGSELL_CENTER_URL)."
+        )
+    return f"{configured}/api/v1/center"
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(
+        base_url=base_url(),
+        transport=_transport,
+        trust_env=False,
+        follow_redirects=False,
+        timeout=TIMEOUT_SECONDS,
+        headers={"Accept": "application/json", "User-Agent": f"TG-Sell/{__version__}"},
+    )
+
+
+def _call(method: str, path: str, **kwargs: object) -> dict:
+    try:
+        with _client() as client:
+            response = client.request(method, path, **kwargs)  # type: ignore[arg-type]
+    except httpx.HTTPError as exc:
+        raise CenterUnreachable(
+            f"Saba Center could not be reached ({type(exc).__name__})."
+        ) from exc
+    if response.status_code == 204:
+        return {}
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise CenterUnreachable(f"What answered is not Saba Center (HTTP {response.status_code}).")
+    if 200 <= response.status_code < 300:
+        return body
+    error = body.get("error")
+    if response.status_code >= 500 or not isinstance(error, dict):
+        raise CenterUnreachable(
+            f"Saba Center did not answer properly (HTTP {response.status_code})."
+        )
+    details = error.get("details") if isinstance(error.get("details"), dict) else {}
+    fields = details.get("fields") if isinstance(details.get("fields"), list) else []
+    reason = next(
+        (
+            str(f.get("reason"))
+            for f in fields
+            if isinstance(f, dict) and f.get("field") == "body.code"
+        ),
+        None,
+    )
+    retry = details.get("retry_after_seconds")
+    raise CenterRefusal(
+        response.status_code,
+        str(error.get("code") or ""),
+        str(error.get("message") or "Saba Center refused the request."),
+        retry_after=retry if isinstance(retry, int) else None,
+        field_reason=reason,
+    )
+
+
+def _tokens(body: dict) -> Tokens:
+    try:
+        return Tokens(
+            access_token=str(body["access_token"]),
+            refresh_token=str(body["refresh_token"]),
+            expires_in=int(body["expires_in"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CenterUnreachable("Saba Center's answer is missing its tokens.") from exc
+
+
+def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn:
+    body = _call(
+        "POST",
+        "/desktop/sign-in",
+        json={
+            "project": PROJECT,
+            "email": email,
+            "password": password,
+            "code": code,
+            "device": {
+                "reference": device.reference,
+                "name": device.name,
+                "platform": device.platform,
+                "architecture": device.architecture,
+                "version": device.version,
+            },
+        },
+    )
+    member = body.get("member") if isinstance(body.get("member"), dict) else {}
+    name = member.get("display_name")
+    return SignedIn(
+        tokens=_tokens(body),
+        member=Member(
+            email=str(member.get("email") or email), display_name=str(name) if name else None
+        ),
+    )
+
+
+def refresh(refresh_token: str) -> Tokens:
+    return _tokens(
+        _call("POST", "/token/refresh", json={"project": PROJECT, "refresh_token": refresh_token})
+    )
+
+
+def me(access_token: str) -> Member:
+    body = _call(
+        "GET",
+        "/me",
+        params={"project": PROJECT},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    member = body.get("member") if isinstance(body.get("member"), dict) else {}
+    name = member.get("display_name")
+    return Member(email=str(member.get("email") or ""), display_name=str(name) if name else None)
+
+
+def sign_out(access_token: str) -> None:
+    _call(
+        "POST",
+        "/sign-out",
+        params={"project": PROJECT},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )

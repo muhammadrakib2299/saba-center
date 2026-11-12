@@ -4,32 +4,27 @@
  * Pure, so the node tests hold the order the faces come in; `Gate.tsx` only draws what comes out
  * of here.
  *
- * **There is no face for device access** (D111, 2026-11-12). Until then a new PC opened on a
- * three-step wizard — this workstation, device access, ready — before anybody could sign in. The
- * operator asked for the app to open on signing in: the Administrator prompt `start.bat` shows
- * before it installs anything is the consent, nothing is withheld until somebody changes it, and
- * *My account → Device access* is where it is changed — beside *This PC*, which was the wizard's
- * first step.
+ * **Every PC opens on signing in** (D115, 2026-11-12). There is no account of this app's own to
+ * make first: a person signs in with their Saba MoBeLa account — email, password and the code
+ * from their authenticator, checked by Saba Center — and the first sign-in on a new PC makes the
+ * vault there. So the faces of the app's own sign-up (choosing an owner, the vault key on its
+ * own, a second factor of TG Sell's own) are gone.
  *
- * **A person with no screen-lock PIN chooses one before the app opens** (A3, 2026-11-12). Every
+ * **There is no face for device access** (D111). The Administrator prompt `start.bat` shows
+ * before it installs anything is the consent; *My account → Device access* is where it changes.
+ *
+ * **A person with no screen-lock PIN chooses one before the app opens** (A3, D113). Every
  * sign-in ends on the lock screen for a person who has a PIN (§217), so one without is a person
- * the curtain cannot cover. The operator asked for the PIN after sign-in, and for no second
- * factor of TG Sell's own: that is the Saba Center account's authenticator code (D113).
+ * the curtain cannot cover.
  */
 
 import type { Session } from "../../api/client";
 
 export type GateFace =
-  /** No vault yet: the first run's own form. */
-  | "setup"
-  /** A password proven, the vault still shut: the vault key. */
-  | "vault"
-  /** A second factor owed. */
-  | "code"
-  /** People exist and this browser holds no session. */
+  /** Nobody signed in: the Saba MoBeLa account's email, password and code. */
   | "signin"
-  /** A vault nobody has claimed: the vault key is still the whole sign-in (D55). */
-  | "unlock"
+  /** A password proven, the vault still shut: the recovery key, or the previous password. */
+  | "vault"
   /** Signed in, and the curtain is drawn (D80). */
   | "screen-locked"
   /** Signed in as a person who has no screen-lock PIN yet: they choose one first. */
@@ -39,27 +34,13 @@ export type GateFace =
 
 export type GateFacts = Pick<
   Session,
-  | "authenticated"
-  | "initialised"
-  | "vault_required"
-  | "twofa_required"
-  | "users_exist"
-  | "screen_locked"
-  | "screen_pin_set"
-  | "user"
+  "authenticated" | "vault_required" | "screen_locked" | "screen_pin_set" | "user"
 >;
 
 export function gateFace(session: GateFacts): GateFace {
-  if (!session.authenticated) {
-    if (!session.initialised) return "setup";
-    if (session.vault_required) return "vault";
-    if (session.twofa_required) return "code";
-    if (session.users_exist) return "signin";
-    return "unlock";
-  }
+  if (!session.authenticated) return session.vault_required ? "vault" : "signin";
   if (session.screen_locked) return "screen-locked";
-  // A PIN belongs to a person; the vault-key-only session of an unclaimed installation has
-  // nobody to own one (D55).
+  // A PIN belongs to a person; a session with nobody behind it has nobody to own one.
   if (session.user && !session.screen_pin_set) return "set-pin";
   return "app";
 }

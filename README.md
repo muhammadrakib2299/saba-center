@@ -224,15 +224,16 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Vault-key-sealed vault for every stored secret (no recovery — write it down). *The
       screens call it the **vault key**; the wire, the database and the CLI still say
       `passphrase`* (**§216**)
-- [x] **A person signs in, not a vault key** (**D55**) — username or email and an argon2id
-      password; three roles (owner · admin · member) and named grants on top, enforced on the
-      server for every consequential route; a team label; an account page with the picture, the
-      password, the second factor, the screen PIN and *where you are signed in*. The vault key
-      keeps its one job — unlocking the vault — and an installation nobody has claimed still
-      opens with it alone until an owner exists
-- [x] **One secret per screen** (**§216**) — your username and password first; only once those
-      land does a screen of its own ask for the vault key. A real server step, not a client
-      trick: a good sign-in is never written down as a failed one
+- [x] **Sign in with the Saba MoBeLa account** (**D115**) — email, password and the code from
+      the account's authenticator, checked by Saba Center (`center.sabamobela.com`) with the
+      project switch *TG Sell* a team manager turns on. No sign-up here: the first person signed
+      in on a new PC owns it, later ones arrive as members. Seven days offline for somebody who
+      signed in here before. Three roles (owner · admin · member) and named grants on top,
+      enforced on the server for every consequential route; an account page with the picture,
+      the screen PIN and *where you are signed in*
+- [x] **The password opens the vault** (**D112**) — the first sign-in on a PC makes the vault
+      and shows its recovery key once; after a password change on Saba MoBeLa the recovery key
+      or the previous password opens it one more time, on a screen of its own
 - [x] **Screen lock** (**D80**) — the rail's padlock or `Ctrl+Shift+L` covers this session
       instantly, and a five-digit PIN brings it back. Not the vault lock: the process keeps its
       key, the worker keeps running and nobody else is signed out. Server-side on the session,
@@ -242,7 +243,6 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Every sign-in attempt is written down** — success, failure and lockout, with the
       address, the browser and the reason; per person on their own page, everyone's for an
       owner, and a lockout after five wrong passwords that survives a restart
-- [x] **TOTP two-factor, per person**, sealed on their own row
 - [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
 - [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. The console re-opens from the URL (`/inventory?run=<id>` survives a reload) and from the Dashboard's *last run* line; *Mark as read* clears a reply nobody had looked at
 - [x] **A number can be offered twice, on purpose** — **B6** gives each number one offer per
@@ -465,12 +465,13 @@ start.bat
 
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
-and the browser used to arrive seconds early and show *connection refused*. On first run you
-choose a **vault key** — it encrypts every stored secret and there is no recovery, so write
-it down — create your owner account, which is what you sign in with from then on, and pick a
-five-digit **screen PIN**. From then on a sign-in is: your password, the vault key while the
-vault is shut, then the PIN at the lock screen. Restarting applies any pending database
-migrations at startup.
+and the browser used to arrive seconds early and show *connection refused*. You sign in
+with your **Saba MoBeLa account** — the email, the password and the code from its authenticator
+(your team manager switches TG Sell on for you in the Admin Portal). The first sign-in on a PC
+makes its vault and shows the **recovery key** once — save it — and then you pick a five-digit
+**screen PIN**. From then on a sign-in is: email, password and code, then the PIN at the lock
+screen; without internet, for seven days after the last time Saba Center answered, the password
+alone. Restarting applies any pending database migrations at startup.
 
 ### Windows desktop installer
 

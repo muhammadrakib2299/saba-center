@@ -1,13 +1,14 @@
 /**
  * The gate: everything in front of the shell.
  *
- * Five faces, decided by one fact each from `/auth/session`: **set up** (no vault yet),
- * **sign in** (people exist), **vault** (a password proven, the vault still shut), **code**
- * (a second factor owed), and **unlock** (a vault nobody has claimed, where the vault key
- * is still the whole sign-in). The shell is this component's children and is not built until
- * the session says the browser may act — nor while the **screen lock** is drawn over a
- * session that is otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face is
- * `gateFace.ts`'s answer, and the node tests hold its order.
+ * Two faces before a session, decided by `/auth/session`: **sign in** — the Saba MoBeLa
+ * account's email, password and authenticator code, checked by Saba Center (**D115**) — and
+ * **vault** (a password proven, the vault still shut, so the recovery key or the previous
+ * password opens it once). The first sign-in on a new PC makes the vault and the gate holds its
+ * recovery key on screen until it is saved. The shell is this component's children and is not
+ * built until the session says the browser may act — nor while the **screen lock** is drawn
+ * over a session that is otherwise perfectly signed in (`ScreenLock.tsx`, **D80**). Which face
+ * is `gateFace.ts`'s answer, and the node tests hold its order.
  *
  * **Nothing stands in front of the first face** (D111, 2026-11-12). A new PC used to open on
  * a device-access wizard before anybody could sign in; `start.bat`'s Administrator prompt is
@@ -49,7 +50,6 @@ import {
   inputClass,
   problemOf,
 } from "../../components/ui";
-import { EMPTY_OWNER, OwnerFields, ownerReady, type OwnerForm } from "./Claim";
 import { PinInput, ScreenLockScreen } from "./ScreenLock";
 import { gateFace } from "./gateFace";
 import { Stepper } from "../../components/stepper";
@@ -64,16 +64,11 @@ export function Gate({ children }: { children: ReactNode }) {
   // the later screens able to say "rakib06, password accepted" and draw three steps rather
   // than two. Cleared whenever the flow starts again from the form.
   const [identity, setIdentity] = useState("");
-  const [viaVault, setViaVault] = useState(false);
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const state = session.data;
-  useEffect(() => {
-    if (state?.vault_required) setViaVault(true);
-    else if (state?.login_required) setViaVault(false);
-  }, [state?.vault_required, state?.login_required]);
 
   // Nobody is signed in, so nothing on screen belongs to the page in the address bar. A
   // sign-out from `/inventory?availability=sellable` left that address standing over a
@@ -127,16 +122,10 @@ export function Gate({ children }: { children: ReactNode }) {
   }
 
   switch (gateFace(state)) {
-    case "setup":
-      return <SetupScreen session={state} onCreated={setRecoveryKey} />;
     case "vault":
       return <VaultScreen session={state} identity={identity} />;
-    case "code":
-      return <CodeScreen session={state} pendingId={state.twofa_pending_id} viaVault={viaVault} />;
     case "signin":
-      return <SignInScreen session={state} onIdentity={setIdentity} />;
-    case "unlock":
-      return <UnlockScreen session={state} />;
+      return <SignInScreen session={state} onIdentity={setIdentity} onCreated={setRecoveryKey} />;
     case "screen-locked":
       // Signed in, and the curtain is drawn (D80). The shell is not built behind it: nothing of
       // the session's data stays in the DOM, and its polls and live stream never start.
@@ -244,52 +233,68 @@ const FIELD = "h-[38px] text-md";
 
 /* =================================================================== signing in */
 
-const SIGN_IN_STEP: Step = { key: "who", label: "Your account", hint: "Username and password" };
-const VAULT_STEP: Step = { key: "vault", label: "The vault", hint: "The vault key" };
-const CODE_STEP: Step = { key: "code", label: "Your code", hint: "From your authenticator" };
+const SIGN_IN_STEP: Step = {
+  key: "who",
+  label: "Your account",
+  hint: "Email, password and code",
+};
+const VAULT_STEP: Step = { key: "vault", label: "The vault", hint: "Once, on this PC" };
+const RECOVERY_STEPS: Step[] = [
+  SIGN_IN_STEP,
+  { key: "recovery", label: "The recovery key", hint: "Shown once" },
+];
 
-/** Step one: who you are. Never the vault key — that is its own screen. */
+/**
+ * Who you are: the Saba MoBeLa account (D115). The email, the password and the code from the
+ * person's authenticator go to Saba Center through this app's own server; it checks all three,
+ * then whether their team manager has switched TG Sell on for them. When it cannot be reached,
+ * somebody who has signed in on this PC within the last seven days still can, without the code.
+ */
 function SignInScreen({
   session,
   onIdentity,
+  onCreated,
 }: {
   session: Session;
   onIdentity: (value: string) => void;
+  onCreated: (recoveryKey: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [identifier, setIdentifier] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
-    mutationFn: () => api.login(identifier.trim(), password),
+    mutationFn: () => api.login(email.trim(), password, code.trim()),
     onSuccess: (result: Session) => {
       setError(null);
-      onIdentity(identifier.trim());
+      onIdentity(email.trim());
+      // The first sign-in on this PC made the vault: its recovery key is in this answer only.
+      if (result.recovery_key) onCreated(result.recovery_key);
       // A step is not a session. Seed the query so the next face draws at once; the poll
       // reads the same thing back from the pending cookie.
-      if (result.vault_required || result.twofa_required)
-        queryClient.setQueryData(["session"], result);
+      if (result.vault_required) queryClient.setQueryData(["session"], result);
       else queryClient.invalidateQueries();
     },
     onError: (err) => {
-      setPassword("");
-      setError(problemOf(err)?.detail ?? "That did not work.");
+      const problem = problemOf(err);
+      setCode("");
+      if (problem?.code !== "auth.code_invalid") setPassword("");
+      setError(problem?.detail ?? "That did not work.");
     },
   });
 
-  const ready = identifier.trim().length > 0 && password.length > 0;
+  const ready = email.trim().includes("@") && password.length > 0;
 
   return (
     <GateFrame
       session={session}
       icon={<Icon.SignIn size={16} {...ICON} />}
       title="Sign in"
-      // One step: the password opens the vault too (D112). An installation made before is
-      // asked for its vault key once more, on a screen that draws the second step itself.
       steps={[SIGN_IN_STEP]}
       current="who"
-      lead="Your username and password"
+      lead="With your Saba MoBeLa account"
     >
       <form
         className="mt-4 space-y-3.5"
@@ -298,14 +303,15 @@ function SignInScreen({
           if (ready) submit.mutate();
         }}
       >
-        <Field label="Username or email">
+        <Field label="Email">
           <input
             autoFocus
+            type="email"
             autoComplete="username"
-            placeholder="Username or email"
+            placeholder="you@example.com"
             className={cx(inputClass, FIELD)}
-            value={identifier}
-            onChange={(event) => setIdentifier(event.target.value)}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
           />
         </Field>
         <Field label="Password">
@@ -316,6 +322,20 @@ function SignInScreen({
             className={FIELD}
             value={password}
             onChange={setPassword}
+          />
+        </Field>
+        <Field
+          label="Code"
+          hint="The six digits your authenticator shows for Saba MoBeLa"
+        >
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="123456"
+            maxLength={8}
+            className={cx(inputClass, FIELD, "font-mono tracking-widest")}
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
           />
         </Field>
         <GateError error={error} />
@@ -329,12 +349,21 @@ function SignInScreen({
         >
           Sign in
         </Button>
+        <p className="text-center text-xs leading-relaxed text-faint">
+          Your team manager switches TG Sell on for your account in the Admin Portal.
+        </p>
       </form>
     </GateFrame>
   );
 }
 
-/** Step two: the machine's key, for a password proven a moment ago. */
+/**
+ * Step two, once: the vault, for a password proven a moment ago that cannot open it here yet.
+ *
+ * Either it was changed on Saba MoBeLa — this PC's copy of the vault's key is still under the
+ * one before — or this person has never opened it on this PC. The recovery key opens it, or the
+ * password they had before; from then on their password does (D112, D115).
+ */
 function VaultScreen({ session, identity }: { session: Session; identity: string }) {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");
@@ -342,10 +371,9 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
 
   const submit = useMutation({
     mutationFn: () => api.vaultStep(passphrase, session.vault_pending_id),
-    onSuccess: (result: Session) => {
+    onSuccess: () => {
       setError(null);
-      if (result.twofa_required) queryClient.setQueryData(["session"], result);
-      else queryClient.invalidateQueries();
+      queryClient.invalidateQueries();
     },
     onError: (err) => {
       setPassphrase("");
@@ -368,7 +396,7 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
       title="Open the vault"
       steps={[SIGN_IN_STEP, VAULT_STEP]}
       current="vault"
-      lead="Your vault key, one last time — from now on your password opens it"
+      lead="Once on this PC — from then on your password opens it"
     >
       {identity && (
         <Settled>
@@ -385,15 +413,15 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
         }}
       >
         <Field
-          label="Vault key"
-          hint="Or the recovery key. Keep it afterwards: it is what opens the vault if a password is forgotten"
+          label="Recovery key, or your previous password"
+          hint="Your password changed on Saba MoBeLa, or you have not opened this PC's vault before"
           error={short ? "At least 8 characters" : null}
         >
           <SecretInput
             autoFocus
             capsHint
             autoComplete="off"
-            placeholder="Vault key"
+            placeholder="Recovery key or previous password"
             className={FIELD}
             value={passphrase}
             onChange={(next) => {
@@ -421,92 +449,9 @@ function VaultScreen({ session, identity }: { session: Session; identity: string
   );
 }
 
-/** The code step — a person's own second factor, or the unclaimed installation's. */
-function CodeScreen({
-  session,
-  pendingId,
-  viaVault,
-}: {
-  session: Session;
-  pendingId: string | null;
-  viaVault: boolean;
-}) {
-  const queryClient = useQueryClient();
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+/** Kept in step with `auth.PIN_LENGTH` on the server, which is what actually enforces it. */
+const SETUP_PIN_LENGTH = 5;
 
-  const verify = useMutation({
-    mutationFn: () => api.verify2fa(code.trim(), pendingId),
-    onSuccess: () => {
-      setError(null);
-      queryClient.invalidateQueries();
-    },
-    onError: (err) => {
-      setCode("");
-      setError(problemOf(err)?.detail ?? "That code did not work.");
-    },
-  });
-
-  const steps = session.users_exist
-    ? viaVault
-      ? [SIGN_IN_STEP, VAULT_STEP, CODE_STEP]
-      : [SIGN_IN_STEP, CODE_STEP]
-    : [VAULT_STEP, CODE_STEP];
-
-  return (
-    <GateFrame
-      session={session}
-      icon={<Icon.Secure size={16} {...ICON} />}
-      title="Two-factor verification"
-      steps={steps}
-      current="code"
-      lead="The 6-digit code from your authenticator, or a recovery code"
-    >
-      <form
-        className="mt-4 space-y-3.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (code.trim()) verify.mutate();
-        }}
-      >
-        <Field label="Authentication code">
-          <input
-            autoFocus
-            inputMode="text"
-            autoComplete="one-time-code"
-            placeholder="000000"
-            className={cx(inputClass, "h-[42px] text-center font-mono text-xl tracking-[0.35em]")}
-            value={code}
-            onChange={(event) => {
-              setError(null);
-              setCode(event.target.value);
-            }}
-          />
-        </Field>
-        <GateError error={error} />
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full mt-2"
-          type="submit"
-          loading={verify.isPending}
-          disabled={code.trim().length < 6}
-        >
-          Verify & Continue
-        </Button>
-        <button
-          type="button"
-          className="press w-full text-center text-xs text-muted hover:text-ink pt-1"
-          onClick={() => api.logout().finally(() => queryClient.invalidateQueries())}
-        >
-          Start over
-        </button>
-      </form>
-    </GateFrame>
-  );
-}
-
-/** An installation with a vault and no people: the vault key alone, exactly as before. */
 /**
  * A person signed in with no screen-lock PIN chooses one before the app opens (A3).
  *
@@ -600,164 +545,7 @@ function SetPinScreen({ session }: { session: Session }) {
   );
 }
 
-function UnlockScreen({ session }: { session: Session }) {
-  const queryClient = useQueryClient();
-  const [passphrase, setPassphrase] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = useMutation({
-    mutationFn: () => api.unlock(passphrase),
-    onSuccess: (result) => {
-      setError(null);
-      if (!result.twofa_required) queryClient.invalidateQueries();
-      else queryClient.setQueryData(["session"], result);
-    },
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not work."),
-  });
-
-  return (
-    <GateFrame
-      session={session}
-      icon={<Icon.Lock size={16} {...ICON} />}
-      title="Unlock"
-      lead="The vault key opens the encrypted store"
-    >
-      <form
-        className="mt-4 space-y-3.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit.mutate();
-        }}
-      >
-        <Field label="Vault key">
-          <SecretInput
-            autoFocus
-            capsHint
-            autoComplete="current-password"
-            placeholder="Vault key"
-            className={FIELD}
-            value={passphrase}
-            onChange={setPassphrase}
-          />
-        </Field>
-        <GateError error={error} />
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full mt-2"
-          type="submit"
-          loading={submit.isPending}
-          disabled={passphrase.trim().length < 8}
-        >
-          Unlock
-        </Button>
-      </form>
-    </GateFrame>
-  );
-}
-
-/* ================================================================== the first run */
-
-/** Kept in step with `auth.PIN_LENGTH` on the server, which is what actually enforces it. */
-const SETUP_PIN_LENGTH = 5;
-
-const SETUP_STEPS: Step[] = [
-  { key: "owner", label: "The owner", hint: "Who signs in here" },
-  { key: "recovery", label: "The recovery key", hint: "Shown once" },
-];
-
-/**
- * The first run since D112: the owner and their PIN, and nothing to choose for the vault.
- *
- * Until 2026-11-12 it was three steps — the owner, a vault key typed twice, a review with a box
- * to tick for having written the key down — and the vault key was typed again after every start
- * of the app. Each person's own password opens the vault now; the app makes the vault's key and
- * a *recovery key* for when no password can, and `RecoveryKeyScreen` shows that once, next.
- */
-function SetupScreen({
-  session,
-  onCreated,
-}: {
-  session: Session;
-  onCreated: (recoveryKey: string) => void;
-}) {
-  const [owner, setOwner] = useState<OwnerForm>(EMPTY_OWNER);
-  const [pin, setPin] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = useMutation({
-    mutationFn: () =>
-      api.setup(
-        {
-          username: owner.username,
-          email: owner.email,
-          phone: owner.phone,
-          password: owner.password,
-          full_name: owner.full_name,
-        },
-        pin,
-      ),
-    onSuccess: (result: Session) => {
-      setError(null);
-      if (result.recovery_key) onCreated(result.recovery_key);
-    },
-    onError: (err) => setError(problemOf(err)?.detail ?? "That did not work."),
-  });
-
-  const ready = ownerReady(owner) && pin.length === SETUP_PIN_LENGTH;
-
-  return (
-    <GateFrame
-      session={session}
-      icon={<Icon.Vault size={16} {...ICON} />}
-      title="Create owner account"
-      steps={SETUP_STEPS}
-      current="owner"
-      lead="The person who signs in here first"
-    >
-      <form
-        className="mt-4 space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) submit.mutate();
-        }}
-      >
-        <OwnerFields value={owner} onChange={setOwner} />
-        {/* The person's third credential, beside their password where it belongs. From
-            §217 every sign-in ends on the lock screen, so this is not optional here: an
-            owner created without one would meet a curtain with no key. */}
-        <div className="border-t border-line pt-4">
-          <Field
-            label="Screen-lock PIN"
-            hint={`${SETUP_PIN_LENGTH} digits, asked at each sign-in and whenever you lock the screen`}
-          >
-            <PinInput
-              className={cx(inputClass, FIELD, "text-center font-mono tracking-widest")}
-              value={pin}
-              onChange={setPin}
-            />
-          </Field>
-        </div>
-        <p className="text-sm leading-relaxed text-muted">
-          Your password also opens the encrypted store on this PC — there is no vault key to
-          choose. The app makes a recovery key for the day a password is forgotten, and shows
-          it once, next.
-        </p>
-        <GateError error={error} />
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full"
-          type="submit"
-          loading={submit.isPending}
-          disabled={!ready}
-        >
-          Create and sign in
-        </Button>
-      </form>
-    </GateFrame>
-  );
-}
+/* ================================================================== the first sign-in */
 
 /**
  * The recovery key, shown once (D112).
@@ -802,7 +590,7 @@ export function RecoveryKeyScreen({
       session={session}
       icon={<Icon.Vault size={16} {...ICON} />}
       title="Save your recovery key"
-      steps={SETUP_STEPS}
+      steps={RECOVERY_STEPS}
       current="recovery"
       lead="Shown once — it opens the vault when no password can"
     >

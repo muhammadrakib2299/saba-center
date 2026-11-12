@@ -372,6 +372,72 @@ def create_user(
     return user
 
 
+def _username_from_email(session: Session, email: str) -> str:
+    """A free username made from the address's local part: ``pat.example`` from
+    ``Pat.Example@…``, then ``pat.example2`` and onward when it is taken."""
+    local = re.sub(r"[^a-z0-9._-]", ".", email.split("@", 1)[0].lower()).strip("._-")
+    base = (local or "member")[:28]
+    if len(base) < 3:
+        base = f"{base}.member"[:28]
+    if not base[0].isalnum():
+        base = f"m{base}"[:28]
+    candidate, n = base, 1
+    while session.scalar(select(User.id).where(User.username_key == username_key(candidate))):
+        n += 1
+        candidate = f"{base}{n}"
+    return candidate
+
+
+def create_center_member(
+    session: Session,
+    *,
+    email: str,
+    password: str,
+    full_name: str | None,
+    role: UserRole,
+) -> User:
+    """Somebody Saba Center signed in, new to this PC (**D115**).
+
+    The gateway proved the address, the password and the code, and its project switch says
+    they may use TG Sell; what they may do *here* is this PC's to say, and starts at ``role``.
+    No local password rule is applied: the password is the platform's, judged by its policy,
+    and is kept here only as the hash a sign-in without the gateway is checked against.
+    """
+    email = normalise_email(email)
+    username = _username_from_email(session, email)
+    _assert_unique(session, username=username, email=email, except_id=None)
+    now = utcnow()
+    user = User(
+        username=username,
+        username_key=username_key(username),
+        email=email,
+        email_key=email_key(email),
+        phone="",
+        full_name=normalise_full_name(full_name),
+        password_hash=passwords.hash_password(password),
+        role=role,
+        extra_permissions=[],
+        active=True,
+        must_change_password=False,
+        created_by=None,
+        password_changed_at=now,
+        center_linked_at=now,
+    )
+    session.add(user)
+    session.flush()
+    audit.record(
+        session,
+        action="user.created",
+        actor=username,
+        entity_type="user",
+        entity_id=user.id,
+        after={"username": username, "email": email, "role": role.value, "via": "saba_center"},
+    )
+    if secret_box.unlocked:
+        vault_keys.write(session, user, password, actor=username)
+    return user
+
+
 def update_profile(
     session: Session,
     user: User,

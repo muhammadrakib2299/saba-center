@@ -111,8 +111,18 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   managing admins, turning a protection off — cannot be given to anyone. Nobody edits their
   own standing; the last active owner cannot be removed; a deactivation ends the person's
   sessions on their very next request, because the session is checked against the row every
-  time. An installation nobody has claimed still opens with the passphrase alone, as a
-  *legacy* session that may do everything — the migration is a banner, not a script.
+  time.
+- **The password and the second factor are the Saba MoBeLa account's** (2026-11-12, **D115**).
+  `/auth/login` sends the email, password and authenticator code to Saba Center
+  (`TGSELL_CENTER_URL`, HTTPS unless it is this PC), directly — no proxy from the environment
+  is given the password, and no redirect is followed with it. The gateway checks the password,
+  the code (each once) and the project switch *TG Sell*; a team manager turns that off on the
+  website. There is no sign-up, claim or second factor of this app's own, and no setting that
+  turns the gateway off. The gateway's refresh token is sealed with the vault key on the
+  person's row, its access token held in memory only. **Offline:** with the gateway
+  unreachable, a person it has signed in here before may sign in for seven days after it last
+  answered for them, on the password it last accepted, with no code — the operator's bound,
+  and the one place a code is not asked.
 - A person signed in with a temporary password (a reset, or a password somebody else typed)
   can reach nothing but their own account page until they choose their own.
 - **A program signs in with a key, and the key is bounded by the same matrix** (2026-09-10,
@@ -369,8 +379,8 @@ to include rows that no screen shows any more.
 | Sentry or any hosted error tracking | Traces here contain phone numbers, paths and buyer replies (**T4**) |
 | Cloud sync / remote backup by default | Same reason; an operator who wants off-site gets an encrypted archive and moves it themselves |
 | App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
-| SSO | A local tool; passphrase + DPAPI binding for the vault, and a person's own password for the session, is proportionate. **TOTP two-factor is built and per person** — RFC 6238 on the standard library, checked against the RFC's own vectors, with the secret and the recovery-code hashes sealed on the person's row |
-| An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. An owner creates the person with a temporary password and hands it over; a reset mints another. The lockout path from the machine itself is `tgsell users reset-password` |
+| A second factor of this app's own | Since **D115** the sign-in *is* the Saba MoBeLa account's, checked by Saba Center with its authenticator code. The local TOTP the app had (RFC 6238, sealed on the person's row) is no longer asked for or offered |
+| An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. People and passwords are the website's (**D115**): it invites, resets and switches people off |
 | A generic CRUD permission grid | Fifteen keys named after this application's own verbs — sell, import, reveal, turn the guard off — three roles that bundle them, and grants on top. A matrix of nouns × verbs would protect nothing this one does not |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
 | Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |

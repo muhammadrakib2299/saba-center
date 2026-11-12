@@ -1125,33 +1125,36 @@ server, streamed with `no-store`, stored nowhere.
 
 ## 10b. Workflow F2 — sign in as a person, and manage the people
 
-*2026-09-05, **D55**. The passphrase keeps its one job — unwrapping the data key — and a
-person signs in as themselves. An installation nobody has claimed still opens with the
-passphrase alone.*
+*2026-09-05, **D55**: a person signs in as themselves. 2026-11-12, **D115**: that person is a
+Saba MoBeLa team account, checked by Saba Center; there is no sign-up or claim of this app's
+own.*
 
 ```
-First run          three screens, one POST: the owner **and their 5-digit screen PIN** ·
-                     the vault key (typed twice, with a strength read) · review, behind
-                     *I have written it down* (§216, §217)
-                   POST /auth/setup {passphrase, username, email, phone, password}
-                     → the vault is created, unlocked, and the owner created and signed in
-Unclaimed vault    POST /auth/unlock {passphrase}  → a *legacy* session that may do everything
-                     the shell shows a banner → POST /auth/claim {username, email, phone, password}
-                     → owner created · any installation-wide 2FA moved onto them · every legacy
-                       session ended · the owner signed in
-Every sign-in      one secret per screen (§216)
-                   POST /auth/login {identifier, password}
-                     lockout check (name, address, the person's own locked_until)  → 429 `locked` row
-                     argon2id verify (an unknown name costs the same)              → 401 `failed` row
-                     active?                                                        → 401 `failed` row
-                     vault shut?  → vault_required + vault_pending_id (+ cookie). **No row: the
-                                    password was right and nothing has failed.** The screen asks
-                                    for the passphrase, and POST /auth/vault {passphrase} opens it
-                                    — a wrong one is 401 `auth.locked` and a `bad_passphrase` row
-                     twofa_enc?  → twofa_pending_id (+ cookie) → POST /auth/2fa/verify {code}
-                     → `success` row · counters on the person · auth.login audit · cookie
-                   The passphrase may still ride along with the password in one call, and the
-                   CLI and the tests do; the browser never sends two secrets at once.
+First run          the same sign-in as every other (below). The first person Saba Center
+                     signs in on a new PC: their row made as **owner**, the vault made, and its
+                     recovery key in that answer only — the gate holds it on screen until it is
+                     saved (D112) · then *Choose your screen-lock PIN* (D113) · then *Set up*
+                     until a Telegram account and the proxy account are connected (D114)
+Every sign-in      POST /auth/login {identifier = email, password, code}
+                     lockout check (name, the person's own locked_until)   → 429 `locked` row
+                     Saba Center: POST /api/v1/center/desktop/sign-in {project: tg_sell, email,
+                       password, code, device}  — the password, the code (once), the switch
+                       wrong password → 401 `bad_password` row · wrong code → 401 `bad_code` row
+                       suspended / no authenticator / not switched on → 403, its words
+                     the person's row: found by the address, or made — the first ever is the
+                       owner, later ones members; the password hash synced to what it accepted
+                     active here?                                          → 401 `inactive` row
+                     vault: opened by their copy of its key. Shut and the copy cannot open it
+                       (a password changed on Saba MoBeLa) → vault_required + pending id. **No
+                       row: nothing has failed.** POST /auth/vault {the recovery key, or the
+                       previous password} opens it once, and the copy is made again
+                     the gateway's refresh token sealed on the row, its access token in memory
+                     → `success` row · counters · auth.login audit {via: saba_center} · cookie
+Without the        the gateway gives no answer at all (no network, a timeout, a 5xx):
+gateway              signed in here through it before, and within 7 days of its last answer
+                     for this person? → the password it last accepted, no code → a session
+                     marked `signed_in_offline` until `offline_until`, a banner over the app
+                     never through it here, or longer ago → 503 auth.center_unreachable
 Every request      ActorContext middleware names the person from the cookie (audit actor)
                      require_operator → the session, checked against the user row every time
                      require_permission(key) → 403 auth.forbidden without it
@@ -1162,16 +1165,17 @@ Screen lock        the rail's padlock, or Ctrl+Shift+L — instant, no dialog (D
                    POST /auth/screen/unlock {pin} | {password}  → five digits, or the
                      account password for a PIN nobody remembers; five wrong tries of either
                      end the session
-Every sign-in      …ends here too, for anyone who has a PIN (§217): password → vault key →
-                     **lock screen** → PIN → the portal. No PIN, no curtain.
+Every sign-in      …ends here too, for anyone who has a PIN (§217): email, password and
+                     code → **lock screen** → PIN → the portal.
 Vault lock         the account menu, with its confirmation — POST /auth/lock
                      → the data key dropped and **every** session ended. The heavy one, and
                        the reason the two are not the same button any more
 Sign out           POST /auth/logout → logout_at stamped on the row; the vault locks with the
                      last session, as it always has
-People             Users page → POST /users (temporary password, handed over) · PATCH role /
-                     grants / standing · POST reset-password · DELETE (soft)
-                     every one an audit row under the signed-in name
+People             who may use TG Sell at all is the website's: a team manager switches it on
+                     per member (D115). What they may do *here* is this PC's: the Users page
+                     (off the rail since A7, at /users) — PATCH role / grants / standing ·
+                     DELETE (soft) — every one an audit row under the signed-in name
 ```
 
 There is no email transport: an invitation is a person created with a temporary password and

@@ -3915,3 +3915,51 @@ go others pages — without set-up user can't do anything."*
 **Not done, on purpose:** the server refuses nothing for want of setup. What cannot work without
 an exit is refused already (D99), and a program holding a key is not a person to guide.
 
+
+
+---
+
+### D115 — People sign in with their Saba MoBeLa account, through Saba Center
+
+*2026-11-12. The operator: "center.sabamobela.com — only those users have account this site,
+using the same credentials user will be login our software. Think about a central gateway we
+can use this gateway for multiple project." Asked, they chose: team members with an access
+switch per project, no licence; the second factor is the center account's authenticator code;
+a PC that has signed in before may sign in offline for up to 7 days.*
+
+**Decided.**
+- **Saba Center checks the sign-in.** The email, password and authenticator code go from this
+  app's own server to `POST /api/v1/center/desktop/sign-in` at `TGSELL_CENTER_URL` (default
+  `https://center.sabamobela.com`; the website's `DOCS/center-gateway/plan.md`), which checks
+  them, then the project switch *TG Sell*, in that order. Its refusals are shown in its words;
+  a wrong password or code counts toward this PC's lockout as before. No proxy, no redirect,
+  HTTPS unless the address is this PC (`infra/center.py`).
+- **There is no account of this app's own.** The person is found here by their address, or made
+  (`users.create_center_member`): the first person ever signed in through the gateway owns this
+  PC, later ones arrive as members and are given more here by an owner. An account made before
+  the gateway is found by its address and keeps its name and role. A person switched off here
+  stays off whatever the gateway says.
+- **The first sign-in on a PC makes the vault** and shows its recovery key once (D112). The
+  password is kept here only as a hash of what the gateway last accepted; a password changed on
+  Saba MoBeLa leaves the person's copy of the vault key behind, and the recovery key **or the
+  previous password** opens the vault once, after which the new one does.
+- **The gateway's tokens are kept as little as possible.** The refresh token is sealed with the
+  vault key on the person's row (`users.center_refresh_enc`), so it can be read only while the
+  vault is open; the access token is in memory only.
+- **Seven days without the gateway** (`_sign_in_offline`). When it cannot be reached at all — no
+  network, a timeout, a server error, something that is not the gateway — a person who has signed
+  in here through it before may sign in with the password it last accepted, and no code, until
+  seven days after it last answered for them (`users.center_contact_at`). Nobody new may; an
+  account from before the gateway may not; the session says it is offline and until when.
+
+**Rejected.**
+- *An off switch for development.* A setting that turns the gateway off is a way round the team
+  manager's switch on every PC; the tests use a fake gateway (`tests/fake_center.py`) instead.
+- *Trusting a cached "yes" for ever offline.* The bound is the operator's: seven days, and a
+  code is impossible without the gateway — written down here as the cost.
+
+**Cost:** a PC that has never reached the gateway cannot be used at all, so the website's
+gateway (and the DNS record for `center.sabamobela.com`) must be live before this ships; until
+the record exists, `TGSELL_CENTER_URL=https://sabamobela.com` reaches the same gateway. And a
+person switched off on the website is refused at their next sign-in here, not mid-session,
+until the keep-alive lands (task A6, next step).

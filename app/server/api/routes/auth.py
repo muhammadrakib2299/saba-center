@@ -1,11 +1,12 @@
-"""Sign in, sign out, the vault, and the second factor.
+"""Sign in, sign out, the vault, and the screen lock.
 
-Two credentials, two jobs. The **passphrase** opens the vault for the process — it is the
-access key to the machine's secrets and it stays exactly that. A **person** signs in with
-their username or email and their own password, and that is what a session names.
+A **person** signs in with their Saba MoBeLa account — email, password and authenticator code,
+checked by Saba Center (**D115**) — and that is what a session names. Their password opens the
+vault through their own copy of its key (**D112**); when it cannot, the recovery key or their
+previous password does, once, at ``/auth/vault``.
 
-An installation nobody has claimed yet still signs in with the passphrase alone, as it
-always did; ``/auth/claim`` is how the first person becomes its owner (**D55**).
+There is no sign-up here, no installation to claim and no second factor of the app's own: the
+first person Saba Center signs in on a new PC is its owner, and the code is the account's.
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ from ..deps import (
     user_agent,
 )
 from ..schemas import (
-    ClaimRequest,
     LoginRequest,
     PinRequest,
     ProvePasswordRequest,
@@ -37,13 +37,7 @@ from ..schemas import (
     SessionInfoOut,
     SessionOut,
     SetPinRequest,
-    SetupRequest,
-    TwoFactorConfirmRequest,
     TwoFactorGateRequest,
-    TwoFactorSetupOut,
-    TwoFactorStatusOut,
-    TwoFactorVerifyRequest,
-    UnlockRequest,
     VaultStepRequest,
 )
 
@@ -143,119 +137,6 @@ def session_state(request: Request, session: Session = Depends(db_session)) -> S
     )
 
 
-@router.post("/setup", response_model=SessionOut)
-def setup(
-    payload: SetupRequest,
-    request: Request,
-    response: Response,
-    session: Session = Depends(db_session),
-) -> SessionOut:
-    """First run only: choose the passphrase that protects the vault — and, given the owner
-    fields, become its owner in the same breath.
-
-    **Sent again, it finishes the job** (bugs.md §10). The vault is made and committed before
-    the owner fields are judged, so a phone the claim rejects or an obvious PIN left a vault
-    with nobody in it — and the form, sent back to fix the one field, met *"This vault already
-    has a key"* on every try after. While nobody has claimed the installation, the same
-    passphrase now opens the vault that was made and the claim goes ahead. That is what
-    ``/unlock`` then ``/claim`` already allow, and a wrong passphrase counts against the same
-    lockout as ``/unlock``.
-    """
-    _guard_csrf(request)
-    if not payload.passphrase:
-        return _set_up_without_a_vault_key(session, request, response, payload)
-    finishing = (
-        auth.is_initialised(session)
-        and not auth.users_exist(session)
-        and bool(payload.username and payload.email and payload.password)
-    )
-    if not finishing:
-        auth.setup(session, payload.passphrase)
-        session.commit()
-    token = auth.unlock(
-        session, payload.passphrase, client_ip=client_ip(request), user_agent=user_agent(request)
-    )
-    if payload.username and payload.email and payload.password:
-        user, token = auth.claim_installation(
-            session,
-            username=payload.username,
-            email=payload.email,
-            phone=payload.phone or "",
-            password=payload.password,
-            full_name=payload.full_name or "",
-            client_ip=client_ip(request),
-            user_agent=user_agent(request),
-        )
-        # After the claim, deliberately: the session it just issued is meant to be usable,
-        # and a first run that ends on its own lock screen is a joke at the operator's
-        # expense. Every sign-in after this one starts locked (§217).
-        if payload.pin:
-            auth.set_screen_pin(session, user, payload.pin)
-    if token:
-        _set_cookie(response, token)
-    return _state(session, request, token=token)
-
-
-def _set_up_without_a_vault_key(
-    session: Session, request: Request, response: Response, payload: SetupRequest
-) -> SessionOut:
-    """The first run as it is since D112: the owner, their PIN, and no vault key to choose.
-
-    The app makes the vault with a recovery key of its own, makes the owner — whose copy of
-    the vault's key is sealed under their password in the same breath — and hands the recovery
-    key back in this one answer. Everything happens in one transaction, and the PIN is
-    checked before anything is made, so a refused field leaves no vault behind to trip the
-    next try over (the trap `bugs.md` §10 was).
-    """
-    if not (payload.username and payload.email and payload.password):
-        raise auth.AuthError("Enter the owner's username, email and password.")
-    if payload.pin:
-        auth.check_pin(payload.pin)
-    recovery_key = auth.create_vault(session)
-    try:
-        user, token = auth.claim_installation(
-            session,
-            username=payload.username,
-            email=payload.email,
-            phone=payload.phone or "",
-            password=payload.password,
-            full_name=payload.full_name or "",
-            client_ip=client_ip(request),
-            user_agent=user_agent(request),
-        )
-        if payload.pin:
-            auth.set_screen_pin(session, user, payload.pin)
-    except Exception:
-        # The vault this made is rolled back with the request; its key must not outlive it
-        # in memory, or the process would call a vault that does not exist open.
-        auth.secret_box.lock()
-        raise
-    _set_cookie(response, token)
-    answer = _state(session, request, token=token)
-    answer.recovery_key = recovery_key
-    return answer
-
-
-@router.post("/unlock", response_model=SessionOut)
-def unlock(
-    request: Request,
-    payload: UnlockRequest,
-    response: Response,
-    session: Session = Depends(db_session),
-) -> SessionOut:
-    """The passphrase. Opens the vault for the process; signs a browser in only while the
-    installation has no people yet."""
-    _guard_csrf(request)
-    token = auth.unlock(
-        session, payload.passphrase, client_ip=client_ip(request), user_agent=user_agent(request)
-    )
-    if token:
-        _set_cookie(response, token)
-    # token is None when something more is owed: a second factor (unclaimed installation),
-    # or a person's own sign-in. SessionOut says which.
-    return _state(session, request, token=token or request.cookies.get(SESSION_COOKIE))
-
-
 @router.post("/login", response_model=SessionOut)
 def login(
     request: Request,
@@ -276,6 +157,7 @@ def login(
         session,
         identifier=payload.identifier,
         password=payload.password,
+        code=payload.code,
         passphrase=payload.passphrase,
         client_ip=client_ip(request),
         user_agent=user_agent(request),
@@ -313,56 +195,14 @@ def _finish(
     """A sign-in that got somewhere: in, or one step further along."""
     if result.token:
         _set_cookie(response, result.token)
-        return _state(session, request, token=result.token)
+        answer = _state(session, request, token=result.token)
+        # The first sign-in on a PC made the vault; its recovery key is in this answer and
+        # in no other (D112).
+        answer.recovery_key = result.recovery_key
+        return answer
     assert result.pending_id is not None
     _set_pending(response, result.pending_id)
     return _state(session, request, pending_id=result.pending_id)
-
-
-@router.post("/2fa/verify", response_model=SessionOut)
-def verify_2fa(
-    request: Request,
-    payload: TwoFactorVerifyRequest,
-    response: Response,
-    session: Session = Depends(db_session),
-) -> SessionOut:
-    """The code step. Finishes a person's sign-in (``pending_id``), or — for an unclaimed
-    installation — the passphrase unlock. A wrong code is counted; enough of them end the
-    attempt."""
-    _guard_csrf(request)
-    pending_id = payload.pending_id or request.cookies.get(PENDING_COOKIE)
-    token = auth.verify_2fa(
-        session,
-        payload.code,
-        pending_id=pending_id if auth.users_exist(session) else None,
-        client_ip=client_ip(request),
-        user_agent=user_agent(request),
-    )
-    _set_cookie(response, token)
-    return _state(session, request, token=token)
-
-
-@router.post("/claim", response_model=SessionOut)
-def claim(
-    request: Request,
-    payload: ClaimRequest,
-    response: Response,
-    session: Session = Depends(db_session),
-) -> SessionOut:
-    """Become the owner of an installation that has a vault and no people. Once."""
-    _guard_csrf(request)
-    _user, token = auth.claim_installation(
-        session,
-        username=payload.username,
-        email=payload.email,
-        phone=payload.phone,
-        password=payload.password,
-        full_name=payload.full_name or "",
-        client_ip=client_ip(request),
-        user_agent=user_agent(request),
-    )
-    _set_cookie(response, token)
-    return _state(session, request, token=token)
 
 
 @router.post("/logout", response_model=SessionOut)
@@ -510,71 +350,6 @@ def clear_screen_pin(
 
 
 # ------------------------------------------------------------ the second factor
-
-
-@router.get("/2fa", response_model=TwoFactorStatusOut)
-def twofa_status(
-    request: Request,
-    session: Session = Depends(db_session),
-    _principal: object = Depends(require_principal),
-) -> TwoFactorStatusOut:
-    user = _current_user(session, request)
-    return TwoFactorStatusOut(
-        enrolled=auth.twofa_enrolled(session, user),
-        recovery_codes_left=auth.twofa_recovery_remaining(session, user),
-    )
-
-
-@router.post("/2fa/setup", response_model=TwoFactorSetupOut)
-def setup_2fa(
-    request: Request,
-    payload: TwoFactorGateRequest | None = None,
-    session: Session = Depends(db_session),
-    _principal: object = Depends(require_principal),
-) -> TwoFactorSetupOut:
-    """Begin enrolment: a secret, its QR, and ten recovery codes shown once. Nothing is sealed
-    until the person proves the code at /2fa/confirm. Per person: your factor is yours — and
-    it starts with your password, so a session alone cannot enrol a phone you do not hold."""
-    user = _prove_password(session, request, payload)
-    pending_id, enrolment = auth.begin_2fa_enrolment(session, user=user)
-    return TwoFactorSetupOut(
-        pending_id=pending_id,
-        secret=enrolment.secret,
-        uri=enrolment.uri,
-        qr_svg=enrolment.svg,
-        recovery_codes=list(enrolment.recovery_codes),
-    )
-
-
-@router.post("/2fa/confirm", response_model=TwoFactorStatusOut)
-def confirm_2fa(
-    request: Request,
-    payload: TwoFactorConfirmRequest,
-    session: Session = Depends(db_session),
-    _principal: object = Depends(require_principal),
-) -> TwoFactorStatusOut:
-    user = _current_user(session, request)
-    auth.confirm_2fa_enrolment(session, payload.pending_id, payload.code, user=user)
-    return TwoFactorStatusOut(
-        enrolled=True, recovery_codes_left=auth.twofa_recovery_remaining(session, user)
-    )
-
-
-@router.post("/2fa/disable", response_model=TwoFactorStatusOut)
-def disable_2fa(
-    request: Request,
-    payload: TwoFactorGateRequest | None = None,
-    session: Session = Depends(db_session),
-    _principal: object = Depends(require_principal),
-) -> TwoFactorStatusOut:
-    """Turn the factor off — with the password, because this is the one call that makes a
-    stolen password enough on its own."""
-    user = _prove_password(session, request, payload)
-    auth.disable_2fa(session, user=user, actor=request.state.principal.username)
-    return TwoFactorStatusOut(enrolled=False, recovery_codes_left=None)
-
-
-# ------------------------------------------------------------------ sessions
 
 
 @router.get("/sessions", response_model=list[SessionInfoOut])

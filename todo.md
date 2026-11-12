@@ -44,8 +44,8 @@ One commit each, pushed to `dev`; the website's to its own `dev`.
 | A2 | The login password opens the vault — no vault key of its own; a backup opens with the owner's password | `[x]` **D112**: each person's copy of the key under their password; the vault key becomes the recovery key, made by the app and shown once |
 | A3 | After sign-in: a screen-lock PIN (required) and two-factor sign-in (can wait until later) | `[x]` **D113**: the PIN step; no 2FA of TG Sell's own — the second factor is the Saba Center account's code (the operator's answer), with A6 |
 | A4 | A guided setup that keeps the app shut until a Telegram account and the proxy account are connected | `[x]` **D114**: `/setup`, the rail padlocked, every other page sent there; *My account* stays open |
-| A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[ ]` |
-| A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[ ]` — after A2 and A5 |
+| A5 | The website: a desktop sign-in with email and password, an active licence required (`saba-mobela-website-platform`, its own pull request) | `[x]` superseded by the operator's answer — **the Saba Center gateway** (team members, a switch per project, no licence): the website's Phase 30, CG-02 to CG-09, on its `dev` |
+| A6 | This app signs in with the website account, offline for up to 7 days; its own sign-up goes | `[~]` **D115**: signs in through Saba Center (email, password, code), 7 days offline; the app's own sign-up, claim, unlock, 2FA and password change gone. Next: the keep-alive (refresh, *may they still?*, sign-out at the gateway) |
 | A7 | *Users* leaves the sidebar (the operator: *"we don't need this currently"*) — the page stays at `/users` | `[x]` |
 
 **Added by the operator while A2 was being built:** *"center.sabamobela.com — only those users

@@ -38,7 +38,6 @@ import { TourProvider, useTour } from "./components/tour";
 import { BrandMark } from "./components/brand";
 import {
   Banner,
-  Button,
   markScreenOpened,
   ConfirmDialog,
   Dropdown,
@@ -52,7 +51,6 @@ import {
   useHotkey,
 } from "./components/ui";
 import { Avatar } from "./features/account/Avatar";
-import { ClaimDialog } from "./features/account/Claim";
 import { Gate } from "./features/account/Gate";
 import { ScreenPinDialog, useReturnAfterUnlock } from "./features/account/ScreenLock";
 import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
@@ -650,33 +648,25 @@ function Shell() {
  *
  * Only four things qualify. Safe mode off means a run can destroy an account. A stopped
  * worker means nothing scheduled is happening. A development instance on the fake Telegram
- * means nothing on screen is real. And an installation nobody has claimed is one where the
- * vault key alone still opens everything — a state worth ending. Anything narrower belongs
+ * means nothing on screen is real. And a session opened without Saba Center (D115) is one
+ * whose days are counted — it ends when the seven offline days do. Anything narrower belongs
  * on the screen it affects, or in the bell — a banner for a local problem teaches people to
  * close banners.
  */
 function SystemBanner() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
-  const [claiming, setClaiming] = useState(false);
   const data = health.data;
 
-  if (session.data?.claim_required) {
+  if (session.data?.signed_in_offline) {
+    const until = session.data.offline_until ? new Date(session.data.offline_until) : null;
     return (
-      <>
-        <Banner
-          tone="info"
-          icon={<Icon.Account size={13} {...ICON} />}
-          action={
-            <Button size="sm" variant="primary" onClick={() => setClaiming(true)}>
-              Create your account
-            </Button>
-          }
-        >
-          Signed in with the vault key only
-        </Banner>
-        {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
-      </>
+      <Banner tone="warn" icon={<Icon.Alert size={13} {...ICON} />}>
+        Signed in without Saba Center — it could not be reached.
+        {until
+          ? ` Connect to the internet and sign in again before ${until.toLocaleDateString()}.`
+          : " Connect to the internet and sign in again."}
+      </Banner>
     );
   }
 

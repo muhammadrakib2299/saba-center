@@ -26839,3 +26839,34 @@ Telegram account connected through the API the modal uses (step one ticked, stil
 with a proxy account from the environment (the Dashboard, no padlocks, *Imports* opens). Node
 tests 156 (five for the gate, red first).
 
+
+## Session 2026-11-12 (cont. 41, a cloud session): the gateway built, and A6 — TG Sell signs in through Saba Center (D115)
+
+**The website's side, on its `dev`** (CG-02 to CG-09): the switch `tg_sell:access` and the
+*Projects* module (revision `m020`), `center_sessions` and `center_refresh_tokens`, one
+password check shared with the browser login (`prove_password`) and one code check shared with
+the Admin Portal (`prove_code`), `/api/v1/center` — desktop sign-in, refresh with the switch
+re-checked, `/me`, sign-out — revocation on a password change or reset, a suspension and an
+authenticator reset, the `center.` host in Caddy and a page for it, and the docs. 1552 tests,
+coverage 96.94%. Not merged: the operator merges.
+
+**A6 here.** `/auth/login` sends the email, password and authenticator code to the gateway
+(`infra/center.py`: no proxy, no redirect, HTTPS unless this PC). The first person it signs in
+on a new PC is the owner and the vault is made then, its recovery key shown once; later people
+arrive as members; an account from before is found by its address. The refresh token is sealed
+in the vault, the access token in memory. Without the gateway, seven days on the password it
+last accepted. The app's own sign-up, claim, vault-key-only unlock, second factor and password
+change are gone — routes, screens and client calls; *My account → Security* says the password
+and the authenticator are changed in the Admin Portal; a session opened offline says so in a
+banner. The tests sign in through a fake gateway that answers as the real one does
+(`tests/fake_center.py`); none can reach the network.
+
+**Seen across both repositories**, the website's API on this container's PostgreSQL and TG Sell
+pointed at it: a wrong code refused in the gateway's words with the password kept, the right one
+signing in as the owner and showing the recovery key; the gateway's `center_sessions` row naming
+this PC (`TGS-…`, linux, x86_64, 0.1.0) and its events; a second sign-in reaching *Choose your
+screen-lock PIN*; and, with the website stopped, the password alone signing in offline until a
+week after the last contact. pytest 1298 passed, 2 skipped; node 156.
+
+**Next:** the keep-alive — refresh and *may they still?* every few minutes, a refusal signing
+the person out, sign-out ending the gateway's session (A6.2).

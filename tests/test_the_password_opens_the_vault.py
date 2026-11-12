@@ -17,6 +17,12 @@ screen of its own (§216). Now:
   forgotten password, or one changed somewhere that could not re-wrap the key;
 * an installation made before this keeps its vault key as its recovery key, asks for it at
   one more sign-in, and from then on the password is enough.
+
+Since **D115** the password is the person's Saba MoBeLa password, checked by Saba Center with
+their authenticator code; these tests sign in through a fake of it (``tests/fake_center.py``).
+A password changed there, where this PC cannot see it happen, leaves the person's copy behind:
+the recovery key — or the password they had before — opens the vault once, and the copy is made
+again under the new one.
 """
 
 from __future__ import annotations
@@ -40,14 +46,22 @@ from app.server.services import auth, backup, users
 
 HEADERS = {"X-Requested-With": "tg-sell"}
 PASSWORD = "Passw0rd-Test1"
-OWNER = {
-    "username": "owner",
-    "email": "owner@example.test",
-    "phone": "+447911123456",
-    "password": PASSWORD,
-    "pin": "24680",
-}
+OWNER = {"email": "owner@example.test", "password": PASSWORD, "pin": "24680"}
+OPERATOR = {"email": "operator@example.test", "password": "0perator-password"}
 RECOVERY_KEY = re.compile(r"^[A-Z2-9]{5}(-[A-Z2-9]{5}){5}$")
+
+
+@pytest.fixture(autouse=True)
+def _gateway(center_gateway):
+    """Saba Center, with the owner and an operator switched on for TG Sell."""
+    center_gateway.member(OWNER["email"], PASSWORD, display_name="Pat Owner")
+    center_gateway.member(OPERATOR["email"], OPERATOR["password"])
+    global _center
+    _center = center_gateway
+    return center_gateway
+
+
+_center = None
 
 
 def _client() -> TestClient:
@@ -61,17 +75,25 @@ def _restart() -> None:
     auth.reset_for_tests()
 
 
-def _sign_in(client: TestClient, identifier: str, password: str):
+def _sign_in(client: TestClient, email: str, password: str):
+    """Email, password and a fresh code from the person's authenticator (D115)."""
     return client.post(
         "/api/v1/auth/login",
-        json={"identifier": identifier, "password": password},
+        json={"identifier": email, "password": password, "code": _center.code(email)},
         headers=HEADERS,
     )
 
 
 def _new_installation(client: TestClient) -> dict:
-    made = client.post("/api/v1/auth/setup", json=OWNER, headers=HEADERS)
+    """The first sign-in on a new PC: it makes the vault, and the owner chooses a PIN."""
+    made = _sign_in(client, OWNER["email"], PASSWORD)
     assert made.status_code == 200, made.text
+    pinned = client.put(
+        "/api/v1/auth/screen/pin",
+        json={"pin": OWNER["pin"], "password": PASSWORD},
+        headers=HEADERS,
+    )
+    assert pinned.status_code == 200, pinned.text
     return made.json()
 
 
@@ -80,9 +102,9 @@ def _stored_key() -> dict:
         return dict(session.get(SettingRow, SETTINGS_KEY).value)
 
 
-def _user(username: str) -> User:
+def _user(identifier: str) -> User:
     with session_scope() as session:
-        user = users.find_by_identifier(session, username)
+        user = users.find_by_identifier(session, identifier)
         session.expunge(user)
         return user
 
@@ -97,6 +119,8 @@ def test_a_new_installation_asks_for_no_vault_key() -> None:
     assert made["unlocked"] is True
     # The one the app made for when no password can open it: shown in this answer, once.
     assert RECOVERY_KEY.match(made["recovery_key"] or "")
+    # The first person ever signed in here is its owner.
+    assert _user(OWNER["email"]).role == "owner"
 
 
 def test_the_recovery_key_is_shown_once_and_never_again() -> None:
@@ -171,32 +195,58 @@ def test_the_recovery_key_may_be_typed_loosely() -> None:
     assert secret_box.unlocked is True
 
 
-def test_a_password_reset_where_the_vault_was_shut_asks_for_the_recovery_key_once() -> None:
-    """A reset from a terminal (`users reset-password`) changes the password while nothing
-    holds the vault's key, so it cannot re-wrap it. The next sign-in proves the new password,
-    and the recovery key opens the vault one time; from then on the new password does."""
+def _password_changed_on_saba_mobela(new: str) -> None:
+    """Changed on the website, while this PC was off: nothing here could re-wrap the key."""
+    _center.members[OWNER["email"]].password = new
+
+
+@pytest.mark.parametrize("answer", ["the recovery key", "the previous password"])
+def test_a_password_changed_while_the_vault_was_shut_opens_it_after_one_more_answer(
+    answer: str,
+) -> None:
+    """The next sign-in proves the new password with Saba Center; the person's copy of the key
+    is still under the old one. The recovery key — or that old password — opens the vault one
+    time; from then on the new password does (D112, D115)."""
     client = _client()
     recovery_key = _new_installation(client)["recovery_key"]
     _restart()
-    with session_scope() as session:
-        temporary = users.reset_password(
-            session, users.find_by_identifier(session, "owner"), actor="cli"
-        )
+    _password_changed_on_saba_mobela("A-new-passw0rd-here")
 
-    asked = _sign_in(client, "owner", temporary)
+    asked = _sign_in(client, OWNER["email"], "A-new-passw0rd-here")
     assert asked.status_code == 200, asked.text
     assert asked.json()["vault_required"] is True
 
     opened = client.post(
         "/api/v1/auth/vault",
-        json={"passphrase": recovery_key, "pending_id": asked.json()["vault_pending_id"]},
+        json={
+            "passphrase": recovery_key if answer == "the recovery key" else PASSWORD,
+            "pending_id": asked.json()["vault_pending_id"],
+        },
         headers=HEADERS,
     )
     assert opened.status_code == 200, opened.text
+    assert opened.json()["authenticated"] is True
     _restart()
 
-    assert _sign_in(client, "owner", temporary).json()["vault_required"] is False
+    assert _sign_in(client, OWNER["email"], "A-new-passw0rd-here").json()["vault_required"] is False
     assert secret_box.unlocked is True
+
+
+def test_a_wrong_answer_at_the_vault_step_opens_nothing() -> None:
+    client = _client()
+    _new_installation(client)
+    _restart()
+    _password_changed_on_saba_mobela("A-new-passw0rd-here")
+    asked = _sign_in(client, OWNER["email"], "A-new-passw0rd-here").json()
+
+    refused = client.post(
+        "/api/v1/auth/vault",
+        json={"passphrase": "not-it-at-all", "pending_id": asked["vault_pending_id"]},
+        headers=HEADERS,
+    )
+
+    assert refused.status_code == 401
+    assert secret_box.unlocked is False
 
 
 # ------------------------------------------------------------------ an installation made before
@@ -204,19 +254,12 @@ def test_a_password_reset_where_the_vault_was_shut_asks_for_the_recovery_key_onc
 
 def test_an_installation_with_a_vault_key_asks_for_it_once_more_then_never() -> None:
     client = _client()
-    made = client.post(
-        "/api/v1/auth/setup",
-        json={**OWNER, "passphrase": "a-vault-key-for-the-test"},
-        headers=HEADERS,
-    )
-    assert made.status_code == 200, made.text
     with session_scope() as session:
-        # As it was stored before people had copies of the key.
-        row = session.get(SettingRow, SETTINGS_KEY)
-        row.value = {k: v for k, v in row.value.items() if k != "people"}
+        # A vault made before D112, with a key somebody chose and nobody's copy of it.
+        auth.setup(session, "a-vault-key-for-the-test")
     _restart()
 
-    asked = _sign_in(client, "owner", PASSWORD)
+    asked = _sign_in(client, OWNER["email"], PASSWORD)
     assert asked.json()["vault_required"] is True
     opened = client.post(
         "/api/v1/auth/vault",
@@ -229,7 +272,7 @@ def test_an_installation_with_a_vault_key_asks_for_it_once_more_then_never() -> 
     assert opened.status_code == 200, opened.text
     _restart()
 
-    again = _sign_in(client, "owner", PASSWORD)
+    again = _sign_in(client, OWNER["email"], PASSWORD)
 
     assert again.json()["vault_required"] is False
     assert secret_box.unlocked is True
@@ -239,45 +282,35 @@ def test_an_installation_with_a_vault_key_asks_for_it_once_more_then_never() -> 
 
 
 def test_a_changed_password_opens_it_and_the_old_one_does_not() -> None:
+    """Changed on Saba MoBeLa while the app was open: the next sign-in, with the vault's key in
+    memory, makes the copy again under the new password."""
     client = _client()
     _new_installation(client)
-    client.post("/api/v1/auth/screen/unlock", json={"pin": OWNER["pin"]}, headers=HEADERS)
-    changed = client.post(
-        "/api/v1/me/password",
-        json={"current_password": PASSWORD, "new_password": "N3w-password-for-it"},
-        headers=HEADERS,
-    )
-    assert changed.status_code == 200, changed.text
+    _password_changed_on_saba_mobela("N3w-password-for-it")
+    again = _sign_in(_client(), OWNER["email"], "N3w-password-for-it")
+    assert again.status_code == 200, again.text
     _restart()
 
     with session_scope() as session:
-        owner = users.find_by_identifier(session, "owner")
+        owner = users.find_by_identifier(session, OWNER["email"])
         assert auth.vault_keys.open_with_password(session, owner, PASSWORD) is None
-    signed_in = _sign_in(client, "owner", "N3w-password-for-it")
+    signed_in = _sign_in(client, OWNER["email"], "N3w-password-for-it")
 
     assert signed_in.json()["vault_required"] is False
     assert secret_box.unlocked is True
 
 
-def test_a_person_an_owner_adds_opens_it_with_their_own_password() -> None:
+def test_a_second_person_signed_in_while_it_is_open_opens_it_with_their_own_password() -> None:
+    """A teammate switched on for TG Sell, signing in while the owner has it open: they arrive
+    as a member, and their copy of the key is made then."""
     client = _client()
     _new_installation(client)
-    client.post("/api/v1/auth/screen/unlock", json={"pin": OWNER["pin"]}, headers=HEADERS)
-    added = client.post(
-        "/api/v1/users",
-        json={
-            "username": "operator",
-            "email": "operator@example.test",
-            "password": "0perator-password",
-            "role": "member",
-            "must_change_password": False,
-        },
-        headers=HEADERS,
-    )
-    assert added.status_code in (200, 201), added.text
+    added = _sign_in(_client(), OPERATOR["email"], OPERATOR["password"])
+    assert added.status_code == 200, added.text
+    assert _user(OPERATOR["email"]).role == "member"
     _restart()
 
-    signed_in = _sign_in(client, "operator", "0perator-password")
+    signed_in = _sign_in(client, OPERATOR["email"], OPERATOR["password"])
 
     assert signed_in.json()["vault_required"] is False
     assert secret_box.unlocked is True
@@ -286,24 +319,14 @@ def test_a_person_an_owner_adds_opens_it_with_their_own_password() -> None:
 def test_a_deleted_person_leaves_no_copy_of_the_key() -> None:
     client = _client()
     _new_installation(client)
-    client.post("/api/v1/auth/screen/unlock", json={"pin": OWNER["pin"]}, headers=HEADERS)
-    added = client.post(
-        "/api/v1/users",
-        json={
-            "username": "operator",
-            "email": "operator@example.test",
-            "password": "0perator-password",
-            "role": "member",
-            "must_change_password": False,
-        },
-        headers=HEADERS,
-    ).json()
-    assert str(added["id"]) in _stored_key()["people"]
+    assert _sign_in(_client(), OPERATOR["email"], OPERATOR["password"]).status_code == 200
+    added = _user(OPERATOR["email"])
+    assert str(added.id) in _stored_key()["people"]
 
-    deleted = client.delete(f"/api/v1/users/{added['id']}", headers=HEADERS)
+    deleted = client.delete(f"/api/v1/users/{added.id}", headers=HEADERS)
 
     assert deleted.status_code == 200, deleted.text
-    assert str(added["id"]) not in _stored_key()["people"]
+    assert str(added.id) not in _stored_key()["people"]
 
 
 # ------------------------------------------------------------------ backups

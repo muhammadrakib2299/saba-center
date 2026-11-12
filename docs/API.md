@@ -58,10 +58,12 @@ ordinary first half of *every* sign-in. Nothing fails there, so nothing is writt
 DNS rebinding, the realistic browser-borne attacks on a localhost service. The server binds to
 `127.0.0.1` only.
 
-**An installation nobody has claimed yet** — a vault and no `users` row — signs in with the
-passphrase alone, exactly as it did before people existed (**D55**). `/auth/claim` is how the
-first person becomes its owner; from then on `/auth/unlock` opens the vault for the process and
-issues no session, and `/auth/login` is the way in.
+**Every person signs in with their Saba MoBeLa account** (**D115**): `/auth/login` sends the
+email, password and authenticator code to Saba Center (`TGSELL_CENTER_URL`), which checks them
+and the project switch *TG Sell*. There is no sign-up, no claim and no vault-key-only sign-in
+any more: the first person the gateway signs in on a PC is its owner. When the gateway cannot
+be reached, a person who has signed in here through it before may sign in for seven days after
+it last answered for them, with the password it last accepted and no code.
 
 ### 2b. A program, not a person — API keys (D75)
 
@@ -117,11 +119,11 @@ Everything else still applies, and this is the part worth reading twice:
   is looked at. A key may still preview, rehearse (a dry run) and record a hand sale — and
   it may **ask** for a live run, which a person then approves or refuses
   (`POST /approvals/live-run`, **D109**).
-* **The first run chooses no vault key** (**D112**). `POST /auth/setup` with the owner fields
-  and no `passphrase` makes the vault and the owner together; its answer carries
-  `recovery_key` — shown once, in that answer and no other. After that, `POST /auth/login`
-  opens the vault with the person's password; `vault_required` comes back only for an
-  installation made before, once, or for a password reset while the vault was shut.
+* **The first run chooses no vault key** (**D112**, **D115**). The first sign-in on a PC makes
+  the vault; its answer carries `recovery_key` — shown once, in that answer and no other. After
+  that the person's password opens it; `vault_required` comes back only once after their
+  password changed on Saba MoBeLa (the recovery key or the previous password answers it), or
+  for an installation made before.
 * **An agent reads through the same door.** `python -m app.mcp` is an MCP server that offers
   this API's read operations as tools, holding a key and calling this machine
   (`docs/MCP.md`, **D110**). It adds no power: what it may do is what its key may do.
@@ -178,44 +180,36 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    `client_label` is "Local" for a loopback/private address
                                    (never an invented city), `device` a coarse "Chrome on
                                    Windows" from the User-Agent
-POST /auth/setup   {passphrase, username?, email?, phone?, password?, full_name?, pin?}
-                                   → first run only: the passphrase that protects the vault
-                                   and, given the owner fields, the owner in the same call —
-                                   with their screen PIN, which the first-run screen always
-                                   sends (§217). The session it hands back is **not** locked:
-                                   a first run that ends on its own lock screen is a joke at
-                                   the operator's expense; every sign-in after it is. The
-                                   older passphrase-only shape still works; the screen then
-                                   invites a claim
-POST /auth/unlock  {passphrase}   → opens the vault for the process. With no people yet this
-                                   is the whole sign-in and a session comes back; with people
-                                   it issues nothing and the response says `login_required`
-POST /auth/login   {identifier, password, passphrase?}
-                                   → cookie. `identifier` is a username or an email, either
-                                   case. A wrong pair is 401 `auth.invalid_credentials` and
-                                   says nothing more; too many of them are 429
-                                   `auth.rate_limited` for the lockout window. Every attempt
-                                   is written to `login_events`. When the password is right,
-                                   one of three endings, and the pending cookie carries
-                                   whichever it is: a session · `vault_required` with a
-                                   `vault_pending_id` (the vault is shut and no `passphrase`
-                                   was sent — /auth/vault next) · `twofa_required` with a
-                                   `twofa_pending_id` (/2fa/verify next). Sending
-                                   `passphrase` here still does the whole thing in one call
-                                   (the CLI and the tests do); the gate never does (§216)
+POST /auth/login   {identifier, password, code?, passphrase?}
+                                   → cookie. `identifier` is the email of the person's Saba
+                                   MoBeLa account; `code` the six digits from its
+                                   authenticator. All three go to Saba Center (D115), which
+                                   checks the password, the code and the switch *TG Sell*, in
+                                   that order. A wrong pair is 401 `auth.invalid_credentials`;
+                                   a wrong or used code 401 `auth.code_invalid`; the account
+                                   suspended, without an authenticator or not switched on
+                                   403 `auth.center_refused` with the gateway's words; the
+                                   gateway's throttle 429. Wrong passwords and codes count
+                                   toward this PC's lockout (429 `auth.rate_limited`), checked
+                                   before the gateway is asked. The gateway unreachable: 503
+                                   `auth.center_unreachable`, unless the person signed in here
+                                   through it within the last seven days — then the password
+                                   it last accepted signs them in, without a code, and the
+                                   session says `signed_in_offline` and `offline_until`. When
+                                   it is right, a session — or `vault_required` with a
+                                   `vault_pending_id` (the vault is shut and this person's copy
+                                   of its key cannot open it: /auth/vault next). The first
+                                   sign-in on a PC makes the vault and carries `recovery_key`.
+                                   `passphrase` still does the whole thing in one call (the CLI
+                                   and the tests); the gate never sends it
 POST /auth/vault   {passphrase, pending_id?}
-                                   → the second step, for a password proven a moment ago.
-                                   Needs a `vault`-stage pending id — its own or the pending
-                                   cookie's — or 409. Ends where /auth/login ends: a cookie,
-                                   or `twofa_required`. A wrong passphrase is 401
-                                   `auth.locked`, counted against that name as a
-                                   `bad_passphrase` row, and leaves the step standing so it
-                                   can be retyped
-POST /auth/claim   {username, email, phone, password, full_name?}
-                                   → the first person becomes the owner of an installation
-                                   that has a vault and nobody. Once: 409 afterwards. Every
-                                   passphrase-only session ends; the owner's own begins. An
-                                   installation-wide second factor moves onto the owner
+                                   → the second step, once: the vault's recovery key, or the
+                                   person's previous password — their copy of the key was made
+                                   under it. Needs a `vault`-stage pending id — its own or the
+                                   pending cookie's — or 409. Ends in a cookie; the gateway's
+                                   tokens waiting with the sign-in are sealed then. A wrong
+                                   answer is 401 `auth.locked`, counted against that name as a
+                                   `bad_passphrase` row, and leaves the step standing
 POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
                                    its `login_events` row. The vault locks with the last
                                    session, as it always has
@@ -240,26 +234,12 @@ GET  /auth/screen/pin              → {pin_set, pin_set_at, locked}
 PUT  /auth/screen/pin  {password, pin}
                                    → choose or change it. Exactly five digits, not one digit
                                    repeated and not a run; the account password is asked for
-                                   the same reason `/2fa/setup` asks for it
+                                   so a session found unattended cannot mint the secret
+                                   that guards it
 DELETE /auth/screen/pin  {password}
                                    → give it up. Any locked session of that person is let
                                    back in, so removing it from one window cannot strand
                                    another
-POST /auth/2fa/verify              {code, pending_id?} → the second step. With `pending_id`
-                                   (or the pending cookie) it finishes a person's sign-in
-                                   against *their* sealed factor — a TOTP code or one of
-                                   their recovery codes; five wrong codes discard the
-                                   sign-in. Without one it is the unclaimed installation's
-                                   factor, unchanged: five wrong codes re-lock the vault
-GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the signed-in person's
-                                   own factor
-POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
-                                   enrolment for the signed-in person; nothing is sealed
-                                   until /confirm. Recovery codes are shown once, here
-POST /auth/2fa/confirm             {pending_id, code} → seals the secret on the person's row
-                                   (`users.twofa_enc`, AAD `users:twofa:<id>`) once the
-                                   authenticator is proven. Never stored in the clear
-POST /auth/2fa/disable             → removes the signed-in person's second factor
 GET  /auth/sessions                → every live session of the person asking — device,
                                    address, since, expiry — with this one marked `current`.
                                    Facts from memory, never invented

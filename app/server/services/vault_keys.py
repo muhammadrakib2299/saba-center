@@ -83,6 +83,16 @@ def open_with_password(session: Session, user: User, password: str) -> bytes | N
     return open_copy(copy, password)
 
 
+def open_with_previous_password(session: Session, user: User, password: str) -> bytes | None:
+    """The vault's key, from this person's copy, with whatever password it was made under —
+    their *previous* one when it is behind (**D115**: a password changed on Saba MoBeLa, where
+    this PC could not see it happen). ``None`` when it does not open, or there is no copy."""
+    copy = copy_of(session, user)
+    if copy is None or not (password or "").strip():
+        return None
+    return open_copy(copy, password)
+
+
 def prepare(user: User, password: str) -> PreparedCopy:
     """The password, run through the KDF for this person's copy, to be sealed once the key is
     open — see :class:`~app.server.infra.secrets.PreparedCopy`."""

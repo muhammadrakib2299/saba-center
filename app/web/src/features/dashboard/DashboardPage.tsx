@@ -44,7 +44,7 @@ import {
   useTicker,
 } from "../../components/ui";
 import { effectiveDefault } from "../profile/accounts";
-import { StockHealthPanel } from "./StockHealth";
+import { StockHealthPanel } from "./StockHealthPanel";
 import {
   GettingStarted,
   checklistHidden,

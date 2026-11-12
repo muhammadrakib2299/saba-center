@@ -26327,3 +26327,29 @@ Green after.
 **Left open.** The real gateway's quiet collection is live-only (not unit-covered). P2 (a dead
 feed on the bell) is separate. Tasks 8–16.
 
+## Session 2026-11-12 (cont. 5, a cloud session): a dead price feed on the bell (review P2, task 8)
+
+**Task 8, P2.** A price command that goes quiet behind a live channel never reached the bell:
+`stale_prices` reads the newest price of any source, and the channel kept it fresh. BOT - STAR's
+`/cap` read 0 of 212 for four days, unseen.
+
+**The fix** (`bugs.md`, 2026-11-12 cont. 5). New `price_feed_health` table (per buyer + asked
+source: `last_parsed`, `last_ok_at`, `best_count`; migration `c3e7a1f45b92`).
+`pricing.record_feed_health` writes it from inside `_ingest` (command answer) and
+`_note_command_silent` (no reply). The bell's `price_feed_dead` notice
+(`notifications._dead_feeds`) names a command asked and returning nothing against a list it read
+before — *"BOTSTAR (0 of 212 since 05 Nov)"*.
+
+**A turn.** The health write first lived in a `session_scope` helper in `_ask`, which broke the
+P1 stub tests (no schema). Moved the answered-case write inside `_ingest` (which those tests
+replace), transactional; only the no-reply write keeps its own session.
+
+**Red first.** `tests/test_a_dead_price_feed_reaches_the_bell.py` — 11 tests; red against HEAD by
+construction (the symbols did not exist). Green after.
+
+**Verified.** ruff clean; models-and-migrations agree; price/delist/proxy-balance suites green;
+full suite run. Docs: review P2, `todo.md` row 8, `docs/DATABASE.md` §3.7c, `bugs.md`.
+
+**Left open.** The three other P2 bullets (`0.40 USD` with no `$`, NewOne capacity=0, the
+`orders` feed's health). Tasks 9–16.
+

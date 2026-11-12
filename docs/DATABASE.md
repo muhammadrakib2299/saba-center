@@ -313,6 +313,19 @@ which is a different fact from paying less).
 `acknowledged_at` was filtered on and never written until 2026-08-26, so the "Needs a look"
 panel could only grow. `POST /prices/alerts/{id}/ack` writes it.
 
+### 3.7c `price_feed_health`
+
+*How an asked price feed is doing · rules: P2, migration `c3e7a1f45b92`*
+
+`buyer_id` · `source` (PK together) · `last_checked_at` · `last_ok_at` · `last_parsed` ·
+`best_count`. One row per buyer and *asked* source (a bot's `/cap` or `/list`, `source =
+"command"`; a channel is passive and not tracked). The stale-price notice reads the newest
+price of any source, and a channel is stamped every pass, so a dead `/cap` behind a live
+channel never trips it — BOT - STAR's returned nothing readable 5–9 Nov 2026 and the bell said
+nothing. This records the pass just run so a feed *being asked and returning nothing* (`last_parsed
+= 0` while `best_count > 0`) can be told from one that is quiet because nothing changed, and
+raised on the bell as *"0 of 212 since 05 Nov"*.
+
 ### 3.8 `buyer_channels`
 
 *Price feeds · rules: B26, C10*

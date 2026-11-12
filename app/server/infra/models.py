@@ -1003,6 +1003,39 @@ class BuyerCountryPrice(Base):
     """
 
 
+class PriceFeedHealth(Base):
+    """How a buyer's *asked* price feed is doing — the thing a quiet ``/cap`` hides (**review P2**).
+
+    The stale-price notice reads the newest price of *any* source, and a price *channel* is
+    stamped on every pass, so a dead ``/cap`` or ``/list`` behind a live channel never trips it:
+    BOT - STAR's ``/cap`` returned nothing readable from 5 to 9 Nov 2026 while its channel kept
+    the feed looking fresh, and nothing on the bell said so.
+
+    One row per buyer and asked source records the pass just run — how many prices it read, and
+    when it last read any — so a feed that is *being asked and has stopped answering* can be told
+    from one that is simply quiet because nothing changed. ``best_count`` is the largest list ever
+    read from the source: the "212" in *"0 of 212 since 05 Nov"*. Migration ``c3e7a1f45b92``.
+    """
+
+    __tablename__ = "price_feed_health"
+
+    buyer_id: Mapped[int] = mapped_column(
+        ForeignKey("buyers.id", ondelete="CASCADE"), primary_key=True
+    )
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    """The feed we *ask*: ``command`` (a bot's ``/cap`` or ``/list``). A channel is passive — a
+    quiet channel is *no new post*, a different fact — so it is not tracked here."""
+    last_checked_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    """The last pass that asked this feed, answered or not. A feed only trips the bell while it
+    is being asked — an unconfigured or removed command goes silent here and raises nothing."""
+    last_ok_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """The last pass that read at least one price. NULL until the first one — the *since* date."""
+    last_parsed: Mapped[int] = mapped_column(Integer, default=0)
+    """Prices read on the most recent pass. Zero while ``best_count`` is not is the alarm."""
+    best_count: Mapped[int] = mapped_column(Integer, default=0)
+    """The largest list ever read from this feed — what a sudden zero is measured against."""
+
+
 class BuyerPriceHistory(Base):
     __tablename__ = "buyer_price_history"
 
